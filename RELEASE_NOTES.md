@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 
 ## 2026-12-12
 
-- Add regression tests only for material contract failures not caught by existing checks. Preserve required behavior without freezing incidental UI styling.
+- Add regression tests only for material contract failures not caught by existing checks. The installed English UI contract and its repository-only Russian translation explain how to catch unintended movement without freezing incidental styling or rejecting supported adaptations.
 
 - Remote collaborators verify the destination host, shell, execution environment, workspace, and scope before using project tools. After a disconnect they re-establish and recheck the target; transport choice does not change the rule.
 
