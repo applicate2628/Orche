@@ -149,6 +149,8 @@ execution. Screenshots, video, or web Cumulative Layout Shift may supplement
 the trace but cannot be the sole evidence because they do not fully observe
 identity, size-only changes, focus, selection, scroll, announcements, or motion.
 
+Apply [Regression hygiene](../AGENTS.shared.md#verification-and-decision-discipline) when choosing a GUI test. For a label-only change under unchanged layout conditions, compare the position of an unrelated control before and after if its stability is the contract. A test must detect unwanted movement without pinning absolute width or color unless the contract requires them. An intentional redesign or supported adaptation is judged against its own permitted effects, not frozen to the previous design.
+
 ## Required metamorphic scenarios
 
 | Scenario ID | Positive case | Negative control or preservation requirement |

@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 
 ## 2026-12-12
 
+- Add regression tests only for material contract failures not caught by existing checks. Preserve required behavior without freezing incidental UI styling.
+
 - Remote collaborators verify the destination host, shell, execution environment, workspace, and scope before using project tools. After a disconnect they re-establish and recheck the target; transport choice does not change the rule.
 
 - Before a copy-based move can retire the source, the producing owner verifies the destination against the original per-path inventory and proves the source identity and bytes are intact. Neither matching size alone nor a private retained-release copy authorizes ordinary source removal.
