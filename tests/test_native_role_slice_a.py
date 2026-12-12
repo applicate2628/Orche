@@ -3879,25 +3879,18 @@ def test_post_materialization_runtime_census_matches_declared_destinations(
         assert census(observed) == census(declared)
 
 
-@pytest.mark.parametrize("mode", ("repo", "target", "global"))
-@pytest.mark.parametrize(
-    "provider_order",
-    (("claude", "codex"), ("codex", "claude")),
-    ids=("claude-then-codex", "codex-then-claude"),
-)
-def test_canonical_lead_provider_order_matrix(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    mode: str,
-    provider_order: tuple[str, str],
-) -> None:
-    """F2: both hosts publish the identical complete lead tree in either order."""
+@pytest.fixture(scope="module")
+def _fresh_lead_samples(request):
+    # A selected, unconsumed matrix row can receive observations, never an installed home.
+    return {
+        (item.callspec.params["mode"], item.callspec.params["provider_order"]): None
+        for item in request.session.items
+        if item.parent is request.node and isinstance(item, pytest.Function)
+        and item.function is test_canonical_lead_provider_order_matrix
+    }
 
-    install_root = tmp_path / f"{mode}-root"
-    install_root.mkdir()
-    for provider in provider_order:
-        assert _same_root_install(provider, mode, install_root, monkeypatch) == 0
 
+def _observe_fresh_lead(install_root: Path) -> tuple:
     canonical_lead = install_root / ".agents" / "skills" / "lead"
     stage = installer._stage_canonical_lead_tree(
         ROOT,
@@ -3905,22 +3898,17 @@ def test_canonical_lead_provider_order_matrix(
         canonical_lead / "scripts",
     )
     try:
-        assert installer._stage_tree_manifest(canonical_lead) == stage.manifest
-        assert installer._tree_sha256(canonical_lead) == stage.digest
-        assert (
-            canonical_lead / "scripts" / "resolve-agents-mode.py"
-        ).read_bytes() == (ROOT / "scripts" / "resolve-agents-mode.py").read_bytes()
-        assert (
-            canonical_lead / "shared" / "role-routing-policy.v1.json"
-        ).read_bytes() == (ROOT / "shared" / "role-routing-policy.v1.json").read_bytes()
-        assert (
-            canonical_lead / "shared" / "orchestrarium-role-manifest.json"
-        ).read_bytes() == (
-            ROOT / "src.codex" / "agents" / "orchestrarium-role-manifest.json"
-        ).read_bytes()
+        return (
+            (installer._stage_tree_manifest(canonical_lead), stage.manifest),
+            (installer._tree_sha256(canonical_lead), stage.digest),
+            ((canonical_lead / "scripts" / "resolve-agents-mode.py").read_bytes(),
+             (ROOT / "scripts" / "resolve-agents-mode.py").read_bytes()),
+            ((canonical_lead / "shared" / "role-routing-policy.v1.json").read_bytes(),
+             (ROOT / "shared" / "role-routing-policy.v1.json").read_bytes()),
+            ((canonical_lead / "shared" / "orchestrarium-role-manifest.json").read_bytes(),
+             (ROOT / "src.codex" / "agents" / "orchestrarium-role-manifest.json").read_bytes()),
+        )
     finally:
-        import shutil
-
         shutil.rmtree(stage.path, ignore_errors=True)
 
 
@@ -3943,11 +3931,16 @@ def _record_synthetic_owned_fixture_changes(
 @pytest.mark.parametrize("provider_order", (("codex", "claude"), ("claude", "codex")))
 def test_receipted_transport_upgrade_converges_from_either_provider(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, provider_order: tuple[str, str],
+    _fresh_lead_samples,
 ) -> None:
     install_root = tmp_path / "installation"
     install_root.mkdir()
     for provider in ("codex", "claude"):
         assert _same_root_install(provider, mode, install_root, monkeypatch) == 0
+    # Observe the real, untouched pair before rewriting any predecessor bytes.
+    key = (mode, provider_order)
+    if provider_order == ("codex", "claude") and key in _fresh_lead_samples:
+        _fresh_lead_samples[key] = _observe_fresh_lead(install_root)
     leads = {provider: install_root / installer.get_client(provider)["canonical_runtime"]
              for provider in ("codex", "claude")}
     peer = install_root / ".claude" / "agents"
@@ -3983,6 +3976,37 @@ def test_receipted_transport_upgrade_converges_from_either_provider(
         assert receipt is not None and receipt[2] == installer._tree_sha256(lead, ignore_runtime_cache=True)
     for participant in (*leads.values(), peer):
         assert (participant / "scripts" / "provider_prompt.py").read_bytes() == factory_payload
+
+
+@pytest.mark.parametrize("mode", ("repo", "target", "global"))
+@pytest.mark.parametrize(
+    "provider_order",
+    (("claude", "codex"), ("codex", "claude")),
+    ids=("claude-then-codex", "codex-then-claude"),
+)
+def test_canonical_lead_provider_order_matrix(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    provider_order: tuple[str, str],
+    _fresh_lead_samples,
+) -> None:
+    """F2: both hosts publish the identical complete lead tree in either order."""
+
+    sample = _fresh_lead_samples.pop((mode, provider_order), None)
+    if sample is None:
+        install_root = tmp_path / f"{mode}-root"
+        install_root.mkdir()
+        for provider in provider_order:
+            assert _same_root_install(provider, mode, install_root, monkeypatch) == 0
+        sample = _observe_fresh_lead(install_root)
+
+    manifest, digest, resolver, policy, roles = sample
+    assert manifest[0] == manifest[1]
+    assert digest[0] == digest[1]
+    assert resolver[0] == resolver[1]
+    assert policy[0] == policy[1]
+    assert roles[0] == roles[1]
 
 
 @pytest.mark.parametrize("peer_state", ("absent", "unknown"))

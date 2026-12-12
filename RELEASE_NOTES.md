@@ -15,6 +15,8 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 
 - Windows test fixtures preserve quoted and spaced paths when creating junctions, avoiding incorrect skips before product code runs.
 
+- A provider-order test can use observations captured before a matching transport upgrade. It still checks both sides itself and performs fresh installs when run alone. No writable profile is shared.
+
 - A repeated ordinary work-item close preserves an already current board file instead of replacing it with identical bytes. It still repairs a stale generated board and checks the archived closure and remaining cleanup.
 
 - Native developers can build `orche-native` on Windows x64 with the opt-in `native-dispatcher` feature to exercise the shared matcher protocol and a Windows-only SessionStart reminder. Keep both native crates side by side for Cargo resolution even with the feature off. The default compiled dependency graph, standalone interface and installed hook selection stay unchanged. Requalify the Windows journal before packaging because its source and lockfile identities have changed. Windows x64 maintainers can retain the qualified combined executable with its matching notices and build record in a separate package; it cannot install or activate either consumer. An internal development package can exercise the two existing consumer owners in isolation, without changing the public builder, ordinary publication checks, or working profiles.
