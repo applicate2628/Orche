@@ -11,6 +11,8 @@ def test_primary_and_secondary_source_roots_are_explicit():
     assert CLIENTS['claude']['primary'] is False
     assert CLIENTS['claude']['source_root'] == 'adapters/claude'
     assert CLIENTS['claude']['references_root'] == 'adapters/claude/references'
+    assert CLIENTS['antigravity']['primary'] is False
+    assert CLIENTS['antigravity']['source_root'] == 'adapters/antigravity'
     for client in CLIENTS.values():
         assert (ROOT/client['source_root']).is_dir()
         assert (ROOT/client['references_root']).is_dir()

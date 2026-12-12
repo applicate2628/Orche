@@ -1,9 +1,8 @@
 # Little Orche identity
 
-The current project is **Orchestrarium**. Its current mascot is **Little Orche**:
-the smallest, round lime-green character, with arms down, red horns, two fangs,
-small green wings and a green devil tail with a triangular tip. The larger
-Orche and the project rebrand are reserved for after the SDK and Rust transitions.
+**Little Orche** is the mascot of **Orche**. Use the smallest round lime-green
+character, with arms down, red horns, two fangs, small green wings and a green
+devil tail with a triangular tip. Keep the larger character distinct.
 
 `orche.png` is a transparent 320 x 304 pixel logo, displayed at 160 x 152 pixels
 in the root README. It is a proportional crop and reduction of the rightmost

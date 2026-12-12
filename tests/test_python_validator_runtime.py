@@ -1858,6 +1858,19 @@ def test_scoped_action_registry_keeps_source_only_maintainer_checks_out_of_insta
         if module._is_source_only_maintainer_action(action)
     )
     assert source_only_actions
+    # Both registries project the same source-only guides. Check the actual
+    # owner and text, not just the presence of a declaration at some index.
+    runbook = "docs/work-item-execution-tracking.md"
+    for relative, token in (
+        ("docs/README.md", "](work-item-execution-tracking.md)"),
+        ("INSTALL.md", "Empty input or `q` cancels; there is no default."),
+        (runbook, "scripts/validate-work-item-state.py --work-item"),
+        (runbook, "scripts/agent-run-ledger.py --work-item"),
+        (runbook, "scripts/check-work-items-state.py --root"),
+    ):
+        key = ("check_contains", f"@ROOT/{relative}", token)
+        assert [scope for scope, actions in module.ACTIONS for action in actions if action[:3] == key] == ["dev_repo"]
+        assert token in (ROOT / relative).read_text(encoding="utf-8")
     assert any(
         any(str(value).startswith("@ROOT/docs/") for value in action)
         for action in source_only_actions

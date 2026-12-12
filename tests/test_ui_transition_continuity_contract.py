@@ -96,11 +96,11 @@ ROLLOUT_PATHS = frozenset(
         "scripts/production_installer.py",
         "scripts/skill_pack_validator_runtime.py",
         "src.codex/skills/lead/scripts/validate-skill-pack.py",
-        "src.claude/agents/scripts/validate-skill-pack.py",
+        "adapters/claude/agents/scripts/validate-skill-pack.py",
         "tests/test_ui_transition_continuity_contract.py",
         "tests/test_python_validator_runtime.py",
         *(f"src.codex/skills/{role}/SKILL.md" for role in ROLES),
-        *(f"src.claude/agents/{role}.md" for role in ROLES),
+        *(f"adapters/claude/agents/{role}.md" for role in ROLES),
     }
 )
 
@@ -294,7 +294,9 @@ def _canonical_inventory(text: str) -> None:
 
 
 def _documentation_verdict(readme: str, install: str) -> str:
-    common = (
+    if "](INSTALL.md#quick-install)" not in readme:
+        return "UI-CONTINUITY-DOC-DRIFT"
+    required = (
         "contracts/ui-transition-continuity.md",
         "shared/references/ui-transition-continuity.md",
         "shared/references/ru/ui-transition-continuity.md",
@@ -303,8 +305,6 @@ def _documentation_verdict(readme: str, install: str) -> str:
         "not installed",
         "full `shared/references/` tree is not installed",
         "no provider-specific semantic copy",
-    )
-    install_only = (
         "$HOME/.agents/contracts/",
         "<repo>/.agents/contracts/",
         "~/.claude/contracts/",
@@ -312,9 +312,8 @@ def _documentation_verdict(readme: str, install: str) -> str:
         "`../../contracts/ui-transition-continuity.md`",
         "`../contracts/ui-transition-continuity.md`",
     )
-    for text, tokens in ((readme, common), (install, (*common, *install_only))):
-        if any(token.casefold() not in text.casefold() for token in tokens):
-            return "UI-CONTINUITY-DOC-DRIFT"
+    if any(token.casefold() not in install.casefold() for token in required):
+        return "UI-CONTINUITY-DOC-DRIFT"
     return "PASS"
 
 
@@ -671,22 +670,24 @@ def test_claim_13_allowed_surface_and_documentation_projection_reject_drift() ->
     contract = _english()
     installer = _read_required(INSTALLER, "UI-CONTINUITY-CONTRACT-DRIFT", "production installer projection owner")
     assert len(ROLLOUT_PATHS) == 30
+    assert all((ROOT / path).is_file() for path in ROLLOUT_PATHS)
     assert not (ROOT / "src.codex" / "contracts").exists()
     assert not (ROOT / 'adapters/claude' / "contracts").exists()
     assert [path.name for path in ROOT.glob("tests/test_ui_transition_continuity_contract*.py")] == ["test_ui_transition_continuity_contract.py"]
     _assert_tokens(installer, ("ui-transition-continuity.md", "shared", "references", "contracts"), "UI-CONTINUITY-CONTRACT-DRIFT")
     _assert_tokens(contract, ("no new workflow stage", "no new hook", "no new operator command", "no new dependency", "no documentation semantic owner"), "UI-CONTINUITY-CONTRACT-DRIFT")
     doc_mutations = [
-        (readme.replace("contracts/ui-transition-continuity.md", "contracts/wrong.md"), install),
+        (readme.replace("INSTALL.md#quick-install", "INSTALL.md#missing"), install),
+        (readme, install.replace("contracts/ui-transition-continuity.md", "contracts/wrong.md")),
         (readme, install.replace("$HOME/.agents/contracts/", "$HOME/.agents/provider-contracts/")),
         (readme, install.replace("<repo>/.agents/contracts/", "<repo>/.agents/provider-contracts/")),
         (readme, install.replace("~/.claude/contracts/", "~/.claude/provider-contracts/")),
         (readme, install.replace("<repo>/.claude/contracts/", "<repo>/.claude/provider-contracts/")),
         (readme, install.replace("`../../contracts/ui-transition-continuity.md`", "`../../contracts/wrong.md`")),
         (readme, install.replace("`../contracts/ui-transition-continuity.md`", "`../contracts/wrong.md`")),
-        (readme.replace("normative English", "normative Russian"), install),
-        (readme.replace("full `shared/references/` tree is not installed", "full `shared/references/` tree is installed"), install),
-        (readme.replace("no provider-specific semantic copy", "provider-specific semantic copy"), install),
+        (readme, install.replace("normative English", "normative Russian")),
+        (readme, install.replace("full `shared/references/` tree is not installed", "full `shared/references/` tree is installed")),
+        (readme, install.replace("no provider-specific semantic copy", "provider-specific semantic copy")),
     ]
     assert all(_documentation_verdict(*mutation) == "UI-CONTINUITY-DOC-DRIFT" for mutation in doc_mutations)
 

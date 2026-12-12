@@ -1,13 +1,15 @@
 # Client integration notes
 
-Codex is the primary host. Kimi and Grok have higher secondary integration priority
-than Claude. This product priority is not an execution-routing or credential grant.
-The host-installer catalog contains Codex, the existing Claude adapter and a
-bounded Antigravity native startup projection. Startup instruction discovery is
-not SDK execution or full native lifecycle qualification. SDK model transports
-and host-install support are distinct.
+The workflow is the same across clients. The tools each client provides can
+differ. Permissions depend on how you authenticate and the scope you approve.
+Installing a client pack does not authorize a model launch or spending.
 
-## Secondary adapter authentication
+The installer supports Antigravity native startup, Claude Code and Codex.
+Loading instructions at startup does not establish SDK execution or full
+lifecycle support. A reference to Kimi or Grok in the documentation is
+not an execution-routing or credential grant.
+
+## Claude Code authentication
 
 A native interactive Claude Code session and an automated worker are different
 routes. The explicit Claude SDK worker route accepts direct Anthropic API

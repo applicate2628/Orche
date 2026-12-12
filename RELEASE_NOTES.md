@@ -1,9 +1,9 @@
 # Release Notes
 
-This log records user-facing changes in the Orchestrarium source tree by date.
+This log records user-facing changes in the Orche source tree by date.
 A dated entry is not a release tag, publication notice, or confirmation of a
-local installation. For the frozen pre-SDK baseline and draft follow-up, see
-[Which version?](README.md#which-version).
+local installation. For the frozen pre-SDK baseline and later source changes, see
+[the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
 ## 2026-12-12
 
@@ -40,6 +40,12 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 - Both Codex routing summaries now explain that omitting the model and effort cannot turn an unobserved preference into a default launch. Refresh the target's available pairs or explicitly choose another eligible pair on an ordinary route.
 
 - Define what must hold, for whom and when before choosing a mechanism. The shared instructions and external prompt now require evidence during a failure when the guarantee applies then; successful recovery alone cannot prove it held.
+
+- Record cross-client workflow invariants and acceptance evidence in the existing delivery plan so an adapter cannot silently change obligations, authority, or the meaning of a completed result.
+
+- Introduce Orche on the project homepage with neutral setup links and a concrete verification example. Keep implementation details in the relevant guides.
+
+- Standalone documentation indexes omit unshipped current references while keeping historical notes. The overview and technical guides keep separate verification responsibilities.
 
 ## 2026-12-11
 

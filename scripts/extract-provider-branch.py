@@ -110,7 +110,7 @@ def _regenerate_docs_readme(monorepo_readme: bytes, out: Path, provider: str) ->
     """Rebuild docs/README.md for a standalone branch from the MONOREPO copy, so
     it reflects what the branch ACTUALLY ships — not a frozen branch copy that
     silently falls behind (gap 3). Two passes:
-      1) the "Current docs in this branch:" list: drop a bullet whose target is an
+      1) the current references list: drop a bullet whose target is an
          excluded subdir or a top-level doc not shipped under out/docs/;
       2) EVERY markdown link (whole file): delink any target that does not resolve
          in the standalone tree `out` (sibling-provider subtrees, excluded subtrees)
@@ -123,11 +123,13 @@ def _regenerate_docs_readme(monorepo_readme: bytes, out: Path, provider: str) ->
     kept: list[str] = []
     in_current = False
     for line in text.split("\n"):
-        if line.startswith("Current docs in this branch:"):
+        # The next section (e.g. dated evidence) can use a plain label rather than a heading.
+        if line.startswith((
+            "Current references and maintenance guidance:",
+            "Current docs in this branch:",  # historical source refs
+        )):
             in_current = True
-            kept.append(line)
-            continue
-        if in_current and line.startswith("## "):
+        elif line.startswith("## ") or (line[:1].isalpha() and line.rstrip().endswith(":")):
             in_current = False
         if in_current and line.lstrip().startswith("- ["):
             m = re.search(r"\]\(([^)]+)\)", line)
@@ -294,7 +296,7 @@ def extract(provider: str, source_ref: str, branch_ref: str, out: Path) -> dict[
         counts["carried"] += 1
 
     # 4. GENERATE docs/README.md from the monorepo copy, rebuilding its
-    #    "Current docs in this branch:" list from the docs actually shipped under
+    #    current references list from the docs actually shipped under
     #    out/docs/ (top-level only — excluded subtrees like docs/routing/ are not
     #    carried, so their bullets are dropped). This replaces the old frozen
     #    branch copy that silently fell behind the monorepo.
