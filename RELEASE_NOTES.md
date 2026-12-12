@@ -23,6 +23,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Detached Windows validation now runs both pack checks with the same Python interpreter as the validator. It no longer requires Git Bash for those checks or asks the process runner to admit a shell. POSIX command selection is unchanged.
 
+- Local Git status maintenance no longer looks like a code fix when Git confirms the checkout's own ignore file. Goal and repository cleanup route approved untracked files to the existing Git owner, who checks linked checkouts and preserves other work. Code edits and publication still require their normal checks.
+
 ## 2026-12-12
 
 - Remote collaborators verify the destination host, shell, execution environment, workspace, and scope before using project tools. After a disconnect they re-establish and recheck the target; transport choice does not change the rule.

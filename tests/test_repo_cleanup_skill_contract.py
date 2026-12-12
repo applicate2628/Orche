@@ -405,6 +405,14 @@ def test_evidence_prompts_require_canonical_retention_not_scratch_only() -> None
 
 
 def test_repository_guidance_covers_independent_git_and_evidence_custody() -> None:
+    from policy_text_contract import selected_unit
+
+    hygiene = selected_unit(SPINE.read_text(encoding="utf-8"),
+                            "Operational and environment safety", "Temporary-file hygiene:")
+    for required in ("only confirmed local untracked files", "git hash-object --no-filters",
+                     "--git-path info/exclude", "confirm scope with their owners first",
+                     "git check-ignore -v", "tracked state is unchanged", "repeat is a no-op"):
+        assert required in hygiene, required
     text = (ROOT / "shared/references/repository-source-hygiene.md").read_text(encoding="utf-8")
     for required in ("Scratch-independent recovery", "Git common directory",
                      "staged, unstaged, and required untracked", "re-read",

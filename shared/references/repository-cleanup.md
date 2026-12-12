@@ -12,7 +12,7 @@ Report-candidate evidence custody and its before-classification ordering belong 
 
 - the lifecycle owner applies admitted work-item moves and dispositions;
 - `$knowledge-archivist` coordinates multi-item or drifted physical reconciliation;
-- the exact Git-operation owner changes Git state;
+- the exact Git-operation owner changes Git state; for local exclusions, route to [Temporary-file hygiene](../AGENTS.shared.md#operational-and-environment-safety) and recheck the result without writing Git metadata;
 - `$manual-repo-transfer` owns final inventory, bundle creation, trusted verification, and receiver restoration;
 - each producing role owns settlement of its process trees, temporary worktrees or branches, locks, and generated residue.
 
