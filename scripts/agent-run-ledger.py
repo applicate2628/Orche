@@ -97,6 +97,34 @@ def parse_evidence_json(value: str, validator: Any) -> dict[str, Any]:
     return validator.decode_json_object(value, source="--evidence-json")
 
 
+def _read_cli_evidence(args, validator, ledger_resource_budget) -> list[dict[str, Any]]:
+    """Bind all explicit stdin slots before admission or locking, never on an implicit read."""
+    values = args.evidence_json
+    slots = values.count("-")
+    limit = validator.MAX_LEDGER_LINE_BYTES
+    if ledger_resource_budget is not None:
+        limit = min(limit, ledger_resource_budget.max_ledger_bytes)
+    try:
+        stream = getattr(sys.stdin, "buffer", None)
+        if stream is None or stream.isatty():
+            raise ValueError("redirected input required")
+        inline = [*(args.evidence or ()), *(value for value in values if value != "-")]
+        available = limit - sum(len(value.encode("utf-8")) for value in inline)
+        budget = validator.resolve_ledger_resource_budget(slots, available)
+        raw = _collect_noncanonical_binary_lines(
+            stream, validator=validator, failure_id="EVIDENCE", ledger_resource_budget=budget,
+        )
+        if raw.count(b"\n") != slots or not raw.endswith(b"\n"):
+            raise ValueError("incomplete or extra records")
+        lines = iter(raw[:-1].decode("utf-8").split("\n"))
+        return [parse_evidence_json(next(lines) if value == "-" else value, validator) for value in values]
+    except (OSError, ValueError, LedgerNoncanonicalRecoveryError):
+        raise ValueError(
+            f"--evidence-json: expected {slots} complete UTF-8 JSON object lines on redirected stdin "
+            f"within the {limit}-byte evidence budget"
+        ) from None
+
+
 def parse_scratch_evidence_json(value: str, validator: Any) -> dict[str, Any]:
     return validator.decode_json_object(
         value.encode("utf-8"),
@@ -267,8 +295,10 @@ def build_event(args: argparse.Namespace, validator: Any | None = None) -> dict[
     evidence: list[dict[str, Any]] = []
     for value in args.evidence or []:
         evidence.append(parse_evidence(value))
-    for value in args.evidence_json or []:
-        evidence.append(parse_evidence_json(value, validator))
+    if hasattr(args, "_cli_evidence"):
+        evidence.extend(args._cli_evidence)
+    else:
+        evidence.extend(parse_evidence_json(value, validator) for value in args.evidence_json or ())
     if evidence:
         event["evidence"] = evidence
     validator.prepare_review_source_contract_evidence(event)
@@ -2519,7 +2549,8 @@ def build_parser() -> argparse.ArgumentParser:
     append.add_argument("--prompt-file", help="Prompt file path, when a provider-backed launch used one.")
     append.add_argument("--artifact", help="Artifact path relative to the work item.")
     append.add_argument("--evidence", action="append", help="Evidence in KIND:REF form. Repeatable.")
-    append.add_argument("--evidence-json", action="append", help="Evidence as a JSON object. Repeatable.")
+    evidence_json_help = "Evidence as a JSON object. Repeatable. Each - consumes one newline-terminated UTF-8 object on redirected stdin."
+    append.add_argument("--evidence-json", action="append", help=evidence_json_help)
     append.add_argument(
         "--scratch-evidence-json",
         action="append",
@@ -2576,7 +2607,7 @@ def build_parser() -> argparse.ArgumentParser:
     settle.add_argument("--terminal-receipt-sha256", help="Exact committed external CLI terminal receipt digest.")
     settle.add_argument("--terminal-receipt-size-bytes", type=int, help="Exact committed external CLI terminal receipt byte count.")
     settle.add_argument("--evidence", action="append")
-    settle.add_argument("--evidence-json", action="append")
+    settle.add_argument("--evidence-json", action="append", help=evidence_json_help)
     settle.add_argument("--scratch-evidence-json", action="append")
     settle.add_argument("--started-at", required=True)
     settle.add_argument("--updated-at", required=True)
@@ -2679,6 +2710,8 @@ def main(argv: list[str], *, settlement_output=None) -> int:
     try:
         if args.command == "init":
             return args.func(args)
+        if "-" in (getattr(args, "evidence_json", None) or ()):
+            args._cli_evidence = _read_cli_evidence(args, validator, ledger_resource_budget)
         transition_inputs = None
         if args.transition_read_admission is not None or transition_resource_budget is not None:
             root = validator.repo_root_for(args.work_item) if args.work_item is not None else args.root

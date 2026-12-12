@@ -1,4 +1,4 @@
-# Orchestrarium 2.0 product plan
+# Orche 2.0 product plan
 
 Status: See the [active delivery queue](#active-delivery-queue) for current owners.
 
@@ -17,6 +17,7 @@ or merges.
 ## Contents
 
 - [Active delivery queue](#active-delivery-queue)
+- [Cross-stage invariants](#cross-stage-invariants)
 - [November delivery history](#current-delivery-order-and-completed-work)
 - [2026-11-24 audit context](#2026-11-24-audit-context)
 - [Open ticket closeout](#open-ticket-closeout)
@@ -51,6 +52,35 @@ what changed or remains unproven.
 The [outcome register](#outcome-register) tracks longer-term product work.
 The November delivery order and open-ticket table below are historical
 checkpoints, not instructions to repeat completed work or a second queue.
+
+## Cross-stage invariants
+
+The same work keeps the same obligations across clients and across stages.
+Adapters may change the protocol, native events, file layout, and tool encoding.
+They must not change the meaning of a role, the authority required for an
+effect, the obligation to verify it, or the definition of a delivered result.
+
+For the same task, role, authorization type, scope and available capabilities,
+the permit or refuse decision must be the same on each supported route. A
+recommendation, installed registration, model identity, or previous approval is
+not new authority. Evaluate the applicable authority at the effect boundary.
+Keep unsupported capabilities and missing evidence explicit; parity does not
+mean every client has every capability.
+
+| Existing owner | Change to make | Evidence required before acceptance |
+| --- | --- | --- |
+| Shared workflow and client bindings (B, G) | Remove client-specific selection from common instructions. Keep native bindings in the owning client adapter. | Two distinct client configurations use the correct settings and keep the same roles, obligations, and permission checks. |
+| Assignment and discovery (C) | Separate task and skill selection, route eligibility, and authorization to execute. Keep catalog-only discovery independent of the client that invokes it. | The same catalog and task yield the same recommendation. Missing capability or authority does not become a launch. |
+| Execution admission and adapters (F) | Apply one authorization decision to the requested effect before selecting a supported transport; preserve explicit consent, scope, and revocation. | Equivalent requests have the same decision on supported routes. Refusal has no execution side effect, and narrower capability does not broaden access. |
+| Installation and lifecycle (A, H) | Use the same receipt writer and ownership guarantees across install, update, removal, and interruption. Distinguish installed files, registered integration, and observed use. | A held writer prevents conflicting changes; an opted-out integration is not reported as active; preview is read-only; unrelated state is preserved. |
+| Review, closure, and publication (D, E, H) | Check the same accepted outcome, selected changes, and independent evidence at ordinary closure and final handoff. Keep publication and observed receipt separate. | An omitted obligation or a stale result refuses closure on each route. Preserve the existing publication gates and reuse evidence only for unchanged inputs. |
+| Public documentation (G, H) | Present the product's outcome and neutral setup links. Keep implementation facts with their documentation owners rather than forcing them into the overview. | The overview does not rank clients, publish a permission matrix, or promise capabilities the selected integration does not provide. Technical checks still prove the actual contracts. |
+
+These are open corrections identified by the cross-stage review, not six new
+release gates. Assign each change to its existing owner; group it with the
+same root cause. For each changed invariant, record a normal case and the
+relevant refusal, failure, interruption, or migration case. Keep source
+acceptance, publication, installation, and observed execution separate.
 
 ## Current delivery order and completed work
 
@@ -284,6 +314,7 @@ before work; archive it only after verifying its actual closure conditions.
 | 2026-11-21 R7 private output capture | Windows private-object owner with NablaMesh capture consumer. | Verify the supported capture and failure/cleanup contract; exact receiving and a new diagnostic run require their own authority. |
 | 2026-11-21 Windows Job first settlement failure | ProcessRunner / Windows Job owner. | Demonstrate that the actual first failure survives finalization and is distinct from the child result; do not infer a cause for an unattributed run. |
 | 2026-11-21 Windows Job handle preparation | Windows Job request/receipt owner. | Qualify exact request admission and an authoritative pre-create result with no child start; preserve ambiguous historical outcomes. |
+| 2026-12-04 Windows Go test receipt | Process supervision: [scope of installed helpers](../INSTALL.md#codex-install-details). The consuming project qualifies its own caller. | Bind the caller, executable, module and source. Within the original deadline, prove exit 0, end of stream and reader closure separately for both outputs, and zero active processes in the original Job before closing its handle. Exclude forced termination and uncertain cleanup. |
 | 2026-11-14 Windows Job close-on-pending | Existing capture/application owner; Global Lead helper is a matching source surface, not confirmed incident ownership. | Resolve ownership, verify pending versus settled outcomes and cleanup on the affected path, or document the verified external disposition. |
 | 2026-11-04 standalone Codex instruction budget | Instruction installer and governance owners; deferred until after Rust/SDK. | Verify standalone installed loading and behavior without relying on a global install or raising limits. |
 

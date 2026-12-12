@@ -5800,7 +5800,9 @@ def test_live_codex_docs_use_shared_agents_global_root() -> None:
     for path in live_codex_docs:
         text = path.read_text(encoding="utf-8")
         delegation = delegated_roots.get(path.relative_to(ROOT).as_posix())
-        if delegation is None:
+        if path == ROOT / "README.md":
+            assert "](INSTALL.md#codex-install-details)" in text
+        elif delegation is None:
             assert "$HOME/.agents/" in text, path.relative_to(ROOT)
         else:
             # Thin skills name their current runtime owner instead of copying

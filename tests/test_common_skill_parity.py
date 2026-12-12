@@ -106,18 +106,19 @@ def _live_common_skill_hashes(root: Path = ROOT) -> dict[str, dict[str, str]]:
 
 def _assert_authoritative_status(root: Path = ROOT) -> None:
     readme = (root / "README.md").read_text(encoding="utf-8")
-    section = readme.partition("\n## Host integrations\n")[2]
-    table = section.lstrip("\n").partition("\n\n")[0]
-    clients = tuple(
-        tuple(part.strip() for part in line.strip("|").split("|")[:3])
-        for line in table.splitlines()
-        if line.startswith(("| Codex |", "| Antigravity |", "| Claude Code |"))
+    install = (root / "INSTALL.md").read_text(encoding="utf-8")
+    assert "](INSTALL.md#quick-install)" in readme
+    section = readme.partition("\n## Choose your client\n")[2]
+    table = section.lstrip("\n").partition("\n\n")[0].splitlines()
+    assert table[:2] == ["| Client | Setup |", "| --- | --- |"]
+    expected = (
+        "| Antigravity | [Native startup](INSTALL.md#antigravity-native-startup) |",
+        "| Claude Code | [Install](INSTALL.md#claude-code-install-details) |",
+        "| Codex | [Install](INSTALL.md#codex-install-details) |",
     )
-    assert clients == (
-        ("Codex", "Primary", "`src.codex/`"),
-        ("Antigravity", "Native startup integration only", "`adapters/antigravity/`"),
-        ("Claude Code", "Secondary adapter", "`adapters/claude/`"),
-    ), "README client membership drifted"
+    assert sorted(table[2:]) == sorted(expected), "README client membership drifted"
+    for heading in ("Quick install", "Antigravity native startup", "Claude Code install details", "Codex install details"):
+        assert f"## {heading}" in install.splitlines(), f"missing INSTALL destination: {heading}"
     assert _runtime().installer_choices_are_supported_production_packs(root), (
         "installer client membership drifted"
     )
@@ -128,6 +129,7 @@ def _copy_contract_tree(tmp_path: Path) -> Path:
     for relative_path in (
         "shared/AGENTS.shared.md",
         "README.md",
+        "INSTALL.md",
         "install.py",
         "scripts/installation/clients.py",
     ):
@@ -166,10 +168,10 @@ def test_common_skill_sources_are_present_and_well_formed() -> None:
 def test_generalize_from_instance_is_registered_on_every_common_surface() -> None:
     assert GENERALIZE_SKILL in _common_skills()
 
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for pack in LIVE_PACKS:
+        assert _skill(ROOT, pack, GENERALIZE_SKILL).is_file()
     install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
     token = f"`${GENERALIZE_SKILL}`"
-    assert token in readme
     assert token in install
 
 
@@ -310,14 +312,14 @@ def test_authoritative_status_preserves_production_class() -> None:
     (
         (
             "README.md",
-            "| Codex | Primary | `src.codex/` |",
-            "| Codex | Example | `src.codex/` |",
+            "| Codex | [Install](INSTALL.md#codex-install-details) |",
+            "| Codex | [Install](INSTALL.md#claude-code-install-details) |",
             "README client membership drifted",
         ),
         (
             "README.md",
-            "| Claude Code | Secondary adapter | `adapters/claude/` |",
-            "| Claude Code | Example | `adapters/claude/` |",
+            "| Claude Code | [Install]",
+            "| Other | [Install]",
             "README client membership drifted",
         ),
         (
@@ -334,8 +336,20 @@ def test_authoritative_status_preserves_production_class() -> None:
         ),
         (
             "README.md",
-            "| Antigravity | Native startup integration only |",
-            "| Antigravity | Primary |",
+            "| Antigravity | [Native startup]",
+            "| Antigravity | [Primary]",
+            "README client membership drifted",
+        ),
+        (
+            "INSTALL.md",
+            "## Codex install details",
+            "## Renamed details",
+            "missing INSTALL destination",
+        ),
+        (
+            "README.md",
+            "| --- | --- |",
+            "| --- | --- |\n| Other | [Install](INSTALL.md#codex-install-details) |",
             "README client membership drifted",
         ),
     ),
@@ -357,12 +371,13 @@ def test_authoritative_status_mutation_does_not_redefine_production_membership(
 
 
 def test_doc_common_skill_lists_match_the_spine_owner() -> None:
-    owner = set(_common_skills())
+    names = _common_skills()
+    assert len(names) == len(set(names)), "duplicate skill in the shared catalog"
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    match = re.search(r"Currently shipped:\n(.*?)(?:\n\n|\n#)", readme, re.S)
-    assert match, "README.md has no 'Currently shipped:' common-skill list"
-    readme_names = set(re.findall(r"^- `\$([a-z][a-z0-9-]+)`", match.group(1), re.M))
-    assert readme_names == owner
+    assert "Currently shipped:" not in readme
+    assert not re.search(r"^- `\$[a-z][a-z0-9-]+`", readme, re.M), (
+        "the storefront must not duplicate the shared skill inventory"
+    )
 
     claude_md = (ROOT / 'adapters/claude/CLAUDE.md').read_text(encoding="utf-8")
     assert "## Common skills" not in claude_md

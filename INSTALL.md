@@ -1,4 +1,4 @@
-# Install Orchestrarium
+# Install Orche
 
 
 Scoped child Lead coordination is an explicit Python Host integration over existing admitted requests and lifecycle owners, not an automatically enabled CLI mode. Root can select separate fresh-handoff decisions through Codex, official Claude API or Copilot, or supported persistent Codex/Claude/Copilot native decision sessions with received-evidence recovery; no mode enables launches by itself. Claude persistent decisions reuse canonical native transcript custody and exact-path resume; received intent recovery does not require a new inference. A child may start from an explicit goal/context with no executable tasks yet. New child task proposals use durable handoff to existing Root admission; only Root-published admitted requests extend the executable catalog. Explicit Root task/route decisions can be registered and restored from existing admission evidence without reconstructing model defaults. See [child Lead integration and remaining boundaries](docs/sdk-execution.md#scoped-child-lead-host-integration). Offline coverage does not imply installed/native acceptance.
@@ -15,7 +15,7 @@ The ordinary selected non-Lead update remains `--update-owned-skill NAME`. Do no
 
 ## Official agent SDK setup
 
-Orchestrarium supplies its integration code, not repackaged vendor SDKs or coding CLI
+Orche supplies its integration code, not repackaged vendor SDKs or coding CLI
 binaries. Agent SDKs are installed separately using each vendor's ordinary
 supported package installation, including its normal dependencies. Such a package
 may itself install or download a CLI/runtime; the setup proposal discloses that
@@ -63,7 +63,7 @@ appropriate separate environment first; the argument identifies its interpreter,
 not the immutable installer-bundle interpreter. The `--sdk-python` proposal prints the official
 package command and `pip check` without executing them. Neither mode registers a
 host, changes routing or launches a model. A successful package installation alone does
-not qualify Orchestrarium's adapter or authorize provider quota use. Package resolution
+not qualify Orche's adapter or authorize provider quota use. Package resolution
 selects available dependency-compatible releases; adapter/protocol compatibility
 still needs the existing checks, not an assumption that every latest release works.
 
@@ -139,6 +139,12 @@ and `rules.json` entries discover only that projection. A named
 its Python hook. Codex `.agents/skills/lead`, other discovery entries, unrelated
 hooks and user-modified content remain outside this ownership.
 
+To install only the files and discovery entries, pass `--no-hypothesis-hook` or set
+`ORCHESTRARIUM_NO_HYPOTHESIS_HOOK=1`. This skips both SessionStart and PreToolUse
+registration; it neither modifies nor verifies existing hook entries.
+An existing ownership record is preserved for later maintenance. Registration
+alone does not prove that a native session received the instructions.
+
 The hook reads instructions from its installed directory, not paths supplied
 in the incoming event. Its documented native output supplies context, not
 permission or task-completion evidence. A named PreToolUse registration also applies the existing machine-local-path
@@ -158,7 +164,7 @@ Multi-edit chunk decoding, other event hooks, native subagent handoff and
 installed/live behavior remain separate qualification work.
 Official contracts: [discovery](https://antigravity.google/docs/customization-discovery/)
 and [hooks](https://antigravity.google/docs/hooks/). The vendor discovery paths
-are distinct from Orchestrarium's chosen managed subtree and ownership identifiers.
+are distinct from Orche's chosen managed subtree and ownership identifiers.
 
 ## Explicit AGY native-child association
 
@@ -198,7 +204,7 @@ receipt or automatic closure.
 
 ## AGY Lead to external Codex SDK review
 
-The AGY managed package includes the existing Orchestrarium Codex review entrypoint at
+The AGY managed package includes the existing Orche Codex review entrypoint at
 `<managed-root>/scripts/invoke-codex-prompt.py`, with its shared lifecycle,
 schemas and receiving dependencies. Project and global managed roots are listed
 above. It neither copies Codex skills nor falls back to another client's runtime.
@@ -221,7 +227,7 @@ Upper-case values are caller-selected placeholders, not a ready-to-run grant or
 arbitrary default limits. Use the actual Host permissions, account/native trust,
 work-item and task limits. The binding is not authorization. The Python environment
 must already contain the officially installed compatible SDK; installing this
-Orchestrarium integration neither provisions it nor calls a model. Existing Windows
+Orche integration neither provisions it nor calls a model. Existing Windows
 containment and current receiving checks still apply. This source slice qualifies
 an isolated installed Reviewer path with a synthetic native peer, not a live AGY
 session, all Codex roles, or native acceptance. See the
@@ -424,9 +430,9 @@ batch-command protocol; native-hook registration is a separate capability check.
 
 ## Bundled Python entry and local assembly
 
-The current project is Orchestrarium and its mascot is Little Orche. The planned
-Orche rebrand follows the SDK and Rust transitions; it is not part of this release.
-Existing technical receipt, configuration and ownership identifiers remain unchanged. The source installer
+Orche is the product name. Little Orche is its mascot. The repository URL,
+installed paths and technical names remain unchanged, including receipt,
+configuration and ownership identifiers. The source installer
 still supports the established Python entry points; the new distribution layer
 does not rewrite their file/update/rollback rules.
 
@@ -518,10 +524,9 @@ acceptance; the builder's target list does not imply either.
 
 This monorepo ships a Python-owned root installer (`install.py`) plus the thin POSIX launcher `install.sh`. They require Python 3.11 or newer, offer the supported Codex and Claude Code packs, then forward arguments to the matching pack-specific installers in the `scripts/` directory.
 
-These instructions describe the pre-SDK source installer, not the separate SDK
-development branch. See the [version guide](README.md#which-version) to distinguish
-the frozen baseline tag from follow-up work. Installing a pack does not install
-provider executables or authorize provider launches.
+The ordinary installation below selects a client pack; optional SDK setup is separate.
+For the frozen pre-SDK baseline and later source changes, see the [version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
+Installing a pack does not install provider executables or authorize provider launches.
 
 Optional local distribution assembly is documented in [the distribution guide](scripts/distribution/README.md). It requires an independently qualified standalone CPython standard-library runtime and binds its bytes and selected target notices before assembly. It packages this existing installer without changing its ownership or provider policies. Earlier distribution observations remain historical evidence and do not qualify the new runtime profile.
 For a linked global Codex registration shared across hosts, the
@@ -637,7 +642,7 @@ Installation does not create preference files or copy defaults into them. Projec
 
 Maintainers changing scalar keys, provider sets, priority profiles, opinion counts, or preset expansions must keep `shared/agents-mode.defaults.yaml`, `shared/agents-mode.schema.json`, `shared/agents-mode.presets.json`, and the provider init surfaces aligned; `python scripts/validate-agents-mode-contract.py --root .` checks that contract directly, the pack validators invoke it in source-mode validation, and runtime normalization reads the schema for provider/lane policy while preserving the YAML exemplar as emitted install shape. Run `python scripts/sync-agents-mode-docs.py --root . --write` to refresh generated reference/init selection snippets after intentional schema or preset edits. For installer-path regression coverage, run `python scripts/validate-agents-mode-installers.py --root .`; it creates disposable targets under `/.scratch/`, runs the Python installers against disposable profiles, and checks inheritance.
 
-Project repositories that use Orchestrarium task-memory closeout should keep `agent-runs.jsonl` beside each active `status.md`. The file is local task memory, not publication content; run `scripts/agent-run-ledger.* --work-item <path> init` for one-time status/ledger migration, `scripts/agent-run-ledger.* --work-item <path> append ...` to append one validated event with rollback on failure, `scripts/validate-work-item-state.* --work-item <path>` before single-item closeout, and `scripts/check-work-items-state.* --root . --stale-hours 24` before broad closeout or interruption recovery to reconcile active work items, subagent execution, artifacts, gates, and evidence. The sole invalid-closure recovery procedure is in [docs/work-item-execution-tracking.md](docs/work-item-execution-tracking.md); this installation guide does not duplicate it.
+Project repositories that use Orche task-memory closeout should keep `agent-runs.jsonl` beside each active `status.md`. The file is local task memory, not publication content; run `scripts/agent-run-ledger.* --work-item <path> init` for one-time status/ledger migration, `scripts/agent-run-ledger.* --work-item <path> append ...` to append one validated event with rollback on failure, `scripts/validate-work-item-state.* --work-item <path>` before single-item closeout, and `scripts/check-work-items-state.* --root . --stale-hours 24` before broad closeout or interruption recovery to reconcile active work items, subagent execution, artifacts, gates, and evidence. The sole invalid-closure recovery procedure is in [docs/work-item-execution-tracking.md](docs/work-item-execution-tracking.md); this installation guide does not duplicate it.
 
 ## Codex install details
 
@@ -681,11 +686,12 @@ Notes:
 - Immediate installer cause details append `primary-cause=kind:...;id:...;context:...;errno:...;winerror:...` to the existing failure body and append `cause-kind`, `cause-id`, `cause-context`, `errno`, and `winerror` to each cleanup detail. The fixed kinds are `installer-failure`, `filesystem-error`, `validation-error`, `runtime-error`, `unsupported`, and `unavailable`; typed IDs and contexts reuse the existing allowlists. Native error numbers appear only for exact supported built-in filesystem error types when the exact integer exists in Python's standard error-code map and is nonzero. A Windows error code appears only when its native descriptor returns an exact integer from 1 through 4294967295. Missing, malformed, unknown, or unsupported values are `unavailable`. These fields describe only the immediate cause: the installer does not print exception text or walk exception chains, and diagnostics do not alter rollback, exit status, or recovery authority.
 - Codex installs copy `agent-run-ledger.*`, `validate-work-item-state.*`, and `check-work-items-state.*` into `.agents/skills/lead/scripts/` for project installs or `$HOME/.agents/skills/lead/scripts/` for global installs so task-memory operators can use the helpers without the source checkout.
 - On reinstall, absent native roles are created and exact role files and config mappings are no-ops. Recognized exact-stock role payloads can migrate, and compatible configured role files are preserved unless positively identified factory controls admit the documented migration. Incompatible instructions and ambiguous mappings are preserved and fail closed. Without stock provenance, factory-control migration is not authorized; compatible configured role bytes remain preserved and admissible. The source manifest is not an installed ownership receipt; the frozen `luna_mechanical` migration remains separately bounded as above.
-- Installed Codex validation treats preserved user-added skills as warnings rather than pack metadata-budget failures. The strict metadata budget applies to Orchestrarium-owned roles and utility skills, while extra global skills remain visible as non-blocking orphan warnings.
+- Installed Codex validation treats preserved user-added skills as warnings rather than pack metadata-budget failures. The strict metadata budget applies to Orche-owned roles and utility skills, while extra global skills remain visible as non-blocking orphan warnings.
 - The Claude installer treats `agents-` as a RESERVED pack namespace in `commands/` and `skills/`: on reinstall it reclaims (removes) any target `commands/agents-*.md` file or `skills/agents-*/` directory the current pack no longer ships (a renamed/removed flow, or a stale generated skill from an older standalone-branch install — the monorepo path ships flows only as `commands/`). Non-namespaced user files are always preserved; do not author files under the `agents-` prefix. `--dry-run` prints the planned reclaim without deleting.
 - Claude installs copy `agent-run-ledger.*`, `validate-work-item-state.*`, and `check-work-items-state.*` into `.claude/agents/scripts/` for project installs or `~/.claude/agents/scripts/` for global installs so task-memory operators can use the helpers without the source checkout.
 - Both production installers also copy the pure Version 3 (V3) solution-attempt reducer to `solution_attempt/reducer.py` and the bounded process owner to `process_supervision/process_runner.py` below that provider's installed scripts directory. Process Runner Version 1 (`ProcessRunnerV1`) remains Windows-only: it owns provider-prompt operations and detached Slice A validation, while skill-pack validator child checks use it on Windows. On POSIX, the validator runtime, publication scanner, and installer hook-health runner own their private process groups through `process_supervision/posix_process_group.py`; generic `ProcessRunnerV1` remains unavailable there. On Windows, the migrated Python and Git child paths retain bounded output capture and descendant-process-tree settlement through runner-owned, executable-specific, same-run probes; adapters cannot supply their own attestation. On the direct single-executable Windows CLI route, the Codex wrapper supplies a built-in argument-parser contract and the process owner must qualify the executable and that contract before reading the prompt. The ordinary Claude wrapper supplies no such contract and refuses that route with `PSV1-ARGV-CODEC-UNSUPPORTED`. This is not native vendor execution acceptance; explicit SDK routes retain their own qualification. Generic `ProcessRunnerV1` requests on POSIX fail at request validation with `PSV1-POSIX-ORACLE-UNAVAILABLE` before executable acquisition or subprocess creation. The returned result is non-success, does not claim an empty descendant tree, closes runner-owned resources, and starts no child. Kimi is explicit-only through fixed `kimi-code/k3` for policy-admitted read-only exploration/research/planning/review or mapped `external-worker` engineering. Its optional validated capability file may select admitted read tools/Model Context Protocol servers or scoped worker tools; omission preserves empty tools/servers/subagents and permission `reject`. Every result is independently verified, nonauthorizing, and outside `auto`. Grok remains unavailable in 1.x. The generic Windows command-line interface remains fail-closed unavailable, and a Rust implementation remains deferred to 2.0. The installers do not copy the source-only durable operation store at `scripts/agent_run_persistence/operation_store.py` or route activation registry at `scripts/process_supervision/route_activation_registry.py`.
-- Normal Windows Kimi launch resolves the already-installed fixed `~/.kimi-code/bin/kimi.exe` afresh for each run and does not depend on enrollment, a version/hash allowlist, a live manifest, high-water state, or offline admission policy. `ProcessRunnerV1` binds the executable it opens, accepts an absent optional caller binding, and supports a junction or file symlink whose final ordinary executable has a different name. The legacy enrollment, replacement, and verification names are optional non-writing version/help readiness diagnostics only; a non-null `--kimi-offline-policy` fails clearly as obsolete before diagnostic or state work. The canonical wrapper alone owns the fixed `kimi-code/k3` file prompt, optional validated capability file, and the existing failure, timeout, cancellation, process-tree settlement, capture, and cleanup contract. Without that file, tools, Model Context Protocol servers, and subagents remain empty and permission is `reject`; selected capabilities remain caller-scoped and independently verified. The configured model identifier is not independent server-side model attestation, and the wrapper does not promise compatibility with an arbitrary future breaking Kimi command-line interface change. Orchestrarium never downloads or replaces the vendor executable.
+- **Windows test receipts.** The [detached source validator](scripts/validate-slice-a-detached.py) runs the Codex and Claude pack checks through their Python entry points on Windows. Installing the process helper does not qualify that route for an ordinary `go test` run. A [Windows Job](scripts/process_supervision/windows_job.py) tracks the process tree. Its `closure.complete` can also be true after forced termination. Once the caller takes the output descriptors, only its readers can establish end of stream and closure for each pipe.
+- Normal Windows Kimi launch resolves the already-installed fixed `~/.kimi-code/bin/kimi.exe` afresh for each run and does not depend on enrollment, a version/hash allowlist, a live manifest, high-water state, or offline admission policy. `ProcessRunnerV1` binds the executable it opens, accepts an absent optional caller binding, and supports a junction or file symlink whose final ordinary executable has a different name. The legacy enrollment, replacement, and verification names are optional non-writing version/help readiness diagnostics only; a non-null `--kimi-offline-policy` fails clearly as obsolete before diagnostic or state work. The canonical wrapper alone owns the fixed `kimi-code/k3` file prompt, optional validated capability file, and the existing failure, timeout, cancellation, process-tree settlement, capture, and cleanup contract. Without that file, tools, Model Context Protocol servers, and subagents remain empty and permission is `reject`; selected capabilities remain caller-scoped and independently verified. The configured model identifier is not independent server-side model attestation, and the wrapper does not promise compatibility with an arbitrary future breaking Kimi command-line interface change. Orche never downloads or replaces the vendor executable.
 - The canonical Codex-line operator file is `.agents/.agents-mode.yaml` for project installs and `~/.codex/.agents-mode.yaml` for global installs.
 - For this installer monorepo itself, the absence of project-local `.agents/.agents-mode.yaml` inside `Orchestrarium/` is not automatically a bug when the maintainer is working against the global install. Ordinary reads should fall back to `~/.codex/.agents-mode.yaml` before treating the state as missing.
 - Decision-driving reads should resolve through the Codex read order (highest to lowest precedence, per-key): `.agents/.agents-mode.yaml`, local legacy `.agents/.agents-mode`, pack-local global `~/.codex/.agents-mode.yaml`, pack-local global legacy `~/.codex/.agents-mode`, the shared cross-pack global `~/.agents-mode.yaml` (legacy `~/.agents-mode` only when the canonical pathname is absent), built-in defaults. Resolution never writes files. An explicitly authorized installer or full-configuration normalization normalizes the effective file to the canonical format in the same scope without recreating a legacy file or introducing an implicit local override. A Second Opinion toggle updates only the local consultant key; it does not normalize or pin inherited settings.
@@ -806,7 +812,7 @@ Customize each platform in the place that platform actually reads:
 
 ### Claude document ownership and migration
 
-This is an Orchestrarium installer convention for both global and project installs, not a provider-native ownership format. `CLAUDE.md` has one body bounded by the complete standalone lines `<!-- BEGIN ORCHESTRARIUM CLAUDE MANAGED -->` and `<!-- END ORCHESTRARIUM CLAUDE MANAGED -->`. The required `@AGENTS.md` anchor stays outside that body. `AGENTS.md` uses the corresponding `SHARED` markers. Reinstall replaces only each managed body; edits inside it are overwritten. Foreign text outside it remains in position with its original newline bytes; newly rendered managed content uses line feed (LF) endings.
+This is an Orche installer convention for both global and project installs, not a provider-native ownership format. `CLAUDE.md` has one body bounded by the complete standalone lines `<!-- BEGIN ORCHESTRARIUM CLAUDE MANAGED -->` and `<!-- END ORCHESTRARIUM CLAUDE MANAGED -->`. The required `@AGENTS.md` anchor stays outside that body. `AGENTS.md` uses the corresponding `SHARED` markers. Reinstall replaces only each managed body; edits inside it are overwritten. Foreign text outside it remains in position with its original newline bytes; newly rendered managed content uses line feed (LF) endings.
 
 Unmarked current-stock documents migrate automatically only when the complete unchanged source body can be matched exactly once. Outside imports, prose, whitespace, and project policies are retained without a separate import-area layout rule. An ordinary `@AGENTS.md` import alone is user text, not proof of an old pack body. A foreign document receives the bounded body beside an existing active shared-governance import, or receives the required import and bounded body before its original text when none is active. Reinstall keeps those outside slices byte-exact, including their original newline endings. Some older or internally edited unmarked pack bodies have no provable boundary and require explicit migration; duplicate body matches, missing active shared governance, and malformed reserved markers fail safely. Both documents are classified before either is written, including during dry-run.
 
@@ -1039,7 +1045,7 @@ Linux tests do not by themselves qualify every lifecycle path in this merged sou
 
 - `AGENTS.md`: agent governance file installed for Codex and materialized as a shared-governance module for example providers.
 - `agent-run-ledger.*`: helper script family that initializes legacy work-item ledger files and appends validated `agent-runs.jsonl` events.
-- `agents-mode`: Orchestrarium YAML overlay that records delegation, provider, consultant, parallelism, MCP, and workdir preferences.
+- `agents-mode`: Orche YAML overlay that records delegation, provider, consultant, parallelism, MCP, and workdir preferences.
 - `agent-runs.jsonl`: JSONL execution ledger stored beside `status.md` for machine-readable work-item state.
 - `check-work-items-state.*`: helper script family that checks every active work item under a repository root.
 - `Claude Code`: Anthropic's Claude runtime and production provider line.

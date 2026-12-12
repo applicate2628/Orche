@@ -4,9 +4,9 @@ Reference for routing, interaction types, periodic controls, and role aliases. R
 
 ## Isolation rule
 
-**Every role EXCEPT Lead MUST use the Agent tool** with the matching `subagent_type`. Lead is the ONE role the main conversation runs inline — it holds the Lead role and is never spawned as a subagent; every OTHER INTERNAL leaf specialist is spawned via the Agent tool (the provider-backed external adapter routes — `$external-worker` / `$external-reviewer` — launch the selected external provider directly, per `subagent-contracts.md`). Do not simulate those other roles in the main conversation or emulate a specialist by "acting as" that role. Each spawned agent runs in its own isolated context and receives only the artifacts it needs.
+The main conversation holds Lead when required; never spawn Lead as a subagent. `CLAUDE.md` defines the narrow inline skill exceptions. Inline adoption is neither isolated nor an independent gate. For every isolated internal specialist, use the Agent tool with the matching `subagent_type` and pass only the required artifacts. Do not simulate an isolated role inline. External adapters (`$external-worker` / `$external-reviewer`) launch the admitted provider directly per `subagent-contracts.md`.
 
-- This applies to every chain: the main conversation (holding the Lead role) invokes the Agent tool per specialist. `requiresLead` sets orchestration weight, not a different invoker — there is no separate "lead" agent doing the invoking.
+- The main conversation invokes each assigned specialist. `requiresLead` sets orchestration weight, not a different invoker.
 - Independent roles (e.g., `security-engineer` and `performance-engineer`) SHOULD be launched in parallel via multiple Agent tool calls in a single message.
 - Sequential dependencies (e.g., `architect` → `planner`) MUST wait for the previous agent to return its artifact before launching the next.
 
@@ -321,6 +321,6 @@ Invoke `$knowledge-archivist` only for complex document operations: reorganizati
 
 ## Governance sources
 
-- `.claude/CLAUDE.md` is the governance source of truth (auto-loaded into every conversation).
+- `AGENTS.md` owns shared governance. `CLAUDE.md` adds the host-specific runtime binding.
 - `skills/lead/SKILL.md` is the self-contained Lead operating guide — activated in-session (`/lead` or adopted at the routing decision point), never loaded as a spawned subagent; `agents/lead.md` invokes `/lead` through its main-agent `initialPrompt` and keeps the stale dispatch branch fail-closed.
 - This file is the on-demand reference for routing, controls, and aliases.

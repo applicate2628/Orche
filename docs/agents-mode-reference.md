@@ -345,6 +345,10 @@ Notes:
 - `default` is intentionally different from every version-named token: it preserves `externalModelMode`, while omitted-key and first-write values use `gpt-6.2-sol-xhigh`.
 - Codex selection uses GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol and the Astra generation admitted by the role policy for the observed host and effort. Existing user configuration is preserved, but a retired choice is not executable and must be replaced by an explicitly selected current profile; no silent fallback is allowed.
 
+## Skill discovery results
+
+A successful search with no matches returns `available` and an empty list. Explicitly disabled skills are not errors. Malformed or ambiguous entries make the search incomplete: if usable entries remain, the result includes `incomplete: true`; otherwise it reports `unavailable`. Do not infer absence from incomplete discovery. The receiver still needs the selected skill's exact identity and source.
+
 ## Model upgrade invariant
 
 A model upgrade replaces the implementation of an unpinned route, not the route's task,
@@ -368,6 +372,12 @@ model or changing an in-flight assignment. Existing provider and attempt rules s
 ## External role eligibility
 
 Resolve external routing in this order: `role eligibility -> provider selection -> CLI availability`.
+
+The explicit external decision from `resolve-agents-mode.py --resolve-external-dispatch` uses schema v2. Only `external-eligible` identifies a candidate route; `executionAuthorized` is always false. This is not a launch grant or a change to role-policy versions. The invoking host must establish the permitted action, authorization method, current capability, scope, spending limits and required approvals independently.
+
+Update the resolver and its sibling wrapper together. A complete v1 decision is not reusable: the current wrapper reports `E_EXTERNAL_DISPATCH_CONTRACT_MISMATCH`; the previous wrapper rejects v2 with `E_EXTERNAL_DISPATCH_POLICY_DENIED`. Restore a matching pair and resolve again, preserving explicit model identities and independent verification.
+
+Skill search (`--json` with `--skill-query` or `--skill-group`) ranks only the metadata supplied on stdin. It accepts an optional recognized provider label for compatibility, not dispatch inputs. Selection and activation still require the receiving host's normal dispatch contract.
 
 | Requested role family | External path | Meaning |
 |---|---|---|

@@ -97,6 +97,28 @@ def _run_direct(module, tmp_path: Path, command):
     return receipt, attempts
 
 
+def test_platform_pack_checks_use_windows_python_and_keep_posix_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Select both validators without launching them or requiring Git Bash on Windows."""
+    module = _load()
+    tools = {"git": str(tmp_path / "cmd" / "git.exe"), "bash": str(tmp_path / "bin" / "bash")}
+    monkeypatch.setattr(module, "shutil", types.SimpleNamespace(which=tools.get))
+    # Let the old caller find its preferred shell, without installing or launching one.
+    monkeypatch.setattr(module, "_ordinary_file", lambda path: path.name == "bash.exe")
+    for host, interpreter, suffix in (("posix", tools["bash"], "sh"), ("nt", sys.executable, "py")):
+        monkeypatch.setattr(module, "os", types.SimpleNamespace(name=host))
+        packs = [cmd for cmd in module._platform_commands() if cmd.name.endswith("-pack")]
+        if host == "nt":
+            for cmd in packs:
+                profile = module._windows_argv_profile_id(Path(cmd.argv[0]))
+                assert profile == "python-validator-json-echo-v1", cmd.argv
+        assert [(cmd.name, cmd.argv, cmd.timeout_seconds) for cmd in packs] == [
+            ("codex-pack", (interpreter, f"src.codex/skills/lead/scripts/validate-skill-pack.{suffix}"), 600),
+            ("claude-pack", (interpreter, f"adapters/claude/agents/scripts/validate-skill-pack.{suffix}"), 600),
+        ]
+
+
 def test_platform_python_commands_canonicalize_absolute_executable_alias(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

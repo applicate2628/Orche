@@ -6,7 +6,7 @@ Handoff templates and response format for lead-to-specialist delegation.
 
 ## Execution mechanism
 
-Every specialist invocation MUST use the **Agent tool** with the matching `subagent_type` parameter, except provider-backed external adapter routes. `$external-worker` and `$external-reviewer` are direct external launch routes, not internal specialist-agent hosts. The handoff template below becomes the agent's `prompt` for ordinary specialists. The orchestrator (the main conversation, as Lead) MUST NOT role-play specialists inline — each role runs in an isolated agent context.
+Every isolated internal specialist invocation MUST use the **Agent tool** with the matching `subagent_type` parameter. The handoff template below becomes the agent's `prompt`. The main conversation MUST NOT role-play isolated specialists. Explicit inline adoption under `CLAUDE.md` provides neither isolation nor independent acceptance. `$external-worker` and `$external-reviewer` are direct external launch routes, not internal specialist-agent hosts.
 
 ## External dispatch contract
 
@@ -25,7 +25,7 @@ Use this contract when `subagent_type` is `external-worker` or `external-reviewe
 - A root-owned long-running external job uses the Lead skill's **Conditional external-run monitoring** rule; this handoff contract adds no second polling, activation, or recovery-state owner.
 - `external-worker` covers the full worker-side lane.
 - `external-reviewer` covers review and QA-side work.
-- `externalProvider: auto` resolves by the active named production priority profile instead of a host-line default; shipped `auto` uses the Codex/Claude pair only. Kimi is explicit-only for policy-admitted read-only research/review, independently verified and nonauthorizing; Grok remains unavailable in 1.x.
+- `externalProvider: auto` resolves by the active named production priority profile instead of a host-line default; shipped `auto` uses the Codex/Claude pair only. Kimi is explicit-only for policy-admitted read-only work or mapped `external-worker` engineering under `external-dispatch.md`; its bounded capabilities and fixed transport remain independently verified and nonauthorizing. Grok remains unavailable and must not be launched or probed in 1.x.
 - `parallelMode` is the general rule for whether independent helper lanes should be parallelized by judgment at all. External fan-out follows that rule instead of defining a separate global concurrency model.
 - Independent external adapters may run in parallel when their scopes are disjoint, `parallelMode` permits ordinary parallel fan-out, and provider runtimes support concurrent non-interactive execution. If native internal slot limits would otherwise block more independent eligible lanes, prefer available external adapters instead of silently serializing or dropping them.
 - Same-provider reuse is allowed for independent external fan-out. Do not impose a one-instance-per-provider cap when multiple admitted artifacts or disjoint slices need the same helper/provider combination.

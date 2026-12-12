@@ -157,7 +157,6 @@ PROVIDER_AUTH_SECRET_ENV_KEYS_V1 = {
         "CLOUDSDK_AUTH_ACCESS_TOKEN",
     ),
     "claude-direct": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"),
-    "claude-subscription-override": (),
 }
 AUTH_OUTPUT_SCAN_ENVIRONMENT_EXACT = "environment-exact"
 AUTH_OUTPUT_SCAN_CREDENTIAL_FILE_UNSCANNABLE = "credential-file-unscannable"
@@ -195,9 +194,6 @@ PROVIDER_AUTH_CONTROL_ENV_KEYS_V1 = types.MappingProxyType(
             }
         ),
         "claude-direct": types.MappingProxyType(
-            {"selector": None, "scalar": (), "file": (), "directory": ()}
-        ),
-        "claude-subscription-override": types.MappingProxyType(
             {"selector": None, "scalar": (), "file": (), "directory": ()}
         ),
     }
@@ -3404,7 +3400,7 @@ def _load_external_dispatch_resolver() -> object:
 def _policy_bound_external_control(
     provider: str, control: Control
 ) -> tuple[Control, dict[str, object]]:
-    """Authorize one Kimi/Grok invocation from the shared policy owner only."""
+    """Bind an eligible route without deriving any launch permission from it."""
 
     if not control.task_class or not control.role:
         raise ValueError("E_EXTERNAL_DISPATCH_POLICY_DENIED")
@@ -3417,15 +3413,17 @@ def _policy_bound_external_control(
         )
     except Exception:
         raise ValueError("E_EXTERNAL_DISPATCH_POLICY_DENIED") from None
+    if not isinstance(decision, dict) or set(decision) != _EXTERNAL_DISPATCH_DECISION_FIELDS:
+        raise ValueError("E_EXTERNAL_DISPATCH_POLICY_DENIED")
+    # A v1 success claimed authority. Never reinterpret it as a current decision.
+    if (type(decision["schemaVersion"]) is not int or decision["schemaVersion"] != 2
+            or decision["executionAuthorized"] is not False):
+        raise ValueError("E_EXTERNAL_DISPATCH_CONTRACT_MISMATCH")
     if (
-        not isinstance(decision, dict)
-        or set(decision) != _EXTERNAL_DISPATCH_DECISION_FIELDS
-        or decision.get("schemaVersion") != 1
-        or decision.get("provider") != provider
+        decision.get("provider") != provider
         or decision.get("taskClass") != control.task_class
         or decision.get("role") != control.role
-        or decision.get("status") != "external-authorized"
-        or decision.get("executionAuthorized") is not True
+        or decision.get("status") != "external-eligible"
         or decision.get("mutationClass") not in {"read-only", "bounded-write"}
         or decision.get("finalAuthorizingRole") is not False
         or decision.get("independentVerification") is not True
@@ -4132,12 +4130,14 @@ def resolve_provider_auth_configuration(
             selected.append("claude-direct")
         if source.get("ORCHESTRARIUM_ALLOW_SUBSCRIPTION_CLAUDE") == "1":
             selected.append("claude-subscription-override")
-        if not selected:
-            user_settings_surface = _claude_user_settings_surface(source)
-            _refuse_api_key_helper(user_settings_surface)
-            raise ClaudeSubscriptionRefusal("subscription-only Claude authentication")
-        if len(selected) != 1:
+        if len(selected) > 1:
             raise ValueError("E_EXTERNAL_PROVIDER_CREDENTIAL_SCAN_UNAVAILABLE: auth mode")
+        # SDK and headless CLI are both invoked work. A legacy selector can
+        # signal a conflict, never authorize a consumer subscription.
+        if not selected or not claude_programmatic_auth_mode_supported(selected[0]):
+            if not selected:
+                _refuse_api_key_helper(_claude_user_settings_surface(source))
+            raise ClaudeSubscriptionRefusal("subscription-only Claude authentication")
         mode = selected[0]
         user_settings_surface = (
             _claude_user_settings_surface(source)

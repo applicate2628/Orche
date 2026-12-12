@@ -68,6 +68,17 @@ class RegenerateDocsReadmeTest(unittest.TestCase):
         if self.out.exists():
             shutil.rmtree(self.out)
 
+    def test_repository_index_filters_only_current_references(self) -> None:
+        source = (ROOT / "docs" / "README.md").read_bytes()
+        self.assertIn(b"](new-session-guide.md)", source)
+        text = regenerate(source, self.out, "claude").decode("utf-8")
+
+        self.assertIn("- [epics.md](epics.md)", text)
+        self.assertNotIn("new-session-guide.md", text)
+        self.assertNotIn("focused routing design", text)
+        # Dated evidence is not an inventory: preserve its text, not a dead link.
+        self.assertIn("- sdk-integration-project.md ", text)
+
     def test_keeps_only_shipped_top_level_bullets(self) -> None:
         self.assertIn("- [agents-mode-reference.md](agents-mode-reference.md)", self.text)
         self.assertIn("- [epics.md](epics.md)", self.text)
