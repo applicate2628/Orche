@@ -528,8 +528,21 @@ accepted-result quality before economics. Include
 all attempts, repeated context, correction, review and integration in cost/time;
 keep unknown or incompatible units explicit rather than manufacturing savings.
 
-**Next decision and dependencies:** select a small representative corpus and its
-acceptance oracles, admissible candidates, data permissions and approved budget.
+**Proposed first matched tasks (not run).** Compare candidates within each
+task, not implementation against review. Freeze the revision, tools, permissions
+and acceptance criteria before the first attempt.
+
+- **Implementation:** split non-overlapping, axis-aligned CAD segments at
+  crossings and T-junctions in C++. QA keeps integer-coordinate cases and
+  independently drawn expected graphs hidden. Compare the exact undirected
+  edges, including multiplicity, after permuting inputs and reversing endpoints.
+- **Independent review:** give each reviewer the same blinded patch pair,
+  one with a missed junction and one correct. Require a reproducing input and
+  the missing split on the faulty patch; score false alarms on the control.
+  Keep the answer key outside the reviewer material.
+
+**Next decision and dependencies:** agree on the cases and independent oracles,
+admissible candidates, data permissions and approved budget.
 Existing runs may supply evidence where applicable; new provider or paid runs are
 not authorized by this plan. Start evaluation design alongside item 3, then use
 verified results to judge whether a comparison mechanism earns its complexity.

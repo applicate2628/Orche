@@ -30,10 +30,23 @@ expand this surface to create a new routing system.
 
 ## Current owning seam
 
-The [ordinary resolver](../../../scripts/resolve-agents-mode.py) exposes:
+[Lead](../../../src.codex/skills/lead/operating-model.md) uses the
+[ordinary resolver](../../../scripts/resolve-agents-mode.py) explicitly. The
+[installed-layout fixture](../../../tests/test_explicit_effort_selection.py)
+`test_installed_cli_foreign_home_and_cwd` illustrates this path for
+`qa-engineer` / `review`; it is not a live dispatch or a comparative result.
 
-- describe_ordinary_native_role_options(role, task_class, host_observation, repo_root=...)
-- resolve_ordinary_native_dispatch(description, requested_model=..., requested_effort=..., caller_rationale=..., approved_execution_scope=..., user_approved_max=False)
+1. Use `describe_ordinary_native_role_options` or CLI `describe` to inspect the
+   current options. Neither `unobservedPreference` nor a dated `modelCatalog`
+   benchmark establishes availability. A null `defaultInvocation` gives no default.
+2. Pass the original in-process description to `resolve_ordinary_native_dispatch`.
+   CLI `resolve` instead reads the selected layout afresh. Earlier JSON is not
+   authorization. Supply the rationale and approved scope; an explicit choice
+   names both model and effort. A deviation from the preferred pair requires
+   its own reason. The resolver checks applicable launch and task approvals
+   separately from that reason.
+3. Lead consumes the resolved invocation, not the suggested pair. In the fixture,
+   a conflicting carrier setting rejects that same pair without fallback.
 
 Discovery intersects current task and role profile membership and applies host
 observations. Each options entry carries profile, modelTier, exact model, effort,

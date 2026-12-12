@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- Publication reviewers now check the existing scan result for the exact staged changes instead of rescanning on handoff. Missing or stale evidence still requires a fresh scan. Human review and fresh pre-push checks are unchanged.
+
+- The 2.0 routing design traces an existing caller through discovery and resolution. The plan proposes matched CAD implementation and review tasks; neither the routing policy nor the evidence of measured performance has changed.
+
 - Antigravity installations, updates and removals now share the same local writer reservation for their ownership record, so concurrent changes stop before overwriting each other. Previews take no reservation, and opting out of hook registration reports files and discovery separately from native activation.
 
 - Managed dispatch holds a versioned Astra selection without an admitted family binding before launch (`astra-family-binding-required`). A selector, approval flag or later SDK readback cannot establish that binding or transfer a task grant to another route.
