@@ -455,6 +455,18 @@ def run(backend, root: Path, provider: str, args) -> int:
         return 0
     reader_tx = backend._InstallTransaction([receipt], enabled=False)
     reader = backend._CreateOnlyMutablePath(anchor, reader_tx, dry_run=True)
+    if backend.get_client(provider).get("projection_configs"):
+        # A named startup projection owns only the provider receipt. There is
+        # no canonical skills map and no alternate legacy layout to discover.
+        reader.destination(receipt.relative_to(anchor))
+        if not receipt.exists():
+            print("RESULT: no ownership record; existing files preserved")
+            return 0
+        if getattr(args, "uninstall_selection", None) is not None:
+            raise ValueError("Current-selection token does not authorize copy-layout uninstall")
+        with backend._install_receipt_writers(root, (receipt,), dry_run=not args.apply or args.dry_run,
+                                              fresh_allowed=True) as check:
+            return _run_owned_copies(backend, root, provider, args, check)
     raw = backend._read_owned_text(receipt, reader, preserve_newlines=True)
     if raw is None:
         print("RESULT: no ownership record; existing files preserved")

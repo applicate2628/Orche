@@ -139,6 +139,12 @@ and `rules.json` entries discover only that projection. A named
 its Python hook. Codex `.agents/skills/lead`, other discovery entries, unrelated
 hooks and user-modified content remain outside this ownership.
 
+To install only the files and discovery entries, pass `--no-hypothesis-hook` or set
+`ORCHESTRARIUM_NO_HYPOTHESIS_HOOK=1`. This skips both SessionStart and PreToolUse
+registration; it neither modifies nor verifies existing hook entries.
+An existing ownership record is preserved for later maintenance. Registration
+alone does not prove that a native session received the instructions.
+
 The hook reads instructions from its installed directory, not paths supplied
 in the incoming event. Its documented native output supplies context, not
 permission or task-completion evidence. A named PreToolUse registration also applies the existing machine-local-path

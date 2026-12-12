@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and draft follow-up, see
 [Which version?](README.md#which-version).
 
+## 2026-12-13
+
+- Antigravity installations, updates and removals now share the same local writer reservation for their ownership record, so concurrent changes stop before overwriting each other. Previews take no reservation, and opting out of hook registration reports files and discovery separately from native activation.
+
 ## 2026-12-12
 
 - Remote collaborators verify the destination host, shell, execution environment, workspace, and scope before using project tools. After a disconnect they re-establish and recheck the target; transport choice does not change the rule.
