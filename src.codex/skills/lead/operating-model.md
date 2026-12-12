@@ -262,6 +262,7 @@ Codex CLI exposes hook events that can intercept tool calls and turn completion.
 
 - If the envelope carries `agent_id` (a subagent context) → exit 0 (allow; the dispatching main conversation owns the diagnostic discipline, and a subagent must never be blocked).
 - If the write target path is under `.reports/`, `.scratch/`, `.plans/`, `work-items/`, or `docs/` (matched as a `/`-bounded segment) → exit 0 for known artifact targets, including only fully resolved patches whose targets all qualify. Tracked evidence under `tests/` is not automatically exempt; neither its format nor an automatic Goal continuation grants edit authority.
+- The hook treats the current checkout's Git-confirmed `info/exclude` as metadata, not as permission to write. Goal routes local exclusions to the Git-operation owner under **Temporary-file hygiene** in the shared instructions.
 - If the last user message contains no bug-trigger phrase → exit 0 (allow; not a bug context).
 - If the last user message contains the override marker `[skip-bugfix-discipline]` → exit 0 (allow; user explicitly opted out).
 - If the current turn shows discipline signals (`/agents-bugfix` invocation, `agents-bugfix` skill load, text containing `diagnostic`/`hypothesis`/`reproducing`/`VERIFIED:`) → exit 0 (allow).

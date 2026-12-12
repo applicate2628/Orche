@@ -45,8 +45,12 @@ which is the failure mode this exists to prevent.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
+from pathlib import Path
 
 from hook_common import (
     acquire_tool_input,
@@ -187,6 +191,54 @@ def _exempt_path(raw: str) -> bool:
     return any(seg in norm for seg in EXEMPT_PATH_SEGMENTS)
 
 
+def _is_repository_exclusion(raw_cwd: object, targets: tuple[str, ...]) -> bool:
+    """Recognize only the repository's own local ignore file, not Git metadata generally."""
+    if not isinstance(raw_cwd, str) or not targets:
+        return False
+    base = Path(raw_cwd)
+    paths = tuple(Path(raw) for raw in targets)
+    if not base.is_absolute() or any(
+        path.parts[-2:] != ("info", "exclude") or ".." in path.parts
+        or (path.drive and not path.is_absolute())
+        for path in paths
+    ):
+        return False
+    try:
+        # Use only absolute entries in the hook's configured executable path,
+        # not implicit search in the project or Python's current directory.
+        git_name = "git.exe" if os.name == "nt" else "git"
+        executable = next(
+            (found for entry in os.get_exec_path() if Path(entry).is_absolute()
+             if (found := shutil.which(str(Path(entry) / git_name)))),
+            None,
+        )
+        if executable is None:
+            return False
+        # Discover execution-local metadata; repository-routing variables do not
+        # establish where the edit tool will resolve its path.
+        git = subprocess.run(
+            [executable, "rev-parse", "--is-inside-work-tree", "--path-format=absolute",
+             "--git-path", "info/exclude"], cwd=base,
+            env={key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=2, check=False, encoding="utf-8",
+        )
+        lines = git.stdout.splitlines()
+        if git.returncode or len(lines) != 2 or lines[0] != "true":
+            return False
+        local = Path(lines[1])
+        if not local.is_absolute() or local.is_symlink() or not local.is_file():
+            return False
+        local_path = local.resolve(strict=True)
+        return all(
+            not (target := base / path).is_symlink()
+            and target.resolve(strict=True) == local_path and target.samefile(local)
+            for path in paths
+        )
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def _exempt_write_target(envelope: dict) -> bool:
     """Exempt only known non-code targets, including every target in a patch."""
     tool_input = envelope.get("tool_input")
@@ -194,15 +246,23 @@ def _exempt_write_target(envelope: dict) -> bool:
         return False
     acquired = acquire_tool_input(envelope.get("tool_name"), tool_input)
     if acquired.operation == "apply_patch":
-        return acquired.resolved and all(
-            _exempt_path(target) for target in acquired.targets
-        )
+        if not acquired.resolved:
+            return False
+        remaining = tuple(target for target in acquired.targets if not _exempt_path(target))
+        return not remaining or _is_repository_exclusion(envelope.get("cwd"), remaining)
     if acquired.operation not in {"edit", "write", "notebookedit"}:
         return False
     raw = tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("path") or ""
     if not isinstance(raw, str) or not raw:
         return False
-    return _exempt_path(raw)
+    if _exempt_path(raw):
+        return True
+    fields = [key for key in ("file_path", "notebook_path", "path") if key in tool_input]
+    return (
+        len(fields) == len(acquired.targets) == 1
+        and tool_input[fields[0]] == acquired.targets[0]
+        and _is_repository_exclusion(envelope.get("cwd"), acquired.targets)
+    )
 
 
 def main() -> int:

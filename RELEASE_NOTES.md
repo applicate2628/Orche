@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and draft follow-up, see
 [Which version?](README.md#which-version).
 
+## 2026-12-13
+
+- Local Git status maintenance no longer looks like a code fix when Git confirms the checkout's own ignore file. Goal and repository cleanup route approved untracked files to the existing Git owner, who checks linked checkouts and preserves other work. Code edits and publication still require their normal checks.
+
 ## 2026-12-12
 
 - Remote collaborators verify the destination host, shell, execution environment, workspace, and scope before using project tools. After a disconnect they re-establish and recheck the target; transport choice does not change the rule.
