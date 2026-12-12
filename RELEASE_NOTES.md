@@ -15,7 +15,7 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 
 - Windows test fixtures preserve quoted and spaced paths when creating junctions, avoiding incorrect skips before product code runs.
 
-- A provider-order test can use observations captured before a matching transport upgrade. It still checks both sides itself and performs fresh installs when run alone. No writable profile is shared.
+- A provider-order test can use observations captured before a matching transport upgrade. It still checks both sides itself and performs fresh installs when run alone. No writable profile is shared. If peer metadata changes during observation, the upgrade test names the fields and the phase without printing paths or values. A synthetic check verifies that diagnostic, not which fields changed in the original run.
 
 - A repeated ordinary work-item close preserves an already current board file instead of replacing it with identical bytes. It still repairs a stale generated board and checks the archived closure and remaining cleanup.
 

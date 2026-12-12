@@ -3927,6 +3927,33 @@ def _record_synthetic_owned_fixture_changes(
     receipt.write_bytes(codec.serialize_record(record, provider, scope))
 
 
+def _observe_transport_peer(path: Path, *, after_update: bool):
+    '''Label the failed comparison itself; a second stat can hide transient drift.'''
+    try:
+        return installer._InstallTransaction._observe(path)
+    except ValueError as error:
+        if error.args != ("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: observation drift",):
+            raise
+        trace = error.__traceback__
+        while trace.tb_next is not None:
+            trace = trace.tb_next
+        visit = trace.tb_frame
+        if visit.f_globals is not vars(installer) or visit.f_code.co_name != "visit":
+            raise
+        before, after = (visit.f_locals.get(key) for key in ("before", "after"))
+        if not all(isinstance(value, os.stat_result) for value in (before, after)):
+            raise
+        changed = "_".join(
+            field[3:].upper() for field in ("st_dev", "st_ino", "st_mode", "st_size", "st_mtime_ns")
+            if getattr(before, field) != getattr(after, field)
+        )
+        if not changed:
+            raise
+        # The bounded receipt records only the leading error code. Never emit values or paths.
+        phase = "AFTER" if after_update else "BEFORE"
+        raise ValueError(f"E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY_Q7_{phase}_{changed}") from error
+
+
 @pytest.mark.parametrize("mode", ("repo", "target", "global"))
 @pytest.mark.parametrize("provider_order", (("codex", "claude"), ("claude", "codex")))
 def test_receipted_transport_upgrade_converges_from_either_provider(
@@ -3965,9 +3992,9 @@ def test_receipted_transport_upgrade_converges_from_either_provider(
     for provider in provider_order:
         unselected = "claude" if provider == "codex" else "codex"
         peer_roots = [install_root / path for path in installer.get_client(unselected)["roots"]]
-        before = {path: installer._InstallTransaction._observe(path) for path in peer_roots}
+        before = {path: _observe_transport_peer(path, after_update=False) for path in peer_roots}
         assert _same_root_install(provider, mode, install_root, monkeypatch) == 0
-        assert {path: installer._InstallTransaction._observe(path) for path in peer_roots} == before
+        assert {path: _observe_transport_peer(path, after_update=True) for path in peer_roots} == before
         lead = leads[provider]
         assert (lead / "scripts" / "provider_prompt.py").read_bytes() == factory_payload
         if provider == "claude":
