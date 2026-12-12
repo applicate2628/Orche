@@ -33,7 +33,7 @@ description: "Knowledge archivist: align canonical docs, registries, semantic cu
 
 ## Publication-gate approver duty
 
-- Run the repository-defined publication-safety scan and verify its result before approval; a missing or failed scan is `BLOCKED`, not approval by inspection.
+- Before approval, independently verify the repository-defined publication-safety scan result from Lead for the same repository, staged tree, scope and current scan inputs. Do not repeat the scan solely because of a handoff. Independent spot checks remain optional. Missing, failed, incomplete, stale or mismatched evidence keeps approval `BLOCKED` until a fresh scan succeeds. Staged evidence never replaces human review, consent or fresh pre-push checks.
 - Leak-check staged changes for secrets, tokens, credentials, machine-local absolute paths, and raw transcripts, following the spine's Publication safety contract.
 - Return exactly one publication verdict: `PASS`, `REVISE`, or `BLOCKED`, with the scan evidence and any findings.
 - The publication approver must be different from the role that accepted the artifact into the pipeline.
