@@ -17,6 +17,12 @@ def test_current_root_uses_declarative_catalog_without_importing(tmp_path):
     root=fixture(tmp_path)
     assert RUNTIME.installer_choices_are_supported_production_packs(root)
 
+    # An old menu must not hide integrations declared by the current owner.
+    (root / "install.py").write_text(
+        'CLIENTS = (("codex", "Codex"), ("claude", "Claude Code"))\n', encoding="utf-8"
+    )
+    assert not RUNTIME.installer_choices_are_supported_production_packs(root)
+
 
 def test_catalog_dynamic_call_is_not_executed(tmp_path):
     root=fixture(tmp_path)

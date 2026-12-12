@@ -1,11 +1,15 @@
 # Release Notes
 
-This log records user-facing changes in the Orchestrarium source tree by date.
+This log records user-facing changes in the Orche source tree by date.
 A dated entry is not a release tag, publication notice, or confirmation of a
-local installation. For the frozen pre-SDK baseline and draft follow-up, see
-[Which version?](README.md#which-version).
+local installation. For the frozen pre-SDK baseline and later source changes, see
+[the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
 ## 2026-12-13
+
+- Antigravity installations, updates and removals now share the same local writer reservation for their ownership record, so concurrent changes stop before overwriting each other. Previews take no reservation, and opting out of hook registration reports files and discovery separately from native activation.
+
+- Managed dispatch holds a versioned Astra selection without an admitted family binding before launch (`astra-family-binding-required`). A selector, approval flag or later SDK readback cannot establish that binding or transfer a task grant to another route.
 
 - External dispatch now reports route eligibility without granting execution; update the resolver and wrapper together. Skill catalog search accepts host-supplied metadata without requiring a provider and remains separate from skill activation.
 
@@ -44,6 +48,12 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 - Both Codex routing summaries now explain that omitting the model and effort cannot turn an unobserved preference into a default launch. Refresh the target's available pairs or explicitly choose another eligible pair on an ordinary route.
 
 - Define what must hold, for whom and when before choosing a mechanism. The shared instructions and external prompt now require evidence during a failure when the guarantee applies then; successful recovery alone cannot prove it held.
+
+- Record cross-client workflow invariants and acceptance evidence in the existing delivery plan so an adapter cannot silently change obligations, authority, or the meaning of a completed result.
+
+- Introduce Orche on the project homepage with neutral setup links and a concrete verification example. Keep implementation details in the relevant guides.
+
+- Standalone documentation indexes omit unshipped current references while keeping historical notes. The overview and technical guides keep separate verification responsibilities.
 
 - Use the active client configuration for shared workflow decisions. Apply the existing authorization rule consistently before invoked work reads a task, while preserving interactive sessions, separate consent, and refusal receipts. Keep verification at ordinary closure and final transfer.
 

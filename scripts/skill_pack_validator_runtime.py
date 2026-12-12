@@ -1276,30 +1276,54 @@ def installer_choices_are_supported_production_packs(root: Path) -> bool:
         if len(rows) != 1:
             raise ValueError("missing or ambiguous inventory")
         return rows[0]
-    legacy_clients = (("codex", "Codex"), ("claude", "Claude Code"))
-    expected = (*legacy_clients, ("antigravity", "Antigravity"))
+
+    catalog_path = root / "scripts/installation/clients.py"
     try:
         module = ast.parse((root / "install.py").read_text(encoding="utf-8"))
         expression = assigned(module, "CLIENTS")
-        if isinstance(expression, (ast.Tuple, ast.List)):
-            return ast.literal_eval(expression) == legacy_clients  # Historical static router.
+        bindings = [(node, alias) for node in module.body
+                    if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names
+                    if (alias.asname or alias.name) == "CLIENT_CATALOG"]
+        if isinstance(expression, ast.Tuple):
+            # Only the pre-catalog layout used this static router. An unreadable
+            # or dangling catalog is not evidence of the historical layout.
+            try:
+                catalog_path.lstat()
+            except FileNotFoundError:
+                return not bindings and ast.literal_eval(expression) == (
+                    ("codex", "Codex"), ("claude", "Claude Code")
+                )
+            return False
+
         projection = ast.parse('tuple((name, spec["label"]) for name, spec in CLIENT_CATALOG.items())', mode="eval").body
         if ast.dump(expression) != ast.dump(projection):
             return False
-        imports = [alias for node in module.body
-                   if isinstance(node, ast.ImportFrom) and node.module == "installation.clients"
-                   for alias in node.names if alias.name == "CLIENTS" and alias.asname == "CLIENT_CATALOG"]
-        if len(imports) != 1 or any(isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign))
-            and any(isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store)
-                    and part.id == "CLIENT_CATALOG" for part in ast.walk(node)) for node in module.body):
+        (owner, alias), = bindings
+        if (not isinstance(owner, ast.ImportFrom) or owner.level or owner.module != "installation.clients"
+                or alias.name != "CLIENTS" or owner.lineno >= expression.lineno):
             return False
-        catalog_module = ast.parse((root / "scripts/installation/clients.py").read_text(encoding="utf-8"))
-        catalog = ast.literal_eval(assigned(catalog_module, "CLIENTS"))
-        if not isinstance(catalog, dict) or tuple(catalog) != tuple(name for name, _ in expected):
+        if any(isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign))
+               and any(isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store)
+                       and part.id == "CLIENT_CATALOG" for part in ast.walk(node)) for node in module.body):
             return False
-        return all(isinstance(catalog[name], dict) and catalog[name].get("id") == name
-                   and catalog[name].get("label") == label
-                   and catalog[name].get("primary") is (name == "codex") for name, label in expected)
+
+        declaration = assigned(ast.parse(catalog_path.read_text(encoding="utf-8")), "CLIENTS")
+        catalog = ast.literal_eval(declaration)
+        if not isinstance(declaration, ast.Dict) or len(catalog) != len(declaration.keys):
+            return False  # A repeated literal key would silently hide a client.
+        labels = set()
+        primaries = 0
+        for (name, entry), source in zip(catalog.items(), declaration.values):
+            if (not isinstance(source, ast.Dict) or len(entry) != len(source.keys)
+                    or not isinstance(name, str) or not name.strip() or entry.get("id") != name
+                    or type(entry.get("primary")) is not bool):
+                return False
+            label = entry.get("label")
+            if not isinstance(label, str) or not label.strip() or label in labels:
+                return False
+            labels.add(label)
+            primaries += entry["primary"]
+        return primaries == 1
     except (OSError, UnicodeError, SyntaxError, ValueError, TypeError):
         return False
 

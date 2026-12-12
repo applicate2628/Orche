@@ -123,6 +123,11 @@ def test_public_process_launch_contract_is_windows_only() -> None:
 
     for path in PUBLIC_PROCESS_SUPERVISION_DOCS:
         text = path.read_text(encoding="utf-8")
+        if path.name != "RELEASE_NOTES.md":
+            assert "Linux Codex and Claude launches are active" not in text
+        if path.name == "README.md":
+            assert "](INSTALL.md#quick-install)" in text
+            continue
         contract_subject = (
             "Generic POSIX launches"
             if path.name == "RELEASE_NOTES.md"
@@ -133,8 +138,6 @@ def test_public_process_launch_contract_is_windows_only() -> None:
             "`PSV1-POSIX-ORACLE-UNAVAILABLE` before executable acquisition or "
             "subprocess creation."
         ) in text
-        if path.name != "RELEASE_NOTES.md":
-            assert "Linux Codex and Claude launches are active" not in text
 
 
 @pytest.mark.parametrize("execution_shape", ("normal", "nonzero", "timeout", "cancel"))

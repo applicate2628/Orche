@@ -19,7 +19,9 @@ RECOVERY_RUNBOOK_TOKENS = (
     "replacement",
 )
 RECOVERY_POINTERS = {
-    "README.md": "docs/work-item-execution-tracking.md",
+    # The storefront leads to setup. Technical navigation owns the direct link.
+    "README.md": "](INSTALL.md#quick-install)",
+    "docs/README.md": "](work-item-execution-tracking.md)",
     "INSTALL.md": "docs/work-item-execution-tracking.md",
     "shared/references/subagent-operating-model.md": "../../docs/work-item-execution-tracking.md",
 }
@@ -263,7 +265,7 @@ def check_legacy_migration_contract(root: Path) -> dict[str, int]:
         require(token in runbook, f"migration runbook is missing {token!r}")
     for relative, pointer in RECOVERY_POINTERS.items():
         text = (root / relative).read_text(encoding="utf-8")
-        require(pointer in text, f"{relative} must point to the canonical execution-tracking runbook")
+        require(pointer in text, f"{relative} must point to {pointer!r}")
         for token in MIGRATION_POINTER_FORBIDDEN_TOKENS:
             require(token not in text, f"{relative} must not duplicate migration procedure token {token!r}")
 
@@ -620,7 +622,7 @@ def check_recovery_documentation(root: Path) -> None:
     )
     for relative, pointer in RECOVERY_POINTERS.items():
         text = (root / relative).read_text(encoding="utf-8")
-        require(pointer in text, f"{relative} must point to the canonical execution-tracking runbook")
+        require(pointer in text, f"{relative} must point to {pointer!r}")
         for token in forbidden_pointer_tokens:
             require(token not in text, f"{relative} must not duplicate recovery procedure token {token!r}")
 

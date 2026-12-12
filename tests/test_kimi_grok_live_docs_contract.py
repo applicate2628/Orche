@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 # provider. New hits require an explicit review of their wording.
 EXPECTED_HIT_FILES = frozenset({
     "INSTALL.md",
-    "README.md",
     "docs/agents-mode-reference.md",
     "docs/client-integrations.md",
     "docs/provider-access-policy.md",

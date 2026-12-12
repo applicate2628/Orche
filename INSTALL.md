@@ -139,6 +139,12 @@ and `rules.json` entries discover only that projection. A named
 its Python hook. Codex `.agents/skills/lead`, other discovery entries, unrelated
 hooks and user-modified content remain outside this ownership.
 
+To install only the files and discovery entries, pass `--no-hypothesis-hook` or set
+`ORCHESTRARIUM_NO_HYPOTHESIS_HOOK=1`. This skips both SessionStart and PreToolUse
+registration; it neither modifies nor verifies existing hook entries.
+An existing ownership record is preserved for later maintenance. Registration
+alone does not prove that a native session received the instructions.
+
 The hook reads instructions from its installed directory, not paths supplied
 in the incoming event. Its documented native output supplies context, not
 permission or task-completion evidence. A named PreToolUse registration also applies the existing machine-local-path
@@ -518,10 +524,9 @@ acceptance; the builder's target list does not imply either.
 
 This monorepo ships a Python-owned root installer (`install.py`) plus the thin POSIX launcher `install.sh`. They require Python 3.11 or newer, offer the supported Codex and Claude Code packs, then forward arguments to the matching pack-specific installers in the `scripts/` directory.
 
-These instructions describe the pre-SDK source installer, not the separate SDK
-development branch. See the [version guide](README.md#which-version) to distinguish
-the frozen baseline tag from follow-up work. Installing a pack does not install
-provider executables or authorize provider launches.
+The ordinary installation below selects a client pack; optional SDK setup is separate.
+For the frozen pre-SDK baseline and later source changes, see the [version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
+Installing a pack does not install provider executables or authorize provider launches.
 
 Optional local distribution assembly is documented in [the distribution guide](scripts/distribution/README.md). It requires an independently qualified standalone CPython standard-library runtime and binds its bytes and selected target notices before assembly. It packages this existing installer without changing its ownership or provider policies. Earlier distribution observations remain historical evidence and do not qualify the new runtime profile.
 For a linked global Codex registration shared across hosts, the
