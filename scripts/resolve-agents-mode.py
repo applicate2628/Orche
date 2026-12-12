@@ -2801,33 +2801,39 @@ def _apply_native_task_action(decision: dict[str, Any], action: str | None, skil
     decision["taskContext"] = {"status": "attached", "skill": skill_name, "sha256": snapshot[2]}
 
 
-def _skill_catalog(raw: Any) -> dict[str, dict[str, str]] | None:
-    """Normalize host-supplied metadata only; do not open or trust skill bodies."""
+def _skill_catalog(raw: Any) -> tuple[dict[str, dict[str, str]], bool]:
+    """Return usable host metadata and whether discovery lost any entries."""
     if not isinstance(raw, list):
-        return None
+        return {}, True
+    incomplete = False
     entries: dict[str, dict[str, str]] = {}
     seen: set[str] = set()
     required = ("name", "source", "description")
     for row in raw:
-        if not isinstance(row, dict):
-            continue
-        identity = row.get("id")
+        identity = row.get("id") if isinstance(row, dict) else None
         if not isinstance(identity, str) or not identity.strip():
+            incomplete = True
             continue
         # Every claim of the exact ID makes a duplicate ambiguous, even if
         # that row is disabled, in another topic, or incomplete.
         if identity in seen:
             entries.pop(identity, None)
+            incomplete = True
             continue
         seen.add(identity)
+        if row.get("available") is False:
+            continue
         if row.get("available") is not True or not all(
             isinstance(row.get(key), str) and row[key].strip() for key in required
         ):
+            incomplete = True
             continue
         entries[identity] = {"id": identity, **{key: row[key] for key in required}}
         if isinstance(row.get("group"), str):
             entries[identity]["group"] = row["group"]
-    return entries
+        elif "group" in row:
+            incomplete = True
+    return entries, incomplete
 
 
 def _skill_words(value: str) -> set[str]:
@@ -2835,8 +2841,8 @@ def _skill_words(value: str) -> set[str]:
 
 
 def _search_skill_catalog(raw: Any, query: str, group: str | None) -> dict[str, Any]:
-    entries = _skill_catalog(raw)
-    if entries is None:
+    entries, incomplete = _skill_catalog(raw)
+    if incomplete and not entries:
         return {"status": "unavailable", "skills": []}
     terms = _skill_words(query)
     ranked = []
@@ -2853,6 +2859,7 @@ def _search_skill_catalog(raw: Any, query: str, group: str | None) -> dict[str, 
     ranked.sort()
     return {
         "status": "available",
+        **({"incomplete": True} if incomplete else {}),
         "skills": [
             {**entry, "description": " ".join(entry["description"].split())[:180]}
             for _, _, _, entry in ranked[:5]
@@ -2863,7 +2870,8 @@ def _search_skill_catalog(raw: Any, query: str, group: str | None) -> dict[str, 
 def _apply_worker_skill(decision: dict[str, Any], identity: str, raw: Any) -> None:
     if decision.get("status") != "resolved":
         return
-    entry = (_skill_catalog(raw) or {}).get(identity)
+    entries, _ = _skill_catalog(raw)
+    entry = entries.get(identity)
     if entry is None:
         decision["taskSkillStatus"] = "unavailable"
         return
@@ -3114,7 +3122,8 @@ def main() -> int:
                 approved_scope = json.loads(args.approved_scope_json)
             except json.JSONDecodeError:
                 parser.error("approved scope JSON is invalid")
-            decision = resolve_ordinary_native_dispatch(
+            # The selector expects available options; keep the original discovery refusal intact.
+            decision = description if description["status"] == "denied" else resolve_ordinary_native_dispatch(
                 description,
                 requested_model=args.requested_model,
                 requested_effort=args.requested_effort,

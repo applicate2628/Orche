@@ -242,6 +242,37 @@ def build_combined(payload, combined, **options):
                                  native_operations_assets=combined.assets, **options)
 
 
+def test_retained_copy_notices_bind_module(payload, combined):
+    # Reuse the inert Windows image header, once before and once after a rebuild.
+    for name in ("scripts/distribution/native_retained_output.py", "scripts/private_object_namespace.py"):
+        (combined.source / name).write_bytes((SOURCE / name).read_bytes())
+    image = bytearray(payload.candidate.read_bytes())
+    image[87] |= 0x20  # DLL characteristic only, no executable code
+    prior = hashlib.sha256(image).hexdigest()
+    dll = combined.assets / "copy.dll"
+    dll.write_bytes(image + b"rebuilt")
+    current = hashlib.sha256(dll.read_bytes()).hexdigest()
+
+    def assemble(declaration):
+        raw = f"Synthetic retained copy notices\r\n\r\n{declaration}\r\n".encode()
+        payload.notice.write_bytes(raw)
+        return payload.builder.build(
+            combined.source, payload.runtime, combined.output, **payload.options,
+            retained_copy=dll, retained_copy_sha256=current,
+            retained_copy_notices=payload.notice, retained_copy_notices_sha256=hashlib.sha256(raw).hexdigest())
+
+    matching = f"Module SHA-256: {current}"
+    stale = f"Module SHA-256: {prior}"
+    for wrong in (stale, "Module SHA-256: malformed", f"{matching}\r\n{stale}"):
+        with pytest.raises(ValueError, match="Retained copy notices do not identify"):
+            assemble(wrong)
+        assert not combined.output.exists()
+
+    root = assemble(matching)
+    assert (root / payload.launcher.RETAINED_COPY_PATH).read_bytes() == dll.read_bytes()
+    assert (root / payload.launcher.RETAINED_COPY_NOTICES).read_bytes() == payload.notice.read_bytes()
+
+
 def test_combined_is_retain_only_not_callback_authority(payload, combined, tmp_path, monkeypatch):
     from test_publication_match_manifest import windows_matcher
 

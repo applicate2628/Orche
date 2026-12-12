@@ -345,6 +345,10 @@ Notes:
 - `default` is intentionally different from every version-named token: it preserves `externalModelMode`, while omitted-key and first-write values use `gpt-6.2-sol-xhigh`.
 - Codex selection uses GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol and the Astra generation admitted by the role policy for the observed host and effort. Existing user configuration is preserved, but a retired choice is not executable and must be replaced by an explicitly selected current profile; no silent fallback is allowed.
 
+## Skill discovery results
+
+A successful search with no matches returns `available` and an empty list. Explicitly disabled skills are not errors. Malformed or ambiguous entries make the search incomplete: if usable entries remain, the result includes `incomplete: true`; otherwise it reports `unavailable`. Do not infer absence from incomplete discovery. The receiver still needs the selected skill's exact identity and source.
+
 ## Model upgrade invariant
 
 A model upgrade replaces the implementation of an unpinned route, not the route's task,

@@ -1,4 +1,4 @@
-# Orchestrarium 2.0 product plan
+# Orche 2.0 product plan
 
 Status: See the [active delivery queue](#active-delivery-queue) for current owners.
 
@@ -314,6 +314,7 @@ before work; archive it only after verifying its actual closure conditions.
 | 2026-11-21 R7 private output capture | Windows private-object owner with NablaMesh capture consumer. | Verify the supported capture and failure/cleanup contract; exact receiving and a new diagnostic run require their own authority. |
 | 2026-11-21 Windows Job first settlement failure | ProcessRunner / Windows Job owner. | Demonstrate that the actual first failure survives finalization and is distinct from the child result; do not infer a cause for an unattributed run. |
 | 2026-11-21 Windows Job handle preparation | Windows Job request/receipt owner. | Qualify exact request admission and an authoritative pre-create result with no child start; preserve ambiguous historical outcomes. |
+| 2026-12-04 Windows Go test receipt | Process supervision: [scope of installed helpers](../INSTALL.md#codex-install-details). The consuming project qualifies its own caller. | Bind the caller, executable, module and source. Within the original deadline, prove exit 0, end of stream and reader closure separately for both outputs, and zero active processes in the original Job before closing its handle. Exclude forced termination and uncertain cleanup. |
 | 2026-11-14 Windows Job close-on-pending | Existing capture/application owner; Global Lead helper is a matching source surface, not confirmed incident ownership. | Resolve ownership, verify pending versus settled outcomes and cleanup on the affected path, or document the verified external disposition. |
 | 2026-11-04 standalone Codex instruction budget | Instruction installer and governance owners; deferred until after Rust/SDK. | Verify standalone installed loading and behavior without relying on a global install or raising limits. |
 

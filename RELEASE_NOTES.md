@@ -13,6 +13,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - External dispatch now reports route eligibility without granting execution; update the resolver and wrapper together. Skill catalog search accepts host-supplied metadata without requiring a provider and remains separate from skill activation.
 
+- Ordinary Codex command-line selection now preserves the task, role and discovery reason when the host reports no eligible model and effort pair. Operators can distinguish a missing profile from an invalid request without retrying the same selection.
+
+- A review that fits one ledger event but exceeds the operating system's command line can now use `--evidence-json -` once per redirected JSON line. The writer checks the full input before the transaction, preserving one review and its evidence order without relaxing validation.
+
+- The Windows bundle builder now rejects retained-copy notices that name a different module or contain a malformed module digest. Checking the two file hashes separately could let a rebuilt DLL ship with its predecessor's notices.
+
+- Skill search now distinguishes broken discovery from a valid empty result. Lead can still use unrelated matches but sees when malformed or ambiguous entries make the results incomplete.
+
+- Detached Windows validation now runs both pack checks with the same Python interpreter as the validator. It no longer requires Git Bash for those checks or asks the process runner to admit a shell. POSIX command selection is unchanged.
+
 ## 2026-12-12
 
 - Remote collaborators verify the destination host, shell, execution environment, workspace, and scope before using project tools. After a disconnect they re-establish and recheck the target; transport choice does not change the rule.
@@ -51,7 +61,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Record cross-client workflow invariants and acceptance evidence in the existing delivery plan so an adapter cannot silently change obligations, authority, or the meaning of a completed result.
 
-- Introduce Orche on the project homepage with neutral setup links and a concrete verification example. Keep implementation details in the relevant guides.
+- Use Orche on the homepage, in the installation guide and in the product plan. The homepage links to setup instructions and shows a verification example. The repository URL and technical names are unchanged.
 
 - Standalone documentation indexes omit unshipped current references while keeping historical notes. The overview and technical guides keep separate verification responsibilities.
 

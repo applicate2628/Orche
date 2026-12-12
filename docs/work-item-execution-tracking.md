@@ -1161,6 +1161,10 @@ verification.
 
 An exact historical preimage is not a live document merely because its bytes resemble current links. Admission is opt-in and byte-bound: an actual internal `knowledge-archivist` standalone completed/PASS record, with no `closesRunIds` and no different assigned role, may declare one ordinary item-relative leaf below its own `inputs/`. This does not admit the directory, root status/ledgers/receipts/registries, or arbitrary digest-store leaves. Same-named historical input copies are distinct from their live counterparts.
 
+If the complete command would exceed the operating system's argument limit, keep one real review as one event. For `append` or `settle-launch`, replace each long `--evidence-json` value with `-`. Supply exactly one UTF-8 JSON object per dash, in order, on redirected standard input. End each line with LF or CRLF, then close the stream. For example, `--evidence-json - --evidence-json -` needs two lines, not a JSON array. Literal values keep their positions. Without a dash the writer does not read standard input.
+
+Missing, extra, partial or malformed input fails before the ledger transaction. Combined input remains bounded by the ledger line byte limit and any smaller explicit byte budget. The final event, artifact binding and review still require ordinary validation.
+
 Use the existing `agent-run-ledger.py append --evidence-json` surface. Keep the normal PASS artifact/evidence requirements: artifact and its SHA-256 `artifactRevision` identify the accepted stewardship report. Add this existing evidence object; `result` is the serialized JSON **string**, not a new event field:
 
 ```json

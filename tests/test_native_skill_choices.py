@@ -133,9 +133,27 @@ class SkillChoicesTests(unittest.TestCase):
 
     def test_uncorrelatable_rows_and_missing_catalog_do_not_poison_other_work(self):
         resolver = load_module(ROOT / "scripts/resolve-agents-mode.py", "skill_catalog_sparse")
-        for omitted in (None, {}, "no-catalog", []):
+        ungrouped = {k: v for k, v in ENTRIES[0].items() if k != "group"}
+        malformed = {**ungrouped, "group": ["architecture"]}
+        for matches in ([], [ENTRIES[1]]):
+            with self.subTest(matches=matches):
+                hits = [{k: v for k, v in row.items() if k != "available"} for row in matches]
+                expected = {"status": "available", "skills": hits}
+                self.assertEqual(resolver._search_skill_catalog([ungrouped, *matches], "review", "architecture"),
+                                 expected)
+                self.assertEqual(resolver._search_skill_catalog([malformed, *matches], "review", "architecture"),
+                                 {**expected, "incomplete": True})
+        hit = {k: v for k, v in ungrouped.items() if k != "available"}
+        self.assertEqual(resolver._search_skill_catalog([malformed], "review", None),
+                         {"status": "available", "skills": [hit], "incomplete": True})
+        for valid in ([ENTRIES[2]], [ENTRIES[0]]):
+            with self.subTest(valid=valid):
+                self.assertEqual(resolver._search_skill_catalog(valid, "nonexistent", None),
+                                 {"status": "available", "skills": []})
+        for omitted in (None, {}, "no-catalog", [], [None], [{"id": "pack:review", "available": True}],
+                        [ENTRIES[0], ENTRIES[0]]):
             with self.subTest(omitted=omitted):
-                expected = "available" if isinstance(omitted, list) else "unavailable"
+                expected = "available" if omitted == [] else "unavailable"
                 self.assertEqual(resolver._search_skill_catalog(omitted, "review", None),
                                  {"status": expected, "skills": []})
                 pending = {"status": "resolved", "invocation": {}}
@@ -153,6 +171,7 @@ class SkillChoicesTests(unittest.TestCase):
             catalog = [*rows, *unrelated_inputs[2:]]
             with self.subTest(catalog=catalog):
                 found = resolver._search_skill_catalog(catalog, "review", "architecture")
+                self.assertTrue(found["incomplete"])
                 self.assertEqual([row["id"] for row in found["skills"]], [selector])
                 decision = {"status": "resolved", "invocation": {}}
                 resolver._apply_worker_skill(decision, selector, catalog)

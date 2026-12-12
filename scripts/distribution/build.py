@@ -289,6 +289,13 @@ def build(source: Path, runtime: Path, output: Path, *, target: str, release: st
         retained_copy = launcher.verify_retained_copy(retained_copy.absolute(), retained_copy_sha256)
         retained_copy_notices = launcher.verify_retained_copy_notices(
             retained_copy_notices.absolute(), retained_copy_notices_sha256)
+        # Earlier pinned notices may omit this field. Every declared identity must match.
+        with retained_copy_notices.open(encoding='utf-8-sig', errors='surrogateescape') as stream:
+            for line in stream:
+                if field := re.match(r'\s*Module\s+SHA-256\b(.*)', line, re.I):
+                    gap, colon, named = field[1].partition(':')
+                    if gap.strip() or not colon or named.strip().lower() != retained_copy_sha256:
+                        raise ValueError('Retained copy notices do not identify the selected module')
     journal_record = journal = None
     if journal_assets is not None or journal_build_sha256 is not None:
         if journal_assets is None or journal_build_sha256 is None:
