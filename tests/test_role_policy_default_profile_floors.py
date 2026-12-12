@@ -737,9 +737,9 @@ def test_product_manager_planning_uses_only_the_existing_skill_only_route(
             assert external["fallback"] == "none"
 
     for provider, task_class, role, expected_status in (
-        ("kimi", "planning", "planner", "external-authorized"),
-        ("kimi", "review", "qa-engineer", "external-authorized"),
-        ("kimi", "engineering", "backend-engineer", "external-authorized"),
+        ("kimi", "planning", "planner", "external-eligible"),
+        ("kimi", "review", "qa-engineer", "external-eligible"),
+        ("kimi", "engineering", "backend-engineer", "external-eligible"),
         ("grok", "exploration", "analyst", "unavailable"),
         ("grok", "review", "qa-engineer", "unavailable"),
     ):
@@ -747,14 +747,14 @@ def test_product_manager_planning_uses_only_the_existing_skill_only_route(
             provider, task_class, role, repo_root=ROOT
         )
         assert neighbor["status"] == expected_status
-        assert neighbor["executionAuthorized"] is (expected_status == "external-authorized")
+        assert neighbor["executionAuthorized"] is False
         assert neighbor["fallback"] == "none"
 
     consultant = RESOLVER.resolve_external_dispatch(
         "kimi", "planning", "consultant", repo_root=ROOT
     )
-    assert consultant["status"] == "external-authorized"
-    assert consultant["executionAuthorized"] is True
+    assert consultant["status"] == "external-eligible"
+    assert consultant["executionAuthorized"] is False
     assert consultant["fallback"] == "none"
     consultant_other_task = RESOLVER.resolve_external_dispatch(
         "kimi", "exploration", "consultant", repo_root=ROOT

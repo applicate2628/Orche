@@ -224,15 +224,14 @@ Fact-first note:
 
 Consultant exception:
 - `$consultant` returns the same first four sections, but ends with `5. Advisory status: NON-BLOCKING` and `6. Continuation prompt: <ready-to-send second prompt that begins with a direct imperative to continue and names the next concrete action>`.
-- The shared dispatch contract lives in `external-dispatch.md`; writes to `.agents/.agents-mode.yaml` must preserve any existing `consultantMode`, `delegationMode`, `parallelMode`, `mcpMode`, `preferExternalWorker`, `preferExternalReviewer`, `externalProvider`, `externalPriorityProfile`, `reserveResolver`, `externalPriorityProfiles`, `externalOpinionCounts`, `externalCodexWorkdirMode`, `externalClaudeWorkdirMode`, `externalModelMode`, `externalCodexProfile`, and `externalClaudeProfile` values, while dropping retired canonical keys during normalization.
+- The shared dispatch contract lives in `external-dispatch.md`; authorized writes to the active host configuration must preserve any existing `consultantMode`, `delegationMode`, `parallelMode`, `mcpMode`, `preferExternalWorker`, `preferExternalReviewer`, `externalProvider`, `externalPriorityProfile`, `reserveResolver`, `externalPriorityProfiles`, `externalOpinionCounts`, `externalCodexWorkdirMode`, `externalClaudeWorkdirMode`, `externalModelMode`, `externalCodexProfile`, and `externalClaudeProfile` values, while dropping retired canonical keys during normalization.
 - If the selected external consultant path is unavailable or fails, the lead must report that honestly and reroute; do not auto-downgrade into an internal consultant. An internal consultant remains valid only when `consultantMode: internal` was selected explicitly before dispatch. `consultantMode: disabled` waives consultant closeout instead of leaving a hidden blocker, and any explicitly requested or repo-policy-required consultant sweep must follow the selected consultant mode honestly.
 
 ## Shared external dispatch contract
 
 Use `external-dispatch.md` when the routing decision prefers or explicitly selects an external adapter.
 
-- The canonical config file is `.agents/.agents-mode.yaml`.
-- Read the effective Codex overlay and normalize its effective values in memory through the existing per-key resolver before trusting its flags. If the local canonical file is absent, continue resolving the effective overlay in this order: local legacy `.agents/.agents-mode`, pack-local global `~/.codex/.agents-mode.yaml`, pack-local global legacy `~/.codex/.agents-mode`, then shared cross-pack global `~/.agents-mode.yaml` (alongside `~/.claude.json`), before applying built-in defaults. Each key resolves to the highest layer that defines it. Comment-free, partial, or older-layout files are valid compatibility input for reads; a routing read does not rewrite its input.
+- Follow the active host addendum for configuration paths, regardless of the selected external provider. Apply the existing per-key precedence: project, project legacy, host global, host global legacy, shared global, then built-in defaults. Each key resolves to the highest layer that defines it. Normalize effective values in memory before trusting the flags. Comment-free, partial, or older-layout files are valid compatibility input for reads; a routing read does not rewrite its input.
 - Do not recreate a legacy file or synthesize a local override on read alone. Persist canonical formatting only within an authorized install/configuration write, into the canonical `.yaml` path in the same scope while preserving effective known values and unknown keys and removing retired canonical keys.
 - The extended schema contains `consultantMode`, `delegationMode`, `parallelMode`, `mcpMode`, `preferExternalWorker`, `preferExternalReviewer`, `externalProvider`, `externalPriorityProfile`, `reserveResolver`, `externalPriorityProfiles`, `externalOpinionCounts`, `externalCodexWorkdirMode`, `externalClaudeWorkdirMode`, `externalModelMode`, shared `externalCodexProfile`, and an optional `externalClaudeProfile` used for Codex-line Claude CLI profile selection.
 - `consultantMode` governs `$consultant` behavior only. Allowed values: `external | internal | disabled`; default: `disabled`.
@@ -657,7 +656,7 @@ Acceptance criteria:
 - if it finds a real blocker, it points back to the proper specialist role
 
 Invocation note:
-- `$consultant` usage rules, toggle check, and execution paths are in `$HOME/.agents/skills/consultant/SKILL.md`
+- Use the installed `$consultant` contract of the active host for usage rules, toggle checks and execution paths.
 - if the selected external consultant path fails or is unavailable, report that honestly and reroute; use an internal consultant only when `consultantMode: internal` was selected explicitly before dispatch
 - `external-dispatch.md` is the shared contract for the new external adapters and the consultant config fields they share
 

@@ -1,9 +1,27 @@
 # Release Notes
 
-This log records user-facing changes in the Orchestrarium source tree by date.
+This log records user-facing changes in the Orche source tree by date.
 A dated entry is not a release tag, publication notice, or confirmation of a
-local installation. For the frozen pre-SDK baseline and draft follow-up, see
-[Which version?](README.md#which-version).
+local installation. For the frozen pre-SDK baseline and later source changes, see
+[the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
+
+## 2026-12-13
+
+- Antigravity installations, updates and removals now share the same local writer reservation for their ownership record, so concurrent changes stop before overwriting each other. Previews take no reservation, and opting out of hook registration reports files and discovery separately from native activation.
+
+- Managed dispatch holds a versioned Astra selection without an admitted family binding before launch (`astra-family-binding-required`). A selector, approval flag or later SDK readback cannot establish that binding or transfer a task grant to another route.
+
+- External dispatch now reports route eligibility without granting execution; update the resolver and wrapper together. Skill catalog search accepts host-supplied metadata without requiring a provider and remains separate from skill activation.
+
+- Ordinary Codex command-line selection now preserves the task, role and discovery reason when the host reports no eligible model and effort pair. Operators can distinguish a missing profile from an invalid request without retrying the same selection.
+
+- A review that fits one ledger event but exceeds the operating system's command line can now use `--evidence-json -` once per redirected JSON line. The writer checks the full input before the transaction, preserving one review and its evidence order without relaxing validation.
+
+- The Windows bundle builder now rejects retained-copy notices that name a different module or contain a malformed module digest. Checking the two file hashes separately could let a rebuilt DLL ship with its predecessor's notices.
+
+- Skill search now distinguishes broken discovery from a valid empty result. Lead can still use unrelated matches but sees when malformed or ambiguous entries make the results incomplete.
+
+- Detached Windows validation now runs both pack checks with the same Python interpreter as the validator. It no longer requires Git Bash for those checks or asks the process runner to admit a shell. POSIX command selection is unchanged.
 
 ## 2026-12-12
 
@@ -40,6 +58,14 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 - Both Codex routing summaries now explain that omitting the model and effort cannot turn an unobserved preference into a default launch. Refresh the target's available pairs or explicitly choose another eligible pair on an ordinary route.
 
 - Define what must hold, for whom and when before choosing a mechanism. The shared instructions and external prompt now require evidence during a failure when the guarantee applies then; successful recovery alone cannot prove it held.
+
+- Record cross-client workflow invariants and acceptance evidence in the existing delivery plan so an adapter cannot silently change obligations, authority, or the meaning of a completed result.
+
+- Use Orche on the homepage, in the installation guide and in the product plan. The homepage links to setup instructions and shows a verification example. The repository URL and technical names are unchanged.
+
+- Standalone documentation indexes omit unshipped current references while keeping historical notes. The overview and technical guides keep separate verification responsibilities.
+
+- Use the active client configuration for shared workflow decisions. Apply the existing authorization rule consistently before invoked work reads a task, while preserving interactive sessions, separate consent, and refusal receipts. Keep verification at ordinary closure and final transfer.
 
 ## 2026-12-11
 

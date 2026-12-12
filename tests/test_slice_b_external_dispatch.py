@@ -154,10 +154,10 @@ def test_legacy_resolution_unchanged_and_auto_excludes_new_providers() -> None:
 
 
 @pytest.mark.parametrize(
-    ("provider", "expected_status", "execution_authorized"),
+    ("provider", "expected_status"),
     (
-        ("kimi", "external-authorized", True),
-        ("grok", "unavailable", False),
+        ("kimi", "external-eligible"),
+        ("grok", "unavailable"),
     ),
 )
 @pytest.mark.parametrize(
@@ -171,7 +171,6 @@ def test_legacy_resolution_unchanged_and_auto_excludes_new_providers() -> None:
 def test_external_dispatch_projects_provider_execution_disposition(
     provider: str,
     expected_status: str,
-    execution_authorized: bool,
     task_class: str,
     role: str,
 ) -> None:
@@ -182,7 +181,7 @@ def test_external_dispatch_projects_provider_execution_disposition(
     expected_loss = "none"
 
     assert decision == {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "status": expected_status,
         "stableId": None,
         "provider": provider,
@@ -194,7 +193,7 @@ def test_external_dispatch_projects_provider_execution_disposition(
         "nativeEffort": expected_native_effort,
         "effortMappingLoss": expected_loss,
         "finalAuthorizingRole": False,
-        "executionAuthorized": execution_authorized,
+        "executionAuthorized": False,
         "independentVerification": True,
         "fallback": "none",
     }
@@ -205,9 +204,9 @@ def test_kimi_engineering_admits_only_external_worker_taxonomy_roles() -> None:
         admitted = RESOLVER.resolve_external_dispatch(
             "kimi", "engineering", role, repo_root=ROOT
         )
-        assert admitted["status"] == "external-authorized"
+        assert admitted["status"] == "external-eligible"
         assert admitted["mutationClass"] == "bounded-write"
-        assert admitted["executionAuthorized"] is True
+        assert admitted["executionAuthorized"] is False
         assert admitted["independentVerification"] is True
         assert admitted["fallback"] == "none"
     for role in ("worker", "knowledge-archivist", "qa-engineer", "external-worker"):
@@ -227,8 +226,8 @@ def test_kimi_consultant_is_planning_only_in_source_and_installed_policy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     expected = {
-        "schemaVersion": 1,
-        "status": "external-authorized",
+        "schemaVersion": 2,
+        "status": "external-eligible",
         "stableId": None,
         "provider": "kimi",
         "taskClass": "planning",
@@ -239,7 +238,7 @@ def test_kimi_consultant_is_planning_only_in_source_and_installed_policy(
         "nativeEffort": "high",
         "effortMappingLoss": "none",
         "finalAuthorizingRole": False,
-        "executionAuthorized": True,
+        "executionAuthorized": False,
         "independentVerification": True,
         "fallback": "none",
     }
@@ -453,9 +452,9 @@ def test_external_dispatch_normalizes_legacy_execution_disposition(
     )
 
     assert legacy == canonical
-    assert legacy["status"] == "external-authorized"
+    assert legacy["status"] == "external-eligible"
     assert legacy["mutationClass"] == "bounded-write"
-    assert legacy["executionAuthorized"] is True
+    assert legacy["executionAuthorized"] is False
     loaded, _ = RESOLVER.load_role_policy(policy_root)
     assert (
         loaded["providerRealizations"]["kimi"]["executionDisposition"]
@@ -626,9 +625,9 @@ def test_installed_global_codex_external_dispatch_accepts_declared_agents_root(
 
     assert result.returncode == 0, result.stdout + result.stderr
     decision = json.loads(result.stdout)
-    assert decision["status"] == "external-authorized"
+    assert decision["status"] == "external-eligible"
     assert decision["stableId"] is None
-    assert decision["executionAuthorized"] is True
+    assert decision["executionAuthorized"] is False
     assert decision["fallback"] == "none"
 
 
@@ -688,7 +687,7 @@ def test_installed_claude_external_dispatch_rejects_ambiguous_anchor(
         cwd=tmp_path,
     )
     assert shared_anchor.returncode == 0, shared_anchor.stdout + shared_anchor.stderr
-    assert json.loads(shared_anchor.stdout)["status"] == "external-authorized"
+    assert json.loads(shared_anchor.stdout)["status"] == "external-eligible"
 
     # Distinct logical bases now select the same physical resolver package.
     home_agents = home / ".claude" / "agents"

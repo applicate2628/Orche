@@ -16967,7 +16967,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
         try:
             root = _repo_root(Path(__file__))
             projection = _load_module_from_path("orche_antigravity_projection", root / "scripts/installation/antigravity.py")
-            return projection.run(sys.modules[__name__], root, args)
+            return projection.run(sys.modules[__name__], root, args, register_hooks=register_hooks)
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"FAIL: Antigravity projection: {_installer_failure_text(exc)}", file=sys.stderr)
             return 1

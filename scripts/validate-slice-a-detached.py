@@ -1220,18 +1220,16 @@ def validate_slice_a(
 
 def _platform_commands() -> tuple[SliceACommand, ...]:
     python = sys.executable
-    git = shutil.which("git")
-    if git is None:
+    if shutil.which("git") is None:
         raise ValueError("Git executable is unavailable")
     if os.name == "nt":
-        bash_path = Path(git).resolve().parent.parent / "bin" / "bash.exe"
-        if not _ordinary_file(bash_path):
-            raise ValueError("Git Bash executable is unavailable")
-        bash = str(bash_path)
+        # The Windows runner admits the Python validators directly, not Bash.
+        pack_interpreter, pack_suffix = python, "py"
     else:
-        bash = shutil.which("bash")
-        if bash is None:
+        pack_interpreter = shutil.which("bash")
+        if pack_interpreter is None:
             raise ValueError("Bash executable is unavailable")
+        pack_suffix = "sh"
     commands = (
         SliceACommand(
             "final-correction-guards",
@@ -1287,12 +1285,12 @@ def _platform_commands() -> tuple[SliceACommand, ...]:
         ),
         SliceACommand(
             "codex-pack",
-            (bash, "src.codex/skills/lead/scripts/validate-skill-pack.sh"),
+            (pack_interpreter, f"src.codex/skills/lead/scripts/validate-skill-pack.{pack_suffix}"),
             600,
         ),
         SliceACommand(
             "claude-pack",
-            (bash, "adapters/claude/agents/scripts/validate-skill-pack.sh"),
+            (pack_interpreter, f"adapters/claude/agents/scripts/validate-skill-pack.{pack_suffix}"),
             600,
         ),
         SliceACommand(

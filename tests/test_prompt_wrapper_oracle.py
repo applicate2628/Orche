@@ -4563,10 +4563,6 @@ def test_claude_caller_cannot_override_automated_setting_sources(
         ("claude-direct", {"ANTHROPIC_" "AUTH_TOKEN": "fixture"}),
         ("claude-bedrock", {"CLAUDE_CODE_USE_BEDROCK": "true"}),
         ("claude-vertex", {"CLAUDE_CODE_USE_VERTEX": "true"}),
-        (
-            "claude-subscription-override",
-            {"ORCHESTRARIUM_ALLOW_SUBSCRIPTION_CLAUDE": "1"},
-        ),
     ),
 )
 def test_explicit_claude_auth_mode_does_not_require_posix_home(
@@ -4611,8 +4607,10 @@ def test_explicit_claude_auth_ignores_api_key_helper_settings_candidate(
     assert resolved.child_environment["CLAUDE_CONFIG_DIR"] == str(config_dir.resolve())
 
 
+@pytest.mark.parametrize("conflict", ("CLAUDE_CODE_USE_BEDROCK", "ORCHESTRARIUM_ALLOW_SUBSCRIPTION_CLAUDE"))
 def test_explicit_claude_auth_conflict_fails_without_settings_lookup(
     monkeypatch: pytest.MonkeyPatch,
+    conflict: str,
 ) -> None:
     monkeypatch.setattr(owner, "_claude_settings_os_name", lambda: "posix")
 
@@ -4624,7 +4622,7 @@ def test_explicit_claude_auth_conflict_fails_without_settings_lookup(
             "claude",
             {
                 "ANTHROPIC_" "API_KEY": "fixture",
-                "CLAUDE_CODE_USE_BEDROCK": "true",
+                conflict: "1",
             },
         )
 
