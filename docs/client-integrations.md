@@ -17,9 +17,10 @@ Consumer subscription credentials are not an authorized programmatic worker
 route. Missing Claude credentials do not block a selected Codex route.
 
 The separate legacy `invoke-claude-prompt.py` transport runs headless
-`claude -p`. With no explicit authentication mode it refuses subscription-only
-authentication and does not execute `apiKeyHelper`. This is not a fallback for
-an unavailable SDK or an authorization to automate subscription use. See
+`claude -p`. It applies the same programmatic authentication rule as the SDK
+and refuses subscription-only use even with a legacy override. Conflicting
+selections fail rather than choosing another route. It does not execute
+`apiKeyHelper` or substitute for an unavailable SDK. See
 [Anthropic's authentication guidance](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use).
 
 ## Antigravity native startup

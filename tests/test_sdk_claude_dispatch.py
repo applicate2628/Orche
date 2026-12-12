@@ -54,6 +54,28 @@ def test_no_subscription_or_unknown_mode(tmp_path,monkeypatch,mode):
         prepare(tmp_path,monkeypatch,mode=mode)
 
 
+def test_subscription_refusal_preserves_sdk_boundaries(tmp_path, monkeypatch):
+    resolve_auth = owner.resolve_provider_auth_configuration
+    op, env, _ = prepare(tmp_path, monkeypatch)
+    monkeypatch.setattr(owner, "resolve_provider_auth_configuration", resolve_auth)
+    legacy = {
+        "CLAUDE_CONFIG_DIR": env["CLAUDE_CONFIG_DIR"],
+        "CLAUDE_PROMPTS_DIR": env["CLAUDE_PROMPTS_DIR"],
+        "ORCHESTRARIUM_ALLOW_SUBSCRIPTION_CLAUDE": "1",
+    }
+    with pytest.raises(dispatch.DispatchError, match="E_CLAUDE_SDK_API_AUTH_REQUIRED"):
+        dispatch.prepare_dispatch(
+            op.prevalidated, op.prevalidated.control.sdk_task_binding,
+            provider="claude", source_environment=legacy, cancellation_probe=lambda: False,
+        )
+    op._environment = legacy
+    op._consumed = True
+    with pytest.raises(dispatch.DispatchError, match="E_CLAUDE_SDK_AUTH_CONTEXT_CHANGED"):
+        op.assert_current(op.request, "sdk_prepare")
+    assert not op.prevalidated.control.terminal_receipt.exists()
+    assert not (Path(op.selection.work_item) / "agent-runs.jsonl").exists()
+
+
 def test_model_alias_not_silently_resolved(tmp_path,monkeypatch):
     with pytest.raises(dispatch.DispatchError,match="PROMPT_ONLY"):
         prepare(tmp_path,monkeypatch,model="opus")

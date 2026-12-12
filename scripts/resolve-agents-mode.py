@@ -2280,11 +2280,10 @@ def _external_dispatch_decision(
     native_effort: str | None,
     effort_mapping_loss: str | None,
     final_authorizing_role: bool,
-    execution_authorized: bool,
     independent_verification: bool,
 ) -> dict[str, Any]:
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "status": status,
         "stableId": stable_id,
         "provider": provider,
@@ -2296,7 +2295,7 @@ def _external_dispatch_decision(
         "nativeEffort": native_effort,
         "effortMappingLoss": effort_mapping_loss,
         "finalAuthorizingRole": final_authorizing_role,
-        "executionAuthorized": execution_authorized,
+        "executionAuthorized": False,
         "independentVerification": independent_verification,
         "fallback": "none",
     }
@@ -2367,7 +2366,7 @@ def resolve_external_dispatch(
     *,
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Resolve one explicit external-provider policy without probing or launching."""
+    """Classify route eligibility only. The invoking Host still owns every grant."""
 
     provider_name = provider if isinstance(provider, str) else ""
     task_name = task_class if isinstance(task_class, str) else ""
@@ -2385,7 +2384,6 @@ def resolve_external_dispatch(
             native_effort=None,
             effort_mapping_loss=None,
             final_authorizing_role=False,
-            execution_authorized=False,
             independent_verification=False,
         )
 
@@ -2434,7 +2432,7 @@ def resolve_external_dispatch(
             and independent_verification
         )
         admitted = base_admitted and not final_authorizing_role
-        execution_authorized = (
+        route_eligible = (
             admitted
             and realization["executionDisposition"] == "explicit-wrapper"
             and realization["availability"] == "available"
@@ -2450,14 +2448,14 @@ def resolve_external_dispatch(
         admitted = False
         base_admitted = False
         final_authorizing_role = False
-        execution_authorized = False
+        route_eligible = False
         independent_verification = False
         unavailable = False
 
     return _external_dispatch_decision(
         status=(
-            "external-authorized"
-            if execution_authorized
+            "external-eligible"
+            if route_eligible
             else (
                 "unavailable"
                 if unavailable
@@ -2486,7 +2484,6 @@ def resolve_external_dispatch(
             else None
         ),
         final_authorizing_role=final_authorizing_role,
-        execution_authorized=execution_authorized,
         independent_verification=independent_verification,
     )
 
@@ -2928,7 +2925,7 @@ def _critical_checkpoint_selection(facts: Any) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--provider", required=True)
+    parser.add_argument("--provider", help="Required except for metadata-only skill search")
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--home", default=str(Path.home()))
     parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
@@ -2959,7 +2956,7 @@ def main() -> int:
     parser.add_argument("--approved-scope-json")
     parser.add_argument("--user-approved-max", action="store_true")
     parser.add_argument("--user-approved-launch", action="store_true")
-    parser.add_argument("--astra-task-authorization-json", type=json.loads)
+    parser.add_argument("--astra-task-authorization-json", type=json.loads, default=argparse.SUPPRESS)
     parser.add_argument("--json", action="store_true", help="emit JSON output")
     args = parser.parse_args()
     if args.host_model_list_json == Path("-") and args.worker_skill_id is not None:
@@ -2972,7 +2969,7 @@ def main() -> int:
             "E_EXTERNAL_PROVIDER_REMOVED: "
             f"provider '{args.provider}' was removed; choose codex, claude, or explicit kimi"
         )
-    if args.provider not in PROVIDER_CHOICES:
+    if args.provider is not None and args.provider not in PROVIDER_CHOICES:
         parser.error(
             f"unsupported provider '{args.provider}'; expected one of "
             + ", ".join(PROVIDER_CHOICES)
@@ -2980,13 +2977,19 @@ def main() -> int:
 
     searching_skills = args.skill_query is not None or args.skill_group is not None
     if searching_skills:
-        if args.provider != "codex" or not args.json or any((args.ordinary_native_action,
-                args.resolve_role_dispatch, args.resolve_external_dispatch, args.worker_skill_id is not None)):
-            parser.error("skill search requires provider codex, --json, and no dispatch")
+        # Older clients may supply their host label and paths. Search reads only stdin.
+        metadata = {"skill_query", "skill_group", "json", "provider", "home", "repo_root", "project_root"}
+        if not args.json or any(
+            (default := parser.get_default(key)) is argparse.SUPPRESS or value != default
+            for key, value in vars(args).items() if key not in metadata
+        ):
+            parser.error("skill search requires --json and no dispatch inputs")
         json.dump(_search_skill_catalog(_read_skill_catalog_stdin(), args.skill_query or "", args.skill_group),
                   sys.stdout, sort_keys=True, separators=(",", ":"))
         sys.stdout.write("\n")
         return 0
+    if args.provider is None:
+        parser.error("--provider is required outside skill search")
     if args.worker_skill_id is not None and (args.ordinary_native_action != "resolve" or args.task_action is not None):
         parser.error("--worker-skill-id requires ordinary native resolve without --task-action")
 
@@ -3120,7 +3123,7 @@ def main() -> int:
                 preference_deviation_reason=args.preference_deviation_reason,
                 user_approved_max=args.user_approved_max,
                 user_approved_launch=args.user_approved_launch,
-                astra_task_authorization=args.astra_task_authorization_json,
+                astra_task_authorization=getattr(args, "astra_task_authorization_json", None),
             )
             if skills_root is not None:
                 _apply_native_task_action(decision, args.task_action, skills_root)

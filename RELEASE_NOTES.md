@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and draft follow-up, see
 [Which version?](README.md#which-version).
 
+## 2026-12-13
+
+- External dispatch now reports route eligibility without granting execution; update the resolver and wrapper together. Skill catalog search accepts host-supplied metadata without requiring a provider and remains separate from skill activation.
+
 ## 2026-12-12
 
 - Remote collaborators verify the destination host, shell, execution environment, workspace, and scope before using project tools. After a disconnect they re-establish and recheck the target; transport choice does not change the rule.
@@ -40,6 +44,8 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 - Both Codex routing summaries now explain that omitting the model and effort cannot turn an unobserved preference into a default launch. Refresh the target's available pairs or explicitly choose another eligible pair on an ordinary route.
 
 - Define what must hold, for whom and when before choosing a mechanism. The shared instructions and external prompt now require evidence during a failure when the guarantee applies then; successful recovery alone cannot prove it held.
+
+- Use the active client configuration for shared workflow decisions. Apply the existing authorization rule consistently before invoked work reads a task, while preserving interactive sessions, separate consent, and refusal receipts. Keep verification at ordinary closure and final transfer.
 
 ## 2026-12-11
 

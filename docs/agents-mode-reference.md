@@ -369,6 +369,12 @@ model or changing an in-flight assignment. Existing provider and attempt rules s
 
 Resolve external routing in this order: `role eligibility -> provider selection -> CLI availability`.
 
+The explicit external decision from `resolve-agents-mode.py --resolve-external-dispatch` uses schema v2. Only `external-eligible` identifies a candidate route; `executionAuthorized` is always false. This is not a launch grant or a change to role-policy versions. The invoking host must establish the permitted action, authorization method, current capability, scope, spending limits and required approvals independently.
+
+Update the resolver and its sibling wrapper together. A complete v1 decision is not reusable: the current wrapper reports `E_EXTERNAL_DISPATCH_CONTRACT_MISMATCH`; the previous wrapper rejects v2 with `E_EXTERNAL_DISPATCH_POLICY_DENIED`. Restore a matching pair and resolve again, preserving explicit model identities and independent verification.
+
+Skill search (`--json` with `--skill-query` or `--skill-group`) ranks only the metadata supplied on stdin. It accepts an optional recognized provider label for compatibility, not dispatch inputs. Selection and activation still require the receiving host's normal dispatch contract.
+
 | Requested role family | External path | Meaning |
 |---|---|---|
 | Advisory second opinion | `$consultant` | Advisory-only. Never becomes a worker lane, reviewer, or approver. |

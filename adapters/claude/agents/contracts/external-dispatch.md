@@ -6,6 +6,8 @@ External selection stays binding. A manual equivalent establishes the admitted d
 
 This contract defines the shared Claude-line routing semantics for the consultant toggle file and the external adapters.
 
+Follow the shared external routing rule: `external-eligible` classifies a route without granting execution. Keep the resolver and wrapper together; the invoking host owns launch authorization.
+
 ## Explicit Codex SDK review opt-in
 
 The repository-local `--sdk-review-binding <path>` option selects the direct Codex

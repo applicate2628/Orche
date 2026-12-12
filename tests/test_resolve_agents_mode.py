@@ -169,6 +169,32 @@ class ResolveAgentsModeTest(unittest.TestCase):
             self.assertEqual(resolved["sources"]["consultantMode"]["rank"], "defaults")
             self.assertTrue(canonical.is_dir())
 
+    def test_shared_lead_reads_only_the_active_host_overlay(self) -> None:
+        for name in ("SKILL.md", "subagent-contracts.md", "external-dispatch.md"):
+            with self.subTest(owner=name):
+                policy = (ROOT / "src.codex/skills/lead" / name).read_text(encoding="utf-8")
+                self.assertIn("active host addendum", policy)
+                self.assertNotRegex(policy, r"(?:\.agents|\.codex|\.claude)/\.agents-mode\b")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project, home = Path(tmp) / "project", Path(tmp) / "home"
+            shared = home / ".agents-mode.yaml"
+            self._write(shared, "externalProvider: codex\n")
+            hosts = {"codex": (".agents", "true"), "claude": (".claude", "false")}
+            for pack, preference in hosts.values():
+                self._write(project / pack / ".agents-mode.yaml", f"preferExternalWorker: {preference}\n")
+            before = {p: p.read_bytes() for p in Path(tmp).rglob("*") if p.is_file()}
+            for host, (pack, preference) in hosts.items():
+                with self.subTest(host=host):
+                    result = self._resolve(host, project, home)
+                    self.assertEqual(result["values"]["preferExternalWorker"], preference)
+                    self.assertEqual(result["sources"]["preferExternalWorker"],
+                                     {"rank": "local", "path": str(project / pack / ".agents-mode.yaml")})
+                    self.assertEqual(result["values"]["externalProvider"], "codex")
+                    self.assertEqual(result["sources"]["externalProvider"],
+                                     {"rank": "shared-global", "path": str(shared)})
+            self.assertEqual({p: p.read_bytes() for p in Path(tmp).rglob("*") if p.is_file()}, before)
+
     def test_dispatch_owners_keep_second_opinion_toggle_sparse(self) -> None:
         owners = {
             "codex": ("src.codex/skills/lead/external-dispatch.md", ".codex", ".agents"),

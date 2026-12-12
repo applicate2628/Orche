@@ -348,7 +348,7 @@ def test_admitted_unavailable_route_stops_before_prompt_resolution_capture_probe
 
     def unavailable_decision(selected_provider: str, task_class: str, role: str):
         return {
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "status": "unavailable",
             "stableId": None,
             "provider": selected_provider,
@@ -388,8 +388,8 @@ def test_admitted_unavailable_route_stops_before_prompt_resolution_capture_probe
 
 def _accepted_kimi_decision(task_class: str, role: str) -> dict[str, object]:
     return {
-        "schemaVersion": 1,
-        "status": "external-authorized",
+        "schemaVersion": 2,
+        "status": "external-eligible",
         "stableId": None,
         "provider": "kimi",
         "taskClass": task_class,
@@ -400,10 +400,34 @@ def _accepted_kimi_decision(task_class: str, role: str) -> dict[str, object]:
         "nativeEffort": "high",
         "effortMappingLoss": "none",
         "finalAuthorizingRole": False,
-        "executionAuthorized": True,
+        "executionAuthorized": False,
         "independentVerification": True,
         "fallback": "none",
     }
+
+
+@pytest.mark.parametrize(
+    "change",
+    (
+        {"schemaVersion": 1, "status": "external-authorized", "executionAuthorized": True},
+        {"schemaVersion": 1},
+        {"schemaVersion": 2.0},
+        {"schemaVersion": 3},
+        {"executionAuthorized": True},
+        {"executionAuthorized": 0},
+    ),
+)
+def test_external_classifier_cannot_supply_a_launch_grant(
+    monkeypatch: pytest.MonkeyPatch, change: dict[str, object],
+) -> None:
+    decision = {**_accepted_kimi_decision("review", "qa-engineer"), **change}
+    monkeypatch.setattr(
+        OWNER, "_load_external_dispatch_resolver",
+        lambda: SimpleNamespace(resolve_external_dispatch=lambda *_: decision),
+    )
+    control = OWNER.Control(task_class="review", role="qa-engineer")
+    with pytest.raises(ValueError, match="E_EXTERNAL_DISPATCH_CONTRACT_MISMATCH"):
+        OWNER._policy_bound_external_control("kimi", control)
 
 
 @pytest.mark.parametrize(
@@ -660,8 +684,8 @@ def test_kimi_consultant_wrapper_uses_real_policy_before_every_side_effect(
 
     assert decisions == [
         {
-            "schemaVersion": 1,
-            "status": "external-authorized",
+            "schemaVersion": 2,
+            "status": "external-eligible",
             "stableId": None,
             "provider": "kimi",
             "taskClass": "planning",
@@ -672,7 +696,7 @@ def test_kimi_consultant_wrapper_uses_real_policy_before_every_side_effect(
             "nativeEffort": "high",
             "effortMappingLoss": "none",
             "finalAuthorizingRole": False,
-            "executionAuthorized": True,
+            "executionAuthorized": False,
             "independentVerification": True,
             "fallback": "none",
         }

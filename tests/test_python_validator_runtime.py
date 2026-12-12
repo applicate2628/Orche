@@ -106,9 +106,9 @@ PACK_ROUTING_READ_ACTION_CASES = (
     ),
     (
         "codex", VALIDATORS[0], "src.codex/skills/lead/subagent-contracts.md",
-        "subagent contracts preserve Codex in-memory routing",
-        ("Read the effective Codex overlay and normalize its effective values in memory", "Each key resolves to the highest layer that defines it", "a routing read does not rewrite its input"),
-        (("Each key resolves to the highest layer that defines it", "All keys take one shared global value"), ("a routing read does not rewrite its input", "a routing read rewrites its input to canonical YAML")),
+        "subagent contracts bind in-memory routing to the active host",
+        ("active host addendum for configuration paths", "Normalize effective values in memory", "Each key resolves to the highest layer that defines it", "a routing read does not rewrite its input"),
+        (("active host addendum for configuration paths", "selected external provider for configuration paths"), ("Each key resolves to the highest layer that defines it", "All keys take one shared global value"), ("a routing read does not rewrite its input", "a routing read rewrites its input to canonical YAML")),
     ),
     (
         "codex", VALIDATORS[0], "src.codex/skills/lead/subagent-contracts.md",
