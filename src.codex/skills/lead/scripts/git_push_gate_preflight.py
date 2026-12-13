@@ -267,7 +267,7 @@ def validate_workdir_diagnostic(diagnostic: object) -> WorkdirDiagnostic:
          "deadline", "process-result", "decode", "root-output", "executable-missing"},
         {"invocation", "authorization", "literal", "repository", "executable"},
         {"tool", "envelope", "authorization-context", "literal", "derived-repository",
-         "absent", "unacquired"},
+         "absent", "unacquired", "native-git"},
         {"missing", "null", "string", "boolean", "number", "array", "object", "other"},
     )
     if any(type(value) is not str or value not in allowed
