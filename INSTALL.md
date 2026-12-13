@@ -572,25 +572,30 @@ Claude supports ownership-aware uninstall through the existing installer. Instal
 ## Reviewed global Codex document refresh
 
 This separate installer operation is for a mixed, marked global `AGENTS.md`
-whose custom lines must remain inside the managed frame, together with the
-canonical and local copies of the UI continuity contract. It does not install
-skills, change trust or hooks, move links, or claim the mixed instructions.
+whose custom lines must remain inside the managed frame. It can optionally
+update the canonical and local copies of the UI continuity contract. It does not
+install skills, change trust or hooks, move links, or claim the mixed instructions.
 
 Prepare a review manifest with the exact keys below. Use the independently
 verified **prior stock source root**, not the current installer or a guess
-based on existing profile contents. Its three source leaves must match the
-given exact SHA-256 hashes. The old shared instructions and Codex adapter
+based on existing profile contents. The old shared instructions and Codex adapter,
+and the old UI contract when selected, must match their exact SHA-256 hashes.
+The old shared instructions and Codex adapter
 must assemble to the managed frame already recorded in the provider receipt.
-The named rule must be a unique one-line `- **Name:** rule text` entry in the old
-stock, new stock and installed frame.
+The named rule must be unique outside code and comments in the old stock, new
+stock and installed frame. It is either a one-line `- **Name:** rule text` entry or a two-space-indented
+one-line `**Name.** rule text` subclause. The installed clause must match the
+old stock exactly; other locally edited clauses are left alone.
 
 - `schema`: `orche.codex-documents.v1`
 - `previousSourceRoot`: absolute path to the reviewed, ordinary prior source
 - `previousSharedSha256`: prior `shared/AGENTS.shared.md` hash
 - `previousCodexSha256`: prior `src.codex/AGENTS.codex.md` hash
-- `previousUiSha256`: prior `shared/references/ui-transition-continuity.md` hash
 - `rule`: exact shared-rule name
-- `adoptCanonicalUi`: `true` only when the unclaimed canonical copy may be adopted
+- `adoptCanonicalUi`: `false` for the rule only; `true` to also adopt the unclaimed
+  canonical UI copy and update the recorded local UI copy
+- `previousUiSha256`: include only when adopting the UI copies; hash the prior
+  `shared/references/ui-transition-continuity.md`
 
 ```sh
 python install.py --clients codex --global --reviewed-codex-documents "$MANIFEST"
@@ -598,14 +603,18 @@ python install.py --clients codex --global --reviewed-codex-documents "$MANIFEST
   --reviewed-codex-documents-selection "$REVIEWED_SHA256" --apply
 ```
 
-The first invocation only observes and proposes. Review the selected source,
-current physical destinations, the canonical adoption and the recorded local
-update before passing the selection hash to apply. The hash binds current
+The first invocation only observes and proposes. Review the selected source
+and current physical destinations, including the UI adoption and local update
+only if requested, before passing the selection hash to apply. A rule-only
+update does not read UI contents or write any receipt. It refuses when a known
+unselected profile path aliases the selected document. The existing provider
+receipt still has to corroborate the stock predecessor. The hash binds current
 inputs and outcomes on that host; it does not grant permission. A stale
 selection, ambiguous rule, alias conflict or unrecognized canonical preimage
-refuses. The installer retains the file identities of the three documents and
-the existing provider receipt, which it updates last. It leaves the historical
-stock claim unchanged, so ordinary later installs still preserve the mixed
+refuses. The installer retains the file identities of all selected documents.
+When UI copies are selected, it updates the existing provider receipt last.
+It leaves the historical stock claim unchanged, so ordinary later installs
+still preserve the mixed
 frame. Apply holds the ordinary Codex provider and canonical-skills writer
 leases; those leases may initialize their normal persistent markers but do not
 change the canonical-skills receipt. Preview acquires no lease. On Windows

@@ -15855,7 +15855,7 @@ def _record_selected_provider_receipt(batch: _SelectedProviderUpdates) -> None:
 
 
 def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, *, apply: bool) -> int:
-    """Refresh exactly one mixed Codex rule and its two UI leaves."""
+    """Refresh one stock clause in a mixed Codex document, optionally with UI leaves."""
     def fail(reason, *, context="verify", code="E_CODEX_DOCUMENT_SELECTION_DRIFT"):
         raise _InstallFailure(code, context, reason)
 
@@ -15901,13 +15901,15 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         options = json.loads(raw, object_pairs_hook=unique)
     except (OSError, ValueError, _InstallFailure, RecursionError):
         invalid_manifest("manifest syntax or storage")
+    include_ui = options.get("adoptCanonicalUi") if type(options) is dict else None
     fields = {"schema", "previousSourceRoot", "previousSharedSha256", "previousCodexSha256",
-              "previousUiSha256", "rule", "adoptCanonicalUi"}
-    if (type(options) is not dict or set(options) != fields
+              "rule", "adoptCanonicalUi"}
+    if include_ui is True:
+        fields.add("previousUiSha256")
+    if (type(include_ui) is not bool or set(options) != fields
             or options["schema"] != "orche.codex-documents.v1"
-            or options["adoptCanonicalUi"] is not True
             or not all(type(options[k]) is str for k in fields - {"adoptCanonicalUi"})
-            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 -]{0,79}", options["rule"])):
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 /-]{0,79}", options["rule"])):
         invalid_manifest("invalid reviewed manifest")
     previous = Path(options["previousSourceRoot"])
     if not previous.is_absolute() or previous == root or _contains_reparse(previous):
@@ -15917,21 +15919,30 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
     old_shared, new_shared = previous / shared, root / shared
     old_codex = previous / get_client("codex")["source_root"] / "AGENTS.codex.md"
     old_ui, new_ui = (base / UI_CONTINUITY_CONTRACT_SOURCE for base in (previous, root))
-    source_paths = (old_shared, old_codex, new_shared, old_ui, new_ui)
+    source_paths = (old_shared, old_codex, new_shared)
+    if include_ui:
+        source_paths += (old_ui, new_ui)
     sources = {path: ordinary(path) for path in source_paths}
     prior, prior_codex = sources[old_shared][1], sources[old_codex][1]
-    old_ui_bytes, ui_bytes = sources[old_ui][1], sources[new_ui][1]
     if (digest(prior) != options["previousSharedSha256"]
-            or digest(prior_codex) != options["previousCodexSha256"]
-            or digest(old_ui_bytes) != options["previousUiSha256"] or not ui_bytes):
+            or digest(prior_codex) != options["previousCodexSha256"]):
         fail("predecessor or current source bytes not selected", context="reviewed-document-predecessor")
+    if include_ui:
+        old_ui_bytes, ui_bytes = sources[old_ui][1], sources[new_ui][1]
+        if digest(old_ui_bytes) != options["previousUiSha256"] or not ui_bytes:
+            fail("UI source bytes not selected", context="reviewed-document-predecessor")
 
     configuration = _provider_configuration_module(root)
-    rule = re.compile(r"(?m)^(- \*\*" + re.escape(options["rule"]) + r":\*\*[^\r\n]+)\r?$")
+    label = re.escape(options["rule"])
+    rule = re.compile(r"(?m)^((?:- \*\*" + label + r":\*\*|  \*\*" + label
+                      + r"\.\*\*)[^\r\n]+)\r?$")
 
     def unique_rule(text, span):
         visible, _code_spans = _markdown_document_context(text)
-        matches = tuple(match.span(1) for match in rule.finditer(visible, *span))
+        comments = tuple(item.span() for item in re.finditer(
+            r"<!--[\s\S]*?(?:-->|$)", visible))
+        matches = tuple(match.span(1) for match in rule.finditer(visible, *span)
+                        if not any(start <= match.start() < end for start, end in comments))
         if len(matches) != 1:
             fail("selected stock rule is absent or ambiguous")
         return matches[0]
@@ -15963,10 +15974,33 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
             fail("ordinary canonical writer directory required")
 
     check_canonical_slot()
-    inputs = {document: read(document), ui_canonical: read(ui_canonical),
-              ui_local: ordinary(ui_local), receipt: ordinary(receipt)}
-    if inputs[ui_canonical][0][0] != canonical / UI_CONTINUITY_CONTRACT_TARGET:
-        fail("canonical contract has an unselected redirected leaf")
+    inputs = {document: read(document)}
+    if include_ui:
+        inputs.update({ui_canonical: read(ui_canonical), ui_local: ordinary(ui_local)})
+        if inputs[ui_canonical][0][0] != canonical / UI_CONTINUITY_CONTRACT_TARGET:
+            fail("canonical contract has an unselected redirected leaf")
+    inputs[receipt] = ordinary(receipt)
+
+    def assert_rule_only_disjoint():
+        if include_ui:
+            return
+        physical_document = inputs[document][0][0]
+        # A rule-only update leaves known peer paths unselected, but must
+        # not edit them indirectly through a link to the chosen document.
+        for path in (ui_canonical, ui_local, canonical_slot,
+                     target / "config.toml", target / "hooks.json"):
+            try:
+                alias = path.samefile(physical_document)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                fail("unselected profile path cannot be identified",
+                     context="reviewed-document-alias")
+            if alias:
+                fail("unselected profile path aliases the selected document",
+                     context="reviewed-document-alias")
+
+    assert_rule_only_disjoint()
     if manifest in sources or manifest in inputs:
         fail("review manifest overlaps the selected inputs")
     manifest_and_inputs = {manifest: (manifest_binding, raw), **sources}
@@ -16006,23 +16040,26 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
     if stock_claim in {configuration.block_digest(value, "codex", _markdown_document_context)
                        for value in (text, amended)}:
         fail("stock claim must not acquire the mixed frame")
-    canonical_before = inputs[ui_canonical][1]
-    if canonical_before not in {old_ui_bytes, ui_bytes}:
-        fail("unclaimed canonical contract does not match selected stock")
-    canonical_key, local_key = (path.relative_to(home).as_posix() for path in (ui_canonical, ui_local))
-    outcomes = (
-        _ReceiptOutcome(canonical_key, "file", canonical_before, ui_bytes, intent="adopt",
-                        adoption_sha256=digest(canonical_before)),
-        _ReceiptOutcome(local_key, "file", inputs[ui_local][1], ui_bytes),
-    )
-    plan = _plan_receipt_changes(receipt_before, "codex", "global", outcomes, _markdown_document_context)
-    if [(item.path, item.route) for item in plan.artifacts] != [
-            (canonical_key, "adoption-proposal"), (local_key, "recorded-proposal")]:
-        fail("canonical contract adoption or recorded local update not admitted")
-    receipt_after = _serialize_receipt_delta(receipt_before, plan)
-    if type(receipt_after) is not bytes:
-        fail("an existing provider receipt delta is required")
-    outputs = {document: after, ui_canonical: ui_bytes, ui_local: ui_bytes, receipt: receipt_after}
+    outputs = {document: after}
+    canonical_key = local_key = None
+    if include_ui:
+        canonical_before = inputs[ui_canonical][1]
+        if canonical_before not in {old_ui_bytes, ui_bytes}:
+            fail("unclaimed canonical contract does not match selected stock")
+        canonical_key, local_key = (path.relative_to(home).as_posix() for path in (ui_canonical, ui_local))
+        outcomes = (
+            _ReceiptOutcome(canonical_key, "file", canonical_before, ui_bytes, intent="adopt",
+                            adoption_sha256=digest(canonical_before)),
+            _ReceiptOutcome(local_key, "file", inputs[ui_local][1], ui_bytes),
+        )
+        plan = _plan_receipt_changes(receipt_before, "codex", "global", outcomes, _markdown_document_context)
+        if [(item.path, item.route) for item in plan.artifacts] != [
+                (canonical_key, "adoption-proposal"), (local_key, "recorded-proposal")]:
+            fail("canonical contract adoption or recorded local update not admitted")
+        receipt_after = _serialize_receipt_delta(receipt_before, plan)
+        if type(receipt_after) is not bytes:
+            fail("an existing provider receipt delta is required")
+        outputs.update({ui_canonical: ui_bytes, ui_local: ui_bytes, receipt: receipt_after})
     if os.name == "nt":
         # Match the ordinary in-place writer's Archive precondition before the
         # first effect; a write that sets it would invalidate the saved inverse.
@@ -16055,6 +16092,7 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         check_canonical_slot()
         if any(read(path, transaction=transaction) != saved for path, saved in manifest_and_inputs.items()):
             fail("reviewed input changed")
+        assert_rule_only_disjoint()
 
     transaction = _InstallTransaction([], enabled=True)
     applied = False
@@ -16062,7 +16100,7 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         # The physical canonical slot is coordinated exactly as in the
         # ordinary Codex installer, but its receipt is never written here.
         with _install_receipt_writers(root, (canonical_slot, receipt), dry_run=False) as writer_check:
-            # Keep the scalar owner's inverses around all four in-place effects.
+            # Keep the scalar owner's inverses around every selected in-place effect.
             with transaction, transaction.direct_operation():
                 owner = _CreateOnlyMutablePath(home, transaction, dry_run=False)
                 source_current(transaction)
@@ -16089,6 +16127,8 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
                     if not transaction._same_origin(received[1], original[1].python_identity,
                                                     original[1].native_proof):
                         fail("selected outcome object differs")
+                if not include_ui and read(receipt, transaction=transaction) != inputs[receipt]:
+                    fail("unselected provider receipt changed")
                 writer_check()
                 transaction.commit()
         applied = True
