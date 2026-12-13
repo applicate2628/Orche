@@ -108,9 +108,11 @@ def _assert_authoritative_status(root: Path = ROOT) -> None:
     readme = (root / "README.md").read_text(encoding="utf-8")
     install = (root / "INSTALL.md").read_text(encoding="utf-8")
     assert "](INSTALL.md#quick-install)" in readme
-    section = readme.partition("\n## Choose your client\n")[2]
-    table = section.lstrip("\n").partition("\n\n")[0].splitlines()
-    assert table[:2] == ["| Client | Setup |", "| --- | --- |"]
+    header = "| Client | Setup |"
+    assert readme.splitlines().count(header) == 1, "README needs one client setup table"
+    section = readme.partition(f"\n{header}\n")[2]
+    table = [header, *section.partition("\n\n")[0].splitlines()]
+    assert table[1:2] == ["| --- | --- |"]
     expected = (
         "| Antigravity | [Native startup](INSTALL.md#antigravity-native-startup) |",
         "| Claude Code | [Install](INSTALL.md#claude-code-install-details) |",
@@ -348,8 +350,8 @@ def test_authoritative_status_preserves_production_class() -> None:
         ),
         (
             "README.md",
-            "| --- | --- |",
-            "| --- | --- |\n| Other | [Install](INSTALL.md#codex-install-details) |",
+            "| Client | Setup |\n| --- | --- |",
+            "| Client | Setup |\n| --- | --- |\n| Other | [Install](INSTALL.md#codex-install-details) |",
             "README client membership drifted",
         ),
     ),

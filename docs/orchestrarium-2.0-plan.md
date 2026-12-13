@@ -419,7 +419,7 @@ not interchangeable. No runtime root cause is established by this plan.
   Configuration values, route admission and execution permissions are unchanged.
 - [Installation rules](../INSTALL.md) retain limited create-only/hash-pinned native
   role handling and reserve broader adoption/update/deletion/reclaim for 2.0.
-  [Runtime limitations](../README.md) include unavailable generic Windows command
+  [Runtime limitations](../INSTALL.md#codex-install-details) include unavailable generic Windows command
   execution, unavailable generic POSIX Process Runner Version 1, and a source-only
   durable operation store and route activation registry. The historical Rust-to-2.0
   deferral in those runtime docs is superseded for sequencing by the independent native Rust
@@ -445,8 +445,8 @@ package actions that actually require its expanded native-role lifecycle.
 Complete the admitted adoption, update, deletion and reclaim cases without taking
 ownership of customized or ambiguous files. Today's source manifest is validation,
 not proof of installed ownership; current narrow stock migrations do not establish
-a general lifecycle. [README](../README.md) and [INSTALL](../INSTALL.md) explicitly
-reserve the remaining work for 2.0. This is a capability gap, not evidence that
+a general lifecycle. The [installation guide](../INSTALL.md#codex-install-details) reserves the
+remaining work for 2.0. This is a capability gap, not evidence that
 today's conservative refusals are unsafe.
 
 **Recommended option:** extend the existing native-role planner and transaction
