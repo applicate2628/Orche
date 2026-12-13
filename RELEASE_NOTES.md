@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- A reviewed Codex refresh can update a single stock instruction subclause without touching the UI copies or changing ownership. This preserves local additions without reinstalling the profile.
+
 - A reviewed global Codex document refresh applies one stock rule without removing custom lines or moving links, and updates the selected UI contract copies without reinstalling the profile.
 
 - Model selection guidance now points to the current routing policy instead of listing fixed model generations. Existing pins, host checks and launch approvals are unchanged.
