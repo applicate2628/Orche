@@ -1434,16 +1434,21 @@ def test_v1_migration_is_explicit_and_byte_exact_rollback_is_available(tmp_path:
         encoding="utf-8",
     )
     original = state.read_bytes()
-    migrated = _run(
-        repo,
-        "migrate-v1",
-        "--state",
-        state,
-        "--operation-id",
-        "migration-1",
-        "--round-revision",
-        f"1=git:{revision}",
-    )
+    args = ("migrate-v1", "--state", state, "--operation-id", "migration-1",
+            "--round-revision", f"1=git:{revision}")
+    legacy = json.loads(original)
+    legacy["rounds"][0]["deep"]["blockers"] = ["Unresolved finding."]
+    contradictory = json.dumps(legacy).encode()
+    state.write_bytes(contradictory)
+    assert _run(repo, "validate", "--state", state).returncode == 0
+    denied = _run(repo, *args)
+    assert denied.returncode == 1 and "RLSTATE_INVALID" in denied.stderr
+    assert state.read_bytes() == contradictory
+    assert not state.with_name(state.name + ".v1-backup").exists()
+    assert "migrate-v1" in denied.stderr and "PASS cannot include blockers" in denied.stderr
+
+    state.write_bytes(original)
+    migrated = _run(repo, *args)
     assert migrated.returncode == 0, migrated.stderr
     receipt = json.loads(migrated.stdout)
     assert json.loads(state.read_text(encoding="utf-8"))["schema_version"] == 2

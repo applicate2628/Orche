@@ -45,10 +45,22 @@ class OwnedAcpStreams:
         if self._failure is not None:
             raise self._failure
 
+    async def _read_owned(self):
+        # Cancellation releases the waiter, not the bytes already read. Keep
+        # validation in the task drained by close(), just as for short writes.
+        line = await asyncio.to_thread(self._channel.read_line)
+        if not isinstance(line, bytes) or not line.endswith(b'\n') or b'\n' in line[:-1]:
+            self._failure = self._failure or AcpStreamError('invalid_owner_line')
+            raise self._failure
+        if len(line) > self._limit - len(self._read_buffer):
+            self._failure = self._failure or AcpStreamError('read_limit')
+            raise self._failure
+        return line
+
     async def _line(self):
         if self._read_task is not None:
             raise AcpStreamError('read_outcome_pending')
-        task = self._read_task = asyncio.create_task(asyncio.to_thread(self._channel.read_line))
+        task = self._read_task = asyncio.create_task(self._read_owned())
         try:
             line = await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -69,12 +81,6 @@ class OwnedAcpStreams:
             raise
         else:
             self._read_task = None
-        if not isinstance(line, bytes) or not line.endswith(b'\n') or b'\n' in line[:-1]:
-            self._failure = self._failure or AcpStreamError('invalid_owner_line')
-            raise self._failure
-        if len(line) > self._limit - len(self._read_buffer):
-            self._failure = self._failure or AcpStreamError('read_limit')
-            raise self._failure
         self._read_buffer.extend(line)
 
     async def _read(self, count=None):

@@ -1945,7 +1945,7 @@ def _describe_ordinary_native_role_options_in_layout(
         values["unobservedPreference"] = {"profile": advisory_profile, "model": advisory,
                                           "effort": advisory_effort, "hostCapability": "capability-unknown"}
         values["defaultInvocation"] = None
-    elif reported_pairs is not None and factory_option is None and control_source == "policy-explicit-default":
+    elif factory_option is None and control_source == "policy-explicit-default":
         # Keep the policy preference for deviation accounting, not as an executable choice.
         values["defaultInvocation"] = None
     values["carrierConfigurationError"] = carrier_error

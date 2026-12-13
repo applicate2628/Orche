@@ -489,7 +489,10 @@ def verdict_result_errors_v2(result: Any, *, label: str = "result", require_all_
     verdict = result.get("verdict")
     if not isinstance(verdict, str) or verdict not in {"PASS", "REVISE"}:
         errors.append(f"{label}.verdict: required")
-    if not (isinstance(result.get("blockers"), list) and result["blockers"]) and not _nonempty(result.get("rationale")):
+    has_blockers = isinstance(result.get("blockers"), list) and bool(result["blockers"])
+    if verdict == "PASS" and has_blockers:
+        errors.append(f"{label}: PASS cannot include blockers")
+    if not has_blockers and not _nonempty(result.get("rationale")):
         errors.append(f"{label}: bare verdict")
     for key in ("root_proven", "scope_unchanged", "verification_adequate"):
         if not _nonempty(result.get(key)):
@@ -2168,6 +2171,9 @@ def command_migrate_v1(args: argparse.Namespace) -> dict[str, Any]:
         fingerprint = _fingerprint("migrate-v1", {"round_revision": args.round_revision})
         receipt = _receipt("migrate-v1", root, state, migrated, rounds[-1], backup=_relative(backup, root))
         operations.append({"id": args.operation_id, "fingerprint": fingerprint, "receipt": receipt})
+        errors = validate_v2(migrated)
+        if errors:
+            raise StateError("RLSTATE_INVALID", f"migrate-v1: {errors[0]}")
         _write_migration_backup(backup, original, root, reviews)
         _atomic_write(state, root, reviews, migrated)
         return receipt

@@ -125,6 +125,14 @@ class ReviewLoopEnumDiagnosticTests(unittest.TestCase):
             self.assertIn('status: invalid value',errors)
             self.assertEqual(data,before)
 
+        data = self.fixture(phase='complete', status='converged')
+        data['rounds'][0]['deep']['blockers'] = ['Unresolved correctness finding.']
+        before = copy.deepcopy(data)
+        errors, is_v2 = self.record(data, require_v2=True, require_terminal=True)
+        self.assertTrue(is_v2)
+        self.assertIn('rounds[0].deep: PASS cannot include blockers', errors)
+        self.assertEqual(data, before)
+
     def test_malformed_receipt_commands_are_diagnostics_not_type_errors(self):
         for command in ([], {}, ['begin'], {'command': 'begin'}, None, True, 0):
             data = self.fixture()

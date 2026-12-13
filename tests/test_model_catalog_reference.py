@@ -47,6 +47,7 @@ class ModelCatalogueTests(unittest.TestCase):
     def test_catalogue_never_adds_host_filtered_models(self):
         description = self.describe("--reported-model", "gpt-6.2-sol")
         self.assertEqual([row["model"] for row in description["modelCatalog"]], ["gpt-6.2-sol"])
+        self.assertIsNone(description["defaultInvocation"])
 
     def test_capture_codex_model_list_preserves_pairs_across_page_boundaries(self):
         capture = runpy.run_path(str(RESOLVER))["capture_codex_model_list"]

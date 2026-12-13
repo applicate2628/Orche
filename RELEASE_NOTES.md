@@ -7,11 +7,23 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- The work-item checker now fails an audit if a required status read fails while checking the Epic link or listing the next action. Neighboring items are still listed and optional notices remain informational.
+
+- Review loops reject a V2 PASS that still lists blockers. Closing a previous REVISE remains separate, and V1 migration checks the mapped record before creating a backup.
+
+- If a caller cancels while the Agent Client Protocol (ACP) bridge is receiving a line already read by its owner, closing the bridge still reports a read-limit failure without retrying the read.
+
+- After an interrupted handoff, Lead checks retained evidence from completed work before ordering another run. A missing verdict still needs review, and required fresh or independent checks still run.
+
+- Lead instructions and Codex help now show the exact model covered by an existing Astra task grant. Omitting the model still covers only Astra 6.2, and Max still needs approval for each attempt.
+
 - Visual reviews now link each verdict to the inspection and, where relevant, the interaction phase. A later screenshot does not prove an earlier state, and only the reviewing run can establish its actual model and effort.
 
 - Publication reviewers now check the existing scan result for the exact staged changes instead of rescanning on handoff. Missing or stale evidence still requires a fresh scan. Human review and fresh pre-push checks are unchanged.
 
 - Fork reviews now distinguish inherited findings from new changes. Public access to an object does not narrow the checks on outgoing history.
+
+- Model discovery no longer offers a default command when the host filters out the preferred model or effort. The preference remains visible for comparison; no alternative is selected automatically.
 
 - The 2.0 routing design traces an existing caller through discovery and resolution. The plan proposes matched CAD implementation and review tasks; neither the routing policy nor the evidence of measured performance has changed.
 
