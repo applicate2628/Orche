@@ -107,6 +107,11 @@ def _selection(argv: list[str], *, prog: str | None = None):
         return parser, options, forwarded, "sdk", ()
     if options.sdk_python is not None or options.sdk_venv is not None:
         parser.error("--sdk-python and --sdk-venv require --sdk-setup.")
+    if any(arg.partition("=")[0] in {"--reviewed-codex-documents",
+           "--reviewed-codex-documents-selection"} for arg in forwarded):
+        if options.list_clients or options.clients != ["codex"]:
+            parser.error("Reviewed Codex documents require explicit --clients codex.")
+        return parser, options, forwarded, "clients", ("codex",)
     if "--update-owned-lead" in forwarded:
         if options.list_clients or (options.clients is not None and set(options.clients) != {"codex"}):
             parser.error("An owned Lead update is a separate Codex-only installation.")

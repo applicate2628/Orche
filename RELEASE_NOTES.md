@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- A reviewed global Codex document refresh applies one stock rule without removing custom lines or moving links, and updates the selected UI contract copies without reinstalling the profile.
+
 - Model selection guidance now points to the current routing policy instead of listing fixed model generations. Existing pins, host checks and launch approvals are unchanged.
 
 - The Orche front page now shows available, preview and planned features alongside platform-specific install coverage. Client setup links are kept separate from feature availability.
@@ -58,6 +60,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Local Git status maintenance no longer looks like a code fix when Git confirms the checkout's own ignore file. Goal and repository cleanup route approved untracked files to the existing Git owner, who checks linked checkouts and preserves other work. Code edits and publication still require their normal checks.
 
 ## 2026-12-12
+
+- Add regression tests only for material contract failures not caught by existing checks. The installed English UI contract and its repository-only Russian translation explain how to catch unintended movement without freezing incidental styling or rejecting supported adaptations.
 
 - Remote collaborators verify the destination host, shell, execution environment, workspace, and scope before using project tools. After a disconnect they re-establish and recheck the target; transport choice does not change the rule.
 

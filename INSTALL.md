@@ -569,6 +569,53 @@ Retaining existing directories and regular files requires native no-replace supp
 
 Claude supports ownership-aware uninstall through the existing installer. Installation, repeat, selected upgrade, rollback and uninstall are distinct acceptance results. Unknown or modified user data is preserved; transaction-disposal tests alone do not prove uninstall acceptance.
 
+## Reviewed global Codex document refresh
+
+This separate installer operation is for a mixed, marked global `AGENTS.md`
+whose custom lines must remain inside the managed frame, together with the
+canonical and local copies of the UI continuity contract. It does not install
+skills, change trust or hooks, move links, or claim the mixed instructions.
+
+Prepare a review manifest with the exact keys below. Use the independently
+verified **prior stock source root**, not the current installer or a guess
+based on existing profile contents. Its three source leaves must match the
+given exact SHA-256 hashes. The old shared instructions and Codex adapter
+must assemble to the managed frame already recorded in the provider receipt.
+The named rule must be a unique one-line `- **Name:** rule text` entry in the old
+stock, new stock and installed frame.
+
+- `schema`: `orche.codex-documents.v1`
+- `previousSourceRoot`: absolute path to the reviewed, ordinary prior source
+- `previousSharedSha256`: prior `shared/AGENTS.shared.md` hash
+- `previousCodexSha256`: prior `src.codex/AGENTS.codex.md` hash
+- `previousUiSha256`: prior `shared/references/ui-transition-continuity.md` hash
+- `rule`: exact shared-rule name
+- `adoptCanonicalUi`: `true` only when the unclaimed canonical copy may be adopted
+
+```sh
+python install.py --clients codex --global --reviewed-codex-documents "$MANIFEST"
+python install.py --clients codex --global --reviewed-codex-documents "$MANIFEST" \
+  --reviewed-codex-documents-selection "$REVIEWED_SHA256" --apply
+```
+
+The first invocation only observes and proposes. Review the selected source,
+current physical destinations, the canonical adoption and the recorded local
+update before passing the selection hash to apply. The hash binds current
+inputs and outcomes on that host; it does not grant permission. A stale
+selection, ambiguous rule, alias conflict or unrecognized canonical preimage
+refuses. The installer retains the file identities of the three documents and
+the existing provider receipt, which it updates last. It leaves the historical
+stock claim unchanged, so ordinary later installs still preserve the mixed
+frame. Apply holds the ordinary Codex provider and canonical-skills writer
+leases; those leases may initialize their normal persistent markers but do not
+change the canonical-skills receipt. Preview acquires no lease. On Windows
+every changed file must already have Archive set and ReadOnly clear; the
+operation does not change attributes or permissions to qualify a file.
+Use one cooperating writer for a synchronized profile; the operation is not
+an atomic publish across synchronization replicas or a crash-recovery protocol.
+If commit settlement is reported unresolved, verify current state instead
+of retrying the old selection.
+
 ## Quick install
 
 From the repository root, preview only the selected clients. POSIX global
