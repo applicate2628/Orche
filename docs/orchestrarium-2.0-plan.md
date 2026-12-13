@@ -167,11 +167,13 @@ has been migrated or that a live provider route has been qualified.
 
 Task-first ranking and scoped Astra authorization (PR43), latest confirmed model
 families only (PR44), and exclusion of Low for every active choice (PR45) are
-merged source changes, not remaining 2.0 implementation. The current Codex families
-are Luna 6, Terra 6.1, Sol 6.2 and Astra 6.2. Existing role/task/host/approval
-controls still apply. Do not substitute old examples or historical profiles for
-the live policy. Completed routing changes do not prove a full comparative
-quality/cost audit: outcome 4 below remains separate evidence work.
+merged source changes, not remaining 2.0 implementation. The [role routing policy](../shared/role-routing-policy.v1.json)
+owns the current model families, admitted successors and effort profiles.
+The [model upgrade invariant](agents-mode-reference.md#model-upgrade-invariant)
+explains host compatibility, preserved pins and independent launch approval.
+Do not substitute old examples for the live policy. Completed routing changes
+do not prove a full comparative quality/cost audit: outcome 4 below remains
+separate evidence work.
 
 The critical checkpoint slice adds scientific author selection and risk-based independent review to the
 existing Codex ordinary selector, without changing the Lead, default role pins,

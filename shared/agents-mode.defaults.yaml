@@ -64,5 +64,7 @@ externalModelMode: runtime-default  # allowed: runtime-default | pinned-top-pro;
 # externalCodexProfile notes: matches Claude opus-xhigh as the shipped best-effort default; `default` inherits externalModelMode;
 # `gpt-6.2-sol-xhigh` pins model = gpt-6.2-sol, reasoning_effort = xhigh; `gpt-6.2-sol-max` pins model = gpt-6.2-sol, reasoning_effort = max,
 # for higher-complexity/hard lanes (NOT gpt-6.2-sol-ultra — ultra spawns subagents itself and must never be shipped on a subagent lane);
-# Only the latest confirmed version of each admitted Codex family is selectable: GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol and GPT-6.2 Astra. Historical model/profile values are not executable compatibility routes; preserve existing user bytes and report a retired selection rather than silently substituting another model. Current role/task membership, host capability and launch approvals still apply.
+# Model families and admitted successors follow shared/role-routing-policy.v1.json.
+# For unpinned routes, confirm the exact model and effort on the selected host before dispatch.
+# Preserve explicit pins and report unavailable pairs. A predecessor's approval does not authorize a successor.
 externalCodexProfile: gpt-6.2-sol-xhigh  # allowed: default | gpt-6.2-sol-high | gpt-6.2-sol-xhigh | gpt-6.2-sol-max; default: gpt-6.2-sol-xhigh
