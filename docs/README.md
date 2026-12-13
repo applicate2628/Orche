@@ -23,8 +23,8 @@ Current references and maintenance guidance:
 
 - [claude-instruction-unification.md](claude-instruction-unification.md) for current-line Claude instruction research, shared-default versus provider-specific ownership, runtime projection alternatives, and the bounded development handoff
 - [routing/sol-6-1-routing-proposal-2026-10-01.md](routing/sol-6-1-routing-proposal-2026-10-01.md) for the historical Sol 6.1 decision and dated evidence, superseded for active model selection by the current role policy and the reconciled product-plan status
-- [routing/gpt-6-2-production-hotfix-2026-11-17.md](routing/gpt-6-2-production-hotfix-2026-11-17.md) for the current factory Sol/Astra generation refresh and offline verification boundary
-- [agents-mode-reference.md](agents-mode-reference.md) for the shared operator schema
+- [routing/gpt-6-2-production-hotfix-2026-11-17.md](routing/gpt-6-2-production-hotfix-2026-11-17.md) for the historical November Sol/Astra refresh and its offline verification boundary
+- [agents-mode-reference.md](agents-mode-reference.md) for the shared operator schema and [current model selection rules](agents-mode-reference.md#model-upgrade-invariant)
 - [external-worker-design.md](external-worker-design.md) for external execution adapter design notes
 - [External skill packs](external-skill-packs.md) for optional task-specific references grouped by domain.
 - [new-session-guide.md](new-session-guide.md) for new-session orientation and source-first maintenance rules
