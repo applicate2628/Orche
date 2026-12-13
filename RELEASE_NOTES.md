@@ -1,9 +1,61 @@
 # Release Notes
 
-This log records user-facing changes in the Orchestrarium source tree by date.
+This log records user-facing changes in the Orche source tree by date.
 A dated entry is not a release tag, publication notice, or confirmation of a
-local installation. For the frozen pre-SDK baseline and draft follow-up, see
-[Which version?](README.md#which-version).
+local installation. For the frozen pre-SDK baseline and later source changes, see
+[the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
+
+## 2026-12-13
+
+- Model selection guidance now points to the current routing policy instead of listing fixed model generations. Existing pins, host checks and launch approvals are unchanged.
+
+- The Orche front page now shows available, preview and planned features alongside platform-specific install coverage. Client setup links are kept separate from feature availability.
+
+- The documentation now lists optional external skill packs by task, so operators can find upstream guidance without installing a pack or changing assignment, routing, or permissions.
+
+- When Git reports an invalid repository root, the publication check now keeps the specific reason for refusing it. Unsupported paths remain blocked, and the publication checks are unchanged.
+
+- The work-item checker now fails an audit if a required status read fails while checking the Epic link or listing the next action. Neighboring items are still listed and optional notices remain informational.
+
+- Review loops reject a V2 PASS that still lists blockers. Closing a previous REVISE remains separate, and V1 migration checks the mapped record before creating a backup.
+
+- If a caller cancels while the Agent Client Protocol (ACP) bridge is receiving a line already read by its owner, closing the bridge still reports a read-limit failure without retrying the read.
+
+- After an interrupted handoff, Lead checks retained evidence from completed work before ordering another run. A missing verdict still needs review, and required fresh or independent checks still run.
+
+- Lead instructions and Codex help now show the exact model covered by an existing Astra task grant. Omitting the model still covers only Astra 6.2, and Max still needs approval for each attempt.
+
+- Visual reviews now link each verdict to the inspection and, where relevant, the interaction phase. A later screenshot does not prove an earlier state, and only the reviewing run can establish its actual model and effort.
+
+- Publication reviewers now check the existing scan result for the exact staged changes instead of rescanning on handoff. Missing or stale evidence still requires a fresh scan. Human review and fresh pre-push checks are unchanged.
+
+- Fork reviews now distinguish inherited findings from new changes. Public access to an object does not narrow the checks on outgoing history.
+
+- Model discovery no longer offers a default command when the host filters out the preferred model or effort. The preference remains visible for comparison; no alternative is selected automatically.
+
+- A critical checkpoint no longer offers an ordinary default command that differs from the required review profile. Ordinary selection and launch approval are unchanged.
+
+- On resume, Lead reconciles in-flight assignments and continues authorized independent work without waiting for another completion. Pending artifacts still gate dependent actions.
+
+- The 2.0 routing design traces an existing caller through discovery and resolution. The plan proposes matched CAD implementation and review tasks; neither the routing policy nor the evidence of measured performance has changed.
+
+- Antigravity installations, updates and removals now share the same local writer reservation for their ownership record, so concurrent changes stop before overwriting each other. Previews take no reservation, and opting out of hook registration reports files and discovery separately from native activation.
+
+- Managed dispatch holds a versioned Astra selection without an admitted family binding before launch (`astra-family-binding-required`). A selector, approval flag or later SDK readback cannot establish that binding or transfer a task grant to another route.
+
+- External dispatch now reports route eligibility without granting execution; update the resolver and wrapper together. Skill catalog search accepts host-supplied metadata without requiring a provider and remains separate from skill activation.
+
+- Ordinary Codex command-line selection now preserves the task, role and discovery reason when the host reports no eligible model and effort pair. Operators can distinguish a missing profile from an invalid request without retrying the same selection.
+
+- A review that fits one ledger event but exceeds the operating system's command line can now use `--evidence-json -` once per redirected JSON line. The writer checks the full input before the transaction, preserving one review and its evidence order without relaxing validation.
+
+- The Windows bundle builder now rejects retained-copy notices that name a different module or contain a malformed module digest. Checking the two file hashes separately could let a rebuilt DLL ship with its predecessor's notices.
+
+- Skill search now distinguishes broken discovery from a valid empty result. Lead can still use unrelated matches but sees when malformed or ambiguous entries make the results incomplete.
+
+- Detached Windows validation now runs both pack checks with the same Python interpreter as the validator. It no longer requires Git Bash for those checks or asks the process runner to admit a shell. POSIX command selection is unchanged.
+
+- Local Git status maintenance no longer looks like a code fix when Git confirms the checkout's own ignore file. Goal and repository cleanup route approved untracked files to the existing Git owner, who checks linked checkouts and preserves other work. Code edits and publication still require their normal checks.
 
 ## 2026-12-12
 
@@ -16,6 +68,8 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 - The Codex model catalogue uses one visibility check for captured and saved pages. An invalid page returns no partial model recommendation or hidden row contents; existing launch approval requirements are unchanged.
 
 - Windows test fixtures preserve quoted and spaced paths when creating junctions, avoiding incorrect skips before product code runs.
+
+- A provider-order test can use observations captured before a matching transport upgrade. It still checks both sides itself and performs fresh installs when run alone. No writable profile is shared. If peer metadata changes during observation, the upgrade test names the fields and the phase without printing paths or values. A synthetic check verifies that diagnostic, not which fields changed in the original run.
 
 - A repeated ordinary work-item close preserves an already current board file instead of replacing it with identical bytes. It still repairs a stale generated board and checks the archived closure and remaining cleanup.
 
@@ -42,6 +96,14 @@ local installation. For the frozen pre-SDK baseline and draft follow-up, see
 - Both Codex routing summaries now explain that omitting the model and effort cannot turn an unobserved preference into a default launch. Refresh the target's available pairs or explicitly choose another eligible pair on an ordinary route.
 
 - Define what must hold, for whom and when before choosing a mechanism. The shared instructions and external prompt now require evidence during a failure when the guarantee applies then; successful recovery alone cannot prove it held.
+
+- Record cross-client workflow invariants and acceptance evidence in the existing delivery plan so an adapter cannot silently change obligations, authority, or the meaning of a completed result.
+
+- Use Orche on the homepage, in the installation guide and in the product plan. The homepage links to setup instructions and shows a verification example. The repository URL and technical names are unchanged.
+
+- Standalone documentation indexes omit unshipped current references while keeping historical notes. The overview and technical guides keep separate verification responsibilities.
+
+- Use the active client configuration for shared workflow decisions. Apply the existing authorization rule consistently before invoked work reads a task, while preserving interactive sessions, separate consent, and refusal receipts. Keep verification at ordinary closure and final transfer.
 
 ## 2026-12-11
 

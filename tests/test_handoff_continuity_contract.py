@@ -282,6 +282,15 @@ def test_shared_checks_have_one_owner_and_pending_is_not_a_result() -> None:
     section, marker = "Delegation contract", "Shared checks at dispatch:"
     owner = "name one execution owner per shared check"
     pending = "A pending run is not a result."
+    interrupted = (
+        "Before repeating a completed check after an interrupted handoff, verify its retained "
+        "evidence against the current criterion and inputs through the existing receiving owner."
+    )
+    verdict = "Raw output and exit status cannot supply a missing verdict."
+    reuse = (
+        "For accepted coverage, route only the missing judgment unless fresh or independent "
+        "execution is required."
+    )
     profile = "host, and profile where they affect the check"
     evidence = "distinguish new results from reused evidence"
     open_check = "owner and next action for each open check"
@@ -289,6 +298,7 @@ def test_shared_checks_have_one_owner_and_pending_is_not_a_result() -> None:
         "From the first handoff, group checks by criterion and relevant inputs",
         profile, owner, "matching run in flight for peers to reconcile rather than repeat",
         "required fresh or independent checks", evidence, open_check, pending,
+        interrupted, verdict, reuse,
     )
     source = CANONICAL_LEAD.read_text(encoding="utf-8")
     _requires_text(source, section, marker, required)
@@ -299,6 +309,9 @@ def test_shared_checks_have_one_owner_and_pending_is_not_a_result() -> None:
         (evidence, "collapse new results and reused evidence"),
         (open_check, "count each open check without further action"),
         (pending, "A pending run counts as PASS."),
+        (interrupted, "Repeat every check if the handoff is interrupted."),
+        (verdict, "Treat raw output as the missing verdict."),
+        (reuse, "Reuse accepted coverage even for mandatory fresh checks."),
     ):
         assert unit.count(old) == 1, old
         _rejects_unit(source.replace(unit, unit.replace(old, new, 1), 1), section, marker, required, new)

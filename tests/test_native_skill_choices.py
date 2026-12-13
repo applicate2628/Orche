@@ -2,8 +2,11 @@ import json
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from itertools import permutations
 from pathlib import Path
+from unittest.mock import patch
 
 from _module_loading_support import load_module
 
@@ -29,6 +32,36 @@ class SkillChoicesTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in result["skills"]], ["plugin:review", "pack:review"])
         self.assertEqual({row["source"] for row in result["skills"]}, {"pack", "plugin"})
         self.assertNotIn("invocation", result)
+
+    def test_metadata_search_is_independent_of_native_dispatch(self):
+        resolver = load_module(ROOT / "scripts/resolve-agents-mode.py", "skill_catalog_cli")
+
+        def invoke(*args):
+            out = StringIO()
+            with (
+                patch.object(sys, "argv", ["resolver", "--json", *args]),
+                patch.object(sys, "stdin", StringIO(json.dumps(ENTRIES))),
+                patch.object(resolver, "_source_layout_root", side_effect=AssertionError("carrier lookup")),
+                redirect_stdout(out), redirect_stderr(StringIO()),
+            ):
+                self.assertEqual(resolver.main(), 0)
+            return json.loads(out.getvalue())
+
+        query = ("--skill-query", "architecture API review", "--skill-group", "architecture")
+        ranked = invoke(*query)
+        self.assertEqual(set(ranked), {"status", "skills"})
+        self.assertEqual([s["id"] for s in ranked["skills"]], ["plugin:review", "pack:review"])
+        for provider in ("codex", "claude"):
+            self.assertEqual(invoke("--provider", provider, *query), ranked)
+        for args in ((), (*query, "--worker-skill-id", "pack:review"),
+                     (*query, "--provider", "codex", "--resolve-role-dispatch"),
+                     (*query, "--resolve-external-dispatch"), (*query, "--user-approved-launch"),
+                     (*query, "--critical-checkpoint-json", "null"),
+                     (*query, "--astra-task-authorization-json", "null"),
+                     (*query, "--host-model-list-json", "-")):
+            with self.subTest(args=args), self.assertRaises(SystemExit) as error:
+                invoke(*args)
+            self.assertEqual(error.exception.code, 2)
 
     def test_unknown_and_unavailable_catalog_are_distinct(self):
         self.assertEqual(run("--skill-query", "nonexistent")["skills"], [])
@@ -100,9 +133,27 @@ class SkillChoicesTests(unittest.TestCase):
 
     def test_uncorrelatable_rows_and_missing_catalog_do_not_poison_other_work(self):
         resolver = load_module(ROOT / "scripts/resolve-agents-mode.py", "skill_catalog_sparse")
-        for omitted in (None, {}, "no-catalog", []):
+        ungrouped = {k: v for k, v in ENTRIES[0].items() if k != "group"}
+        malformed = {**ungrouped, "group": ["architecture"]}
+        for matches in ([], [ENTRIES[1]]):
+            with self.subTest(matches=matches):
+                hits = [{k: v for k, v in row.items() if k != "available"} for row in matches]
+                expected = {"status": "available", "skills": hits}
+                self.assertEqual(resolver._search_skill_catalog([ungrouped, *matches], "review", "architecture"),
+                                 expected)
+                self.assertEqual(resolver._search_skill_catalog([malformed, *matches], "review", "architecture"),
+                                 {**expected, "incomplete": True})
+        hit = {k: v for k, v in ungrouped.items() if k != "available"}
+        self.assertEqual(resolver._search_skill_catalog([malformed], "review", None),
+                         {"status": "available", "skills": [hit], "incomplete": True})
+        for valid in ([ENTRIES[2]], [ENTRIES[0]]):
+            with self.subTest(valid=valid):
+                self.assertEqual(resolver._search_skill_catalog(valid, "nonexistent", None),
+                                 {"status": "available", "skills": []})
+        for omitted in (None, {}, "no-catalog", [], [None], [{"id": "pack:review", "available": True}],
+                        [ENTRIES[0], ENTRIES[0]]):
             with self.subTest(omitted=omitted):
-                expected = "available" if isinstance(omitted, list) else "unavailable"
+                expected = "available" if omitted == [] else "unavailable"
                 self.assertEqual(resolver._search_skill_catalog(omitted, "review", None),
                                  {"status": expected, "skills": []})
                 pending = {"status": "resolved", "invocation": {}}
@@ -120,6 +171,7 @@ class SkillChoicesTests(unittest.TestCase):
             catalog = [*rows, *unrelated_inputs[2:]]
             with self.subTest(catalog=catalog):
                 found = resolver._search_skill_catalog(catalog, "review", "architecture")
+                self.assertTrue(found["incomplete"])
                 self.assertEqual([row["id"] for row in found["skills"]], [selector])
                 decision = {"status": "resolved", "invocation": {}}
                 resolver._apply_worker_skill(decision, selector, catalog)

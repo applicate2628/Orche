@@ -19,7 +19,7 @@ def validate_maintenance_options(args) -> None:
         raise ValueError("Selected maintenance option belongs to another client")
 
 
-def run(backend, root: Path, args) -> int:
+def run(backend, root: Path, args, *, register_hooks: bool) -> int:
     validate_maintenance_options(args)
     mode, target, project = backend._target("antigravity", args)
     scope = "global" if mode == "global" else "project"
@@ -61,13 +61,17 @@ def run(backend, root: Path, args) -> int:
         base / "skills.json": {"kind": "json-projection", "members": {}, "entries": [{"path": discovery_base + "/skills"}]},
         base / "rules.json": {"kind": "json-projection", "members": {}, "entries": [{"path": discovery_base + "/rules"}]},
     }
-    if args.no_hypothesis_hook or os.environ.get("ORCHESTRARIUM_NO_HYPOTHESIS_HOOK"):
+    if not register_hooks:
         specs.pop(base / "hooks.json")
     receipt = target / codec.RECEIPT_NAME
-    paths = [target, *specs]
-    # The common owner retains all prior bytes and rolls back failed publications.
-    with backend._InstallTransaction(paths, enabled=not args.dry_run) as transaction:
-        owner = backend._CreateOnlyMutablePath(anchor, transaction, dry_run=args.dry_run)
+    # The persistent writer marker beside the receipt is not a payload or a
+    # rollback target. Snapshot the managed children, not their whole parent.
+    children = {target / path.relative_to(target).parts[0] for path in payloads}
+    transaction = backend._InstallTransaction([receipt, *children, *specs], enabled=not args.dry_run)
+    owner = backend._CreateOnlyMutablePath(anchor, transaction, dry_run=args.dry_run)
+    owner.destination(receipt.relative_to(anchor))
+    with backend._install_receipt_writers(root, (receipt,), dry_run=args.dry_run,
+                                          fresh_allowed=True) as writer_check, transaction:
         text = backend._read_owned_text(receipt, owner, preserve_newlines=True)
         receipt_before = None if text is None else text.encode("utf-8")
         prior = None if receipt_before is None else codec.decode_record(receipt_before, "antigravity", scope)
@@ -98,6 +102,7 @@ def run(backend, root: Path, args) -> int:
         receipt_bytes = codec.encode_record(file_records, "antigravity", scope, configs=config_records)
         planned[receipt] = (receipt_before, receipt_bytes)
         if not args.dry_run:
+            writer_check()
             for path, (old, payload) in planned.items():
                 relative = path.relative_to(anchor)
                 if old is None:
@@ -106,6 +111,14 @@ def run(backend, root: Path, args) -> int:
                     owner.replace_exact_file(relative, hashlib.sha256(old).hexdigest(), payload)
                 if backend._read_owned_text(path, owner, preserve_newlines=True).encode("utf-8") != payload:
                     raise ValueError("Antigravity projection readback failed")
+            writer_check()
             transaction.commit()
-    print("RESULT: " + ("preview only" if args.dry_run else "Antigravity startup projection installed") + "; no native agent launched")
+    result = "preview only" if args.dry_run else "Antigravity files and discovery installed"
+    if register_hooks:
+        hooks = "SessionStart and PreToolUse " + ("planned" if args.dry_run else "registered")
+    else:
+        hooks = "hook registration skipped (SessionStart and PreToolUse)"
+        if (base / "hooks.json").relative_to(anchor).as_posix() in previous_configs:
+            hooks += "; previous ownership retained; registration not checked"
+    print(f"RESULT: {result}; {hooks}; activation not verified; no native agent launched")
     return 0

@@ -98,11 +98,23 @@ def _run(
     )
 
 
-def test_subscription_only_fails_before_prompt_persistence(tmp_path: Path) -> None:
-    result = _run(tmp_path)
+@pytest.mark.parametrize("signal", ({}, {"ORCHESTRARIUM_ALLOW_SUBSCRIPTION_CLAUDE": "1"}))
+def test_subscription_only_fails_before_prompt_persistence(
+    tmp_path: Path, signal: dict[str, str]
+) -> None:
+    # Even an invalid prompt must remain unread when the selected mode is refused.
+    result = _run(tmp_path, signal, prompt_bytes=b"\xff")
     assert result.returncode == 3
     assert "commercial authentication" in result.stderr
     assert not (tmp_path / "artifacts").exists()
+    receipt = (tmp_path / "terminal.receipt").read_text(encoding="utf-8")
+    assert receipt == result.stdout
+    payload = json.loads(receipt.split("=", 1)[1])
+    assert payload["token"] == "UNVERIFIED:E_EXTERNAL_PROVIDER_AUTH_REFUSED"
+    assert payload["status"] == "blocked"
+    assert payload["authorizing"] is False
+    assert payload["closesRunIds"] == []
+    assert payload["cleanupStatus"] == "complete"
 
 
 def test_subscription_refusal_recommends_only_admitted_credentials(
@@ -129,7 +141,6 @@ def test_subscription_refusal_recommends_only_admitted_credentials(
         {"ANTHROPIC_" + "AUTH_TOKEN": "synthetic"},
         {"CLAUDE_CODE_USE_BEDROCK": "1"},
         {"CLAUDE_CODE_USE_VERTEX": "true"},
-        {"ORCHESTRARIUM_ALLOW_SUBSCRIPTION_CLAUDE": "1"},
     ),
 )
 def test_supported_auth_modes_return_nonauthorizing_local_output(
@@ -164,7 +175,6 @@ def _assert_completed_local_result(tmp_path: Path, result: subprocess.CompletedP
     (
         {"CLAUDE_CODE_USE_BEDROCK": "1"},
         {"CLAUDE_CODE_USE_VERTEX": "true"},
-        {"ORCHESTRARIUM_ALLOW_SUBSCRIPTION_CLAUDE": "1"},
     ),
 )
 @pytest.mark.parametrize("stream", ("stdout", "stderr"))

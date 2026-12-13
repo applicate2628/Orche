@@ -122,6 +122,10 @@ A maintainer rewrites `scripts/validate-agents-mode-contract.py` into `scripts/v
 
 Subject to `Worktree safety`: do not delete or move v1 files that aren't part of the v2-replacement task. Restrict archival to files inside the admitted change surface.
 
+## Local Git exclusion maintenance
+
+The code-fix diagnostic hook does not treat a write to the repository's verified local Git ignore file, `info/exclude`, as a code fix. It grants no write authority. The Git-operation owner follows [Temporary-file hygiene](../AGENTS.shared.md#operational-and-environment-safety); repository, tool and publication boundaries still apply. Other Git metadata, ambiguous inputs and patches that also touch code keep their normal checks.
+
 ## Cross-references
 
 - Shared rules: `shared/AGENTS.shared.md` `### Scope and ownership discipline`.

@@ -221,10 +221,14 @@ class CodexReviewDispatch:
             return
         if self.request.provider != "claude":
             return
-        if _owner()._capture_output_path("claude") != self._capture_root:
+        owner = _owner()
+        if owner._capture_output_path("claude") != self._capture_root:
             raise DispatchError("E_CLAUDE_SDK_CAPTURE_SELECTION_CHANGED")
-        auth = _owner().resolve_provider_auth_configuration("claude", dict(self._environment))
-        if (not _owner().claude_programmatic_auth_mode_supported(auth.mode)
+        try:
+            auth = owner.resolve_provider_auth_configuration("claude", dict(self._environment))
+        except owner.ClaudeSubscriptionRefusal:
+            raise DispatchError("E_CLAUDE_SDK_AUTH_CONTEXT_CHANGED") from None
+        if (not owner.claude_programmatic_auth_mode_supported(auth.mode)
                 or _auth_context_snapshot(auth) != self._auth_snapshot):
             raise DispatchError("E_CLAUDE_SDK_AUTH_CONTEXT_CHANGED")
 
@@ -698,7 +702,10 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
     source_environment = dict(source_environment)
     if provider == "claude":
         source_environment["CLAUDE_CONFIG_DIR"] = str(Path(source_environment.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser().resolve(strict=False))
-    auth = owner.resolve_provider_auth_configuration(provider, dict(source_environment))
+    try:
+        auth = owner.resolve_provider_auth_configuration(provider, dict(source_environment))
+    except owner.ClaudeSubscriptionRefusal:
+        raise DispatchError("E_CLAUDE_SDK_API_AUTH_REQUIRED") from None
     auth_snapshot = None
     if provider == "codex":
         home = Path(source_environment.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve(strict=False)

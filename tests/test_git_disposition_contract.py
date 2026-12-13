@@ -1,7 +1,7 @@
 """Source-contract checks for the Lead Git-disposition checkpoint.
 
-The scenario labels below pin the accepted instruction in both provider packs;
-they are text-contract checks, not proof of agent runtime behavior.
+The current host entrypoints share one authored Lead instruction. These checks
+do not claim installed projection parity or actual agent behavior.
 """
 
 from __future__ import annotations
@@ -11,13 +11,11 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-LEAD_SKILLS = (
-    "src.codex/skills/lead/SKILL.md",
-    "adapters/claude/skills/lead/SKILL.md",
-)
+LEAD_SKILL = "src.codex/skills/lead/SKILL.md"
 CHECKPOINT_POLICY_SURFACES = (
     "shared/AGENTS.shared.md",
-    *LEAD_SKILLS,
+    LEAD_SKILL,
+    "adapters/claude/skills/lead/SKILL.md",  # Frozen migration witness only.
     "src.codex/skills/lead/operating-model.md",
     "adapters/claude/agents/contracts/operating-model.md",
 )
@@ -47,7 +45,10 @@ SCENARIO_FRAGMENTS = {
         "Otherwise compare the intended target's patch/tree/content; non-ancestry alone cannot prove absence.",
     ),
     "scope-and-authority-negative-controls": (
-        "Do not automatically admit unrelated open pull requests or backlog 2.0",
+        "Do not automatically admit unrelated open pull requests or backlog.",
+        "Classify each admitted delta/commit group as ",
+        "A local-only target may finish at its accepted checkpoint without publication",
+        "if publication is required, missing human authority leaves that dependent outcome pending",
         "grants no authority",
         "creates no approval marker",
         "non-ancestry alone cannot prove absence",
@@ -65,22 +66,49 @@ def _rule(text: str) -> str:
         raise AssertionError(
             f"expected exactly one {RULE_LABEL!r} rule, found {len(matches)}"
         )
-    return matches[0]
+    rule = matches[0]
+    opening = (
+        f"- {RULE_LABEL} Before closing a change-producing task or final transfer, "
+        "Lead reconciles the admitted work's dirty and staged changes, local commits, "
+        "intended target, pull-request review, and required commit/push/merge obligations."
+    )
+    if not rule.startswith(opening):
+        raise AssertionError("both closure events must reconcile the same admitted scope")
+    return rule
 
 
 class GitDispositionContractTests(unittest.TestCase):
-    def test_provider_packs_project_one_identical_rule(self) -> None:
-        rules = [_rule(_read(path)) for path in LEAD_SKILLS]
+    def test_provider_entries_delegate_to_the_shared_lead(self) -> None:
+        # The installer owns projection parity. A historical source copy is not
+        # a second live policy owner (see docs/new-session-guide.md).
+        self.assertIn("\nname: lead\n", _read(LEAD_SKILL).split("---", 2)[1])
+        for path, activation in (
+            ("src.codex/AGENTS.codex.md", "`$lead`"),
+            ("adapters/claude/agents/lead.md", "initialPrompt: /lead"),
+        ):
+            with self.subTest(path=path):
+                text = _read(path)
+                self.assertIn(activation, text)
+                self.assertNotIn(RULE_LABEL, text)
 
-        self.assertEqual(rules[0], rules[1])
+    def test_rejects_missing_event_or_widened_scope_even_with_detached_copy(self) -> None:
+        rule = _rule(_read(LEAD_SKILL))
+        for before, after in (
+            ("closing a change-producing task or ", ""),
+            (" or final transfer", ""),
+            ("the admitted work's", "the repository's"),
+        ):
+            with self.subTest(before=before):
+                decoy = rule.replace(RULE_LABEL, "Example:")
+                with self.assertRaisesRegex(AssertionError, "same admitted scope"):
+                    _rule(rule.replace(before, after, 1) + "\n" + decoy)
 
     def test_rule_covers_required_scenarios_and_negative_controls(self) -> None:
-        for path in LEAD_SKILLS:
-            rule = _rule(_read(path))
-            for scenario, fragments in SCENARIO_FRAGMENTS.items():
-                with self.subTest(path=path, scenario=scenario):
-                    for fragment in fragments:
-                        self.assertIn(fragment, rule)
+        rule = _rule(_read(LEAD_SKILL))
+        for scenario, fragments in SCENARIO_FRAGMENTS.items():
+            with self.subTest(scenario=scenario):
+                for fragment in fragments:
+                    self.assertIn(fragment, rule)
 
     def test_open_gate_blocks_only_dependent_checkpoint_work(self) -> None:
         full_projection = (

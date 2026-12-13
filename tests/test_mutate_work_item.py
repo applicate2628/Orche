@@ -1672,10 +1672,10 @@ def retained_preimage_fixture(tmp_path: Path, *, text_payload: bool = False):
     return module, root, bug, status, item, payload, data, report, profile
 
 
-def retained_preimage_cli(item: Path, script: Path, *args: str):
+def retained_preimage_cli(item: Path, script: Path, *args: str, stdin: bytes | None = None):
     """Keep every public command's complete output beside the private fixture."""
     result = subprocess.run([sys.executable, "-B", str(script), *args], cwd=ROOT,
-                            capture_output=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+                            capture_output=True, input=stdin, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     proof_root = item.parents[2]
     number = len(list(proof_root.glob("retained-cli-*.log")))
     (proof_root / f"retained-cli-{number}.log").write_bytes(
@@ -2101,6 +2101,53 @@ def test_snapshot_reads_captured_size_and_preserves_drift_refusal(tmp_path: Path
         else:
             # Windows may refuse replacement/parent moves while the file is open.
             assert 1 <= len(requests) <= 2 and all(size == len(case_bytes) + 1 for size in requests), fault
+
+
+def test_retained_preimage_streams_one_complete_review_beyond_windows_argv(tmp_path: Path):
+    from zipfile import ZipFile
+
+    module, _root, _bug, _status, item, _old, _data, report, profile = retained_preimage_fixture(tmp_path)
+    limit = module._validator_module().MAX_LEDGER_LINE_BYTES
+    artifacts = item / "artifacts"
+    artifacts.mkdir()
+    rows = []
+    for number in range(59):
+        archive = artifacts / f"retained-package-{number:02}-qualification-snapshot.zip"
+        with ZipFile(archive, "w") as bundle:
+            bundle.writestr("member.txt", str(number))
+        data = archive.read_bytes()
+        descriptor = dict(json.loads(profile["result"]), purpose="legacy-opaque-artifact",
+                          byteCount=len(data), sha256=hashlib.sha256(data).hexdigest())
+        rows.append(dict(profile, ref=archive.relative_to(item).as_posix(), result=json.dumps(descriptor)))
+
+    provenance = descriptor["provenance"]
+    cmd = ["--work-item", str(item), "append", "--role", "knowledge-archivist", "--run-id", "one-review",
+           "--execution-role", "internal", "--status", "completed", "--gate", "PASS", "--scope", "artifacts",
+           "--event-kind", "standalone", "--artifact", report.name, "--artifact-revision", provenance["sha256"],
+           "--evidence", f"artifact:{report.name}"]
+    encoded = [json.dumps(row) for row in rows]
+    assert len(subprocess.list2cmdline([x for v in encoded for x in ("--evidence-json", v)])) > 32767
+    fields = [v if i == 1 else "-" for i, v in enumerate(encoded)]
+    cmd += [x for v in fields for x in ("--evidence-json", v)]
+    assert len(subprocess.list2cmdline(cmd)) < 32767
+    lines = [(v + "\r\n").encode() for i, v in enumerate(encoded) if i != 1]
+    body = b"".join(lines)
+    assert len(body) < limit
+    ledger = item / "agent-runs.jsonl"
+    custody = item / "review-artifact-custody"
+    prefix = b"".join(lines[:-1])
+    for bad in (prefix, body[:-1], body + lines[0], prefix + b'{"unused":0,"unused":1}\n',
+                prefix + b"\xff\n", prefix + b" " * (limit - len(prefix)) + lines[-1]):
+        refused = retained_preimage_cli(item, LEDGER, *cmd, stdin=bad)
+        assert refused.returncode != 0 and b"--evidence-json" in refused.stderr
+        assert b"unused" not in refused.stderr
+        assert not ledger.exists() and not custody.exists()
+    accepted = retained_preimage_cli(item, LEDGER, *cmd, stdin=body)
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+    record, = ledger.read_bytes().splitlines()
+    assert json.loads(record)["evidence"] == [{"kind": "artifact", "ref": report.name}, *rows]
+    assert (item / provenance["snapshot"]).read_bytes() == report.read_bytes()
+    assert [f.name for f in (custody / "historical-pass").iterdir()] == [hashlib.sha256(record).hexdigest() + ".json"]
 
 
 def test_retained_preimage_multiple_descriptors_keep_runtime_binding_local(tmp_path: Path):

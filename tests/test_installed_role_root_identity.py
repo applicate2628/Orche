@@ -128,7 +128,8 @@ class InstalledRootIdentityTests(unittest.TestCase):
             self.assertEqual(logical_decision["status"], "resolved", logical_decision)
             self.assertEqual(dispatch(physical, "codex", ordinary), logical_decision)
             external_decision = dispatch(logical, "kimi", external)
-            self.assertEqual(external_decision["status"], "external-authorized", external_decision)
+            self.assertEqual(external_decision["status"], "external-eligible", external_decision)
+            self.assertIs(external_decision["executionAuthorized"], False)
             self.assertEqual(dispatch(physical, "kimi", external), external_decision)
             for executing in (logical, physical):
                 lead, manifest, roles, _authority, _package = module._installed_role_dispatch_layout(executing, project, physical_home)

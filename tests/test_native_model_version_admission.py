@@ -257,6 +257,29 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
             return json.loads(state.stdout)
         return call
 
+    def test_model_list_resolution_keeps_unavailable_profile_diagnostic(self):
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        call = self._unobserved_cli()
+        flags = ["--ordinary-native-action", "resolve", "--task-class", "critical-design",
+                 "--role", "algorithm-scientist", "--host-model-list-json", "-",
+                 "--caller-rationale", "Offline only.", "--approved-scope-json", '{"read":true}',
+                 "--astra-task-authorization-json", json.dumps({**GRANT, "model": NEXT})]
+
+        def resolve(model):
+            row = {"model": model, "hidden": False, "supportedReasoningEfforts": [{"reasoningEffort": "high"}]}
+            return call(flags, json.dumps({"pages": [{"requestCursor": None,
+                                                     "result": {"data": [row], "nextCursor": None}}]}))
+
+        denied = resolve(LATER)  # Visible successor outside the admitted chain.
+        self.assertEqual((denied["status"], denied["fallback"]), ("denied", "none"))
+        self.assertNotIn("invocation", denied)
+        self.assertEqual(denied.get("configurationDiagnostic"),
+                         {"stage": "host-profile-discovery", "reason": "required-profile-unavailable"})
+        self.assertEqual((denied["role"], denied["taskClass"]), ("algorithm-scientist", "critical-design"))
+        resolved = resolve(NEXT)
+        self.assertEqual((resolved["status"], resolved["invocation"]["model"], resolved["hostCapability"]),
+                         ("resolved", NEXT, "reported"))
+
     def test_unobserved_preference_blocks_implicit_critical_selection_in_cli(self):
         self._unobserved_legacy_fixture({"astra-high": CURRENT})
         call = self._unobserved_cli()

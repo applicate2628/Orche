@@ -12,7 +12,8 @@ DIGEST = "a" * 64
 
 class CriticalReviewTriggerTests(unittest.TestCase):
     def select(self, checkpoint="plan", risks=("cross-owner",), dissent=False,
-               approved=False, available=True, digest=DIGEST, extra=(), host="explicit", complexity=None, formulation=None):
+               approved=False, available=True, digest=DIGEST, extra=(), host="explicit",
+               complexity=None, formulation=None, action="resolve"):
         facts = dict(checkpoint=checkpoint, artifactSha256=digest, risks=list(risks),
                      materialDissent=dissent)
         if formulation is not None:
@@ -20,7 +21,7 @@ class CriticalReviewTriggerTests(unittest.TestCase):
         if complexity is not None:
             facts["complexityFactors"] = complexity
         command = [sys.executable, "-B", str(RESOLVER), "--provider", "codex",
-                   "--ordinary-native-action", "resolve", "--critical-checkpoint-json",
+                   "--ordinary-native-action", action, "--critical-checkpoint-json",
                    json.dumps(facts), "--json", "--host-controls", host,
                    "--host-model-list-json", "-", "--caller-rationale", "offline fixture",
                    "--approved-scope-json", '{"readOnly":true}']
@@ -103,7 +104,13 @@ class CriticalReviewTriggerTests(unittest.TestCase):
         self.assertEqual(self.select(checkpoint="plan", risks=("broad-surface",)).returncode, 2)
 
     def test_dissent_selects_extra_high(self):
-        self.assertEqual(self.result(dissent=True, approved=True)["resolvedProfile"], "astra-xhigh")
+        described = self.result(checkpoint="delivery", dissent=True, action="describe")
+        self.assertEqual(described["status"], "available")
+        self.assertEqual(described["criticalCheckpoint"]["requestedProfile"], "astra-xhigh")
+        self.assertTrue(any(row["profile"] == "astra-xhigh" for row in described["options"]))
+        self.assertIsNone(described["defaultInvocation"])
+        self.assertEqual(self.result(checkpoint="delivery", dissent=True, approved=True)["resolvedProfile"],
+                         "astra-xhigh")
 
     def test_high_complexity_selects_extra_high_directly_at_each_checkpoint(self):
         for checkpoint in ("diagnosis", "plan", "delivery"):

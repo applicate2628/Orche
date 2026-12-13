@@ -68,6 +68,13 @@ def launch_requirements(provider: str, model: str, effort: str, *,
         return "low-not-admitted", False
     if effort == "ultra":
         return "automatic-delegation-effort-not-admitted", False
+    if family is None:
+        # Only an admitted catalogue can establish family. A selector on its
+        # own (including a registry-qualified one) can require a hold, never
+        # transfer a grant. A later SDK profile readback is not preflight.
+        claim = _CODEX_REVISION.fullmatch(model.rsplit("/", 1)[-1].lower())
+        if claim is not None and claim[2] == "astra":
+            return "astra-family-binding-required", False
     if family == "astra" and effort not in {"medium", "high", "xhigh", "max"}:
         return "astra-effort-not-admitted", False
     if family == "luna" and effort not in {"high", "xhigh", "max"}:

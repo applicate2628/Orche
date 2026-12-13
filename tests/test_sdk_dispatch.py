@@ -454,7 +454,9 @@ def test_latest_family_retains_actual_sdk_preparation(tmp_path, monkeypatch, mod
 
 @pytest.mark.parametrize("provider,model,effort,approved,denied", [
     ("copilot", "gpt-6-sol", "high", False, False),
-    ("claude", "gpt-6-astra", "high", False, False),
+    ("claude", "claude-opus-4-7", "high", False, False),
+    ("claude", "gpt-6-astra", "high", False, True),
+    ("copilot", "gpt-6.3-astra", "high", True, True),
     ("codex", "gpt-6.2-astra", "high", False, True),
     ("codex", "gpt-6.2-astra", "high", True, False),
     ("codex", "gpt-6.2-sol", "max", False, True),

@@ -19,6 +19,7 @@ still allow. Run against BOTH the Claude and Codex copies of the hook.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -119,6 +120,112 @@ def test_framed_patch_invocation_variants_share_code_guard() -> None:
                     result = subprocess.run([sys.executable, "-B", str(script)], input=json.dumps(envelope),
                                             capture_output=True, text=True, encoding="utf-8")
                     assert result.returncode == 0 and denies(result) and result.stderr == ""
+
+
+def test_repository_local_exclusion_is_not_a_code_fix(tmp_path, monkeypatch) -> None:
+    # All Git state, including the only rule written below, belongs to this fixture.
+    for key in tuple(os.environ):
+        if key.upper().startswith("GIT_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    def git(root, *args, code=0):
+        proc = subprocess.run(["git", *args], cwd=root, capture_output=True, timeout=10)
+        assert proc.returncode == code, proc.stderr
+        return proc.stdout
+
+    repo = tmp_path / "project with spaces"
+    repo.mkdir()
+    git(repo, "init", "-q", "--template=")
+    exclude = repo / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(exist_ok=True)
+    exclude.write_bytes(b"# Existing rules\n/other.local\n")
+    # Same basename and suffix, but tracked application data, not metadata.
+    tracked = repo / "info" / "exclude"
+    tracked.parent.mkdir()
+    tracked.write_bytes(b"accepted")
+    git(repo, "add", "--", "info/exclude")
+    git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        "commit", "-qm", "Fixture")
+    linked = tmp_path / "linked checkout"
+    git(repo, "worktree", "add", "--detach", str(linked))
+    transcript = tmp_path / "turn.jsonl"
+    transcript.write_text(json.dumps(codex_user("Fix the broken renderer.")) + "\n", encoding="utf-8")
+    original = exclude.read_bytes()
+    prefix = "*** Begin Patch\n"
+    suffix = "*** End Patch"
+
+    def update(target):
+        return f"*** Update File: {target}\n@@\n existing\n+example\n"
+
+    def run(script, name, data, cwd=repo, env=None):
+        envelope = {
+            "cwd": None if cwd is None else str(cwd),
+            "transcript_path": str(transcript),
+            "tool_name": name,
+            "tool_input": data,
+        }
+        result = subprocess.run(
+            [sys.executable, "-B", str(script)], input=json.dumps(envelope),
+            capture_output=True, text=True, encoding="utf-8", cwd=repo, env=env,
+        )
+        assert result.returncode == 0 and result.stderr == "", result
+        return denies(result)
+
+    for script in HOOKS:
+        assert not run(script, "apply_patch", {"patch": prefix + update(".git/info/exclude") + suffix})
+        assert not run(script, "Edit", {"file_path": str(exclude)})
+        assert not run(script, "Edit", {"file_path": str(exclude)}, cwd=linked)
+        assert run(script, "apply_patch", {"patch": prefix + update(".git/info/exclude") + suffix},
+                   cwd=linked)
+        assert run(script, "apply_patch", {"patch": prefix + update("src/app.py") + suffix})
+        assert run(script, "apply_patch", {"patch": prefix + update(".git/info/exclude") + update("src/app.py") + suffix})
+        assert run(script, "Edit", {"file_path": str(repo / ".git" / "config")})
+        assert run(script, "Edit", {"file_path": str(tracked)})
+        assert run(script, "apply_patch", {"patch": prefix + update("info/exclude") + suffix})
+        assert run(script, "Edit", {"file_path": str(exclude)}, cwd=repo / ".git")
+        assert run(script, "Edit", {"file_path": str(exclude), "path": "src/app.py"})
+        assert run(script, "Edit", {"file_path": str(exclude)}, cwd=tmp_path)
+        assert run(script, "Edit", {"file_path": " " + str(exclude)})
+        assert run(script, "Edit", {"file_path": str(exclude), "path": ""})
+        assert run(script, "Edit", {"file_path": str(exclude)}, cwd=None)
+        relative_path_only = {**os.environ, "PATH": "."}
+        assert run(script, "Edit", {"file_path": str(exclude)}, env=relative_path_only)
+        assert run(script, "Edit", {"file_path": str(exclude)}, cwd="relative")
+        alias = prefix + "*** Update File: .git/info/exclude\n*** Move to: src/app.py\n@@\n existing\n+example\n" + suffix
+        assert run(script, "apply_patch", {"patch": alias})
+    assert exclude.read_bytes() == original
+
+    # A separate Git oracle for the owner's approved, literal rule, not a hook writer.
+    local, adjacent = "copy[1].bin", "copy1.bin"
+    (repo / local).write_bytes(b"accepted")
+    assert git(repo, "hash-object", "--no-filters", local) == git(repo, "rev-parse", "HEAD:info/exclude")
+    tracked.write_bytes(b"staged")
+    git(repo, "add", "--", "info/exclude")
+    tracked.write_bytes(b"unstaged")
+    for root in (repo, linked):
+        (root / adjacent).write_bytes(b"keep visible")
+        common = git(root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+        assert Path(common.decode().strip()).samefile(exclude)
+
+    def state(root):
+        return (git(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0")[:-1],
+                git(root, "diff", "--cached", "--binary"), git(root, "diff", "--binary"))
+
+    before, other = state(repo), state(linked)
+    assert set(before[0]) == {local.encode(), adjacent.encode()} and all(before[1:])
+    assert other[0] == [adjacent.encode()]
+    literal = b"/copy\\[1\\].bin"
+    exclude.write_bytes(original + literal + b"\n")
+    for root in (repo, linked):
+        assert b":3:" + literal + b"\t" in git(root, "check-ignore", "-v", "--", local)
+        git(root, "check-ignore", "-v", "--", adjacent, code=1)
+    assert state(repo) == ([adjacent.encode()], *before[1:])
+    assert state(linked) == other
+    for script in HOOKS:
+        assert not run(script, "Edit", {"file_path": str(exclude)}, cwd=linked)
+    assert exclude.read_bytes() == original + literal + b"\n"
 
 
 class TestBugfixDisciplineGenuineUser(unittest.TestCase):

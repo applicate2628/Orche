@@ -187,7 +187,16 @@ def test_owner_raw_capture_continues_after_dialogue_stop(monkeypatch):
     captured=[]
     sink=SimpleNamespace(feed=lambda stream,data:captured.append((stream,data)))
     issues=[]
-    owner._reader_fd(-1,'stdout',sink,128,issues,SimpleNamespace(close_resource=lambda *a:True),'stdout-fixture',lines)
+    lifecycle = owner.RunLifecycleV1(owner.RunTokenV1(bytes(16), 1))
+    closed = []
+    lifecycle.register_resource('stdout-fixture', closed.append)
+    lifecycle.transfer_resource('stdout-fixture', closed.append, state='FD_OWNED')
+    lifecycle.register_worker('reader', resource_name='stdout-fixture', thread=threading.current_thread())
+    try:
+        owner._reader_fd(-1, 'stdout', sink, 128, issues, lifecycle, 'stdout-fixture', lines)
+    finally:
+        lifecycle.release_worker('reader')
+    assert len(closed) == 1 and not lifecycle.has_unsettled_custody
     assert captured==[('stdout',b'after-stop\n')] and issues==[]
     with pytest.raises(owner.DialogueReadStoppedV1):channel.read_line()
 
@@ -258,15 +267,20 @@ def test_local_stop_does_not_mask_preexisting_owner_failure():
     assert caught.value.failure_id == 'PSV1-KIMI-ACP-PROTOCOL'
 
 
-def test_close_retains_owner_failure_after_cancelled_read():
-    from sdk_execution.acp_streams import OwnedAcpStreams
+@pytest.mark.parametrize('failure', ['owner', 'read_limit'])
+def test_close_retains_owner_failure_after_cancelled_read(failure):
+    from sdk_execution.acp_streams import AcpStreamError, OwnedAcpStreams
     channel, lines = channel_fixture()
     entered, release = threading.Event(), threading.Event()
     original_read, original_stop = channel.read_line, channel.stop_reads
+    if failure == 'read_limit':
+        lines.feed(b'x' * 128 + b'\n')
     def read():
+        # The owner may have read a full line before its caller is cancelled.
+        line = original_read() if failure == 'read_limit' else None
         entered.set()
         assert release.wait(2)
-        return original_read()
+        return line if line is not None else original_read()
     def stop():
         try:
             original_stop()
@@ -281,10 +295,16 @@ def test_close_retains_owner_failure_after_cancelled_read():
             pending.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await pending
-            lines.finish(failed=True)
-            with pytest.raises(owner.ProcessSupervisionError) as first:
+            if failure == 'owner':
+                lines.finish(failed=True)
+                expected = owner.ProcessSupervisionError
+            else:
+                expected = AcpStreamError
+            with pytest.raises(expected) as first:
                 await streams.close()
-            with pytest.raises(owner.ProcessSupervisionError) as repeated:
+            if failure == 'read_limit':
+                assert str(first.value) == 'read_limit'
+            with pytest.raises(expected) as repeated:
                 await streams.close()
             assert repeated.value is first.value
             assert streams.closed

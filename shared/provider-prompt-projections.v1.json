@@ -4,12 +4,12 @@
   "files": {
     "model_routing/launch_policy.py": {
       "source": "scripts/model_routing/launch_policy.py",
-      "sha256": "5c38b2345010431c7164818f7a49a3e5c03f68b26a07529fb75326a924965b6f",
+      "sha256": "54f4618e58912cfedd3183a0fea9bbcd910b742d1eb107866018d532be2b90ca",
       "destination": "scripts/model_routing/launch_policy.py"
     },
     "provider_prompt.py": {
       "source": "scripts/provider_prompt.py",
-      "sha256": "bdb16a711ab5905376f692ee8a11f4cd2abb1c666429ca1252e8f88f1884f48c",
+      "sha256": "4a80b27d1033e8b919860034c3353c81fa7a21ca3ef6e4b2733f536bffe507c0",
       "destination": "scripts/provider_prompt.py"
     },
     "process_supervision/process_runner.py": {
@@ -19,7 +19,7 @@
     },
     "invoke-codex-prompt.py": {
       "source": "scripts/invoke-codex-prompt.py",
-      "sha256": "37f65882ca32aa79fe886c4fca9bc600f94da2ceeeb2d29b1ae3ecdcf694d5d5",
+      "sha256": "25985ea0dacdbae5bb2246775f1724eb03c947893f5bfccd0cc3a339bd12c34d",
       "destination": "scripts/invoke-codex-prompt.py"
     },
     "invoke-claude-prompt.py": {
@@ -69,7 +69,7 @@
     },
     "sdk_execution/acp_streams.py": {
       "source": "scripts/sdk_execution/acp_streams.py",
-      "sha256": "79c1f35cf5ec0bffb9cf5ae9936870fd60b10d23a91691cabaf81183173e22d8",
+      "sha256": "3c04c1fbe8aa3643e953aea74cda0bd927041802a60083992b26d481284df5e2",
       "destination": "scripts/sdk_execution/acp_streams.py"
     },
     "sdk_execution/claude.py": {
@@ -95,7 +95,7 @@
     "sdk_execution/dispatch.py": {
       "source": "scripts/sdk_execution/dispatch.py",
       "destination": "scripts/sdk_execution/dispatch.py",
-      "sha256": "79549c0e11bbd22d687109bfe90e8f4c1dfb634140e39650a23edeac54c1ff64"
+      "sha256": "a1f6ad94208880495e15cc9021bb394e3c96257e173762766b3ce2ce4f352b33"
     },
     "sdk_execution/contracts.py": {
       "source": "scripts/sdk_execution/contracts.py",

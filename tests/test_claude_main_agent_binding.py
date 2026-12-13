@@ -200,11 +200,10 @@ def test_dual_safe_lead_definition_and_current_state_documentation() -> None:
     assert "## Bootstrap" not in body
 
     expected_current_state = {
-        "README.md": "main-agent activation",
         "INSTALL.md": "settings.json",
         "adapters/claude/README.md": "initialPrompt",
         "adapters/claude/CLAUDE.md": "initialPrompt",
-        "docs/provider-runtime-layouts.md": "initialPrompt",
+        "docs/provider-runtime-layouts.md": "main-agent activates `/lead` with `initialPrompt`",
     }
     for relative, marker in expected_current_state.items():
         assert marker in (ROOT / relative).read_text(encoding="utf-8"), relative

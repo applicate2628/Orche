@@ -76,6 +76,18 @@ class ScopedAstraTests(unittest.TestCase):
         control.astra_task_authorization = dict(self.grant("review"), model=selected.model)
         provider_prompt._qualify_managed_model_launch("codex", selected)
 
+    def test_unbound_astra_selector_cannot_inherit_native_task_approval(self):
+        model = "gpt-6.3-astra"
+        grant = dict(self.grant("review"), model=model)
+        selector = "registry/" + model.upper()
+        self.assertEqual(
+            qualify_launch("copilot", selector, "high", task_class="review",
+                           astra_task_authorization=grant, native_models=frozenset({selector}),
+                           user_approved_launch=True),
+            "astra-family-binding-required")
+        self.assertIsNone(qualify_launch("codex", model, "high", task_class="review",
+                                         astra_task_authorization=grant))
+
     def test_native_resolver_carries_scope_and_preserves_max_gate(self):
         import importlib.util
         import sys

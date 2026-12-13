@@ -659,8 +659,8 @@ def native_route_duties(text: str) -> dict[str, bool]:
         "task-profile-membership": "Ordinary admission requires an eligible task-role pair and exact task/role profile membership, followed by host filtering",
         "conscious-selection": "The caller evaluates task scope, uncertainty, expected cost and rework, then consciously selects and supplies both model and effort when deciding by task, including when choosing the suggestion",
         "omitted-explicit-default": (
-            "Without an active unobserved preference, an omitted pair remains compatible "
-            "and resolves to the default pair."
+            "Without an active unobserved preference, an omitted pair resolves to the default pair "
+            "only if discovery returns an admissible defaultInvocation. A partial pair fails."
         ),
         "tuple-validation": "Resolution checks the resulting tuple against task, role, host and configured controls",
         "generic-explicit-route": 'Each admitted ordinary invocation uses a generic spawn with fork_turns="none" and no agent_type and carries the selected profession instructions',
@@ -1107,6 +1107,7 @@ class TestOrchestrationDisciplineContract(unittest.TestCase):
             ("conscious-selection", "consciously selects and supplies both model and effort", "implicitly inherits model and effort"),
             ("omitted-explicit-default", "Without an active unobserved preference, an omitted pair", "An omitted pair"),
             ("omitted-explicit-default", "resolves to the default pair", "inherits an unspecified pair"),
+            ("omitted-explicit-default", " only if discovery returns an admissible `defaultInvocation`", ""),
             ("tuple-validation", "against task, role, host and configured controls", "against task and role alone"),
             ("generic-explicit-route", "no `agent_type`", "a fixed `agent_type`"),
             ("generic-explicit-route", '`fork_turns="none"` and no', '`fork_turns="all"` and no'),

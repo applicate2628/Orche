@@ -1,4 +1,4 @@
-# Orchestrarium 2.0 product plan
+# Orche 2.0 product plan
 
 Status: See the [active delivery queue](#active-delivery-queue) for current owners.
 
@@ -17,6 +17,7 @@ or merges.
 ## Contents
 
 - [Active delivery queue](#active-delivery-queue)
+- [Cross-stage invariants](#cross-stage-invariants)
 - [November delivery history](#current-delivery-order-and-completed-work)
 - [2026-11-24 audit context](#2026-11-24-audit-context)
 - [Open ticket closeout](#open-ticket-closeout)
@@ -51,6 +52,35 @@ what changed or remains unproven.
 The [outcome register](#outcome-register) tracks longer-term product work.
 The November delivery order and open-ticket table below are historical
 checkpoints, not instructions to repeat completed work or a second queue.
+
+## Cross-stage invariants
+
+The same work keeps the same obligations across clients and across stages.
+Adapters may change the protocol, native events, file layout, and tool encoding.
+They must not change the meaning of a role, the authority required for an
+effect, the obligation to verify it, or the definition of a delivered result.
+
+For the same task, role, authorization type, scope and available capabilities,
+the permit or refuse decision must be the same on each supported route. A
+recommendation, installed registration, model identity, or previous approval is
+not new authority. Evaluate the applicable authority at the effect boundary.
+Keep unsupported capabilities and missing evidence explicit; parity does not
+mean every client has every capability.
+
+| Existing owner | Change to make | Evidence required before acceptance |
+| --- | --- | --- |
+| Shared workflow and client bindings (B, G) | Remove client-specific selection from common instructions. Keep native bindings in the owning client adapter. | Two distinct client configurations use the correct settings and keep the same roles, obligations, and permission checks. |
+| Assignment and discovery (C) | Separate task and skill selection, route eligibility, and authorization to execute. Keep catalog-only discovery independent of the client that invokes it. | The same catalog and task yield the same recommendation. Missing capability or authority does not become a launch. |
+| Execution admission and adapters (F) | Apply one authorization decision to the requested effect before selecting a supported transport; preserve explicit consent, scope, and revocation. | Equivalent requests have the same decision on supported routes. Refusal has no execution side effect, and narrower capability does not broaden access. |
+| Installation and lifecycle (A, H) | Use the same receipt writer and ownership guarantees across install, update, removal, and interruption. Distinguish installed files, registered integration, and observed use. | A held writer prevents conflicting changes; an opted-out integration is not reported as active; preview is read-only; unrelated state is preserved. |
+| Review, closure, and publication (D, E, H) | Check the same accepted outcome, selected changes, and independent evidence at ordinary closure and final handoff. Keep publication and observed receipt separate. | An omitted obligation or a stale result refuses closure on each route. Preserve the existing publication gates and reuse evidence only for unchanged inputs. |
+| Public documentation (G, H) | Present the product's outcome and neutral setup links. Keep implementation facts with their documentation owners rather than forcing them into the overview. | The overview does not rank clients, publish a permission matrix, or promise capabilities the selected integration does not provide. Technical checks still prove the actual contracts. |
+
+These are open corrections identified by the cross-stage review, not six new
+release gates. Assign each change to its existing owner; group it with the
+same root cause. For each changed invariant, record a normal case and the
+relevant refusal, failure, interruption, or migration case. Keep source
+acceptance, publication, installation, and observed execution separate.
 
 ## Current delivery order and completed work
 
@@ -137,11 +167,13 @@ has been migrated or that a live provider route has been qualified.
 
 Task-first ranking and scoped Astra authorization (PR43), latest confirmed model
 families only (PR44), and exclusion of Low for every active choice (PR45) are
-merged source changes, not remaining 2.0 implementation. The current Codex families
-are Luna 6, Terra 6.1, Sol 6.2 and Astra 6.2. Existing role/task/host/approval
-controls still apply. Do not substitute old examples or historical profiles for
-the live policy. Completed routing changes do not prove a full comparative
-quality/cost audit: outcome 4 below remains separate evidence work.
+merged source changes, not remaining 2.0 implementation. The [role routing policy](../shared/role-routing-policy.v1.json)
+owns the current model families, admitted successors and effort profiles.
+The [model upgrade invariant](agents-mode-reference.md#model-upgrade-invariant)
+explains host compatibility, preserved pins and independent launch approval.
+Do not substitute old examples for the live policy. Completed routing changes
+do not prove a full comparative quality/cost audit: outcome 4 below remains
+separate evidence work.
 
 The critical checkpoint slice adds scientific author selection and risk-based independent review to the
 existing Codex ordinary selector, without changing the Lead, default role pins,
@@ -284,6 +316,7 @@ before work; archive it only after verifying its actual closure conditions.
 | 2026-11-21 R7 private output capture | Windows private-object owner with NablaMesh capture consumer. | Verify the supported capture and failure/cleanup contract; exact receiving and a new diagnostic run require their own authority. |
 | 2026-11-21 Windows Job first settlement failure | ProcessRunner / Windows Job owner. | Demonstrate that the actual first failure survives finalization and is distinct from the child result; do not infer a cause for an unattributed run. |
 | 2026-11-21 Windows Job handle preparation | Windows Job request/receipt owner. | Qualify exact request admission and an authoritative pre-create result with no child start; preserve ambiguous historical outcomes. |
+| 2026-12-04 Windows Go test receipt | Process supervision: [scope of installed helpers](../INSTALL.md#codex-install-details). The consuming project qualifies its own caller. | Bind the caller, executable, module and source. Within the original deadline, prove exit 0, end of stream and reader closure separately for both outputs, and zero active processes in the original Job before closing its handle. Exclude forced termination and uncertain cleanup. |
 | 2026-11-14 Windows Job close-on-pending | Existing capture/application owner; Global Lead helper is a matching source surface, not confirmed incident ownership. | Resolve ownership, verify pending versus settled outcomes and cleanup on the affected path, or document the verified external disposition. |
 | 2026-11-04 standalone Codex instruction budget | Instruction installer and governance owners; deferred until after Rust/SDK. | Verify standalone installed loading and behavior without relying on a global install or raising limits. |
 
@@ -388,7 +421,7 @@ not interchangeable. No runtime root cause is established by this plan.
   Configuration values, route admission and execution permissions are unchanged.
 - [Installation rules](../INSTALL.md) retain limited create-only/hash-pinned native
   role handling and reserve broader adoption/update/deletion/reclaim for 2.0.
-  [Runtime limitations](../README.md) include unavailable generic Windows command
+  [Runtime limitations](../INSTALL.md#codex-install-details) include unavailable generic Windows command
   execution, unavailable generic POSIX Process Runner Version 1, and a source-only
   durable operation store and route activation registry. The historical Rust-to-2.0
   deferral in those runtime docs is superseded for sequencing by the independent native Rust
@@ -414,8 +447,8 @@ package actions that actually require its expanded native-role lifecycle.
 Complete the admitted adoption, update, deletion and reclaim cases without taking
 ownership of customized or ambiguous files. Today's source manifest is validation,
 not proof of installed ownership; current narrow stock migrations do not establish
-a general lifecycle. [README](../README.md) and [INSTALL](../INSTALL.md) explicitly
-reserve the remaining work for 2.0. This is a capability gap, not evidence that
+a general lifecycle. The [installation guide](../INSTALL.md#codex-install-details) reserves the
+remaining work for 2.0. This is a capability gap, not evidence that
 today's conservative refusals are unsafe.
 
 **Recommended option:** extend the existing native-role planner and transaction
@@ -497,8 +530,21 @@ accepted-result quality before economics. Include
 all attempts, repeated context, correction, review and integration in cost/time;
 keep unknown or incompatible units explicit rather than manufacturing savings.
 
-**Next decision and dependencies:** select a small representative corpus and its
-acceptance oracles, admissible candidates, data permissions and approved budget.
+**Proposed first matched tasks (not run).** Compare candidates within each
+task, not implementation against review. Freeze the revision, tools, permissions
+and acceptance criteria before the first attempt.
+
+- **Implementation:** split non-overlapping, axis-aligned CAD segments at
+  crossings and T-junctions in C++. QA keeps integer-coordinate cases and
+  independently drawn expected graphs hidden. Compare the exact undirected
+  edges, including multiplicity, after permuting inputs and reversing endpoints.
+- **Independent review:** give each reviewer the same blinded patch pair,
+  one with a missed junction and one correct. Require a reproducing input and
+  the missing split on the faulty patch; score false alarms on the control.
+  Keep the answer key outside the reviewer material.
+
+**Next decision and dependencies:** agree on the cases and independent oracles,
+admissible candidates, data permissions and approved budget.
 Existing runs may supply evidence where applicable; new provider or paid runs are
 not authorized by this plan. Start evaluation design alongside item 3, then use
 verified results to judge whether a comparison mechanism earns its complexity.
