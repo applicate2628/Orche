@@ -25,6 +25,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Model discovery no longer offers a default command when the host filters out the preferred model or effort. The preference remains visible for comparison; no alternative is selected automatically.
 
+- A critical checkpoint no longer offers an ordinary default command that differs from the required review profile. Ordinary selection and launch approval are unchanged.
+
+- On resume, Lead reconciles in-flight assignments and continues authorized independent work without waiting for another completion. Pending artifacts still gate dependent actions.
+
 - The 2.0 routing design traces an existing caller through discovery and resolution. The plan proposes matched CAD implementation and review tasks; neither the routing policy nor the evidence of measured performance has changed.
 
 - Antigravity installations, updates and removals now share the same local writer reservation for their ownership record, so concurrent changes stop before overwriting each other. Previews take no reservation, and opting out of hook registration reports files and discovery separately from native activation.

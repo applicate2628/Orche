@@ -3109,6 +3109,11 @@ def main() -> int:
                     diagnostic={"stage": "critical-checkpoint", "reason": "required-profile-unavailable"},
                 )
             elif profile["profile"] != description.get("unobservedPreference", {}).get("profile"):
+                if args.ordinary_native_action == "describe" and (
+                    description["defaultProfile"], description["defaultModel"], description["defaultEffort"]
+                ) != (profile["profile"], profile["model"], profile["effort"]):
+                    # Keep the ordinary default as comparison metadata, not a checkpoint invocation.
+                    decision = {**description, "defaultInvocation": None}
                 # An automatic profile is not an explicit caller choice when
                 # the selected default has only an unobserved preference.
                 args.requested_model, args.requested_effort = profile["model"], profile["effort"]

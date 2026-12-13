@@ -962,7 +962,7 @@ accessibility-reviewer
 - Limit tools by role.
 - Require one clear artifact per step.
 - Keep one source of truth for brief, decisions, budgets, constraints, phase plan, and status.
-- Stop progression until the current artifact is accepted.
+- Hold only actions that depend on the unaccepted artifact. On resume, apply the Lead bootstrap ready-set decision before waiting.
 - Expand terms in the main conversation and chat too, not only docs; describe changes by their meaning, not a symbol-level diff; end terminology-heavy human-facing documents with a terms and abbreviations section.
 - Format Markdown formulas for fragile previewers and document each formula's scope, assumptions, units, and owning source when those facts are not obvious.
 
