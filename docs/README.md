@@ -26,6 +26,7 @@ Current references and maintenance guidance:
 - [routing/gpt-6-2-production-hotfix-2026-11-17.md](routing/gpt-6-2-production-hotfix-2026-11-17.md) for the current factory Sol/Astra generation refresh and offline verification boundary
 - [agents-mode-reference.md](agents-mode-reference.md) for the shared operator schema
 - [external-worker-design.md](external-worker-design.md) for external execution adapter design notes
+- [External skill packs](external-skill-packs.md) for optional task-specific references grouped by domain.
 - [new-session-guide.md](new-session-guide.md) for new-session orientation and source-first maintenance rules
 - [provider-runtime-layouts.md](provider-runtime-layouts.md) for cross-provider runtime path mapping
 - [work-item-execution-tracking.md](work-item-execution-tracking.md) for the execution ledger helper and periodic active work-item checker
