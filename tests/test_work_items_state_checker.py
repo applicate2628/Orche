@@ -2709,6 +2709,36 @@ class TestActiveStatusAuditFailure(unittest.TestCase):
             self.assertEqual(removed, [status])
             self.assert_missing_is_reported(result, output.getvalue())
 
+    def test_status_disappears_during_required_readback(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+
+        for phase in ("epic_link_notes", "next_action_line"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                item = write_valid_item(root, "a-missing")
+                write_valid_item(root, "z-neighbor")
+                checker = load_checker_module()
+                observe = getattr(checker, phase)
+
+                def read(path, *args, **kwargs):
+                    if path != item:
+                        return observe(path, *args, **kwargs)
+                    status = item / "status.md"
+                    moved = status.rename(item / "status.prev")
+                    try:
+                        return observe(path, *args, **kwargs)
+                    finally:
+                        moved.rename(status)
+
+                output = StringIO()
+                with patch.object(checker, phase, read), redirect_stdout(output):
+                    result = checker.main(["--root", str(root), "--active-only"])
+                self.assert_missing_is_reported(result, output.getvalue())
+                self.assertIn("FAIL a-missing", output.getvalue())
+                self.assertNotIn("RESULT: PASS", output.getvalue())
+
     def test_category_read_refuses_status_over_existing_metadata_limit(self):
         from unittest.mock import patch
 

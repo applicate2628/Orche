@@ -292,12 +292,14 @@ def blocked_by_notes(
     return notes
 
 
-def _status_reader(lifecycle):
+def _status_reader(lifecycle, *, errors: list[str] | None = None):
     def read(item: Path) -> tuple[str, str | None]:
         try:
             text = lifecycle.capture_board_status(item).data.decode("utf-8", errors="replace")
             return text.replace("\r\n", "\n").replace("\r", "\n"), None
         except lifecycle.LifecycleError as exc:
+            if errors is not None:
+                errors.append(f"{exc.failure_id}: {exc}")
             marker = "(no status.md)" if exc.failure_id == "WI-CATEGORY-STATUS-MISSING" else "(status.md unreadable)"
             return "", marker
 
@@ -448,6 +450,7 @@ def command_check(args: argparse.Namespace, *, ledger_resource_budget=None, tran
             for error in transfer_errors:
                 print(f"  - {error}")
 
+    failed_items: set[Path] = set()
     status_reader = _status_reader(lifecycle)
     global_notes = epic_adoption_notes(items, active_dir, status_reader=status_reader)
     sentinel_dependency = load_required_sentinels()
@@ -467,14 +470,15 @@ def command_check(args: argparse.Namespace, *, ledger_resource_budget=None, tran
         errors.extend(stale_running_errors(item, now, stale_after, validator, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget))
         resolver = sentinel_dependency.resolve_epic_locations
         if callable(resolver):
-            errors.extend(epic_link_notes(item, active_dir, resolver, is_valid_slug, status_reader=status_reader))
+            required_reader = _status_reader(lifecycle, errors=errors)
+            errors.extend(epic_link_notes(item, active_dir, resolver, is_valid_slug, status_reader=required_reader))
         notes = item_aging_notes(item, today, args.max_age_days)
         if base_root is not None:
             notes.extend(blocked_by_notes(item, base_root, lifecycle, is_valid_slug,
                 root_input_role="repository-root", original_root=args.root, binding_evidence=base_evidence, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget, status_reader=status_reader))
         label = item.name
         if errors:
-            failed += 1
+            failed_items.add(item)
             print(f"FAIL {label}:")
             for error in errors:
                 print(f"  - {error}")
@@ -562,8 +566,14 @@ def command_check(args: argparse.Namespace, *, ledger_resource_budget=None, tran
     if items:
         print("STILL OPEN - these active work-items are NOT closed (a check result is state, not completion):")
         for item in items:
-            print(f"  - {item.name} -- Next action: {next_action_line(item, validator, status_reader=status_reader)}")
+            read_errors: list[str] = []
+            reader = _status_reader(lifecycle, errors=read_errors)
+            print(f"  - {item.name} -- Next action: {next_action_line(item, validator, status_reader=reader)}")
+            if read_errors and item not in failed_items:
+                failed_items.add(item)
+                print(f"FAIL {item.name} (final status read invalidates earlier PASS): {read_errors[0]}")
 
+    failed += len(failed_items)
     if failed:
         if args.active_only:
             scope = "in active-only audit"

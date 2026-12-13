@@ -19,7 +19,7 @@
     },
     "invoke-codex-prompt.py": {
       "source": "scripts/invoke-codex-prompt.py",
-      "sha256": "37f65882ca32aa79fe886c4fca9bc600f94da2ceeeb2d29b1ae3ecdcf694d5d5",
+      "sha256": "25985ea0dacdbae5bb2246775f1724eb03c947893f5bfccd0cc3a339bd12c34d",
       "destination": "scripts/invoke-codex-prompt.py"
     },
     "invoke-claude-prompt.py": {
@@ -69,7 +69,7 @@
     },
     "sdk_execution/acp_streams.py": {
       "source": "scripts/sdk_execution/acp_streams.py",
-      "sha256": "79c1f35cf5ec0bffb9cf5ae9936870fd60b10d23a91691cabaf81183173e22d8",
+      "sha256": "3c04c1fbe8aa3643e953aea74cda0bd927041802a60083992b26d481284df5e2",
       "destination": "scripts/sdk_execution/acp_streams.py"
     },
     "sdk_execution/claude.py": {

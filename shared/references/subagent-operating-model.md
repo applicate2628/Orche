@@ -292,7 +292,7 @@ Field meanings:
 - **Approved inputs** means only accepted artifacts and facts, including the original admission and genuine explicit user amendments for diagnostic/design handoffs. Preserve supplied authority/revision; hash only declared file inputs, with no invented hash for a fact or full-history context dump.
 - **Scope** distinguishes relevant effective admitted requirements/pipeline/modes from the assigned read/write boundary, with uncovered required remainder grouped under its original owner and next action.
 - **Acceptance criteria** distinguishes slice acceptance from whole admission; parent checks outside the assignment remain owned without becoming optional or widening the leaf.
-- For shared verification, apply the canonical Lead skill's **Shared checks at dispatch** rule through these three fields.
+- For shared verification, apply the canonical Lead skill's **Shared checks at dispatch** rule through these three fields, including when execution finished but the handoff did not.
 - **Context-dependent tool arguments** remain in existing fields: when a selected tool's current schema requires one, the caller supplies its concrete argument from `Scope` or `Approved inputs`. Recording only the tool name is incomplete when the recipient cannot derive the required argument. This is guidance, not a validator or sandbox, and adds no field or hardcoded tool name.
 - **Allowed change surface** means approved files, modules, or seams that may be touched.
 - **Must-not-break surfaces** means nearby areas that must stay stable or receive smoke coverage.
