@@ -873,6 +873,10 @@ def _parser(provider: str, *, prog: str | None = None) -> argparse.ArgumentParse
                         help="Global Codex only: update the existing owned Lead, its composed runtime and receipts")
     parser.add_argument("--update-owned-skill", action="append", default=[], metavar="NAME",
                         help="Global Codex only: update one already owned non-Lead skill and its receipts")
+    parser.add_argument("--reviewed-codex-documents", action="append", metavar="MANIFEST",
+                        help="Preview one reviewed global Codex document refresh; --apply requires its exact selection")
+    parser.add_argument("--reviewed-codex-documents-selection", action="append", metavar="SHA256",
+                        help="Exact previously reviewed selection for --reviewed-codex-documents --apply")
     parser.add_argument("--dry-run", "-DryRun", action="store_true")
     parser.add_argument("--allow-unsafe-target", "-AllowUnsafeTarget", action="store_true")
     parser.add_argument("--no-hypothesis-hook", "-NoHypothesisHook", action="store_true")
@@ -2062,7 +2066,8 @@ def _installer_failure_text(error: BaseException) -> str:
                     "route-selection", "native-acquisition", "native-security-release", "native-close", "creator-capture", "borrowed-content",
                     "copy-close", "scalar-parent-close", "descriptor-read-reset", "scalar-close", "scalar-acquisition",
                     "file-copy", "file-acquisition", "file-close", "construction", "disposal-close", "snapshot-acquisition",
-                    "residual-creator", "retention-acquisition", "migration-stage", "capability", "prepared", "projection-set", "security-creation"}
+                    "residual-creator", "retention-acquisition", "migration-stage", "capability", "prepared", "projection-set", "security-creation",
+                    "reviewed-document-manifest", "reviewed-document-predecessor", "reviewed-document-token", "reviewed-document-alias"}
         def safe_context(value):
             return value if type(value) is str and value in contexts else "unavailable"
         filesystem_types = (
@@ -2423,6 +2428,9 @@ SLICE_A_FAILURE_IDS = frozenset(
         "E_WINDOWS_SECURITY_CREATION_MISMATCH",
         "E_SHARED_HOOK_RUNTIME",
         "E_CODEX_DOCUMENT_LEGACY_OWNERSHIP_REQUIRED",
+        "E_CODEX_DOCUMENT_SELECTION_INVALID",
+        "E_CODEX_DOCUMENT_SELECTION_DRIFT",
+        "E_CODEX_DOCUMENT_SELECTION_UNSUPPORTED",
         "E_NATIVE_PROJECTION_SET_FAILED",
         "E_CREATE_ONLY_COLLISION",
         "E_CREATE_ONLY_TYPE_COLLISION",
@@ -15846,6 +15854,251 @@ def _record_selected_provider_receipt(batch: _SelectedProviderUpdates) -> None:
         raise ValueError("E_PROVIDER_RECEIPT_DRIFT: selected receipt readback")
 
 
+def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, *, apply: bool) -> int:
+    """Refresh exactly one mixed Codex rule and its two UI leaves."""
+    def fail(reason, *, context="verify", code="E_CODEX_DOCUMENT_SELECTION_DRIFT"):
+        raise _InstallFailure(code, context, reason)
+
+    def invalid_manifest(reason):
+        fail(reason, context="reviewed-document-manifest", code="E_CODEX_DOCUMENT_SELECTION_INVALID")
+
+    def digest(payload):
+        return hashlib.sha256(payload).hexdigest()
+
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            invalid_manifest("duplicate manifest field")
+        return result
+
+    observation = _InstallTransaction([], enabled=False)
+
+    def read(path, limit=4 * 1024 * 1024, *, transaction=observation):
+        binding = transaction._bind_scalar_storage(path)
+        physical, node, _chain, _leaf = binding
+        if node is None or node.kind != "file":
+            fail("selected ordinary storage missing")
+        with transaction._copy_reference(physical, node) as (descriptor, _bound):
+            info = os.fstat(descriptor)
+            if info.st_nlink != 1 or info.st_size > limit:
+                fail("selected storage is aliased or too large")
+            payload = transaction._descriptor_bytes(descriptor, path=physical)
+        if (len(payload) > limit or digest(payload) != node.data
+                or transaction._bind_scalar_storage(path) != binding):
+            fail("selected binding or bytes changed")
+        return binding, payload
+
+    def ordinary(path, limit=4 * 1024 * 1024):
+        if not path.is_absolute() or _contains_reparse(path) or path.stat().st_size > limit:
+            fail("direct bounded input required")
+        selected, payload = read(path, limit)
+        if selected[0] != path or any(node.kind != "directory" for _, node in selected[2]):
+            fail("direct bounded input changed")
+        return selected, payload
+
+    try:
+        manifest_binding, raw = ordinary(manifest, 65536)
+        options = json.loads(raw, object_pairs_hook=unique)
+    except (OSError, ValueError, _InstallFailure, RecursionError):
+        invalid_manifest("manifest syntax or storage")
+    fields = {"schema", "previousSourceRoot", "previousSharedSha256", "previousCodexSha256",
+              "previousUiSha256", "rule", "adoptCanonicalUi"}
+    if (type(options) is not dict or set(options) != fields
+            or options["schema"] != "orche.codex-documents.v1"
+            or options["adoptCanonicalUi"] is not True
+            or not all(type(options[k]) is str for k in fields - {"adoptCanonicalUi"})
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 -]{0,79}", options["rule"])):
+        invalid_manifest("invalid reviewed manifest")
+    previous = Path(options["previousSourceRoot"])
+    if not previous.is_absolute() or previous == root or _contains_reparse(previous):
+        fail("direct predecessor source root required")
+
+    shared = Path("shared/AGENTS.shared.md")
+    old_shared, new_shared = previous / shared, root / shared
+    old_codex = previous / get_client("codex")["source_root"] / "AGENTS.codex.md"
+    old_ui, new_ui = (base / UI_CONTINUITY_CONTRACT_SOURCE for base in (previous, root))
+    source_paths = (old_shared, old_codex, new_shared, old_ui, new_ui)
+    sources = {path: ordinary(path) for path in source_paths}
+    prior, prior_codex = sources[old_shared][1], sources[old_codex][1]
+    old_ui_bytes, ui_bytes = sources[old_ui][1], sources[new_ui][1]
+    if (digest(prior) != options["previousSharedSha256"]
+            or digest(prior_codex) != options["previousCodexSha256"]
+            or digest(old_ui_bytes) != options["previousUiSha256"] or not ui_bytes):
+        fail("predecessor or current source bytes not selected", context="reviewed-document-predecessor")
+
+    configuration = _provider_configuration_module(root)
+    rule = re.compile(r"(?m)^(- \*\*" + re.escape(options["rule"]) + r":\*\*[^\r\n]+)\r?$")
+
+    def unique_rule(text, span):
+        visible, _code_spans = _markdown_document_context(text)
+        matches = tuple(match.span(1) for match in rule.finditer(visible, *span))
+        if len(matches) != 1:
+            fail("selected stock rule is absent or ambiguous")
+        return matches[0]
+
+    def stock_line(payload):
+        text = payload.decode("utf-8")
+        begin, end = unique_rule(text, (0, len(text)))
+        return text[begin:end]
+
+    old_line, new_line = stock_line(prior), stock_line(sources[new_shared][1])
+    if old_line == new_line:
+        fail("no selected stock amendment")
+
+    home = _resolve_global_home()
+    target = home / ".codex"
+    if not target.is_dir() or _contains_reparse(target):
+        fail("ordinary Codex profile required")
+    canonical, authority = _canonical_agents_binding(root, home / ".agents", "global")
+    document = target / "AGENTS.md"
+    ui_canonical = home / ".agents" / UI_CONTINUITY_CONTRACT_TARGET
+    ui_local = target / UI_CONTINUITY_CONTRACT_TARGET
+    receipt = target / _PROVIDER_RECEIPT_NAME
+    canonical_slot = canonical / "skills" / _NONLEAD_RECEIPT_NAME
+
+    def check_canonical_slot():
+        # A lock marker must not be initialized through an unselected nested
+        # projection. Only the canonical root's existing link is admitted.
+        if _contains_reparse(canonical_slot.parent) or not canonical_slot.parent.is_dir():
+            fail("ordinary canonical writer directory required")
+
+    check_canonical_slot()
+    inputs = {document: read(document), ui_canonical: read(ui_canonical),
+              ui_local: ordinary(ui_local), receipt: ordinary(receipt)}
+    if inputs[ui_canonical][0][0] != canonical / UI_CONTINUITY_CONTRACT_TARGET:
+        fail("canonical contract has an unselected redirected leaf")
+    if manifest in sources or manifest in inputs:
+        fail("review manifest overlaps the selected inputs")
+    manifest_and_inputs = {manifest: (manifest_binding, raw), **sources}
+    selected_bindings = tuple(value[0] for value in (*inputs.values(), *manifest_and_inputs.values()))
+    object_keys = [(b[1].python_identity[:2], b[1].native_proof) for b in selected_bindings]
+    if len(set(object_keys)) != len(object_keys):
+        fail("source, document, contract or receipt aliases overlap", context="reviewed-document-alias")
+
+    before = inputs[document][1]
+    text = before.decode("utf-8")
+    frame = configuration.owned_block(text, "codex", _markdown_document_context)
+    if frame is None:
+        fail("one marked Codex frame required")
+    configuration.validate_selected_document(text, "codex", _markdown_document_context,
+                                             document_digest=digest(before), span=frame)
+    begin, end = unique_rule(text, frame)
+    if text[begin:end] != old_line:
+        fail("current rule does not equal selected stock predecessor")
+    amended = text[:begin] + new_line + text[end:]
+    after = amended.encode("utf-8")
+    configuration.validate_selected_document(
+        amended, "codex", _markdown_document_context, document_digest=digest(after),
+        span=(frame[0], frame[1] + len(new_line) - len(old_line)))
+
+    receipt_before = inputs[receipt][1]
+    record = _provider_ownership_module(root).decode_record(receipt_before, "codex", "global")
+    # Assemble stock as the ordinary installer does, using the two exact
+    # predecessor witnesses. The existing receipt must already corroborate it.
+    prior_texts = tuple(payload.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+                        for payload in (prior, prior_codex))
+    prior_pack, _ = _codex_instruction_pack(root, document, *prior_texts, prefer_global=False)
+    stock_claim = configuration.block_digest(prior_pack, "codex", _markdown_document_context)
+    old_claim = record.get("configs", {}).get(".codex/AGENTS.md")
+    if stock_claim is None or old_claim != {"kind": "block", "blockKind": "codex", "sha256": stock_claim}:
+        fail("historical Codex receipt does not corroborate selected predecessor",
+             context="reviewed-document-predecessor")
+    if stock_claim in {configuration.block_digest(value, "codex", _markdown_document_context)
+                       for value in (text, amended)}:
+        fail("stock claim must not acquire the mixed frame")
+    canonical_before = inputs[ui_canonical][1]
+    if canonical_before not in {old_ui_bytes, ui_bytes}:
+        fail("unclaimed canonical contract does not match selected stock")
+    canonical_key, local_key = (path.relative_to(home).as_posix() for path in (ui_canonical, ui_local))
+    outcomes = (
+        _ReceiptOutcome(canonical_key, "file", canonical_before, ui_bytes, intent="adopt",
+                        adoption_sha256=digest(canonical_before)),
+        _ReceiptOutcome(local_key, "file", inputs[ui_local][1], ui_bytes),
+    )
+    plan = _plan_receipt_changes(receipt_before, "codex", "global", outcomes, _markdown_document_context)
+    if [(item.path, item.route) for item in plan.artifacts] != [
+            (canonical_key, "adoption-proposal"), (local_key, "recorded-proposal")]:
+        fail("canonical contract adoption or recorded local update not admitted")
+    receipt_after = _serialize_receipt_delta(receipt_before, plan)
+    if type(receipt_after) is not bytes:
+        fail("an existing provider receipt delta is required")
+    outputs = {document: after, ui_canonical: ui_bytes, ui_local: ui_bytes, receipt: receipt_after}
+    if os.name == "nt":
+        # Match the ordinary in-place writer's Archive precondition before the
+        # first effect; a write that sets it would invalidate the saved inverse.
+        for path, payload in outputs.items():
+            binding, preimage = inputs[path]
+            attrs = binding[1].python_identity[3]
+            if payload != preimage and (not attrs & stat.FILE_ATTRIBUTE_ARCHIVE
+                                        or attrs & stat.FILE_ATTRIBUTE_READONLY):
+                fail("changed Windows scalar needs Archive set and ReadOnly clear",
+                     context="capability", code="E_CODEX_DOCUMENT_SELECTION_UNSUPPORTED")
+
+    # The token binds preimages, native object and link identities, and every
+    # permitted afterimage on this host. It is a precondition, not permission.
+    changes = {path.relative_to(home).as_posix(): {
+        "beforeSha256": digest(inputs[path][1]), "afterSha256": digest(payload)}
+        for path, payload in outputs.items()}
+    token = digest(repr((os.name, socket.gethostname(), home, selected_bindings, changes)).encode("utf-8"))
+    result = {"status": "preview", "selectionSha256": token, "rule": options["rule"],
+              "canonicalUiAdoption": canonical_key, "localUiUpdate": local_key,
+              "mixedBlockClaimChanged": False, "files": changes}
+    if not apply:
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    if token != approved:
+        fail("reviewed selection changed", context="reviewed-document-token")
+
+    def source_current(transaction):
+        if authority is not None:
+            authority.assert_current()
+        check_canonical_slot()
+        if any(read(path, transaction=transaction) != saved for path, saved in manifest_and_inputs.items()):
+            fail("reviewed input changed")
+
+    transaction = _InstallTransaction([], enabled=True)
+    applied = False
+    try:
+        # The physical canonical slot is coordinated exactly as in the
+        # ordinary Codex installer, but its receipt is never written here.
+        with _install_receipt_writers(root, (canonical_slot, receipt), dry_run=False) as writer_check:
+            # Keep the scalar owner's inverses around all four in-place effects.
+            with transaction, transaction.direct_operation():
+                owner = _CreateOnlyMutablePath(home, transaction, dry_run=False)
+                source_current(transaction)
+                writer_check()
+                if any(read(path, transaction=transaction) != saved for path, saved in inputs.items()):
+                    fail("selected destination drifted before effects")
+                # Receipt settlement is last, under the same provider lease.
+                for path in outputs:
+                    if path == receipt:
+                        writer_check()
+                    def render(logical, expected=inputs[path], desired=outputs[path]):
+                        if read(logical, transaction=transaction) != expected:
+                            fail("selected scalar changed before its effect")
+                        return desired
+
+                    transaction.transform_scalar(path, None, render, owner)
+                source_current(transaction)
+                for path, payload in outputs.items():
+                    received, actual = read(path, transaction=transaction)
+                    original = inputs[path][0]
+                    if actual != payload or (received[0], received[2], received[3]) != (
+                            original[0], original[2], original[3]):
+                        fail("selected outcome or link chain differs")
+                    if not transaction._same_origin(received[1], original[1].python_identity,
+                                                    original[1].native_proof):
+                        fail("selected outcome object differs")
+                writer_check()
+                transaction.commit()
+        applied = True
+        print(json.dumps({**result, "status": "applied"}, sort_keys=True))
+    except BaseException as exc:
+        settled = applied or ("commit-requested" if transaction.committed else False)
+        return _finish_install_result("codex", target, False, settled, exc, None)
+    return 0
+
+
 @contextmanager
 def _install_receipt_writers(root: Path, paths, *, dry_run: bool, fresh_allowed: bool = False):
     """Coordinate admitted receipt slots; a preview never creates lease markers."""
@@ -16801,6 +17054,7 @@ def classify_client_arguments(client: str, forwarded: list[str]) -> tuple[str, i
         return "invalid", *issue
     lifecycle_preview = not args.apply and (
         args.uninstall or args.materialize_legacy_skills or args.reviewed_hook_snapshot is not None
+        or args.reviewed_codex_documents is not None
     )
     return ("preview" if args.dry_run or lifecycle_preview else "may-apply"), 0, ""
 
@@ -16855,6 +17109,21 @@ def _install_usage_error(provider: str, args: argparse.Namespace, register_hooks
         if (provider != "codex" or not args.global_install or len(args.update_owned_skill) != 1
                 or any(value != defaults[key] for key, value in vars(args).items() if key not in allowed)):
             return 1, 'FAIL: --update-owned-skill is a separate global Codex operation.'
+        return None
+    if args.reviewed_codex_documents is not None or args.reviewed_codex_documents_selection is not None:
+        defaults = vars(_parser(provider).parse_args([]))
+        allowed = {"global_install", "reviewed_codex_documents", "reviewed_codex_documents_selection",
+                   "apply", "dry_run"}
+        selection = args.reviewed_codex_documents_selection
+        if (provider != "codex" or not args.global_install
+                or len(args.reviewed_codex_documents or ()) != 1
+                or not args.reviewed_codex_documents[0]
+                or (args.apply and (args.dry_run or len(selection or ()) != 1 or
+                                    re.fullmatch(r"[0-9a-f]{64}", selection[0]) is None))
+                or (not args.apply and selection is not None)
+                or any(value != defaults[name] for name, value in vars(args).items() if name not in allowed)):
+            return 2, ("FAIL: E_CODEX_DOCUMENT_SELECTION_INVALID: reviewed documents are a separate "
+                       "global Codex operation; apply needs a reviewed selection")
         return None
     if args.reviewed_hook_snapshot is not None or args.reviewed_hook_snapshot_sha256 is not None:
         defaults = vars(_parser(provider).parse_args([]))
@@ -16938,6 +17207,13 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                                        dry_run=args.dry_run, **journal)
         except (OSError, RuntimeError, ValueError) as exc:
             return _finish_install_result(provider, None, args.dry_run, False, exc, None)
+    if args.reviewed_codex_documents is not None:
+        try:
+            return _reviewed_codex_documents(
+                _repo_root(Path(__file__)), Path(args.reviewed_codex_documents[0]),
+                args.reviewed_codex_documents_selection[0] if args.apply else None, apply=args.apply)
+        except (OSError, RuntimeError, ValueError) as exc:
+            return _finish_install_result(provider, None, not args.apply, False, exc, None)
     if args.reviewed_hook_snapshot is not None or args.reviewed_hook_snapshot_sha256 is not None:
         try:
             result = _reviewed_hook_snapshot(_repo_root(Path(__file__)), Path(args.reviewed_hook_snapshot),

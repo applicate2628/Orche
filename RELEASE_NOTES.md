@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- A reviewed global Codex document refresh applies one stock rule without removing custom lines or moving links, and updates the selected UI contract copies without reinstalling the profile.
+
 - Model selection guidance now points to the current routing policy instead of listing fixed model generations. Existing pins, host checks and launch approvals are unchanged.
 
 - The Orche front page now shows available, preview and planned features alongside platform-specific install coverage. Client setup links are kept separate from feature availability.
