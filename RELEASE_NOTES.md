@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- The documentation now lists optional external skill packs by task, so operators can find upstream guidance without installing a pack or changing assignment, routing, or permissions.
+
 - When Git reports an invalid repository root, the publication check now keeps the specific reason for refusing it. Unsupported paths remain blocked, and the publication checks are unchanged.
 
 - The work-item checker now fails an audit if a required status read fails while checking the Epic link or listing the next action. Neighboring items are still listed and optional notices remain informational.
