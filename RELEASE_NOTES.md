@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- The Orche front page now shows available, preview and planned features alongside platform-specific install coverage. Client setup links are kept separate from feature availability.
+
 - The documentation now lists optional external skill packs by task, so operators can find upstream guidance without installing a pack or changing assignment, routing, or permissions.
 
 - When Git reports an invalid repository root, the publication check now keeps the specific reason for refusing it. Unsupported paths remain blocked, and the publication checks are unchanged.

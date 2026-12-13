@@ -1,6 +1,6 @@
 # Docs
 
-This directory is the branch-level docs surface for the Orchestrarium monorepo common layer.
+User and maintainer guides for Orche. Start with the [project overview](../README.md) or the [installation guide](../INSTALL.md).
 
 Optional SDK implementation and qualification limits: [sdk-execution.md](sdk-execution.md).
 

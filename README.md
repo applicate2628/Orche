@@ -8,13 +8,38 @@ Orche helps you assign independent tasks to different agents and have a second a
 
 [Preview the install](INSTALL.md#quick-install)
 
+## Feature status
+
+**Available** ships through the setups that support it. **Preview** is opt-in or only verified for the documented scenarios. **Planned** is on the roadmap, not part of the current setup.
+
+| What you can do | Status | In practice |
+| --- | --- | --- |
+| Plan and delegate work | **Available** | Split a change into independent tasks, give each agent a clear result to deliver, and bring the changes together. |
+| Review changes independently | **Available** | Have a different agent check the change against the original request. Fix findings and recheck before calling it done. |
+| Pick up an interrupted tracked task | **Available** | Continue from the saved plan, results and open checks instead of starting over. |
+| Preview an install | **Available** | See what setup would change before applying it. |
+| Check changes before pushing | **Available** | On integrations with Git publication checks enabled, inspect what would be sent. |
+| Connect agents through software development kits (SDKs) | **Preview** | Selected Codex, Claude API and Copilot integrations are opt-in; some are verified only offline. See [supported scenarios and limits](docs/sdk-execution.md) before relying on an integration. |
+| Move an in-progress task to another machine | **Planned** | The proposed handoff verifies that the previous session has stopped and that the saved work is ready for the new machine. See the [product roadmap](docs/orchestrarium-2.0-plan.md#6-safe-cross-host-continuation). |
+
+## Platforms
+
+| Platform | Installer status | Scope |
+| --- | --- | --- |
+| Windows | **Available** | Native installer. Optional agent integrations are qualified separately. |
+| Linux | **Available** | Native installer on supported filesystems. |
+| macOS | **Limited** | Installer backend is implemented; native verification covers selected scenarios, not the full release. |
+| Windows Subsystem for Linux (WSL) | **Limited** | Selected installer scenarios on Windows-mounted drives have been verified. This does not extend to every filesystem or agent integration. |
+
+See the [platform requirements](INSTALL.md#supported-filesystem-backends) and [verification by platform](docs/effect-bound-filesystem-owner.md#platform-contracts).
+
 ## Try it on a bug
 
 > The export dialog forgets the last folder. Make it remember that folder when I reopen the dialog. Keep my other export settings unchanged.
 
 Ask the reviewer to export a file to a new folder in a non-default format, then reopen the dialog. Both choices should still be there. A fix that remembers the folder but resets the format fails the review.
 
-## Choose your client
+## Set up a client
 
 | Client | Setup |
 | --- | --- |
@@ -22,6 +47,6 @@ Ask the reviewer to export a file to a new folder in a non-default format, then 
 | Claude Code | [Install](INSTALL.md#claude-code-install-details) |
 | Codex | [Install](INSTALL.md#codex-install-details) |
 
-The workflow is the same across clients. Available tools can differ. Permissions depend on how you sign in and the scope you approve. Installing Orche does not authorize model use or spending.
+Orche keeps planning, implementation and review consistent across integrations. The tools you can use depend on the integration and how you sign in. Installing Orche does not authorize model use or spending.
 
 [Mozilla Public License 2.0](LICENSE)
