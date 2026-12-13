@@ -601,6 +601,24 @@ class TestWorkflowEconomyContract(unittest.TestCase):
             with self.subTest(owner=relative, duty="no-dependent-decision-stop-override"):
                 self.assertNotIn("genuine user-required decision overrides", text, relative)
 
+        route = selected_unit(self._read(LEAD_SKILL_PROJECTIONS[0]), "Bootstrap - first action",
+                              "Route to the narrowest specialist role")
+        for duty, present in relationships(route, {
+            "resume-reconcile": "On resume, reconcile in-flight assignments and current gates before selecting work",
+            "resume-ready-without-event": "Rebuild the ready set and take the next compatible authorized action in the same turn if one is ready, even without a new completion event",
+        }).items():
+            with self.subTest(owner=LEAD_SKILL_PROJECTIONS[0], duty=duty):
+                self.assertTrue(present, f"Lead bootstrap: missing or inverted duty {duty}")
+
+        for relative, section in ((METHODOLOGY, "Do"), (LEAD_ROUTING_PROJECTIONS[0], "Lead quick checklist")):
+            with self.subTest(owner=relative, duty="artifact-hold-is-local"):
+                source = self._read(relative)
+                selected_unit(source, section, "Hold only actions that depend on the unaccepted artifact")
+                self.assertNotRegex(
+                    selected_section(source, section).casefold(),
+                    r"\b(?:stop|block) progression until the current artifact is accepted",
+                )
+
         for relative in ARCHITECTURE_REVIEWER_PROJECTIONS:
             text = self._read(relative)
             for required in (

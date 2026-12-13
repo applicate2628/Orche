@@ -400,7 +400,7 @@ Do:
 - assign one explicit owner for each critical risk
 - give each role only the minimal approved context it needs
 - require one artifact and one explicit gate decision per stage, then consume the [Lead terminal decision](SKILL.md#work-cycle-ownership-recipe) before task completion or switch
-- block progression until the current artifact is accepted
+- hold only actions that depend on the unaccepted artifact; on resume apply the [Lead ready-set decision](SKILL.md#bootstrap--first-action) before waiting
 - keep one source of truth for the brief, accepted decisions, constraints, and status
 - keep durable task memory in `work-items/` instead of relying on session memory
 - route roadmap questions to `product-manager` instead of burying them inside the lead lane
