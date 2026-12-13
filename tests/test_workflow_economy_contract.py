@@ -304,6 +304,15 @@ class TestWorkflowEconomyContract(unittest.TestCase):
                 "capture completeness, and visual judgment against the accepted build and scenario."
             ),
             "direct-visual-inspection": "A source test, successful capture, or an uninspected frame cannot pass a visual criterion.",
+            "reviewed-observation": (
+                "In existing evidence, link each visual verdict to its criterion, "
+                "interaction phase when applicable, inspected frame or live observation, "
+                "and reviewer run or direct inspection."
+            ),
+            "same-reviewer-runtime": (
+                "For a reviewer run, attribute model and effort only from that run’s "
+                "authoritative evidence; record `unspecified by runtime` for each missing value."
+            ),
             "route-without-extra-dispatch": (
                 "Route by the required judgment, not by the capture tool or task name; "
                 "reuse evidence and add no mandatory dispatch."

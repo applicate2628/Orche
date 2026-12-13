@@ -7,7 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- Visual reviews now link each verdict to the inspection and, where relevant, the interaction phase. A later screenshot does not prove an earlier state, and only the reviewing run can establish its actual model and effort.
+
 - Publication reviewers now check the existing scan result for the exact staged changes instead of rescanning on handoff. Missing or stale evidence still requires a fresh scan. Human review and fresh pre-push checks are unchanged.
+
+- Fork reviews now distinguish inherited findings from new changes. Public access to an object does not narrow the checks on outgoing history.
 
 - The 2.0 routing design traces an existing caller through discovery and resolution. The plan proposes matched CAD implementation and review tasks; neither the routing policy nor the evidence of measured performance has changed.
 
