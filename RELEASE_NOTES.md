@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- When Git reports an invalid repository root, the publication check now keeps the specific reason for refusing it. Unsupported paths remain blocked, and the publication checks are unchanged.
+
 - The work-item checker now fails an audit if a required status read fails while checking the Epic link or listing the next action. Neighboring items are still listed and optional notices remain informational.
 
 - Review loops reject a V2 PASS that still lists blockers. Closing a previous REVISE remains separate, and V1 migration checks the mapped record before creating a backup.

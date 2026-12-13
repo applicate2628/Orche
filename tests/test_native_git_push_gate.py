@@ -385,14 +385,29 @@ def test_native_preflight_leaves_safe_config_for_the_actual_callback(native_repo
         assert owner.evaluate_heavy(preflight)
 
 
-def test_actual_native_configuration_qualified_without_scanner_or_user_hook_changes(native_repository):
+@pytest.mark.parametrize("root_output", [None, b"relative-root\n"], ids=["canonical-root", "relative-root"])
+def test_actual_native_configuration_qualified_without_scanner_or_user_hook_changes(native_repository, root_output):
     owner = module()
     user_hook = native_repository / ".git" / "hooks" / "pre-push"
     user_hook.write_bytes(b"#!/bin/sh\nexit 0\n")
     before = user_hook.read_bytes(), user_hook.stat().st_ino
     preflight = native_preflight(owner, native_repository)
-    with mock.patch.object(owner, "_run_authoritative_scan", side_effect=AssertionError("qualification must not scan")):
-        assert owner._qualify_native_push_command(preflight)
+    native_query = owner._native_configuration_query
+
+    def query(git_exe, prefix, cwd, arguments, **options):
+        if root_output is not None and arguments == ("rev-parse", "--show-toplevel"):
+            return SimpleNamespace(stdout=root_output)
+        return native_query(git_exe, prefix, cwd, arguments, **options)
+
+    with mock.patch.object(owner, "_run_authoritative_scan", side_effect=AssertionError("qualification must not scan")), \
+         mock.patch.object(owner, "_native_configuration_query", side_effect=query):
+        if root_output is None:
+            assert owner._qualify_native_push_command(preflight)
+        else:
+            with pytest.raises(owner.PrRouteDenied, match="PRG-WORKDIR-INVALID") as denied:
+                owner._qualify_native_push_command(preflight)
+            assert denied.value.workdir_diagnostic.check == "relative"
+            assert denied.value.workdir_diagnostic.source == "native-git"
     assert (user_hook.read_bytes(), user_hook.stat().st_ino) == before
     saved = subprocess.run(["git", "-C", str(native_repository), "config", "--get-regexp", "^hook\\."], capture_output=True, timeout=20)
     assert saved.returncode == 1 and saved.stdout == b""
