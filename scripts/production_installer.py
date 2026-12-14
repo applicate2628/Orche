@@ -9718,6 +9718,16 @@ _READ_ONLY_ROLES = frozenset({
     "security-reviewer", "qa-engineer", "mechanical-scout",
 })
 _BOUNDED_WRITE_ROLES = frozenset({"default", "worker", "backend-engineer", "platform-engineer", "knowledge-archivist", "mechanical-worker", "scientific-software-engineer"})
+# Frozen selected Lead contract. Its stock role bytes are also valid user pins
+# under other contracts; never add them to the unqualified migration table.
+_ASTRA_62_FACTORY_PAIR = (
+    (Path("shared/role-routing-policy.v1.json"), "a17d0314e048cd40976cc85aae1a53af047eb4487426531d49f32bf594510587"),
+    (Path("shared/orchestrarium-role-manifest.json"), "89a965bae84d6f5fec828f18e547a1b8793538078feaccce9baca9fc85385141"),
+)
+_ASTRA_62_FACTORY_ROLES = {
+    "algorithm-scientist": "fcf89a9be74b37259c767415253e9f498004a5402d6e867e7f8bd4a1140769a7",
+    "computational-scientist": "b10b4f9f37057f9fa5d4f4dad0ca1d3abd5990a1ddf6db52bbc43d22c1f112f6",
+}
 _TERRA_RANKING_PRIOR_ROLE_SHA256 = frozenset({
     "03375f98ee2f442d1b236afce90919547f738348dd77cb9ca67c704e21772172",
     "392be7e7e35a5e76f27c0073c2be0545a1be6aa856753209cb4f8ba95976ce5e",
@@ -10327,7 +10337,9 @@ def _preflight_codex_native_roles(
         accepted_prior = None
         configured = False
         if installed_digest is not None and installed_digest != source_digest:
-            if (installed_digest not in _STOCK_NATIVE_ROLE_MIGRATION_SHA256.get(name, frozenset())
+            if prior_factory_pair == _ASTRA_62_FACTORY_PAIR and installed_digest == _ASTRA_62_FACTORY_ROLES.get(name):
+                accepted_prior = installed_digest
+            elif (installed_digest not in _STOCK_NATIVE_ROLE_MIGRATION_SHA256.get(name, frozenset())
                 or (installed_digest in _TERRA_RANKING_PRIOR_ROLE_SHA256 and prior_factory_pair != prior_pair)):
                 try:
                     parsed = contract_reader.validate_native_role_configuration(installed, name, record, manifest["schemaVersion"])
@@ -10888,6 +10900,36 @@ def _preflight_directory_move_capabilities(plan: _CanonicalSkillsPlan, target: P
             raise ValueError("E_MUTABLE_PATH_IDENTITY_CHANGED: directory move parent")
         witnesses.append((parent, parent_identity))
     return tuple(witnesses)
+
+
+def _native_role_factory_pair(
+    plan: _CanonicalSkillsPlan, lead: Path, *, global_install: bool,
+) -> tuple[tuple[Path, str], ...]:
+    """Bind the previous factory controls to the actual preflight tree."""
+    installed = next((skill.installed_digest for skill in plan.skills if skill.name == "lead"), None)
+    if installed is None:
+        return ()
+    manifest = _stage_tree_manifest(lead, ignore_runtime_cache=True)
+    if _tree_manifest_sha256(manifest) != installed:
+        raise ValueError("E_CANONICAL_LEAD_RECEIPT_DRIFT: role predecessor")
+    files = dict(manifest)
+    terra = _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS[-1]
+    if all(files.get(path.as_posix()) == digest for path, digest in terra):
+        return terra
+    receipt = plan.lead_receipt
+    if (global_install and receipt is not None and receipt.selection is None
+            and receipt.observed is not None and receipt.observed[2:] == (installed, _LEAD_RECEIPT_SCHEMA)
+            and all(files.get(path.as_posix()) == digest for path, digest in _ASTRA_62_FACTORY_PAIR)):
+        return _ASTRA_62_FACTORY_PAIR
+    return ()
+
+
+def _assert_astra_factory_ownership(receipt: _LeadReceiptPlan, owned: dict[str, str]) -> None:
+    """The provider owns Lead and its receipt, not the user's native TOML files."""
+    expected = {f".agents/skills/lead/{path.as_posix()}": digest for path, digest in _ASTRA_62_FACTORY_PAIR}
+    expected[f".agents/skills/{_LEAD_RECEIPT_NAME}"] = hashlib.sha256(receipt.observed[0]).hexdigest()
+    if not expected.items() <= owned.items():
+        raise ValueError("E_PROVIDER_RECEIPT_DRIFT: native role predecessor")
 
 
 def _exact_stock_native_role_contract_prior_pair(
@@ -17546,18 +17588,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 )
             )
             assert codex_agents_target is not None
-            prior_factory_pair: tuple[tuple[Path, str], ...] = ()
-            lead_plan = next((item for item in canonical_plan.skills if item.name == "lead"), None)
-            candidate_pair = _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS[-1]
-            if lead_plan is not None and lead_plan.installed_digest is not None:
-                before = _tree_sha256(canonical_lead, ignore_runtime_cache=True)
-                if before == lead_plan.installed_digest:
-                    observed = []
-                    for relative, expected in candidate_pair:
-                        payload = _preflight_native_regular_file(canonical_lead / relative, relative)
-                        observed.append(payload is not None and hashlib.sha256(payload).hexdigest() == expected)
-                    if all(observed) and _tree_sha256(canonical_lead, ignore_runtime_cache=True) == before:
-                        prior_factory_pair = candidate_pair
+            prior_factory_pair = _native_role_factory_pair(
+                canonical_plan, canonical_lead, global_install=mode == "global")
             codex_native_role_plan = _preflight_codex_native_roles(
                 root,
                 source / "agents",
@@ -17734,6 +17766,10 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             previous_record = (_provider_ownership_module(root).decode_record(
                 ownership_before.encode("utf-8"), provider,
                 "global" if mode == "global" else "project") if ownership_before is not None else {})
+            if (provider == "codex" and prior_factory_pair == _ASTRA_62_FACTORY_PAIR
+                    and any(item.accepted_prior in _ASTRA_62_FACTORY_ROLES.values()
+                            for item in codex_native_role_plan.role_files)):
+                _assert_astra_factory_ownership(canonical_plan.lead_receipt, previous_record.get("files", {}))
             config_paths = {docs_target}
             if register_hooks:
                 config_paths.add(registration)
