@@ -6,6 +6,10 @@ Visual companion: [operating-model-diagram.md](operating-model-diagram.md)
 
 This file keeps only Codex-specific runtime and repository concretization for the shared subagent operating model. Use the shared core for canonical blueprint, routing, role, and governance-model text.
 
+### Task-first profile choice
+
+Use the [shared breadth evidence rule](../shared/references/subagent-operating-model.md#evidence-for-breadth-sensitive-model-selection) with the current host's admitted pairs. The Codex resolver describes choices; the Lead selects and justifies a pair before resolution. Neither a hint nor a model update changes the default, overrides a pin, or authorizes execution.
+
 ### Native context reuse
 
 Native role TOML files reference AGENTS and the selected role instead of embedding the full corpus; preserve that thin overlay and follow **Context handoff economy** in [Codex-specific runtime notes](#codex-specific-runtime-notes).

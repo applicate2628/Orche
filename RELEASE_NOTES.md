@@ -19,6 +19,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Codex model discovery shows current comparable coding benchmark evidence for the exact available profile. The comparison's cost reference is catalog data, not hard-coded to a model generation. Terminal diagnosis and repository comprehension can be compared separately; the catalog does not spend allowance, change defaults or bypass approvals.
 
+- For work that needs broad evidence or reasoning, Lead guidance now asks operators to compare eligible profiles by verified quality, time, and comparable cost per accepted result. This gives operators a consistent reason to prefer Astra without changing defaults or crossing model, effort, and approval boundaries.
+
 ## 2026-12-13
 
 - Windows Job settlement rechecks the owned process count before forcing shutdown at the deadline guard. A Job that has already drained on recheck no longer reports a forced stop because of a stale sample.

@@ -27,6 +27,8 @@ do not qualify this candidate.
 
 ## Claude-specific runtime notes
 
+- Where a caller can choose among admitted profiles, apply the [shared breadth evidence rule](../../../shared/references/subagent-operating-model.md#evidence-for-breadth-sensitive-model-selection). It does not override the host-selected model or effort.
+
 - Claude runtime uses the Agent tool and the current Claude operator reference surfaces. Treat this file as a local runtime addendum to the shared blueprint, not as the canonical full methodology copy.
 - Claude native Agent lanes use the shared rolling lane-ready-set contract. Current host capacity is authoritative when exposed; otherwise admission probes one ranked candidate at a time and does not cache a numeric cap.
 - Claude internal Agent model and effort are host-selected; role definitions declare no fixed model, effort, or floor. Unless returned actual runtime metadata proves the effective values, record `unspecified by runtime`.
