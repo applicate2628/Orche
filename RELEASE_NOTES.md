@@ -19,6 +19,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Codex model discovery shows current comparable coding benchmark evidence for the exact available profile. The comparison's cost reference is catalog data, not hard-coded to a model generation. Terminal diagnosis and repository comprehension can be compared separately; the catalog does not spend allowance, change defaults or bypass approvals.
 
+- Windows Job callers can [request a hidden initial window](shared/references/windows-job-presentation.md) for their own child process. This avoids changing process creation in a callback. Existing callers keep their startup behavior, including inherited terminal streams.
+
+- If a Windows launch is interrupted while setting handle inheritance, Orche now attempts to restore each affected handle before releasing the lock. An unconfirmed reset blocks reuse of that coordinator without hiding an earlier launch error.
+
 ## 2026-12-13
 
 - Windows Job settlement rechecks the owned process count before forcing shutdown at the deadline guard. A Job that has already drained on recheck no longer reports a forced stop because of a stale sample.
