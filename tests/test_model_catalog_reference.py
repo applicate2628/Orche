@@ -260,29 +260,72 @@ class ModelCatalogueTests(unittest.TestCase):
             self.assertNotIn("Traceback", raised.exception.stderr)
 
     def test_benchmark_uses_one_cost_unit_per_allowed_effort(self):
-        efforts = {"gpt-6.2-astra": ["high"], "gpt-6.2-sol": ["medium", "high"], "gpt-6-luna": ["high"]}
+        efforts = {"gpt-6.2-astra": ["high"], "gpt-6.2-sol": ["medium", "high"],
+                   "gpt-6-luna": ["high"], "gpt-6.3-astra": ["medium"]}
         rows = [{"model": model, "supportedReasoningEfforts": [{"reasoningEffort": e} for e in supported]}
                 for model, supported in efforts.items()]
         with tempfile.TemporaryDirectory() as td:
             report = Path(td) / "catalog.json"
-            report.write_text(json.dumps({"pages": [{"requestCursor": None,
-                "result": {"data": rows, "nextCursor": None}}]}), encoding="utf-8")
-            description = self.describe("--host-model-list-json", str(report), role="worker", task="engineering")
+            def publish_reports(reported):
+                report.write_text(json.dumps({"pages": [{"requestCursor": None,
+                    "result": {"data": reported, "nextCursor": None}}]}), encoding="utf-8")
+            publish_reports(rows)
+            description = self.describe("--host-model-list-json", str(report), role="frontend-engineer", task="engineering")
+            self.assertNotIn("taskFitHints", description)
+            for role in ("platform-engineer", "toolchain-engineer", "worker", "backend-engineer", "data-engineer"):
+                result = self.describe("--host-model-list-json", str(report), role=role, task="engineering")
+                self.assertEqual((result["defaultModel"], result["defaultEffort"]), ("gpt-6.2-sol", "high"))
+                self.assertEqual(len(result["taskFitHints"]), 1)
+                advice = result["taskFitHints"][0]
+                self.assertEqual((advice["status"], advice["model"], advice["effort"], advice["metric"]),
+                                 ("advisory", "gpt-6.3-astra", "medium", "terminal"))
+                self.assertNotIn("invocation", advice)
+            build_hints = runpy.run_path(str(RESOLVER))["_advisory_task_fit"]
+            measured_policy = json.loads((ROOT / "shared/role-routing-policy.v1.json").read_bytes())
+            result["configurationProvenance"]["genericProfileCompatibility"]["astra-medium"] = "unacquired"
+            unsafe = build_hints(measured_policy, "engineering", "data-engineer", result)[0]
+            self.assertEqual(unsafe["reason"], "current-controls-preserved")
+            self.assertNotIn("model", unsafe)
+            result["configurationProvenance"]["genericProfileCompatibility"]["astra-medium"] = "compatible"
+            next(o for o in result["options"] if o["profile"] == "astra-medium")["effort"] = "high"
+            drifted = build_hints(measured_policy, "engineering", "data-engineer", result)[0]
+            self.assertEqual(drifted["reason"], "exact-profile-evidence-missing")
+            self.assertNotIn("model", drifted)
+            publish_reports([row for row in rows if row["model"] != "gpt-6.3-astra"])
+            unsupported = self.describe("--host-model-list-json", str(report),
+                                        role="platform-engineer", task="engineering")["taskFitHints"][0]
+            self.assertEqual(unsupported["status"], "not-supported")
+            self.assertNotIn("model", unsupported)
         basis = description["modelCatalogBenchmark"]
-        self.assertEqual(basis["baseline"], {"provider": "codex", "model": "gpt-6.2-sol", "effort": "high"})
-        self.assertEqual(basis["observedDate"], "2026-11-22")
+        snapshot = json.loads((ROOT / "shared/role-routing-policy.v1.json").read_bytes())[
+            "modelReference"]["benchmarkSnapshot"]
+        baseline = snapshot["costBaseline"]
+        model_data = snapshot["models"]["codex"]
+        divisor = model_data[baseline["model"]]["efforts"][baseline["effort"]]["costUsdPerTask"]
+        self.assertEqual(basis["baseline"], baseline)
+        self.assertEqual(basis["observedDate"], snapshot["observedDate"])
+        self.assertEqual(basis["billingMode"], "api-benchmark")
+        self.assertEqual(basis["methodology"], snapshot["methodology"])
+        self.assertEqual(basis["taskMeasures"], snapshot["taskMeasures"])
         self.assertEqual(description["defaultProfile"], "frontier-high")
         rows = {row["model"]: row for row in description["modelCatalog"]}
-        sol = rows["gpt-6.2-sol"]
-        self.assertEqual(sol["benchmarkByProfile"]["frontier-medium"],
-                         {"score": 53, "costUnits": 0.7321, "minutes": 3.6})
-        self.assertEqual(sol["benchmarkByProfile"]["frontier-high"]["costUnits"], 1)
-        self.assertEqual(rows["gpt-6.2-astra"]["benchmarkByProfile"]["astra-high"]["costUnits"], 3.6964)
-        self.assertNotIn("luna-medium", rows["gpt-6-luna"]["benchmarkByProfile"])
-        self.assertTrue(sol["benchmarkSourceUrl"].startswith("https://artificialanalysis.ai/"))
+        for option in description["options"]:
+            model, profile, effort = (option[k] for k in ("model", "profile", "effort"))
+            point = model_data.get(model, {}).get("efforts", {}).get(effort)
+            measured = rows[model].get("benchmarkByProfile", {})
+            if point is None:
+                self.assertNotIn(profile, measured)
+            else:
+                self.assertEqual(measured[profile], {
+                    "score": point["score"],
+                    "costUnits": round(point["costUsdPerTask"] / divisor, 4),
+                    "minutes": point["minutesPerTask"],
+                    "taskScores": point["taskScores"],
+                })
+                self.assertEqual(rows[model]["benchmarkSourceUrl"], model_data[model]["sourceUrl"])
         for row in rows.values():
             eligible = {option["profile"] for option in description["options"] if option["model"] == row["model"]}
-            self.assertLessEqual(set(row["benchmarkByProfile"]), eligible)
+            self.assertLessEqual(set(row.get("benchmarkByProfile", {})), eligible)
         self.assertNotIn("costUsdPerTask", json.dumps(description))
 
     def test_comparison_does_not_authorize_unapproved_astra_or_remove_reason(self):
@@ -318,12 +361,28 @@ class ModelCatalogueTests(unittest.TestCase):
         self.assertIsNone(build(policy, "codex", options)[1])
         options[0]["effort"] = "medium"
         points = policy["modelReference"]["benchmarkSnapshot"]["models"]["codex"]["gpt-6.2-sol"]["efforts"]
+        saved_minutes = points["medium"]["minutesPerTask"]
         points["medium"]["minutesPerTask"] = True
         self.assertIsNone(build(policy, "codex", options)[1])
-        points["medium"]["minutesPerTask"] = 3.6
+        points["medium"]["minutesPerTask"] = saved_minutes
+        points["medium"]["taskScores"] = {"terminal": True, "unregistered": 100}
+        self.assertNotIn("taskScores", build(policy, "codex", options)[0][0]
+                         ["benchmarkByProfile"]["frontier-medium"])
         snapshot = policy["modelReference"]["benchmarkSnapshot"]
         baseline = snapshot["costBaseline"]
-        snapshot["costBaseline"] = {"provider": "codex", "model": "gpt-6.2-astra", "effort": "max"}
+        alternate = {"provider": "codex", "model": "next-generation-fixture", "effort": "standard-reasoning"}
+        snapshot["models"]["codex"][alternate["model"]] = {
+            "efforts": {alternate["effort"]: {"costUsdPerTask": 2.0}},
+        }
+        snapshot["costBaseline"] = alternate
+        expected = round(points["medium"]["costUsdPerTask"] / 2.0, 4)
+        rows, basis = build(policy, "codex", options)
+        self.assertIsNotNone(basis, "a new measured reference tuple needs no resolver edit")
+        self.assertEqual(basis["baseline"], alternate)
+        self.assertEqual(rows[0]["benchmarkByProfile"]["frontier-medium"]["costUnits"], expected)
+        snapshot["costBaseline"] = {**alternate, "provider": "another-provider"}
+        self.assertIsNone(build(policy, "codex", options)[1])
+        snapshot["costBaseline"] = {**alternate, "effort": "unmeasured"}
         self.assertIsNone(build(policy, "codex", options)[1])
         snapshot["costBaseline"] = {**baseline, "extra": "not in the compact contract"}
         self.assertIsNone(build(policy, "codex", options)[1])

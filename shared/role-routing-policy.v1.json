@@ -3,107 +3,189 @@
   "modelReference": {
     "benchmarkSnapshot": {
       "publisher": "Artificial Analysis",
-      "methodology": "Intelligence Index v5.0.1",
-      "observedDate": "2026-11-22",
+      "methodology": "Coding Agent Index v2.1 (Codex)",
+      "observedDate": "2026-12-14",
+      "billingMode": "api-benchmark",
+      "taskMeasures": {
+        "code-change": "FrontierCode-AA 2.0",
+        "terminal": "Terminal-Bench 4.1",
+        "repository-comprehension": "SWE-Atlas-QnA-AA"
+      },
+      "taskFitHints": [
+        {
+          "taskClass": "engineering",
+          "roles": ["platform-engineer", "toolchain-engineer", "worker", "backend-engineer", "data-engineer"],
+          "when": "The admitted engineering task is reproducible terminal-led failure diagnosis with conflicting evidence or a costly missed error in build or packaging, platform or deployment, command-line behavior, service startup, or data-pipeline execution. Not routine development, recovery, or final acceptance.",
+          "profile": "astra-medium",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "metric": "terminal"
+        }
+      ],
       "models": {
         "codex": {
-          "gpt-6.2-astra": {
-            "sourceUrl": "https://artificialanalysis.ai/models/comparisons/gpt-6-2-astra-vs-gpt-6-2-sol",
+          "gpt-6.3-astra": {
+            "sourceUrl": "https://artificialanalysis.ai/agents/coding-agents/comparisons/codex-vs-muse-code",
             "efforts": {
               "medium": {
-                "intelligenceIndex": 57,
-                "costUsdPerTask": 1.62,
-                "minutesPerTask": 5.0
+                "score": 50,
+                "costUsdPerTask": 1.05,
+                "minutesPerTask": 8.1,
+                "taskScores": {
+                  "code-change": 40,
+                  "terminal": 63,
+                  "repository-comprehension": 47
+                }
               },
               "high": {
-                "intelligenceIndex": 60,
-                "costUsdPerTask": 2.07,
-                "minutesPerTask": 6.7
+                "score": 54,
+                "costUsdPerTask": 2.15,
+                "minutesPerTask": 10.5,
+                "taskScores": {
+                  "code-change": 44,
+                  "terminal": 67,
+                  "repository-comprehension": 50
+                }
               },
               "xhigh": {
-                "intelligenceIndex": 62,
-                "costUsdPerTask": 2.52,
-                "minutesPerTask": 8.1
+                "score": 54,
+                "costUsdPerTask": 3.35,
+                "minutesPerTask": 14.4,
+                "taskScores": {
+                  "code-change": 43,
+                  "terminal": 66,
+                  "repository-comprehension": 52
+                }
               },
               "max": {
-                "intelligenceIndex": 62,
-                "costUsdPerTask": 4.0,
-                "minutesPerTask": 14.9
+                "score": 55,
+                "costUsdPerTask": 6.2,
+                "minutesPerTask": 22.7,
+                "taskScores": {
+                  "code-change": 45,
+                  "terminal": 66,
+                  "repository-comprehension": 55
+                }
+              }
+            }
+          },
+          "gpt-6.2-astra": {
+            "sourceUrl": "https://artificialanalysis.ai/agents/coding-agents/comparisons/codex-vs-muse-code",
+            "efforts": {
+              "medium": {
+                "score": 49,
+                "costUsdPerTask": 1.2,
+                "minutesPerTask": 11.6,
+                "taskScores": {
+                  "code-change": 40,
+                  "terminal": 54,
+                  "repository-comprehension": 54
+                }
+              },
+              "high": {
+                "score": 52,
+                "costUsdPerTask": 2.37,
+                "minutesPerTask": 15.8,
+                "taskScores": {
+                  "code-change": 42,
+                  "terminal": 60,
+                  "repository-comprehension": 55
+                }
+              },
+              "xhigh": {
+                "score": 53,
+                "costUsdPerTask": 3.2,
+                "minutesPerTask": 16.5,
+                "taskScores": {
+                  "code-change": 43,
+                  "terminal": 62,
+                  "repository-comprehension": 54
+                }
+              },
+              "max": {
+                "score": 53,
+                "costUsdPerTask": 5.12,
+                "minutesPerTask": 25.1,
+                "taskScores": {
+                  "code-change": 42,
+                  "terminal": 64,
+                  "repository-comprehension": 55
+                }
               }
             }
           },
           "gpt-6.2-sol": {
-            "sourceUrl": "https://artificialanalysis.ai/models/comparisons/gpt-6-2-sol-vs-gpt-6-luna",
+            "sourceUrl": "https://artificialanalysis.ai/agents/coding-agents/comparisons/codex-vs-muse-code",
             "efforts": {
               "medium": {
-                "intelligenceIndex": 53,
-                "costUsdPerTask": 0.41,
-                "minutesPerTask": 3.6
+                "score": 45,
+                "costUsdPerTask": 0.57,
+                "minutesPerTask": 8.4,
+                "taskScores": {
+                  "code-change": 36,
+                  "terminal": 49,
+                  "repository-comprehension": 50
+                }
               },
               "high": {
-                "intelligenceIndex": 55,
-                "costUsdPerTask": 0.56,
-                "minutesPerTask": 5.2
+                "score": 47,
+                "costUsdPerTask": 0.76,
+                "minutesPerTask": 10.6,
+                "taskScores": {
+                  "code-change": 38,
+                  "terminal": 54,
+                  "repository-comprehension": 51
+                }
               },
               "xhigh": {
-                "intelligenceIndex": 56,
-                "costUsdPerTask": 0.65,
-                "minutesPerTask": 6.2
+                "score": 50,
+                "costUsdPerTask": 0.9,
+                "minutesPerTask": 12.6,
+                "taskScores": {
+                  "code-change": 40,
+                  "terminal": 58,
+                  "repository-comprehension": 51
+                }
               },
               "max": {
-                "intelligenceIndex": 57,
-                "costUsdPerTask": 1.01,
-                "minutesPerTask": 10.1
+                "score": 49,
+                "costUsdPerTask": 1.22,
+                "minutesPerTask": 17.5,
+                "taskScores": {
+                  "code-change": 42,
+                  "terminal": 58,
+                  "repository-comprehension": 46
+                }
               }
             }
           },
           "gpt-6.1-terra": {
-            "sourceUrl": "https://artificialanalysis.ai/models/comparisons/gpt-6-2-astra-vs-gpt-6-1-terra",
+            "sourceUrl": "https://artificialanalysis.ai/agents/coding-agents/comparisons/codex-vs-muse-code",
             "efforts": {
-              "medium": {
-                "intelligenceIndex": 38,
-                "costUsdPerTask": 0.17,
-                "minutesPerTask": 2.9
-              },
-              "high": {
-                "intelligenceIndex": 42,
-                "costUsdPerTask": 0.26,
-                "minutesPerTask": 4.3
-              },
-              "xhigh": {
-                "intelligenceIndex": 45,
-                "costUsdPerTask": 0.4,
-                "minutesPerTask": 6.8
-              },
               "max": {
-                "intelligenceIndex": 51,
-                "costUsdPerTask": 0.96,
-                "minutesPerTask": 15.1
+                "score": 49,
+                "costUsdPerTask": 1.53,
+                "minutesPerTask": 28.1,
+                "taskScores": {
+                  "code-change": 41,
+                  "terminal": 51,
+                  "repository-comprehension": 54
+                }
               }
             }
           },
           "gpt-6-luna": {
-            "sourceUrl": "https://artificialanalysis.ai/models/comparisons/gpt-6-2-sol-vs-gpt-6-luna",
+            "sourceUrl": "https://artificialanalysis.ai/agents/coding-agents/comparisons/codex-vs-muse-code",
             "efforts": {
-              "medium": {
-                "intelligenceIndex": 18,
-                "costUsdPerTask": 0.0422,
-                "minutesPerTask": 3.5
-              },
-              "high": {
-                "intelligenceIndex": 21,
-                "costUsdPerTask": 0.0729,
-                "minutesPerTask": 5.7
-              },
-              "xhigh": {
-                "intelligenceIndex": 23,
-                "costUsdPerTask": 0.1,
-                "minutesPerTask": 7.2
-              },
               "max": {
-                "intelligenceIndex": 28,
-                "costUsdPerTask": 0.15,
-                "minutesPerTask": 11.8
+                "score": 26,
+                "costUsdPerTask": 0.19,
+                "minutesPerTask": 23.5,
+                "taskScores": {
+                  "code-change": 24,
+                  "terminal": 15,
+                  "repository-comprehension": 38
+                }
               }
             }
           }
