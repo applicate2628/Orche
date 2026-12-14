@@ -37,12 +37,12 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         (self.root / "shared/role-routing-policy.v1.json").write_bytes(payload)
         (self.roles / "orchestrarium-role-manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
 
-    def describe(self, pairs=None):
+    def describe(self, pairs=None, *, model_version=None):
         host = {"explicitModelControl": True, "explicitReasoningEffortControl": True}
         if pairs is not None:
             host["reportedModelEfforts"] = pairs
         return self.resolver.describe_ordinary_native_role_options(
-            "algorithm-scientist", "critical-design", host, repo_root=self.root,
+            "algorithm-scientist", "critical-design", host, repo_root=self.root, model_version=model_version,
         )
 
     def resolve(self, desc, **options):
@@ -68,8 +68,19 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
 
     def test_filter_higher_admitted_generation_before_preference(self):
         self.source({BASE: CURRENT, CURRENT: NEXT, NEXT: LATER})
-        desc = self.describe({BASE: ["high"], CURRENT: ["high"], NEXT: ["high"],
-                              LATER: ["max"], "gpt-8-astra": ["high"]})
+        pairs = {BASE: ["high"], CURRENT: ["high"], NEXT: ["high"],
+                 LATER: ["max"], "gpt-8-astra": ["high"]}
+        desc = self.describe(pairs)
+        latest = self.describe(pairs, model_version="latest")
+        approved = self.resolve(latest, astra_task_authorization={**GRANT, "model": NEXT})
+        self.assertEqual(approved["invocation"]["model"], NEXT)
+        self.assertEqual(approved["invocation"]["reasoningEffort"], "high")
+        stale = self.resolve(latest, requested_model=CURRENT, requested_effort="high",
+                             preference_deviation_reason="Exact older request",
+                             astra_task_authorization={**GRANT, "model": CURRENT})
+        self.assertEqual(stale["status"], "denied")
+        self.assertNotIn("invocation", stale)
+        self.assertEqual(self.resolve(latest, astra_task_authorization=GRANT)["status"], "denied")
         self.assertEqual(desc["defaultModel"], NEXT)
         denied = self.resolve(desc, astra_task_authorization={**GRANT, "model": CURRENT})
         self.assertEqual(denied["status"], "denied")
@@ -109,6 +120,8 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
                     selected = self.resolve(desc, astra_task_authorization={**GRANT, "model": pin})
                     self.assertEqual(selected["status"], "resolved", selected)
                     self.assertEqual(selected["invocation"]["model"], pin)
+                latest = self.describe({pin: ["high"], NEXT: ["high"]}, model_version="latest")
+                self.assertEqual(self.resolve(latest, user_approved_launch=True)["invocation"]["model"], pin)
                 denied = self.resolve(self.describe({NEXT: ["high"]}), user_approved_launch=True)
                 self.assertEqual(denied["status"], "denied")
                 self.assertNotIn("invocation", denied)
@@ -299,7 +312,10 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         catalog = {"pages": [{"requestCursor": None, "result": {"data": [
             {"model": CURRENT, "supportedReasoningEfforts": [{"reasoningEffort": "high"}]}
         ], "nextCursor": None}}]}
-        resolved = call([*cert, "--host-model-list-json", "-"], json.dumps(catalog))
+        held = call([*cert, "--model-version", "latest"])
+        self.assertEqual(held["configurationDiagnostic"]["reason"], "exact-model-efforts-required")
+        self.assertNotIn("invocation", held)
+        resolved = call([*cert, "--model-version", "latest", "--host-model-list-json", "-"], json.dumps(catalog))
         self.assertEqual((resolved["status"], resolved["invocation"]["model"], resolved["hostCapability"]),
                          ("resolved", CURRENT, "reported"))
 

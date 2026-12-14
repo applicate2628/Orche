@@ -9,7 +9,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Global installs now recognize a provider preference file linked through a directory alias. The installer checks the same physical file before and after migration, keeping the link and user-owned settings intact.
 
+- Keep the Codex addendum and common skill descriptions within their existing validation limits. The guidance and generalization triggers are unchanged.
+
 - A full global Codex upgrade now moves the two unchanged factory scientist roles from Astra 6.2 to 6.3 when the previous Lead contract and installation receipts agree. This prevents an old factory default from turning into a user pin. Edited role files and explicit settings remain unchanged; the Lead-only update does not rewrite native roles.
+
+- Use `--model-version latest` for a Codex assignment that requires a confirmed version. Orche keeps the selected family, reasoning effort and explicit pins, chooses the newest compatible version reported by the host, and refuses the request if it cannot verify that choice. This does not grant permission to launch a model.
 
 - Codex model discovery shows current comparable coding benchmark evidence for the exact available profile. The comparison's cost reference is catalog data, not hard-coded to a model generation. Terminal diagnosis and repository comprehension can be compared separately; the catalog does not spend allowance, change defaults or bypass approvals.
 
