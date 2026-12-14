@@ -1344,7 +1344,10 @@ class BoundedCaptureV1:
             }
 
 
-def write_all_bytes(data: bytes, write: Callable[[memoryview], int]) -> int:
+def write_all_bytes(
+    data: bytes, write: Callable[[memoryview], int],
+    *, on_progress: Callable[[int], None] | None = None,
+) -> int:
     """Deliver every byte or raise a stable short-write/broken-pipe failure."""
 
     view = memoryview(data)
@@ -1363,11 +1366,13 @@ def write_all_bytes(data: bytes, write: Callable[[memoryview], int]) -> int:
             raise ProcessSupervisionError(
                 "PSV1-STDIN-BROKEN-PIPE", "stdin-delivery"
             ) from exc
-        if not isinstance(written, int) or written <= 0:
+        if type(written) is not int or not 0 < written <= len(view) - offset:
             raise ProcessSupervisionError(
                 "PSV1-STDIN-SHORT-WRITE", "stdin-delivery"
             )
         offset += written
+        if on_progress is not None:
+            on_progress(offset)
     return offset
 
 
@@ -3084,6 +3089,7 @@ class ProcessDialogueChannelV1:
         self._cleanup_mode = False
         self._cleanup_end: float | None = None
         self._cleanup_span: float | None = None
+        self.expected_bytes = 0
         self.written_bytes = 0
 
     def cancellation_requested(self) -> bool:
@@ -3135,9 +3141,15 @@ class ProcessDialogueChannelV1:
             raise ProcessSupervisionError(
                 self._lines.failure_id, "stdin-delivery"
         )
-        written = write_all_bytes(payload, lambda view: os.write(self._stdin_fd, view))
-        self.written_bytes += written
-        return written
+        self.expected_bytes += len(payload)
+        base = self.written_bytes
+
+        def record_progress(sent: int) -> None:
+            self.written_bytes = base + sent
+
+        return write_all_bytes(
+            payload, lambda view: os.write(self._stdin_fd, view), on_progress=record_progress,
+        )
 
     def read_line(self, *, reserve_cleanup_fraction: float = 0.0) -> bytes:
         if (
@@ -3176,24 +3188,16 @@ def _dialogue_fd(
             fd, lines, lifecycle, deadline, cancellation_probe
         )
         dialogue.handler(channel)
-        observation.update(
-            expected=channel.written_bytes,
-            written=channel.written_bytes,
-            complete=True,
-        )
+        if channel.written_bytes != channel.expected_bytes:
+            raise ProcessSupervisionError("PSV1-STDIN-SHORT-WRITE", "stdin-delivery")
+        observation.update(complete=True)
     except ProcessSupervisionError as exc:
-        observation.update(
-            failure=exc.failure_id,
-            written=channel.written_bytes if channel is not None else 0,
-            complete=False,
-        )
+        observation.update(failure=exc.failure_id, complete=False)
     except BaseException:
-        observation.update(
-            failure=_dialogue_failure_id(dialogue.protocol_id),
-            written=channel.written_bytes if channel is not None else 0,
-            complete=False,
-        )
+        observation.update(failure=_dialogue_failure_id(dialogue.protocol_id), complete=False)
     finally:
+        if channel is not None:
+            observation.update(expected=channel.expected_bytes, written=channel.written_bytes)
         if not lifecycle.close_resource(
             resource_name, time.monotonic() + RUNNER_CLOSE_TIMEOUT_SECONDS,
             worker_finally=True,
@@ -3257,8 +3261,11 @@ def _writer_fd(
         return count
 
     try:
-        written = write_all_bytes(payload, counted_write)
-        observation.update(written=written, complete=True)
+        write_all_bytes(
+            payload, counted_write,
+            on_progress=lambda sent: observation.update(written=sent),
+        )
+        observation.update(complete=True)
     except ProcessSupervisionError as exc:
         observation.update(failure=exc.failure_id, written=accepted, complete=False)
     except BaseException:
@@ -3470,6 +3477,31 @@ class _WindowsBackendV1:
         def record_cancellation() -> None:
             nonlocal failure_id, stage, cancelled
             failure_id, stage, cancelled = "PSV1-CANCELLED", "cancellation", True
+
+        def observe_io_failure(*, settled: bool = False) -> None:
+            nonlocal failure_id, stage, timed_out
+            if failure_id is not None:
+                return
+            if capture.limit_crossed and not (
+                dialogue is not None
+                and dialogue.continue_after_stdout_capture_limit
+                and capture.snapshot()["stdout"].truncated
+                and not capture.snapshot()["stderr"].truncated
+            ):
+                failure_id, stage = "PSV1-CAPTURE-LIMIT", "capture-limit"
+            elif capture.io_failed or "PSV1-CAPTURE-IO" in issues:
+                failure_id, stage = "PSV1-CAPTURE-IO", "execution"
+            elif stdin_state.get("failure") == "PSV1-CANCELLED":
+                record_cancellation()
+            elif stdin_state.get("failure") == "PSV1-DEADLINE":
+                failure_id, stage, timed_out = "PSV1-DEADLINE", "deadline", True
+            elif stdin_state.get("failure"):
+                failure_id, stage = str(stdin_state["failure"]), "stdin-delivery"
+            elif settled and (
+                not stdin_state["complete"]
+                or stdin_state["written"] != stdin_state.get("expected", len(request.stdin_bytes or b""))
+            ):
+                failure_id, stage = "PSV1-STDIN-SHORT-WRITE", "stdin-delivery"
 
         def observe_execution_stop(now: float) -> bool:
             nonlocal failure_id, stage, timed_out
@@ -3766,24 +3798,8 @@ class _WindowsBackendV1:
                 wait_failed = wait == self.api.INFINITE
                 if wait_failed:
                     failure_id, stage = "PSV1-INTERNAL", "execution"
-                elif capture.limit_crossed and not (
-                    dialogue is not None
-                    and dialogue.continue_after_stdout_capture_limit
-                    and capture.snapshot()["stdout"].truncated
-                    and not capture.snapshot()["stderr"].truncated
-                ):
-                    failure_id, stage = "PSV1-CAPTURE-LIMIT", "capture-limit"
-                elif capture.io_failed or "PSV1-CAPTURE-IO" in issues:
-                    failure_id, stage = "PSV1-CAPTURE-IO", "execution"
-                elif stdin_state.get("failure"):
-                    failure_id = str(stdin_state["failure"])
-                    if failure_id == "PSV1-CANCELLED":
-                        stage, cancelled = "cancellation", True
-                    elif failure_id == "PSV1-DEADLINE":
-                        stage, timed_out = "deadline", True
-                    else:
-                        stage = "stdin-delivery"
                 else:
+                    observe_io_failure()
                     observe_execution_stop(now)
                 if failure_id:
                     if not terminate_job():
@@ -3831,6 +3847,8 @@ class _WindowsBackendV1:
             readers_finished = not any(thread.is_alive() for thread in reader_threads)
             if not readers_finished or (writer_thread and writer_thread.is_alive()):
                 issues.append("PSV1-RESOURCE-CLOSE")
+            else:
+                observe_io_failure(settled=True)
             if job_process is not None:
                 entered = None
                 if request.diagnostic_port is not None and not internal_probe:
