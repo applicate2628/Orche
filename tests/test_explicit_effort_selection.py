@@ -104,7 +104,10 @@ class ExplicitSelectionTests(unittest.TestCase):
         self.assertEqual(desc["defaultInvocation"]["model"], new)
         self.assertEqual([(o["model"], o["effort"]) for o in desc["options"]],
                          [(new, "high"), (old, "xhigh"), (new, "max")])
-        self.assertNotIn("benchmarkByProfile", next(row for row in desc["modelCatalog"] if row["model"] == new))
+        rows = {row["model"]: row for row in desc["modelCatalog"]}
+        self.assertEqual(set(rows[new]["benchmarkByProfile"]), {"astra-high", "astra-max"})
+        self.assertEqual(set(rows[old]["benchmarkByProfile"]), {"astra-xhigh"})
+        self.assertIn("terminal", rows[new]["benchmarkByProfile"]["astra-high"]["taskScores"])
         grant = {"taskClass": "critical-design", "scope": "verify mesh", "approvalReference": "user-task"}
         self.assertEqual(self.select(desc)["status"], "denied")
         rejected = self.select(desc, astra_task_authorization=grant)

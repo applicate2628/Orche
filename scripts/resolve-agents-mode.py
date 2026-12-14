@@ -1487,13 +1487,25 @@ def _advisory_model_catalog(policy, provider, options):
     baseline = _catalog_record(snapshot, "costBaseline")
     basis = None
     baseline_cost = None
-    if baseline == {"provider": "codex", "model": "gpt-6.2-sol", "effort": "high"}:
+    if (
+        isinstance(baseline, dict)
+        and baseline.keys() == {"provider", "model", "effort"}
+        and baseline["provider"] == provider
+        and all(isinstance(v, str) and v and v == v.strip() for v in baseline.values())
+    ):
         baseline_cost = _catalog_record(snapshot, "models", baseline["provider"], baseline["model"],
                                         "efforts", baseline["effort"], "costUsdPerTask")
         provenance = {k: snapshot.get(k) for k in ("publisher", "methodology", "observedDate")}
         if (_catalog_number(baseline_cost) and baseline_cost > 0
                 and all(isinstance(v, str) and v.strip() for v in provenance.values())):
             basis = {**provenance, "costUnit": "baseline-task", "baseline": baseline}
+            if snapshot.get("billingMode") == "api-benchmark":
+                basis["billingMode"] = "api-benchmark"
+            measures = snapshot.get("taskMeasures")
+            if isinstance(measures, dict) and all(
+                k and isinstance(v, str) and v.strip() for k, v in measures.items()
+            ):
+                basis["taskMeasures"] = measures
     by_model = {}
     for option in options:
         model, profile, effort = option["model"], option["profile"], option["effort"]
@@ -1510,17 +1522,61 @@ def _advisory_model_catalog(policy, provider, options):
         point = _catalog_record(snapshot, "models", provider, model, "efforts", effort)
         if not isinstance(point, dict) or not isinstance(source, str) or not source.startswith("https://"):
             continue
-        score, cost, minutes = (point.get(k) for k in ("intelligenceIndex", "costUsdPerTask", "minutesPerTask"))
+        score = point.get("score", point.get("intelligenceIndex"))
+        cost, minutes = point.get("costUsdPerTask"), point.get("minutesPerTask")
         if not all(_catalog_number(v) for v in (score, cost, minutes)):
             continue
         units = cost / baseline_cost
         if not _catalog_number(units):
             continue
         row["benchmarkSourceUrl"] = source
-        row.setdefault("benchmarkByProfile", {})[profile] = {
+        entry = row.setdefault("benchmarkByProfile", {})[profile] = {
             "score": score, "costUnits": round(units, 4), "minutes": minutes,
         }
+        scores = point.get("taskScores")
+        if isinstance(scores, dict):
+            valid_scores = {k: v for k, v in scores.items()
+                            if k in basis.get("taskMeasures", {}) and _catalog_number(v)}
+            if valid_scores:
+                entry["taskScores"] = valid_scores
     return list(by_model.values()), basis if any("benchmarkByProfile" in row for row in by_model.values()) else None
+
+
+def _advisory_task_fit(policy, task_class, role, description):
+    hints = _catalog_record(policy, "modelReference", "benchmarkSnapshot", "taskFitHints")
+    if not isinstance(hints, list):
+        return []
+    provenance = description["configurationProvenance"]
+    results = []
+    for hint in hints:
+        if (not isinstance(hint, dict) or hint.get("taskClass") != task_class
+                or not isinstance(hint.get("roles"), list) or role not in hint["roles"]
+                or not all(isinstance(hint.get(k), str) and hint[k].strip()
+                           for k in ("when", "profile", "model", "effort", "metric"))):
+            continue
+        profile, model, metric = (hint[k] for k in ("profile", "model", "metric"))
+        result = {"when": hint["when"], "status": "not-supported",
+                  "reason": "exact-profile-evidence-missing"}
+        option = next((entry for entry in description["options"]
+                       if entry["profile"] == profile and entry["model"] == model
+                       and entry["effort"] == hint["effort"]), None)
+        scores = _catalog_record(
+            next((row for row in description["modelCatalog"] if row["model"] == model), {}),
+            "benchmarkByProfile", profile, "taskScores",
+        )
+        if (provenance["selectedControlSource"] == "role-configuration"
+                or description.get("unobservedPreference")
+                or description["defaultConfigurationError"]
+                or description["carrierConfigurationError"]
+                or provenance["genericProfileCompatibility"].get(profile) != "compatible"):
+            result["reason"] = "current-controls-preserved"
+        elif option is not None and option["hostCapability"] == "reported" and _catalog_number(
+            scores.get(metric) if isinstance(scores, dict) else None
+        ):
+            result = {"when": hint["when"], "status": "advisory", "profile": profile,
+                      "model": model, "effort": option["effort"], "metric": metric}
+        results.append(result)
+    return results
 
 
 def _host_report_values(values: object) -> bool:
@@ -1952,6 +2008,9 @@ def _describe_ordinary_native_role_options_in_layout(
     values["modelCatalog"], basis = _advisory_model_catalog(policy, "codex", options)
     if basis is not None:
         values["modelCatalogBenchmark"] = basis
+    task_fit = _advisory_task_fit(policy, task_class, role, values)
+    if task_fit:
+        values["taskFitHints"] = task_fit
     values["preferenceDeviationChoices"] = _preference_deviation_choices()
     values["decisionGuidance"] = (
         "The default is a fallback, not a priority. Choose the eligible profile that best meets "
