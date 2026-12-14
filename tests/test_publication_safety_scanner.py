@@ -486,7 +486,7 @@ class TestPublicationSafetyScanner(unittest.TestCase):
     def _run_staged_transition(
         self,
         before: dict[str, str],
-        after: dict[str, str],
+        after: dict[str, str | None],
         *,
         renames: tuple[tuple[str, str], ...] = (),
     ) -> subprocess.CompletedProcess[str]:
@@ -523,6 +523,9 @@ class TestPublicationSafetyScanner(unittest.TestCase):
                 )
             for relative, content in after.items():
                 path = repo / relative
+                if content is None:
+                    path.unlink()
+                    continue
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding="utf-8")
             subprocess.run([git, "-C", repo, "add", "-A"], check=True, capture_output=True)
@@ -958,6 +961,24 @@ class TestPublicationSafetyScanner(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertRegex(proc.stderr, r"\bline=1\b class=value-token")
 
+    def test_staged_remediation_still_checks_unrelated_changes(self) -> None:
+        marker = "A" * 12
+        previous = _join("to", "ken=", "'", marker, "'") + "\n"
+        before = {"old.txt": previous, "settings.txt": previous + "keep\n"}
+        cleanup = {"old.txt": None, "settings.txt": "keep\n"}
+        clean = self._run_staged_transition(before, cleanup)
+        self.assertFalse(marker in clean.stdout + clean.stderr)
+        self.assertEqual(clean.returncode, 0)
+        self.assertIn("tracked, examined 1 file", clean.stdout)
+
+        added = block_rows()["b39_password_quoted_short_digit_leak"]
+        mixed = self._run_staged_transition(before, {**cleanup, "extra.txt": added})
+        self.assertFalse(marker in mixed.stdout + mixed.stderr)
+        self.assertEqual(mixed.returncode, 1)
+        self.assertEqual(mixed.stdout, "")
+        self.assertIn("locator=extra.txt", mixed.stderr)
+        self.assertIn("class=value-password", mixed.stderr)
+
     def test_staged_pure_rename_ignores_historical_machine_path(self) -> None:
         historical = _join(WIN_D, BS, DEV, BS, "historical") + "\n"
         proc = self._run_staged_transition(
@@ -1073,18 +1094,28 @@ class TestPublicationSafetyScanner(unittest.TestCase):
 
     def test_staged_modified_diff_failure_fails_closed(self) -> None:
         module = _load_canonical_scanner("_staged_diff_failure")
-        old_oid = ("1" * 40 + "\n").encode("ascii")
-        new_oid = ("2" * 40 + "\n").encode("ascii")
+        old_oid, new_oid = "1" * 40, "2" * 40
         calls = (
             subprocess.CompletedProcess([], 0, stdout=b"M\0node\0", stderr=b""),
-            subprocess.CompletedProcess([], 0, stdout=new_oid, stderr=b""),
+            subprocess.CompletedProcess([], 0, stdout=f"100644 {new_oid} 0\tnode\0".encode(), stderr=b""),
             subprocess.CompletedProcess([], 0, stdout=b"old\nnew\n", stderr=b""),
-            subprocess.CompletedProcess([], 0, stdout=old_oid, stderr=b""),
-            subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"diff failed"),
+            subprocess.CompletedProcess([], 0, stdout=old_oid.encode() + b"\n", stderr=b""),
         )
-        with mock.patch.object(module, "_run_git", side_effect=calls):
-            with self.assertRaises(RuntimeError):
-                module._tracked_files()
+        failure = subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"diff failed")
+        for stop in (failure, KeyboardInterrupt()):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with (
+                self.subTest(stop=type(stop).__name__),
+                mock.patch.object(module, "_repo_root", return_value=Path.cwd()),
+                mock.patch.object(module, "_run_git", side_effect=(*calls, stop)) as git,
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr),
+            ):
+                self.assertEqual(module.main([]), 2)
+                self.assertEqual(git.call_args.args[0][-2:], [old_oid, new_oid])
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertIn("PS-INPUT-REFUSAL", stderr.getvalue())
+                if isinstance(stop, KeyboardInterrupt):
+                    self.assertIn("reason=cancelled", stderr.getvalue())
 
     def test_nothing_staged_exits_0_but_reports_zero_examined(self) -> None:
         # THE LIVE FAILURE (2026-07-25/26): with nothing staged at all (the
