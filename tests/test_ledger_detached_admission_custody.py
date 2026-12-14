@@ -1,6 +1,5 @@
 """Actual detached caller boundaries and existing metadata policy, synthetic inputs."""
 import json
-from pathlib import Path
 
 import pytest
 
@@ -137,7 +136,7 @@ def test_absent_transfer_relation_remains_required_at_detached_placement(tmp_pat
 
 
 @pytest.mark.parametrize('changed_input', ['primary-ledger', 'status-without-transfer'])
-def test_detached_staging_rechecks_original_inputs_after_candidate_cleanup(tmp_path, monkeypatch, changed_input):
+def test_detached_staging_rechecks_original_inputs_after_projection(tmp_path, monkeypatch, changed_input):
     import test_legacy_obligation_migration as migration
     item, expected = migration.copied_fixture(tmp_path)
     status = item / 'status.md'
@@ -151,19 +150,21 @@ def test_detached_staging_rechecks_original_inputs_after_candidate_cleanup(tmp_p
     arguments = (item, expected['targetRunId'], expected['targetRawSha256'], migration.sha256(before),
                  'detached-stage-probe', '2026-08-18T00:00:00Z', 'invalid-finding-class')
     assert writer.stage_legacy_obligation_migration(*arguments, _validator=validator).staged_bytes.startswith(before)
-    unlink, reached = Path.unlink, []
-    def cleanup_then_replace(path, *args, **kwargs):
-        result = unlink(path, *args, **kwargs)
-        if path.parent == item and path.name.startswith('.ledger-migration-'):
-            reached.append(True)
-            swap_identical(ledger if changed_input == 'primary-ledger' else status, lifecycle)
+    project, reached = validator.project_legacy_obligation_migrations, []
+
+    def project_then_replace(*args, **kwargs):
+        result = project(*args, **kwargs)
+        assert set(item.glob('*.jsonl')) == {ledger}
+        reached.append(True)
+        swap_identical(ledger if changed_input == 'primary-ledger' else status, lifecycle)
         return result
-    monkeypatch.setattr(Path, 'unlink', cleanup_then_replace)
+
+    monkeypatch.setattr(validator, 'project_legacy_obligation_migrations', project_then_replace)
     with pytest.raises((writer.LedgerMigrationError, lifecycle.LifecycleError)) as failed:
         writer.stage_legacy_obligation_migration(*arguments, _validator=validator)
     assert reached == [True]
     assert failed.value.failure_id in {'WI-LEDGER-MIGRATION-LEDGER-DRIFT', 'WI-LEDGER-RESOURCE-DRIFT'}
-    assert ledger.read_bytes() == before and not list(item.glob('.ledger-migration-*'))
+    assert ledger.read_bytes() == before and set(item.glob('*.jsonl')) == {ledger}
 
 
 @pytest.mark.parametrize('selected_status', ['primary', 'h1-participant'])

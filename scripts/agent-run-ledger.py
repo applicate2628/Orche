@@ -508,24 +508,17 @@ def stage_legacy_obligation_migration(
         ledger_resource_budget, resource_inputs = lifecycle._admit_ledger_operation(
             item, ledger_path, before, ledger_resource_budget=ledger_resource_budget,
             known_row_bytes=(anchor_bytes + b"\n",), validator=validator)
-    candidate_path: Path | None = None
-    try:
-        descriptor, candidate_name = tempfile.mkstemp(prefix=".ledger-migration-", suffix=".jsonl", dir=item)
-        candidate_path = Path(candidate_name)
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(staged)
-            stream.flush()
-        parse_errors: list[str] = []
-        candidate_metadata: list[dict[str, Any]] = []
-        candidate_events = validator.load_jsonl(candidate_path, parse_errors, candidate_metadata, ledger_resource_budget=ledger_resource_budget)
-        _effective, _counters, projection_errors = validator.project_legacy_obligation_migrations(
-            candidate_events, candidate_metadata, item
-        )
-        if parse_errors or projection_errors:
-            _migration_fail("WI-LEDGER-MIGRATION-CANDIDATE-INVALID", "; ".join(parse_errors + projection_errors))
-    finally:
-        if candidate_path is not None:
-            candidate_path.unlink(missing_ok=True)
+    parse_errors: list[str] = []
+    candidate_metadata: list[dict[str, Any]] = []
+    candidate_events = validator.load_jsonl(
+        ledger_path.with_suffix(".apply-candidate.jsonl"), parse_errors, candidate_metadata,
+        source_bytes=staged, ledger_resource_budget=ledger_resource_budget,
+    )
+    _effective, _counters, projection_errors = validator.project_legacy_obligation_migrations(
+        candidate_events, candidate_metadata, item
+    )
+    if parse_errors or projection_errors:
+        _migration_fail("WI-LEDGER-MIGRATION-CANDIDATE-INVALID", "; ".join(parse_errors + projection_errors))
 
     after_sha = hashlib.sha256(staged).hexdigest()
     anchor_sha = hashlib.sha256(anchor_bytes).hexdigest()

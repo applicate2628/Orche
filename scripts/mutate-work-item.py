@@ -16368,20 +16368,18 @@ def _revoke_legacy_ledger_obligation_locked(
     candidate = before + (b"" if before.endswith(b"\n") else b"\n") + line
     ledger_resource_budget, _snapshot = _CURRENT_LIFECYCLE_TRANSACTION.get().admit_ledger_operation(
         item, selected_snapshot=selected_snapshot, known_row_bytes=(line,))
-    temporary = item / ".ledger-revoke-candidate.jsonl"
-    try:
-        temporary.write_bytes(candidate)
-        parse_errors: list[str] = []
-        candidate_metadata: list[dict[str, object]] = []
-        candidate_events = validator.load_jsonl(temporary, parse_errors, candidate_metadata, ledger_resource_budget=ledger_resource_budget)
-        control_errors: list[str] = []
-        validator.validate_event(revoke, item, {str(event.get("runId", "")).casefold() for event in events}, control_errors)
-        _effective, _counters, projection_errors = validator.project_legacy_obligation_migrations(
-            candidate_events, candidate_metadata, item
-        )
-        candidate_errors = parse_errors + control_errors + projection_errors
-    finally:
-        temporary.unlink(missing_ok=True)
+    parse_errors: list[str] = []
+    candidate_metadata: list[dict[str, object]] = []
+    candidate_events = validator.load_jsonl(
+        ledger_path.with_suffix(".revoke-candidate.jsonl"), parse_errors, candidate_metadata,
+        source_bytes=candidate, ledger_resource_budget=ledger_resource_budget,
+    )
+    control_errors: list[str] = []
+    validator.validate_event(revoke, item, {str(event.get("runId", "")).casefold() for event in events}, control_errors)
+    _effective, _counters, projection_errors = validator.project_legacy_obligation_migrations(
+        candidate_events, candidate_metadata, item
+    )
+    candidate_errors = parse_errors + control_errors + projection_errors
     if candidate_errors:
         raise LifecycleError("WI-LEDGER-MIGRATION-CANDIDATE-INVALID", "; ".join(candidate_errors))
     _atomic_write(ledger_path, candidate)

@@ -1543,8 +1543,14 @@ def test_missing_or_conflicting_receipt_reconciles_from_anchor(tmp_path: Path) -
 
 def test_revoke_before_archive_restores_original_diagnostic(tmp_path: Path) -> None:
     item, _, lifecycle, _, result = committed_fixture(tmp_path)
+    other = item / ".ledger-revoke-candidate.jsonl"
+    other.write_bytes(b"unrelated data")
+    identity = other.stat()
     ledger_before_revoke = (item / "agent-runs.jsonl").read_bytes()
     revoked = lifecycle.revoke_legacy_ledger_obligation(tmp_path, item.name, result["anchorRunId"], result["anchorEventSha256"], sha256(ledger_before_revoke), "migration-revoke-001", "2026-08-18T00:00:02Z")
+    assert other.read_bytes() == b"unrelated data"
+    assert other.stat().st_ino == identity.st_ino
+    assert revoked["afterLedgerSha256"] == sha256((item / "agent-runs.jsonl").read_bytes())
     validator = load_validator(); errors: list[str] = []; metadata: list[dict[str, object]] = []
     events = validator.load_jsonl(item / "agent-runs.jsonl", errors, metadata)
     effective, counters, projection_errors = validator.project_legacy_obligation_migrations(events, metadata, item)
@@ -2962,16 +2968,25 @@ def test_lifecycle_write_boundary_original_public_cases(tmp_path: Path, monkeypa
                 "--expected-readme-sha256", sha256((root / "work-items" / "README.md").read_bytes()),
                 "--obligation-transfer-file", str(root / "transfer-input"), "--inject-failure-at", "T0"]
     if case.endswith("link"):
-        output.parent.parent.mkdir(parents=True, exist_ok=True)
-        output.parent.symlink_to(outside, target_is_directory=True)
+        make_directory_link(output.parent, outside)
     if case.endswith("swap"):
         output.parent.mkdir(parents=True, exist_ok=True)
+        parent_id = output.parent.stat().st_ino
+        retained = output.parent.with_name("retained-parent")
         original = module._atomic_write
+        rename_error = None
+
         def swapped(path, data, **kwargs):
+            nonlocal rename_error
             if path == output:
-                path.parent.rename(path.parent.with_name("retained-parent"))
-                path.parent.symlink_to(outside, target_is_directory=True)
+                try:
+                    path.parent.rename(retained)
+                except OSError as exc:
+                    rename_error = exc
+                    raise
+                make_directory_link(path.parent, outside)
             return original(path, data, **kwargs)
+
         monkeypatch.setattr(module, "_atomic_write", swapped)
     result = module.main(args)
     diagnostic = capsys.readouterr().out
@@ -2987,16 +3002,24 @@ def test_lifecycle_write_boundary_original_public_cases(tmp_path: Path, monkeypa
         assert result == 1 and "COMMITTED" not in diagnostic and "injected T0" not in diagnostic
         if case != "receipt-swap":
             assert after == ledger_before
+            assert output.parent.samefile(outside)
         else:
             assert after.startswith(ledger_before) and len(after.splitlines()) == len(ledger_before.splitlines()) + 1
             monkeypatch.setattr(module, "_atomic_write", original)
+            if sys.platform == "win32":
+                # The held receipt parent denies rename. Substitute only after its handle closes.
+                assert rename_error is not None and rename_error.winerror == 32
+                assert output.parent.stat().st_ino == parent_id and not retained.exists() and not output.exists()
+                output.parent.rename(retained)
+                make_directory_link(output.parent, outside)
+            assert output.parent.samefile(outside)
             assert module.main(args) == 1
             assert "WI-LEDGER-MIGRATION-RECEIPT-MISMATCH" in capsys.readouterr().out
             assert (item / "agent-runs.jsonl").read_bytes() == after
             assert sorted(path.name for path in outside.iterdir()) == ["sentinel"]
             # Preserve the substituted link and restore the original admitted parent for replay.
             output.parent.rename(tmp_path / "retained-substituted-receipt-link")
-            output.parent.with_name("retained-parent").rename(output.parent)
+            retained.rename(output.parent)
             assert module.main(args) == 0
             assert (item / "agent-runs.jsonl").read_bytes() == after and output.is_file()
             assert (outside / "sentinel").read_bytes() == b"outside sentinel"
