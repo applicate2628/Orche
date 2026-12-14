@@ -1513,6 +1513,57 @@ def test_public_result_exposes_optional_job_measurement_without_changing_wire_sc
     finally:
         request.capture_sink_binding.close()
         assert owner.close().outcome == "closed"
+@pytest.mark.parametrize("after_return", [False, True])
+@pytest.mark.parametrize("lost_close", [False, True])
+def test_interrupted_job_handoff_settles_transferred_owner_once(monkeypatch, lost_close, after_return):
+    import gc
+    import weakref
+
+    runner = _load_runner()
+    job = runner._WINDOWS_JOB
+    owner = runner.ProcessRunnerV1()
+    request = _request(runner, (sys.executable, "-c", "pass"))
+    transfers, settlements = [], []
+
+    class Acquired(job.WindowsJobProcessV1):
+        def settle(self, deadline, *, terminate=False):
+            settlements.append(terminate)
+            if lost_close:
+                raise OSError("lost settlement acknowledgment")
+            return super().settle(deadline, terminate=terminate)
+
+    def launch(*, custody=None, **_kwargs):
+        acquired = Acquired(None)  # No real handles or child process.
+        transfers.append(weakref.ref(acquired))
+        if custody is not None:
+            custody.owner = acquired
+        if not after_return:
+            raise KeyboardInterrupt("after transfer, before return")
+        return acquired
+
+    register = runner.RunLifecycleV1.register_resource
+
+    def interrupt_registration(self, name, *args, **kwargs):
+        if name.startswith(("windows-probe-handle:", "windows-handle:")):
+            raise KeyboardInterrupt("after transfer, before registration")
+        return register(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(runner.RunLifecycleV1, "register_resource", interrupt_registration)
+    monkeypatch.setattr(job.WindowsJobOwnerV1, "launch", staticmethod(launch))
+    try:
+        with pytest.raises(KeyboardInterrupt, match="after transfer"):
+            owner.run(request)
+    finally:
+        closed = owner.close()
+        request.capture_sink_binding.close()
+    assert settlements == [True]
+    assert closed.outcome == ("failed-unsettled" if lost_close else "closed")
+    if lost_close:
+        gc.collect()
+        assert len(closed.unsettled_run_token_sha256) == 1
+        assert transfers[0]() is not None
+
+
 def test_task_create_refusal_retains_job_when_close_receipt_is_lost(monkeypatch):
     """A successful argv probe must not stand in for the task's launch."""
     import gc

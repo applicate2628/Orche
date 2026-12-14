@@ -3447,11 +3447,12 @@ class _WindowsBackendV1:
         direct_reaped = False
         primary_thread_closed = False
         job_handle_closed = False
-        job_closure_recorded = False
+        job_closure: Any | None = None
         settlement = "AMBIGUOUS"
         exit_code: int | None = None
         reader_threads: list[threading.Thread] = []
         writer_thread: threading.Thread | None = None
+        launch_custody = _WINDOWS_JOB.WindowsJobLaunchCustodyV1()
         job_process: Any | None = None
         helper: Any | None = None
 
@@ -3489,8 +3490,8 @@ class _WindowsBackendV1:
 
         def record_job_closure(closure: Any) -> None:
             nonlocal direct_reaped, exit_code, settlement, job_handle_closed
-            nonlocal primary_thread_closed, job_closure_recorded, windows_job_measurement
-            job_closure_recorded = True
+            nonlocal primary_thread_closed, job_closure, windows_job_measurement
+            job_closure = closure
             direct_reaped = closure.direct_reaped
             if exit_code is None:
                 exit_code = closure.direct_exit_code
@@ -3552,7 +3553,7 @@ class _WindowsBackendV1:
                     if deadline is None else deadline,
                 ):
                     issues.append("PSV1-DESCRIPTOR-OWNERSHIP")
-            if job_closure_recorded or name not in ("thread", "job"):
+            if job_closure is not None or name not in ("thread", "job"):
                 return
             closed = (
                 job_process.handle_closed(name) if job_process is not None else (
@@ -3602,17 +3603,21 @@ class _WindowsBackendV1:
             return thread
 
         def cleanup_windows_backend(remaining: float) -> None:
+            nonlocal job_process
+            # Resume or the return to Python can be interrupted after transfer.
+            # The registered resource owns the slot even without a launch result.
+            if job_process is None:
+                job_process = launch_custody.owner
             before = len(issues)
             deadline = min(final_cleanup_deadline(), time.monotonic() + remaining)
+            if job_process is not None and job_closure is None:
+                # On interruption stop the producer before waiting for its readers.
+                record_job_closure(job_process.settle(deadline, terminate=True))
             threads = (*reader_threads, *((writer_thread,) if writer_thread else ()))
             for thread in threads:
                 thread.join(max(0.0, deadline - time.monotonic()))
                 if thread.is_alive():
                     issues.append("PSV1-RESOURCE-CLOSE")
-            if job_process is not None:
-                closure = job_process.settle(deadline, terminate=True)
-                if not closure.complete:
-                    issues.extend(closure.issues or ("PSV1-TREE-SETTLEMENT",))
             for name in (
                 "thread",
                 "process",
@@ -3625,6 +3630,10 @@ class _WindowsBackendV1:
             ):
                 close_handle(name, deadline)
             close_handle("job", deadline)
+            if job_closure is not None and not job_closure.complete:
+                if not job_closure.issues:
+                    issues.append("PSV1-TREE-SETTLEMENT")
+                raise OSError("windows job settlement incomplete")
             if len(issues) != before:
                 raise OSError("windows backend cleanup incomplete")
 
@@ -3660,7 +3669,8 @@ class _WindowsBackendV1:
                         {"ownershipConfirmed": True},
                     )
 
-            job_process = helper.WindowsJobOwnerV1.launch(
+            helper.WindowsJobOwnerV1.launch(
+                custody=launch_custody,
                 executable=str(request.resolved_executable),
                 argv=request.argv,
                 cwd=validated_cwd.canonical_absolute,
@@ -3675,6 +3685,9 @@ class _WindowsBackendV1:
                 ),
                 **({"no_console": True} if quiet_probe else {}),
             )
+            job_process = launch_custody.owner
+            if job_process is None:
+                raise ProcessSupervisionError("PSV1-INTERNAL", "process-create")
             handles = job_process._handles
             ownership_confirmed = True
             for name in handles:
@@ -3868,8 +3881,8 @@ class _WindowsBackendV1:
             closure = getattr(exc, "windows_job_closure", None)
             if closure is not None:
                 record_job_closure(closure)
-            elif job_process is not None and not pending:
-                record_job_closure(job_process.settle(final_cleanup_deadline(), terminate=True))
+            elif launch_custody.owner is not None and not pending:
+                lifecycle.close_resource(backend_resource_name, final_cleanup_deadline())
         except BaseException as exc:
             pending = receive_failed_job_owner(exc)
             if helper is not None and isinstance(exc, helper.WindowsJobError):
@@ -3890,8 +3903,10 @@ class _WindowsBackendV1:
                 if closure is not None:
                     record_job_closure(closure)
             else:
-                if job_process is not None and not pending:
-                    job_process.settle(final_cleanup_deadline(), terminate=True)
+                if launch_custody.owner is not None and not pending:
+                    # Preserve the interruption and keep uncertain settlement in
+                    # the lifecycle rather than retrying it in the outer finalizer.
+                    lifecycle.close_resource(backend_resource_name, final_cleanup_deadline())
                 raise
         if internal_probe:
             if not lifecycle.close_resource(backend_resource_name, final_cleanup_deadline()):
