@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-14
 
+- Task closure and related archive operations recognize JPEG attachments by their container bytes, not their name. An unrelated screenshot no longer blocks archival, and the shared incoming-link scan still checks real text records and rejects unclassified inputs where required.
+
 - Global installs now recognize a provider preference file linked through a directory alias. The installer checks the same physical file before and after migration, keeping the link and user-owned settings intact.
 
 - A reviewed rule-only edit refuses to change an instruction file that is also the agent preferences file. A link to separate preferences still works.
