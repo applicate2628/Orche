@@ -88,6 +88,46 @@ class TerminalTests(unittest.TestCase):
         exec(compile(ast.fix_missing_locations(ast.Module(body=helpers+[fn],type_ignores=[])),'public-tail','exec'),scope)
         self.out=io.StringIO();self.err=stderr if stderr is not None else io.StringIO()
         with contextlib.redirect_stdout(self.out),contextlib.redirect_stderr(self.err):return scope['tail']()
+
+    def test_uninstall_warns_only_when_commit_was_requested(self):
+        tree = ast.parse(SOURCE.read_bytes())
+        install = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'install')
+        branch = next(n for n in install.body if isinstance(n, ast.If) and ast.unparse(n.test) == 'args.uninstall')
+        route = ast.parse('def route(args, provider): pass').body[0]
+        route.body = [branch]
+        helpers = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+                   and n.name in ('_finish_install_result', '_passive_owner_storage')]
+        for committed in (False, True):
+            for fault in (OSError, KeyboardInterrupt):
+                with self.subTest(committed=committed, fault=fault):
+                    error = fault('PRIVATE_UNINSTALL')
+                    class Tx:
+                        committed = False
+                        def commit(self):
+                            if not committed:
+                                raise error
+                            self.committed = True
+                    def remove(*args, commit_removal=None):
+                        if commit_removal is not None:
+                            commit_removal(Tx())
+                        raise error
+                    scope = dict(Path=Path, sys=sys, __name__=__name__, __file__=__file__,
+                                 _repo_root=lambda _: ROOT, _installer_failure_text=lambda _: 'sanitized',
+                                 _load_module_from_path=lambda *_: SimpleNamespace(run=remove))
+                    code = ast.fix_missing_locations(ast.Module(body=helpers + [route], type_ignores=[]))
+                    exec(compile(code, 'uninstall-terminal', 'exec'), scope)
+                    err = io.StringIO()
+                    with contextlib.redirect_stderr(err):
+                        args = SimpleNamespace(uninstall=True, apply=True, dry_run=False)
+                        if fault is KeyboardInterrupt:
+                            with self.assertRaises(KeyboardInterrupt) as caught:
+                                scope['route'](args, 'codex')
+                            self.assertIs(caught.exception, error)
+                        else:
+                            self.assertEqual(scope['route'](args, 'codex'), 1)
+                    self.assertEqual('Uninstall may be applied' in err.getvalue(), committed)
+                    self.assertNotIn('PRIVATE_UNINSTALL', err.getvalue())
+
     def test_real_sanitizer_primary_cleanup_private_text(self):
         primary=ValueError('PRIVATE_PRIMARY_SENTINEL');cleanup=OSError(13,'PRIVATE_CLEANUP_SENTINEL')
         self.assertEqual(self.run_tail(global_install=True,postcommit=primary,cleanup=cleanup,real_formatter=True),1)
