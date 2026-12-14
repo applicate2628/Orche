@@ -2033,6 +2033,10 @@ def _describe_ordinary_native_role_options_in_layout(
     values["decisionGuidance"] = (
         "The default is a fallback, not a priority. Choose the eligible profile that best meets "
         "the task's quality requirements at the lowest expected total time and cost, including rework. "
+        "Consider Astra for breadth that affects acceptance, not by role name. Prefer it only "
+        "if matched evidence shows better quality or less time to acceptance without losing "
+        "required quality, at up to twice the comparable cost per accepted result. "
+        "Without such evidence, keep the incumbent for discretionary choices only. "
         "Briefly justify the choice, even if it matches the default. For an eligible deviation, "
         "use a matching preferenceDeviationChoices value or give your own reason. "
         "A reason records the choice; it does not authorize a launch."
