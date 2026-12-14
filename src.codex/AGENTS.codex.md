@@ -78,7 +78,7 @@ In factual work, a decision, ADR or material alternatives adds `$architect`; add
 
 Apply shared **Primary-task continuity and side work**, including same-turn primary progress and all authority, capacity, resource and hold constraints. This is governance, not a new provider runtime guarantee.
 
-Hook authors must expect a `SubagentStart` / `SubagentStop` fire and an `agent_id`-bearing envelope exactly as on Claude Code's, and the `agent_id`-present skip this pack's `PreToolUse` blocking hooks implement (see the Codex hook procedure in the existing Lead operating-model) is load-bearing, not defensive — the two `Stop` guards register only on `Stop` (not `SubagentStop`), where the skip remains belt-and-suspenders. Independent external adapters may still run in parallel when the routing contract and provider runtimes allow it.
+Hook authors must expect a `SubagentStart` / `SubagentStop` fire and an `agent_id`-bearing envelope exactly as on Claude Code's, and the `agent_id`-present skip this pack's `PreToolUse` blocking hooks implement (see the Codex hook procedure in the existing Lead operating-model) is load-bearing, not defensive — the passive-polling guard registers only on `Stop` (not `SubagentStop`), where the skip remains belt-and-suspenders. Independent external adapters may still run in parallel when the routing contract and provider runtimes allow it.
 
 Use `$review-changes` for a direct full repository impact review of recent changes: current local diff or specified target plus wider affected surfaces, unchanged dependents and adjacent logic. A bugfix with a known file or function stays on `quick-fix` by default; log adjacent issues in the configured bug registry instead of widening the plan.
 

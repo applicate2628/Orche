@@ -1218,7 +1218,7 @@ _INSTALLED_ACTIONS = (
     (
         "check_normalized_sha256",
         "@PACK/contracts/ui-transition-continuity.md",
-        "92af857398c6c56ff681fa91360673d7a9c2365f48734f6d83fa74d98e12cf62",
+        "c9e9056d94ab78fb47077a6991a270903841042e665f9680644a7f6c3f07b259",
         "UI-CONTINUITY-CONTRACT-DRIFT: installed neutral contract leaf matches the canonical English fingerprint",
     ),
     ("check_file", "@SCRIPTS/agent-run-ledger.py", "installed agent-run-ledger.py"),
@@ -1285,7 +1285,7 @@ _UI_CONTINUITY_DEV_ACTIONS = (
     (
         "check_normalized_sha256",
         "@ROOT/shared/references/ui-transition-continuity.md",
-        "92af857398c6c56ff681fa91360673d7a9c2365f48734f6d83fa74d98e12cf62",
+        "c9e9056d94ab78fb47077a6991a270903841042e665f9680644a7f6c3f07b259",
         "UI-CONTINUITY-CONTRACT-DRIFT: canonical English contract matches its declared fingerprint",
     ),
     (

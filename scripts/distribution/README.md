@@ -55,9 +55,9 @@ establish license completeness. The builder's layout checks are not a sandbox
 against a malicious interpreter or concurrent writer.
 
 The repository currently has target-specific CPython notice trees for Linux
-x64 and Windows x64. For other targets, matching target notices and independently
-qualified runtime bytes are required before the builder can assemble a bundle.
-Ordinary source installs do not use these notice trees.
+x64, macOS x64, and Windows x64. Each target still requires matching notices
+and independently qualified runtime bytes before the builder can assemble a
+bundle. Ordinary source installs do not use these notice trees.
 
 ## Assembly and use
 

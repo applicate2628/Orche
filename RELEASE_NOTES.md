@@ -7,6 +7,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-14
 
+- Terminal validation of a converged V2 review now rechecks the frozen artifacts before handoff. If a snapshot changed after closure, the history remains readable but no longer confirms the reviewed result.
+
+- An explicitly cancelled work item can now close without being counted as delivered. Its archive records the cancellation and the status board lists it separately from completed work.
+
+- Source and provider-export validation again checks four required Codex governance headings. Both source validators distinguish exact headings from longer lookalikes. Installed validation scope is unchanged.
+
+- The distribution guide lists the target-specific macOS x64 notices alongside Linux and Windows. Notice coverage alone does not qualify a runtime or an installation.
+
 - Global installs now recognize a provider preference file linked through a directory alias. The installer checks the same physical file before and after migration, keeping the link and user-owned settings intact.
 
 - A reviewed rule-only edit refuses to change an instruction file that is also the agent preferences file. A link to separate preferences still works.
@@ -18,6 +26,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Use `--model-version latest` for a Codex assignment that requires a confirmed version. Orche keeps the selected family, reasoning effort and explicit pins, chooses the newest compatible version reported by the host, and refuses the request if it cannot verify that choice. This does not grant permission to launch a model.
 
 - Codex model discovery shows current comparable coding benchmark evidence for the exact available profile. The comparison's cost reference is catalog data, not hard-coded to a model generation. Terminal diagnosis and repository comprehension can be compared separately; the catalog does not spend allowance, change defaults or bypass approvals.
+
+- Terminal review validation now checks the same convergence conditions as closing a round, even without later review evidence. A state marked `converged` fails `--require-terminal` if the last round is incomplete, either effective verdict is not PASS, or a scout finding remains unresolved. Ordinary structural reads of older records are unchanged.
+
+- A Version 2 review cannot pass with an unresolved blocker just because the reviewer sent it as text or an object instead of a list. Recording, receiving and explicit Version 1 migration now reject the same contradictory PASS. Version 1 remains readable; a rejected migration leaves the source and backup untouched.
+
+- When an incoming-link check blocks a work item move, the diagnostic now distinguishes a failed read from a decoding failure without printing file contents or system error text. Unclassified files still block the move.
+
+- Codex hook guidance now identifies the passive-polling guard as the only Orche handler for `Stop`. Hook authors can check the correct registration without looking for a second one. Hook behavior is unchanged.
+
+- Codex and Claude validators now recognize the approved English user interface (UI) continuity contract in source and installed packs. This avoids false drift reports during upgrades while retaining the same content check.
 
 ## 2026-12-13
 

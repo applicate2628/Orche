@@ -514,6 +514,8 @@ def test_unclassified_inputs_keep_strict_and_tolerant_policy(module, tmp_path, n
             module._incoming_link_result(tmp_path, {source}, REFERENCE, **options)
         assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
         assert isinstance(refused.value.__cause__, UnicodeDecodeError)
+        assert refused.value.detail == module.LifecycleDiagnosticDetail("incoming-consumer", (("phase", "decode"),))
+        assert str(refused.value.__cause__) not in str(refused.value)
     else:
         assert module._incoming_link_result(tmp_path, {source}, REFERENCE, **options) == {
             "result": "clear", "references": [],
@@ -526,7 +528,7 @@ def test_read_errors_preserve_failure_cause_and_tolerant_policy(module, tmp_path
     """Break caught: attachment identity accidentally bypasses a failed acquisition."""
     source, consumer = seed(tmp_path, "active/other/unreadable.pdf", PDF)
     original_read = Path.read_bytes
-    error = PermissionError("synthetic denied read")
+    error = PermissionError(13, "synthetic denied read", str(consumer))
 
     def denied_read(path):
         if path == consumer:
@@ -539,6 +541,8 @@ def test_read_errors_preserve_failure_cause_and_tolerant_policy(module, tmp_path
             module._incoming_link_result(tmp_path, {source}, REFERENCE, **options)
         assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
         assert refused.value.__cause__ is error
+        assert refused.value.detail == module.LifecycleDiagnosticDetail("incoming-consumer", (("phase", "read"),))
+        assert "synthetic denied read" not in str(refused.value) and str(consumer) not in str(refused.value)
     else:
         assert module._incoming_link_result(tmp_path, {source}, REFERENCE, **options) == {
             "result": "clear", "references": [],

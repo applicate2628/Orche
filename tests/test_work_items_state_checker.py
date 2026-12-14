@@ -331,12 +331,13 @@ def _goal_fixture(tmp_path: Path, *, criterion_ids=("alpha", "omega", "useful"),
             if (root / "work-items").is_dir():
                 owner.refresh_readme(root)
         return record
-    def close_member(rid, slug):
+    def close_member(rid, slug, *, closure=None):
         item = roots[rid] / "work-items" / "active" / slug
         instant = "2026-10-08T00:05:00Z"
         (item / "bug-dispositions.json").write_text(json.dumps({"schemaVersion": 1, "workItem": slug, "closedAt": instant, "bugs": []}), encoding="utf-8")
-        archived = owner.close_item(roots[rid], slug,
-            f"Closed: {instant}\nOutcome: Useful delivered fixture.\nEvidence: Accepted synthetic oracle.\nResidual risk: None.\n".encode(), instant)
+        if closure is None:
+            closure = f"Closed: {instant}\nOutcome: Useful delivered fixture.\nEvidence: Accepted synthetic oracle.\nResidual risk: None.\n".encode()
+        archived = owner.close_item(roots[rid], slug, closure, instant)
         next(row for row in goal["members"] if (row["rootId"], row["slug"]) == (rid, slug))["receipt"] = ref(rid, owner.BUG_DISPOSITIONS_RECEIPT, slug)
         return archived
     write_goal()
@@ -581,6 +582,28 @@ def test_goal_progress_preclose_and_owner_closed_final_are_distinct(tmp_path: Pa
     assert final["decision"] == "eligible", final
     assert [row["id"] for row in final["criteria"]] == ["alpha", "omega", "useful"]
     assert all(row["state"] == "delivered-closed" and row["proofProfile"] == "modern" for row in final["members"])
+
+    # Even accepted stage evidence and a matching receipt cannot turn cancellation into delivery.
+    other = tmp_path / "cancelled"
+    other.mkdir()
+    checker, owner, roots, _, write_goal, close_member = _goal_fixture(other, preservation=True)
+    close_member("A", "a")
+    instant = "2026-10-08T00:05:00Z"
+    marker = b"Work-item-terminal: cancelled\n"
+    closure = b"\xef\xbb\xbf" + marker + (
+        f"Closed: {instant}\nOutcome: Scope withdrawn.\nEvidence: Explicit decision.\nResidual risk: None.\n"
+    ).encode()
+    archive = close_member("A", "g", closure=closure)
+    assert owner.close_item(roots["A"], "g", closure, instant) == archive
+    assert "status: cancelled" in (archive / "status.md").read_text(encoding="utf-8").splitlines()
+    assert (archive / "closure.md").read_bytes().startswith(closure)
+    with unittest.TestCase().assertRaises(owner.LifecycleError) as duplicate:
+        owner.close_item(roots["A"], "g", closure + marker, instant)
+    assert duplicate.exception.failure_id == "WI-CATEGORY-STATUS-INVALID"
+    board = (roots["A"] / "work-items/README.md").read_text(encoding="utf-8")
+    assert "[g](" in board.split("## Cancelled\n", 1)[1] and "[x] [g](" not in board
+    result = checker.evaluate_goal_completion(roots["A"], write_goal(terminal=True), phase="final")
+    assert result["decision"] == "unverified" and any(c["code"] == "GC-OUTCOME" for c in result["causes"]), result
 
 
 def test_goal_equal_readme_with_unbound_archive_is_not_completion(tmp_path: Path):
