@@ -304,6 +304,11 @@ class ExplicitSelectionTests(unittest.TestCase):
                 with self.subTest(carrier=controls):
                     carrier_path.write_bytes(controls + carrier_base)
                     desc = describe()
+                    latest = resolver._describe_ordinary_native_role_options_in_layout(
+                        "backend-engineer", "engineering", {**HOST, "reportedModelEfforts": {"gpt-6.2-sol": ["high"]}},
+                        repo_root=ROOT, manifest_path=manifest, role_root=roles, model_version="latest")
+                    self.assertEqual(self.select(latest)["status"], expected)
+                    self.assertEqual(latest["defaultInvocation"] is not None, expected == "resolved")
                     for model, effort in ((None, None), ("gpt-6.2-sol", "high")):
                         result = self.select(desc, model, effort)
                         self.assertEqual(result["status"], expected, result)
@@ -384,9 +389,17 @@ class ExplicitSelectionTests(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, run.stderr)
                 return json.loads(run.stdout)
             desc = call("--ordinary-native-action", "describe")
+            latest = ("--model-version", "latest")
+            flat = call("--ordinary-native-action", "describe", *latest,
+                        "--reported-model", "gpt-6.1-terra", "--reported-effort", "xhigh")
+            self.assertEqual(flat["configurationDiagnostic"]["reason"], "exact-model-efforts-required")
+            self.assertNotIn("defaultInvocation", flat)
             self.assertEqual((desc["defaultModel"], desc["defaultEffort"]), ("gpt-6.1-terra", "xhigh"))
             args = ("--ordinary-native-action", "resolve", "--caller-rationale", "chosen explicitly", "--approved-scope-json", '{"read":true}')
             default = call(*args)
+            held = call(*args, *latest)
+            self.assertEqual(held["status"], "denied")
+            self.assertNotIn("invocation", held)
             self.assertEqual((default["resolvedModel"], default["resolvedEffort"]), ("gpt-6.1-terra", "xhigh"))
             self.assertEqual(default["invocation"]["mode"], "generic-explicit-profile")
             selected = call(*args, "--requested-model", desc["defaultModel"], "--requested-effort", desc["defaultEffort"])

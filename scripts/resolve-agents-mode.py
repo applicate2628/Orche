@@ -1687,8 +1687,9 @@ def _describe_ordinary_native_role_options_in_layout(
     linked_authority: Any | None = None,
     launch_package: _SelectedCodePackage | None = None,
     checkpoint_profile: str | None = None,
+    model_version: str | None = None,
 ) -> dict[str, Any]:
-    if not _valid_role_dispatch_request(task_class, role):
+    if not _valid_role_dispatch_request(task_class, role) or model_version not in (None, "latest"):
         return _ordinary_native_denied(
             task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID"
         )
@@ -1771,6 +1772,12 @@ def _describe_ordinary_native_role_options_in_layout(
     ):
         return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID")
 
+    if model_version == "latest" and reported_pairs is None:
+        return _ordinary_native_denied(
+            task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
+            diagnostic={"stage": "host-profile-discovery", "reason": "exact-model-efforts-required"},
+        )
+
     policy = contract["policy"]
     admissible = set(contract["task"]["admissibleProfiles"])
     option_names = [
@@ -1821,6 +1828,8 @@ def _describe_ordinary_native_role_options_in_layout(
         host_observation["explicitModelControl"]
         and host_observation["explicitReasoningEffortControl"]
     )
+    if model_version == "latest" and not explicit_controls:
+        return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_CONTROLS_UNAVAILABLE")
     try:
         lineages = launch_policy.native_codex_model_lineages(policy.get("codexModelUpgrades", {}))
     except ValueError:
@@ -1867,6 +1876,10 @@ def _describe_ordinary_native_role_options_in_layout(
         ]
         if not allowed:
             continue
+        # The admitted lineage is newest first, after effort, host and pin filtering.
+        # In strict mode older alternatives cannot re-enter through an explicit request.
+        if model_version == "latest":
+            allowed = allowed[:1]
         model, *compatible = allowed
         eligible_pairs.extend((name, candidate, effort) for candidate in allowed)
         capability = (
@@ -2001,7 +2014,9 @@ def _describe_ordinary_native_role_options_in_layout(
         values["unobservedPreference"] = {"profile": advisory_profile, "model": advisory,
                                           "effort": advisory_effort, "hostCapability": "capability-unknown"}
         values["defaultInvocation"] = None
-    elif factory_option is None and control_source == "policy-explicit-default":
+    elif ((factory_option is None and control_source == "policy-explicit-default")
+          or (model_version == "latest" and values["configurationProvenance"][
+              "genericProfileCompatibility"].get(contract["profile"]) != "compatible")):
         # Keep the policy preference for deviation accounting, not as an executable choice.
         values["defaultInvocation"] = None
     values["carrierConfigurationError"] = carrier_error
@@ -2038,10 +2053,11 @@ def describe_ordinary_native_role_options(
     host_observation: Any,
     *,
     repo_root: Path | None = None,
+    model_version: str | None = None,
 ) -> dict[str, Any]:
     source_root = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
     return _describe_ordinary_native_role_options_in_layout(
-        role, task_class, host_observation, repo_root=source_root
+        role, task_class, host_observation, repo_root=source_root, model_version=model_version
     )
 
 
@@ -3014,6 +3030,8 @@ def main() -> int:
     parser.add_argument("--host-model-list-json", type=Path,
                         help="Complete Codex App Server model/list page capture for the selected host (path or - for stdin).")
     parser.add_argument("--reported-agent-type", action="append")
+    parser.add_argument("--model-version", choices=("latest",),
+                        help="Require the newest admitted, host-reported version per family and effort, respecting pins.")
     parser.add_argument("--requested-model")
     parser.add_argument("--requested-effort")
     parser.add_argument("--caller-rationale")
@@ -3028,6 +3046,12 @@ def main() -> int:
     args = parser.parse_args()
     if args.host_model_list_json == Path("-") and args.worker_skill_id is not None:
         parser.error("host catalog and worker skill cannot both consume stdin; supply a host catalog path")
+    if args.model_version and not args.ordinary_native_action:
+        parser.error("--model-version requires an ordinary Codex selection")
+    if args.model_version and args.ordinary_native_action == "describe" and (
+        args.requested_model is not None or args.requested_effort is not None
+    ):
+        parser.error("supply an explicit model and effort only to resolve")
     if args.task_action is not None and args.ordinary_native_action != "resolve":
         parser.error("--task-action requires ordinary native resolve")
 
@@ -3135,6 +3159,7 @@ def main() -> int:
                 host_observation,
                 repo_root=source_root,
                 checkpoint_profile=checkpoint_profile,
+                model_version=args.model_version,
             )
         else:
             try:
@@ -3157,6 +3182,7 @@ def main() -> int:
                     linked_authority=authority,
                     launch_package=package,
                     checkpoint_profile=checkpoint_profile,
+                    model_version=args.model_version,
                 )
         decision = description
         if critical_checkpoint and description.get("status") == "available":

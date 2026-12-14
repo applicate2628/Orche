@@ -1,6 +1,6 @@
 ---
 name: generalize-from-instance
-description: Use when Codex must turn fixture-specific, geometry-specific, dataset-specific, user-case-specific, or one-off code/docs/tests/UI logic into a general implementation contract. Trigger on requests such as "make it general", "not for this geometry", "remove hardcoding", "general logic", "do not map to this case", or when a private validation case is leaking into production behavior, documentation, naming, tests, or UI.
+description: Use when Codex must turn code/docs/tests/UI tied to a fixture, geometry, dataset, user case or one-off into a general implementation contract. Trigger on "make it general", "not for this geometry", "remove hardcoding", "general logic", "do not map to this case", or a private validation case leaking into production behavior, docs, naming, tests or UI.
 ---
 
 # Generalize From Instance
