@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
@@ -241,6 +242,42 @@ class LegacyLinkTests(unittest.TestCase):
                     plan, canonical, projection, home / ".codex" / "orchestrarium-legacy-skills", frozenset({"lead"}))
                 self.assertEqual(plans[0].action, "collision")
                 self.assertIsNone(plans[0].historical_link)
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction and linked preference file")
+    def test_public_install_preserves_linked_mode_through_parent_alias(self):
+        home = self.root / "home"
+        target = home / ".codex"
+        target.mkdir(parents=True)
+        storage, alias = home / "storage", self.root / "alias"
+        storage.mkdir()
+        self.i._create_directory_projection(storage, alias, prefer_junction=True)
+        mode = target / ".agents-mode.yaml"
+        backing = storage / mode.name
+        payload = b"reserveResolver: disabled\r\n# personal overlay\r\n"
+        backing.write_bytes(payload)
+        try:
+            mode.symlink_to(alias / mode.name)
+        except OSError as exc:
+            if exc.winerror == 1314:
+                self.skipTest("Windows requires permission to create the test symlink")
+            raise
+        pointer = os.readlink(mode)
+        docs = target / "AGENTS.md"
+        held = f"{self.i.CODEX_BEGIN}\noperator edit\n{self.i.CODEX_END}\n".encode()
+        docs.write_bytes(held)
+        hooks = target / "hooks.json"
+        hooks.write_bytes(b'{"hooks":{}}\n')
+        with patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
+            result = self.i.install("codex", ["--global", "--no-hypothesis-hook"])
+        self.assertEqual(result, self.i.INSTALL_PARTIAL_EXIT)
+        self.assertEqual(os.readlink(mode), pointer)
+        self.assertTrue(mode.samefile(backing))
+        self.assertEqual(backing.read_bytes(), payload)
+        self.assertEqual(docs.read_bytes(), held)
+        self.assertEqual(hooks.read_bytes(), b'{"hooks":{}}\n')
+        claims = json.loads((target / ".orche-install.v1.json").read_bytes())["configs"]
+        for path in (mode, docs, hooks):
+            self.assertNotIn(path.relative_to(home).as_posix(), claims)
 
     @unittest.skipUnless(os.name == "nt", "transaction disposal backend is Windows-only")
     def test_public_install_repairs_all_source_names(self):

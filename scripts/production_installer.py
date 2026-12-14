@@ -17661,6 +17661,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
         # link's existing write-through snapshot and never snapshot an alias as
         # though its logically named ordinary file were independent storage.
         byte_targets = [docs_target]
+        if mode_target is not None:
+            byte_targets.append(mode_target)
         if register_hooks:
             byte_targets.append(registration)
         if provider == "claude":
@@ -17770,15 +17772,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                     and any(item.accepted_prior in _ASTRA_62_FACTORY_ROLES.values()
                             for item in codex_native_role_plan.role_files)):
                 _assert_astra_factory_ownership(canonical_plan.lead_receipt, previous_record.get("files", {}))
-            config_paths = {docs_target}
-            if register_hooks:
-                config_paths.add(registration)
-            if mode_target is not None:
-                config_paths.add(mode_target)
-            if provider == "claude":
-                config_paths.add(target / "AGENTS.md")
             config_before = {path: _read_owned_text(path, create_only, preserve_newlines=True)
-                             for path in config_paths}
+                             for path in byte_targets}
             if provider == "codex":
                 # Native configuration has its own bound-storage owner, not a
                 # generic snapshot entry. Reuse its exact preflight selection.
