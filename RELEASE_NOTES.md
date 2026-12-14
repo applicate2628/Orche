@@ -289,6 +289,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - The distribution guide lists the target-specific macOS x64 notices alongside Linux and Windows. Notice coverage alone does not qualify a runtime or an installation.
 
 - Task closure and related archive operations recognize JPEG attachments by their container bytes, not their name. An unrelated screenshot no longer blocks archival, and the shared incoming-link scan still checks real text records and rejects unclassified inputs where required.
+- Windows process supervision and publication checks now keep one owner for each transferred pipe. Interrupted handoffs no longer strand or close a descriptor twice, and cancellation waits for active I/O to release the pipe before closing it.
+
 - If a Windows launch is interrupted after the runner takes ownership of the process group, the runner now stops and closes that group even when the launch result never arrives. Unconfirmed cleanup stays visible instead of being reported as a clean exit.
 
 - Global installs now recognize a provider preference file linked through a directory alias. The installer checks the same physical file before and after migration, keeping the link and user-owned settings intact.

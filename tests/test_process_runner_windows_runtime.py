@@ -280,11 +280,9 @@ def test_stdout_fd_transfer_failure_closes_taken_descriptor(
     original_take = owner_type.take_stdout_fd
     original_transfer = runner.RunLifecycleV1.transfer_resource
 
-    def record_take(self):
-        fd = original_take(self)
-        if fd is not None:
-            captured_fds.append(fd)
-        return fd
+    def record_take(self, **kwargs):
+        captured_fds.append(self._fds["stdout"].fd)
+        return original_take(self, **kwargs)
 
     def fail_stdout_transfer(self, name, action, *, state):
         if name.endswith(":stdout_parent"):
@@ -293,20 +291,17 @@ def test_stdout_fd_transfer_failure_closes_taken_descriptor(
 
     monkeypatch.setattr(owner_type, "take_stdout_fd", record_take)
     monkeypatch.setattr(runner.RunLifecycleV1, "transfer_resource", fail_stdout_transfer)
+    owner = runner.ProcessRunnerV1()
+    request = _request(runner, (sys.executable, str(CHILD), "identity"))
     try:
         with pytest.raises(RuntimeError, match="injected stdout handoff failure"):
-            runner.ProcessRunnerV1().run(
-                _request(runner, (sys.executable, str(CHILD), "identity"))
-            )
+            owner.run(request)
         assert captured_fds
         with pytest.raises(OSError):
             os.fstat(captured_fds[-1])
     finally:
-        for fd in captured_fds:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
+        request.capture_sink_binding.close()
+        owner.close()
 
 
 @pytest.mark.parametrize("resume_value", (0, 2, 0xFFFFFFFE, 0xFFFFFFFF))
@@ -1513,6 +1508,63 @@ def test_public_result_exposes_optional_job_measurement_without_changing_wire_sc
     finally:
         request.capture_sink_binding.close()
         assert owner.close().outcome == "closed"
+@pytest.mark.parametrize("phase", ["lost-return", "accepted-then-interrupted", "withdrawn"])
+def test_interrupted_fd_handoff_has_exactly_one_cleanup_owner(monkeypatch, phase):
+    runner = _load_runner()
+    job = runner._WINDOWS_JOB
+    owner = runner.ProcessRunnerV1()
+    request = _request(runner, (sys.executable, "-c", "pass"))
+    closed = []
+    original_transfer = runner.RunLifecycleV1.transfer_resource
+    original_close = os.close
+
+    def launch(*, custody, **_kwargs):
+        acquired = job.WindowsJobProcessV1(None)
+        # Synthetic descriptors never reach native I/O.
+        for name, fd in (("stdin", 50101), ("stdout", 50102), ("stderr", 50103)):
+            acquired._fds[name].fd = fd
+        take = acquired.take_stdout_fd
+
+        def lose_return(*args, **kwargs):
+            take(*args, **kwargs)
+            raise KeyboardInterrupt("lost-return")
+
+        if phase == "lost-return":
+            acquired.take_stdout_fd = lose_return
+        custody.owner = acquired
+        return acquired
+
+    def interrupt_after_accept(self, name, action, *, state):
+        original_transfer(self, name, action, state=state)
+        if name.endswith(":stdout_parent"):
+            if phase == "accepted-then-interrupted":
+                raise KeyboardInterrupt(phase)
+            if phase == "withdrawn":
+                self.close_resource(name, time.monotonic() + 1)
+
+    def close(fd):
+        if fd in (50101, 50102, 50103):
+            closed.append(fd)
+        else:
+            original_close(fd)
+
+    monkeypatch.setattr(runner.RunLifecycleV1, "transfer_resource", interrupt_after_accept)
+    monkeypatch.setattr(job.WindowsJobOwnerV1, "launch", staticmethod(launch))
+    monkeypatch.setattr(os, "close", close)
+    try:
+        if phase == "withdrawn":
+            result = owner.run(request)
+            assert result.failure_id == "PSV1-DESCRIPTOR-OWNERSHIP"
+        else:
+            with pytest.raises(KeyboardInterrupt, match=phase):
+                owner.run(request)
+    finally:
+        receipt = owner.close()
+        request.capture_sink_binding.close()
+    assert sorted(closed) == [50101, 50102, 50103]
+    assert receipt.outcome == "closed"
+
+
 @pytest.mark.parametrize("after_return", [False, True])
 @pytest.mark.parametrize("lost_close", [False, True])
 def test_interrupted_job_handoff_settles_transferred_owner_once(monkeypatch, lost_close, after_return):

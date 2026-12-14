@@ -1526,33 +1526,26 @@ class TestPublicationSafetyWindowsJobOwnership(unittest.TestCase):
             owners.append(owner)
             real_take = owner.take_stdout_fd
 
-            def take_stdout():
-                fd = real_take()
+            def take_stdout(**kwargs):
+                fd = real_take(**kwargs)
                 transferred.append(fd)
                 return fd
 
             owner.take_stdout_fd = take_stdout
             return owner
 
-        try:
-            with (
-                mock.patch.object(module.WindowsJobOwnerV1, "launch", side_effect=capture_launch),
-                mock.patch.object(module.os, "fdopen", side_effect=OSError("injected fdopen")),
-            ):
-                with self.assertRaises(OSError):
-                    module._run_owned_process(
-                        [sys.executable, "-c", "pass"], timeout=2.0
-                    )
-            self.assertEqual(len(transferred), 1)
+        with (
+            mock.patch.object(module.WindowsJobOwnerV1, "launch", side_effect=capture_launch),
+            mock.patch.object(module.os, "fdopen", side_effect=OSError("injected fdopen")),
+        ):
             with self.assertRaises(OSError):
-                os.fstat(transferred[0])
-            self.assertTrue(owners[0].settle(time.monotonic()).complete)
-        finally:
-            for fd in transferred:
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
+                module._run_owned_process(
+                    [sys.executable, "-c", "pass"], timeout=2.0
+                )
+        self.assertEqual(len(transferred), 1)
+        with self.assertRaises(OSError):
+            os.fstat(transferred[0])
+        self.assertTrue(owners[0].settle(time.monotonic()).complete)
 
     def test_async_bridge_constructor_failure_closes_all_transferred_fds(self) -> None:
         module = _load_canonical_scanner("_scanner_windows_async_fd_failure")
@@ -1571,8 +1564,8 @@ class TestPublicationSafetyWindowsJobOwnership(unittest.TestCase):
             for name in ("stdout", "stderr"):
                 real_take = getattr(owner, f"take_{name}_fd")
 
-                def take(real_take=real_take):
-                    fd = real_take()
+                def take(real_take=real_take, **kwargs):
+                    fd = real_take(**kwargs)
                     transferred.append(fd)
                     return fd
 
@@ -1592,29 +1585,22 @@ class TestPublicationSafetyWindowsJobOwnership(unittest.TestCase):
                 stderr=asyncio.subprocess.PIPE,
             )
 
-        try:
-            with (
-                mock.patch.object(module.WindowsJobOwnerV1, "launch", side_effect=capture_launch),
-                mock.patch.object(module, "_WindowsAsyncPipeReader", side_effect=bridge_then_fail),
-            ):
-                with self.assertRaises(OSError):
-                    asyncio.run(start())
-            self.assertEqual(len(transferred), 2)
-            for fd in transferred:
-                with self.assertRaises(OSError):
-                    os.fstat(fd)
-            self.assertTrue(owners[0].settle(time.monotonic()).complete)
-            remaining_workers = {
-                thread.ident for thread in threading.enumerate()
-                if thread.name == "publication-pipe-read"
-            }
-            self.assertEqual(remaining_workers, initial_workers)
-        finally:
-            for fd in transferred:
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
+        with (
+            mock.patch.object(module.WindowsJobOwnerV1, "launch", side_effect=capture_launch),
+            mock.patch.object(module, "_WindowsAsyncPipeReader", side_effect=bridge_then_fail),
+        ):
+            with self.assertRaises(OSError):
+                asyncio.run(start())
+        self.assertEqual(len(transferred), 2)
+        for fd in transferred:
+            with self.assertRaises(OSError):
+                os.fstat(fd)
+        self.assertTrue(owners[0].settle(time.monotonic()).complete)
+        remaining_workers = {
+            thread.ident for thread in threading.enumerate()
+            if thread.name == "publication-pipe-read"
+        }
+        self.assertEqual(remaining_workers, initial_workers)
 
     def test_double_cancel_during_launch_closes_eventual_job(self) -> None:
         module = _load_canonical_scanner("_scanner_windows_double_cancel_launch")
@@ -1706,7 +1692,12 @@ class TestPublicationSafetyWindowsJobOwnership(unittest.TestCase):
 
         async def exercise():
             nonlocal bridge
-            bridge = module._WindowsAsyncPipeReader(read_fd, StalledLoop())
+            job = module._WINDOWS_JOB.WindowsJobProcessV1(None)
+            job._fds["stdout"].fd = read_fd
+            slots = []
+            job.take_stdout_fd(register=slots.append)
+            bridge = module._WindowsAsyncPipeReader(slots[0], StalledLoop())
+            bridge.start()
             os.write(write_fd, b"x")
             self.assertTrue(await asyncio.to_thread(queued.wait, 2.0))
             return bridge.close(time.monotonic() + 0.1)
@@ -1719,12 +1710,10 @@ class TestPublicationSafetyWindowsJobOwnership(unittest.TestCase):
             if callbacks:
                 callbacks[0][1][-1].set()
             if bridge is not None:
-                bridge._thread.join(1.0)
-            for fd in (read_fd, write_fd):
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
+                bridge.close(time.monotonic() + 1.0)
+            else:
+                os.close(read_fd)
+            os.close(write_fd)
 
     def test_double_cancel_during_settlement_still_closes_pipe_bridge(self) -> None:
         module = _load_canonical_scanner("_scanner_windows_double_cancel_settle")

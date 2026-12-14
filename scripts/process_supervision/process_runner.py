@@ -3695,24 +3695,15 @@ class _WindowsBackendV1:
             primary_thread_closed = handles["thread"] is None
             def take_parent(name: str) -> tuple[int, str]:
                 resource_name = f"{handle_prefix}{name}_parent"
-                descriptor = getattr(job_process, f"take_{name}_fd")()
+
+                def register(slot) -> None:
+                    lifecycle.transfer_resource(
+                        resource_name, lambda _remaining: slot.close(), state="FD_OWNED",
+                    )
+
+                descriptor = getattr(job_process, f"take_{name}_fd")(register=register)
                 if descriptor is None:
                     raise ProcessSupervisionError("PSV1-DESCRIPTOR-OWNERSHIP", "handle-preparation")
-                try:
-                    lifecycle.transfer_resource(
-                        resource_name,
-                        lambda _remaining, fd=descriptor: os.close(fd),
-                        state="FD_OWNED",
-                    )
-                except BaseException:
-                    try:
-                        os.close(descriptor)
-                    except OSError as close_error:
-                        lifecycle.mark_resource_uncertain(resource_name)
-                        raise ProcessSupervisionError(
-                            "PSV1-DESCRIPTOR-OWNERSHIP", "resource-cleanup"
-                        ) from close_error
-                    raise
                 return descriptor, resource_name
 
             stdin_fd, stdin_resource = take_parent("stdin")
@@ -3888,6 +3879,7 @@ class _WindowsBackendV1:
             if helper is not None and isinstance(exc, helper.WindowsJobError):
                 mapping = {
                     "WJOB-STDIO": "PSV1-HANDLE-INHERITANCE",
+                    "WJOB-FD-TRANSFER": "PSV1-DESCRIPTOR-OWNERSHIP",
                     "WJOB-INHERITANCE": "PSV1-HANDLE-INHERITANCE",
                     "WJOB-INHERITANCE-POISONED": "PSV1-INHERITANCE-POISONED",
                     "WJOB-PROCESS-CREATE": "PSV1-PROCESS-CREATE",

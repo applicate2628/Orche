@@ -371,6 +371,34 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     pytest.fail("launch unexpectedly returned")
 
 
+def test_interrupted_fd_close_does_not_close_a_reused_number(monkeypatch):
+    from types import SimpleNamespace
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    raw = []
+    owner = job.WindowsJobProcessV1(SimpleNamespace(close=lambda h: raw.append(h) or True))
+    # Conversion already recorded the fd when interruption preempted the handle clear.
+    owner._handles["stdin_parent"] = 50099
+    owner._fds["stdin"].fd = 0  # Model a valid descriptor; never touch the real stdin.
+    owner._fds["stderr"].fd = 50100
+    calls = []
+
+    def close(fd):
+        calls.append(fd)
+        if len(calls) == 1:
+            raise KeyboardInterrupt("close acknowledgment lost")
+
+    monkeypatch.setattr(job, "os", SimpleNamespace(close=close))
+    with pytest.raises(KeyboardInterrupt, match="acknowledgment lost"):
+        owner.close()
+    assert calls == [0, 50100], "the original cleanup must still close sibling slots"
+    assert not raw, "a converted handle belongs to the fd, even on unconfirmed close"
+    closure = owner.close()
+    assert calls == [0, 50100]
+    assert not closure.complete and not closure.handles_closed
+    assert "WJOB-FD-CLOSE" in closure.issues
+
+
 def test_interrupted_close_acknowledgment_does_not_reissue_native_handle():
     from types import SimpleNamespace
 
