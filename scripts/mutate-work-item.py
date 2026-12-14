@@ -21700,6 +21700,14 @@ def _incoming_attachment_kind(data: bytes) -> _IncomingFormat:
     """Observe format identity separately from the existing opaque admission."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return _IncomingFormat("png", "png")
+    # SOI, a length-bearing first marker and EOI establish container identity.
+    # Do not decode image data or infer that it has no native references.
+    jpeg = re.match(rb"\xff\xd8\xff+[\xc0-\xcf\xdb-\xef\xfe]", data)
+    if jpeg is not None and data.endswith(b"\xff\xd9"):
+        offset = jpeg.end()
+        segment_length = int.from_bytes(data[offset:offset + 2], "big")
+        if 2 <= segment_length <= len(data) - offset - 2:
+            return _IncomingFormat("jpeg", "jpeg")
     if (
         data.startswith(b"BM") and len(data) >= 18
         and int.from_bytes(data[14:18], "little") in {12, 40, 52, 56, 64, 108, 124}
