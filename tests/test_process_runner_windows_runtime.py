@@ -1513,3 +1513,42 @@ def test_public_result_exposes_optional_job_measurement_without_changing_wire_sc
     finally:
         request.capture_sink_binding.close()
         assert owner.close().outcome == "closed"
+def test_task_create_refusal_retains_job_when_close_receipt_is_lost(monkeypatch):
+    """A successful argv probe must not stand in for the task's launch."""
+    import gc
+    import weakref
+
+    runner = _load_runner()
+    api = runner._WindowsKernelV1()
+    owner = runner.ProcessRunnerV1(windows_api=api)
+    request = _request(runner, (sys.executable, "-I", "-B", "-c", "pass"))
+    job = runner._WINDOWS_JOB.WindowsJobProcessV1
+    create, close = api.k32.CreateProcessW, job.close
+    pending = []
+    task_refusals = 0
+
+    def refuse_task(*args):
+        nonlocal task_refusals
+        if args[1].value == subprocess.list2cmdline(request.argv):
+            task_refusals += 1
+            return 0
+        return create(*args)  # Real parser probe.
+
+    def lose_receipt(process):
+        receipt = close(process)
+        pending.append((weakref.ref(process), receipt.complete))
+        raise OSError("lost close acknowledgement")
+
+    monkeypatch.setattr(api.k32, "CreateProcessW", refuse_task)
+    monkeypatch.setattr(job, "close", lose_receipt)
+    try:
+        result = owner.run(request)
+    finally:
+        closed = owner.close()
+    assert task_refusals == 1
+    assert result.failure_id == "PSV1-PROCESS-CREATE"
+    assert result.target_exit_code is None
+    assert result.cleanup_uncertain and not result.resources_closed
+    assert closed.unsettled_run_token_sha256 == (result.run_token_sha256,)
+    gc.collect()
+    assert len(pending) == 1 and pending[0][1] and pending[0][0]() is not None
