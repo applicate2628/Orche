@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-14
 
+- Shared Codex hooks now start the retained Python interpreter without writing bytecode caches into the release. Stock registrations upgrade in place. Changed commands remain subject to the client's trust review.
+
 - Global installs now recognize a provider preference file linked through a directory alias. The installer checks the same physical file before and after migration, keeping the link and user-owned settings intact.
 
 - A reviewed rule-only edit refuses to change an instruction file that is also the agent preferences file. A link to separate preferences still works.

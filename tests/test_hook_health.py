@@ -857,6 +857,20 @@ def test_require_rejects_wrong_host_command(tmp_path: Path, monkeypatch: pytest.
             codex_home=tmp_path / "home", query_cwd=tmp_path,
         )
 
+    # Windows inventory keys fold case. Host flags must retain Python's literal meaning.
+    event, stem, _, matcher = _rows[0]
+    argv = ["D:/Python.exe", "-B", f"D:/Shared Hooks/{stem}.py"]
+    identity = CHECKER.canonical_identity(event, argv, "windows", matcher=matcher, source_path=target)
+    assert json.loads(identity)["command"].split("\0")[1] == "-b"
+    records[:] = [dict(records[0], command=rf'"d:\PYTHON.EXE" "-B" "D:\shared hooks\{stem}.py"')]
+    options = dict(rows=[(event, stem, argv, matcher)], target=target, host_os="windows",
+                   mode="report", touched_identities={identity}, codex_command=["fixture"],
+                   codex_home=tmp_path, query_cwd=tmp_path)
+    assert CHECKER._reconcile_codex_trust(**options) == [f"PASS CODEX_HOOK_TRUST_TRUSTED {identity}"]
+    records[0]["command"] = records[0]["command"].replace("-B", "-b")
+    with pytest.raises(ValueError, match="CODEX_HOOK_LIST_MISSING"):
+        CHECKER._reconcile_codex_trust(**options)
+
 
 def _mock_appserver(monkeypatch, factory):
     """Mock both process and POSIX group custody; never signal synthetic PIDs."""

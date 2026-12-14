@@ -443,7 +443,7 @@ def canonical_identity(
     )
 
 
-def _host_identity(record: dict[str, Any], host_os: str, *, native_invocation=None) -> str:
+def _host_identity(record: dict[str, Any], host_os: str, *, native_invocation=None) -> tuple[str, list[str]]:
     event = record.get("eventName")
     matcher = record.get("matcher")
     handler_type = record.get("handlerType")
@@ -471,7 +471,7 @@ def _host_identity(record: dict[str, Any], host_os: str, *, native_invocation=No
         matcher=matcher,
         source_path=source_path,
         native_invocation=native_invocation,
-    )
+    ), argv
 
 
 def _system_command_processor() -> Path | None:
@@ -789,10 +789,10 @@ def _reconcile_codex_trust(
             matcher=matcher,
             source_path=target,
             native_invocation=native_invocation,
-        )
+        ): argv
         for event, _stem, argv, matcher in rows
     }
-    invalid_touched = sorted(touched_identities - owned)
+    invalid_touched = sorted(touched_identities - owned.keys())
     if invalid_touched:
         raise ValueError(
             "FAIL CODEX_HOOK_TRANSACTION_IDENTITY_INVALID: " + ", ".join(invalid_touched)
@@ -812,7 +812,7 @@ def _reconcile_codex_trust(
         query_cwd=query_cwd,
     ):
         try:
-            identity = _host_identity(record, host_os, native_invocation=native_invocation)
+            identity, reported = _host_identity(record, host_os, native_invocation=native_invocation)
         except ValueError:
             # Foreign handlers are outside this pack. A malformed record that
             # claims our exact source is not foreign and fails closed.
@@ -821,6 +821,10 @@ def _reconcile_codex_trust(
                 raise
             continue
         if identity in host_matches:
+            # Keep the historical storage key, but Python's -b does not mean -B.
+            expected = owned[identity]
+            if host_os == "windows" and expected[1:-1] == ["-B"] and reported[1:-1] != expected[1:-1]:
+                raise ValueError(f"FAIL CODEX_HOOK_LIST_MISSING: {identity}")
             host_matches[identity].append(record)
             continue
         without_source = json.dumps(
