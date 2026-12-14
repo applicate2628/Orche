@@ -71,6 +71,70 @@ class AstraStockDefaultsTests(unittest.TestCase):
         unpaired = self.describe(role, {"reportedModels": [OLD], "reportedEfforts": ["high"]})
         self.assertEqual(unpaired["status"], "denied")
 
+    def test_full_upgrade_migrates_only_exact_factory_scientists(self):
+        installer = load_module(ROOT / "scripts/production_installer.py", "astra_migration_fixture")
+        stock = ROOT / "src.codex/agents"
+        prior = ROOT / "shared/selected-lead-role-projection"
+        pair = tuple((Path("shared") / name, hashlib.sha256((prior / name).read_bytes()).hexdigest())
+                     for name in ("role-routing-policy.v1.json", "orchestrarium-role-manifest.json"))
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            lead = work / ".agents/skills/lead"
+            (lead / "shared").mkdir(parents=True)
+            for relative, _ in pair:
+                shutil.copyfile(prior / relative.name, lead / relative)
+            receipt = lead.parent / installer._LEAD_RECEIPT_NAME
+            receipt.write_bytes(installer._lead_receipt_bytes(installer._tree_sha256(lead)))
+            canonical = installer._preflight_canonical_skills(
+                ROOT / "src.codex/skills", lead.parent, root=ROOT, global_install=True, dry_run=True)
+            try:
+                self.assertFalse(installer._native_role_factory_pair(canonical, lead, global_install=False))
+                observed = installer._native_role_factory_pair(canonical, lead, global_install=True)
+                self.assertEqual(observed, pair)
+                owned = {f".agents/skills/lead/{key.as_posix()}": digest for key, digest in pair}
+                owned[receipt.relative_to(work).as_posix()] = hashlib.sha256(receipt.read_bytes()).hexdigest()
+                installer._assert_astra_factory_ownership(canonical.lead_receipt, owned)
+                for key in owned:
+                    with self.assertRaisesRegex(ValueError, "E_PROVIDER_RECEIPT_DRIFT"):
+                        installer._assert_astra_factory_ownership(canonical.lead_receipt, {**owned, key: "0" * 64})
+            finally:
+                installer._discard_canonical_skills_plan(canonical)
+            target = work / ".codex/agents"
+            target.mkdir(parents=True)
+            before = {}
+            for role in ROLES:
+                path = target / f"{role}.toml"
+                before[role] = (stock / path.name).read_bytes().replace(CURRENT.encode(), OLD.encode())
+                path.write_bytes(before[role])
+
+            def plan(previous):
+                return installer._preflight_codex_native_roles(
+                    ROOT, stock, target, target.parent / "config.toml", prior_factory_pair=previous)
+
+            wrong = (pair[0], (pair[1][0], "0" * 64))
+            for item in plan(wrong).role_files:
+                if item.relative_path.stem in ROLES:
+                    self.assertIsNone(item.accepted_prior)
+                    self.assertEqual(item.payload, before[item.relative_path.stem])
+
+            approved = plan(observed)
+            updates = {row.relative_path.stem for row in approved.role_files if row.accepted_prior}
+            self.assertEqual(updates, set(ROLES))
+            pinned = before[ROLES[0]] + b"\n# explicit pin\n"
+            (target / f"{ROLES[0]}.toml").write_bytes(pinned)
+            edited = plan(observed)
+            rows = {row.relative_path.stem: row for row in edited.role_files}
+            self.assertIsNone(rows[ROLES[0]].accepted_prior)
+            self.assertEqual(rows[ROLES[0]].payload, pinned)
+            self.assertIsNotNone(rows[ROLES[1]].accepted_prior)
+            with installer._InstallTransaction([target], enabled=True) as transaction:
+                owner = installer._CreateOnlyMutablePath(target.parent, transaction, dry_run=False)
+                installer._install_codex_native_roles(ROOT, stock, target, owner, plan=edited)
+                transaction.commit()
+            self.assertEqual((target / f"{ROLES[0]}.toml").read_bytes(), pinned)
+            fresh = f"{ROLES[1]}.toml"
+            self.assertEqual((target / fresh).read_bytes(), (stock / fresh).read_bytes())
+
     def test_installer_preserves_existing_older_role_and_router_honors_its_pin(self):
         installer = load_module(ROOT / "scripts/production_installer.py", "astra_stock_installer_fixture")
         with tempfile.TemporaryDirectory(prefix="orche-astra-stock-default-") as folder:
