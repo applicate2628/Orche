@@ -144,6 +144,67 @@ def validate_selected_document(text: str, kind: str, document_context, *,
     return start, end
 
 
+def reviewed_section_insertion(previous: str, current: str, document: str,
+                               frame: tuple[int, int], title: str, document_blocks
+                               ) -> tuple[int, str]:
+    """Select one new stock section between unchanged active stock blocks."""
+    def lf(text):
+        return text.replace("\r\n", "\n").replace("\r", "\n")
+
+    def line(text, block):
+        value = text[block.start:block.stop].rstrip("\r\n")
+        return value if block.plain and "\r" not in value and "\n" not in value else ""
+
+    def headings(blocks):
+        return [block for block in blocks
+                if block.tag.startswith("h") and block.title.casefold() == title.casefold()]
+
+    previous, current = lf(previous), lf(current)
+    old_blocks, new_blocks, live_blocks = map(document_blocks, (previous, current, document))
+    live_blocks = [block for block in live_blocks
+                   if frame[0] <= block.start and block.stop <= frame[1]]
+    if headings(old_blocks) or headings(live_blocks):
+        raise ValueError("selected stock section already present")
+    selected = headings(new_blocks)
+    if (len(selected) != 1 or selected[0].tag != "h2"
+            or line(current, selected[0]) != "## " + title):
+        raise ValueError("one exact new stock section heading required")
+    section = selected[0]
+    index = new_blocks.index(section)
+    if not index or new_blocks[index - 1].tag != "p":
+        raise ValueError("selected stock section has no preceding paragraph anchor")
+    # A Setext H1/H2 is also a real section boundary, even though an
+    # insertion only supports an exact ATX H2 as the following stock anchor.
+    right_block = next((b for b in new_blocks[index + 1:] if b.tag in {"h1", "h2"}), None)
+    if right_block is None:
+        raise ValueError("selected stock section has no following anchor")
+    left = line(current, new_blocks[index - 1])
+    right = line(current, right_block)
+    if not left.strip() or right_block.tag != "h2" or not right.startswith("## "):
+        raise ValueError("selected stock section has no exact neighboring anchors")
+
+    def anchors(text, blocks):
+        left_matches = [b for b in blocks if b.tag == "p" and line(text, b) == left]
+        right_matches = [b for b in blocks if b.tag == "h2" and line(text, b) == right]
+        if len(left_matches) != 1 or len(right_matches) != 1:
+            raise ValueError("selected stock section anchor is absent or ambiguous")
+        return left_matches[0].start + len(left), right_matches[0].start
+
+    old_left, old_right = anchors(previous, old_blocks)
+    new_left, new_right = anchors(current, new_blocks)
+    live_left, live_right = anchors(document, live_blocks)
+    stock = current[section.start:right_block.start]
+    if (previous[old_left:old_right] != "\n\n"
+            or current[new_left:section.start] != "\n\n" or new_right != right_block.start
+            or not stock.endswith("\n\n") or stock.endswith("\n\n\n")):
+        raise ValueError("selected section does not occupy one exact stock gap")
+    gap = document[live_left:live_right]
+    if gap not in ("\n\n", "\r\n\r\n"):
+        raise ValueError("selected stock gap changed")
+    insert = stock if gap == "\n\n" else stock.replace("\n", "\r\n")
+    return live_right, insert
+
+
 def render_selected_document(existing: str, kind: str, payload: str, document_context, *,
                              document_digest: str, span: tuple[int, int]) -> str:
     """Replace only a caller-selected interval; perform no storage operation."""

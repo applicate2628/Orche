@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -22,6 +23,12 @@ def digest(data):
 
 class ReviewedRules(unittest.TestCase):
     def test_subclause_can_apply_without_adopting_or_touching_ui_and_receipts(self):
+        self._exercise_reviewed_refresh(section=False)
+
+    def test_stock_section_can_apply_only_into_an_exact_active_stock_gap(self):
+        self._exercise_reviewed_refresh(section=True)
+
+    def _exercise_reviewed_refresh(self, *, section):
         with tempfile.TemporaryDirectory() as folder:
             arena = Path(folder).resolve()
             home, source = arena / "home", arena / "previous"
@@ -30,12 +37,21 @@ class ReviewedRules(unittest.TestCase):
             target.mkdir(parents=True)
             skills.mkdir(parents=True)
             current = (ROOT / SHARED).read_text(encoding="utf-8")
-            old_line = "  **QA/correction.** Previous stock decision text."
-            lines = [line for line in current.splitlines()
-                     if line.startswith("  **QA/correction.** ")]
-            self.assertEqual(len(lines), 1)
-            new_line = lines[0]
-            previous = current.replace(new_line, old_line, 1)
+            if section:
+                stock = re.search(r"(?m)^## Remote execution\n[\s\S]*?(?=^## Role index$)", current)
+                self.assertIsNotNone(stock)
+                old_line = "## Role index"
+                new_line = stock.group() + old_line
+                previous = current.replace(new_line, old_line, 1)
+                selection = {"insertSection": "Remote execution"}
+            else:
+                old_line = "  **QA/correction.** Previous stock decision text."
+                lines = [line for line in current.splitlines()
+                         if line.startswith("  **QA/correction.** ")]
+                self.assertEqual(len(lines), 1)
+                new_line = lines[0]
+                previous = current.replace(new_line, old_line, 1)
+                selection = {"rule": "QA/correction"}
             codex = (ROOT / ADAPTER).read_text(encoding="utf-8")
             for relative, content in ((SHARED, previous), (ADAPTER, codex)):
                 (source / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -43,10 +59,20 @@ class ReviewedRules(unittest.TestCase):
             document = target / "AGENTS.md"
             pack, _ = installer._codex_instruction_pack(
                 ROOT, document, previous, codex, prefer_global=False)
-            before = ("Local preface.\r\n" + pack.replace(
-                old_line, "Independent local guidance.\r\n" + old_line, 1)
-                + "\r\nLocal appendix.\r\n").encode("utf-8")
-            expected = before.replace(old_line.encode(), new_line.encode(), 1)
+            if section:
+                # Keep an unrelated live edit, the CRLF stock gap and look-alikes
+                # outside the managed block and inside an inactive comment.
+                live = pack.replace("## Common skills",
+                                    "<!--\n## Role index\n-->\n\n"
+                                    "Independent local guidance.\n\n## Common skills", 1)
+                live = live.replace("\n", "\r\n")
+                before = (live + "\r\n## Role index\r\n\r\nLocal appendix.\r\n").encode("utf-8")
+                expected = before.replace(old_line.encode(), new_line.replace("\n", "\r\n").encode(), 1)
+            else:
+                before = ("Local preface.\r\n" + pack.replace(
+                    old_line, "Independent local guidance.\r\n" + old_line, 1)
+                    + "\r\nLocal appendix.\r\n").encode("utf-8")
+                expected = before.replace(old_line.encode(), new_line.encode(), 1)
             document.write_bytes(before)
             stock = installer._provider_configuration_module(ROOT).block_digest(
                 pack, "codex", installer._markdown_document_context)
@@ -71,7 +97,7 @@ class ReviewedRules(unittest.TestCase):
                 "previousSourceRoot": str(source),
                 "previousSharedSha256": digest((source / SHARED).read_bytes()),
                 "previousCodexSha256": digest((source / ADAPTER).read_bytes()),
-                "rule": "QA/correction", "adoptCanonicalUi": False,
+                **selection, "adoptCanonicalUi": False,
             }), encoding="utf-8")
 
             def observe(apply=False, token=None):
@@ -83,28 +109,68 @@ class ReviewedRules(unittest.TestCase):
                 return json.loads(output.getvalue())
 
             original_inventory = set(home.rglob("*"))
-            archived_rule = before.replace(old_line.encode(),
-                                           b"<!--\n" + old_line.encode() + b"\n-->", 1)
-            document.write_bytes(archived_rule)
-            with self.assertRaisesRegex(installer._InstallFailure, "absent or ambiguous"):
-                observe()
-            self.assertEqual(document.read_bytes(), archived_rule)
-            self.assertEqual(set(home.rglob("*")), original_inventory)
-            document.write_bytes(before)
+            if not section:
+                archived_rule = before.replace(old_line.encode(),
+                                               b"<!--\n" + old_line.encode() + b"\n-->", 1)
+                document.write_bytes(archived_rule)
+                with self.assertRaisesRegex(installer._InstallFailure, "absent or ambiguous"):
+                    observe()
+                self.assertEqual(document.read_bytes(), archived_rule)
+                self.assertEqual(set(home.rglob("*")), original_inventory)
+                document.write_bytes(before)
+            if section:
+                self.assertEqual(set(observe()["files"]), {".codex/AGENTS.md"})
+                left = current[:current.index(new_line)].rstrip("\n").rsplit("\n", 1)[-1]
+                raw_gap = (left + "\r\n\r\n" + old_line).encode()
+                self.assertEqual(before.count(raw_gap), 1)
+                html = before.replace(raw_gap, b"<pre>\r\n" + raw_gap + b"\r\n</pre>", 1)
+                document.write_bytes(html)
+                with self.assertRaisesRegex(installer._InstallFailure, "anchor is absent or ambiguous"):
+                    observe()
+                self.assertEqual(document.read_bytes(), html)
+                self.assertEqual(set(home.rglob("*")), original_inventory)
+                configuration = installer._provider_configuration_module(ROOT)
+                visible = before.decode("utf-8")
+                frame = configuration.owned_block(visible, "codex", installer._markdown_document_context)
+                for underline in ("----", "===="):
+                    with self.subTest(setext=underline):
+                        changed_source = current.replace(
+                            old_line, "Unrelated section\n" + underline + "\n\n" + old_line, 1)
+                        with self.assertRaisesRegex(ValueError, "no exact neighboring anchors"):
+                            configuration.reviewed_section_insertion(
+                                previous, changed_source, visible, frame,
+                                "Remote execution", installer._markdown_top_level_blocks)
+                for refusal, candidate in (
+                    ("stock gap changed", before.replace(old_line.encode(),
+                     b"Local material in stock gap.\r\n\r\n" + old_line.encode(), 1)),
+                    ("anchor is absent or ambiguous", before.replace(old_line.encode(),
+                     b"<!--\r\n" + old_line.encode() + b"\r\n-->", 1)),
+                    ("anchor is absent or ambiguous", before.replace(old_line.encode(),
+                     old_line.encode() + b"\r\n\r\n" + old_line.encode(), 1)),
+                    ("section already present", expected),
+                ):
+                    with self.subTest(refusal=refusal):
+                        document.write_bytes(candidate)
+                        with self.assertRaisesRegex(installer._InstallFailure, refusal):
+                            observe()
+                        self.assertEqual(document.read_bytes(), candidate)
+                        self.assertEqual(set(home.rglob("*")), original_inventory)
+                document.write_bytes(before)
             samefile = Path.samefile
 
-            def observe_ui_alias(path, other):
-                if path == ui_local and other == document:
+            def observe_peer_alias(path, other):
+                if path == peer and other == document:
                     return True
                 return samefile(path, other)
 
             # Inject an aliased file identity without requiring privilege to
             # create a Windows file symlink in the test environment.
-            with patch.object(Path, "samefile", observe_ui_alias):
-                with self.assertRaisesRegex(installer._InstallFailure, "reviewed-document-alias"):
-                    observe()
-            self.assertEqual(document.read_bytes(), before)
-            self.assertEqual(set(home.rglob("*")), original_inventory)
+            for peer in (ui_local, target / ".agents-mode.yaml"):
+                with patch.object(Path, "samefile", observe_peer_alias):
+                    with self.assertRaisesRegex(installer._InstallFailure, "reviewed-document-alias"):
+                        observe()
+                self.assertEqual(document.read_bytes(), before)
+                self.assertEqual(set(home.rglob("*")), original_inventory)
             preview = observe()
             self.assertEqual(set(preview["files"]), {".codex/AGENTS.md"})
             self.assertEqual(document.read_bytes(), before)

@@ -140,7 +140,9 @@ class TestNativePublicationEffects(unittest.TestCase):
 
     def test_parent_graph_validated_rows_arrive_without_collecting_raw_output(self):
         mod = self.module
-        fmt = mod._detect_git_object_format(15)
+        with self.in_root():
+            fmt = mod._detect_git_object_format(15)
+        self.assertEqual(fmt.name, self.object_format)
         first, second = "1" * fmt.hex_length, "2" * fmt.hex_length
         streamed = []
 

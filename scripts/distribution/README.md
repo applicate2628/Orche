@@ -1,4 +1,4 @@
-# Local Orchestrarium distribution
+# Local Orche distribution
 
 The optional builder packages the existing installers and an independently
 qualified standalone CPython runtime. It does not fetch Python, run a package

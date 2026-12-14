@@ -115,4 +115,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Preflight imports siblings before the policy loads. Keep their directory stable.
+    sys.dont_write_bytecode = True
     raise SystemExit(main())

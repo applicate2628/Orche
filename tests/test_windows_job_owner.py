@@ -155,6 +155,8 @@ def test_natural_completion_after_positive_accounting_snapshot_is_not_terminated
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A real earlier positive snapshot must not force an already-empty Job."""
+    from types import SimpleNamespace
+
     job = importlib.import_module("scripts.process_supervision.windows_job")
     process = job.WindowsJobOwnerV1.launch(
         executable=sys.executable,
@@ -187,6 +189,12 @@ def test_natural_completion_after_positive_accounting_snapshot_is_not_terminated
             assert fresh == 0
             assert not process._job_terminated
             assert time.monotonic() < deadline - 0.25
+            # Return the stale sample inside the deadline guard without
+            # sleeping away the grace period or changing the system clock.
+            offset = deadline - 0.125 - time.monotonic()
+            observation.setattr(job, "time", SimpleNamespace(
+                monotonic=lambda: time.monotonic() + offset, sleep=time.sleep,
+            ))
         return snapshot
 
     try:

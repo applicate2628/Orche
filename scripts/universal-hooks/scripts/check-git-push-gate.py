@@ -51,6 +51,10 @@ from urllib.parse import (
 
 PUBLICATION_GATE_REVISION = "G-technical-publication-scan-20261027"
 
+# A concurrent scan holds this directory's identity while we import siblings.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 from git_push_gate_preflight import (
     PUBLICATION_PREFLIGHT_REVISION,
     PreflightResult,

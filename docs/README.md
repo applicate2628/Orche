@@ -48,7 +48,7 @@ Dated design and evidence, not current implementation plans:
 
 ## Terms and Abbreviations
 
-- `agents-mode`: Orchestrarium operator overlay for delegation, provider routing, MCP use, and parallelism.
+- `agents-mode`: Orche operator overlay for delegation, provider routing, MCP use, and parallelism.
 - `agent-runs.jsonl`: JSONL execution ledger stored beside `status.md` for machine-readable work-item state.
 - `check-work-items-state.*`: helper script family that checks every active work item under a repository root.
 - `Codex`: OpenAI Codex runtime and provider line.

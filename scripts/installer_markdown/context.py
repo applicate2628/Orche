@@ -224,16 +224,53 @@ def _document_text_context(source: str) -> tuple[str, list[tuple[int, int]]]:
     _require(offset == len(source), "newline-source-identity")
     return "".join(projection), [(boundaries[start], boundaries[stop]) for start, stop in spans]
 
+@dataclass(frozen=True)
+class TopLevelTextBlock:
+    tag: str
+    title: str
+    start: int
+    stop: int
+    plain: bool
+
+
+def _document_tokens(source: str):
+    normalized = source.replace("\r\n", "\n").replace("\r", "\n")
+    if normalized.startswith("\ufeff"):
+        normalized = normalized[1:]
+    return MarkdownIt("commonmark", {"maxNesting": len(source) + 1}).parse(normalized)
+
+
+def document_top_level_blocks(source: str) -> list[TopLevelTextBlock]:
+    """Observe active top-level paragraphs and ATX/Setext headings."""
+    tokens = _document_tokens(source)
+    bounds = [0] + [match.end() for match in re.finditer(r"\r\n|\r|\n", source)]
+    if bounds[-1] != len(source):
+        bounds.append(len(source))
+    blocks = []
+    for index, token in enumerate(tokens):
+        if token.level != 0 or token.type not in ("paragraph_open", "heading_open"):
+            continue
+        _require(index + 1 < len(tokens) and tokens[index + 1].type == "inline",
+                 "text-block-inline")
+        _require(token.map is not None and len(token.map) == 2, "text-block-line-map")
+        first, last = token.map
+        _require(0 <= first < last < len(bounds), "text-block-line-range")
+        children = tokens[index + 1].children or ()
+        plain = all(child.type not in ("code_inline", "html_inline") for child in children)
+        title = "".join(child.content for child in children
+                        if child.type in ("text", "code_inline"))
+        start = bounds[first] + int(first == 0 and source.startswith("\ufeff"))
+        blocks.append(TopLevelTextBlock(token.tag, title, start, bounds[last], plain))
+    return blocks
+
+
 def document_h1_starts(source: str, titles: tuple[str, ...]) -> list[tuple[str, int]]:
     """Locate exact top-level ATX titles using the bundled Markdown grammar.
 
     Keep this heading parse separate from the established code-origin pass.
     A leading BOM is an envelope byte; returned starts retain it and indentation.
     """
-    normalized = source.replace("\r\n", "\n").replace("\r", "\n")
-    if normalized.startswith("\ufeff"):
-        normalized = normalized[1:]
-    tokens = MarkdownIt("commonmark", {"maxNesting": len(source) + 1}).parse(normalized)
+    tokens = _document_tokens(source)
     bounds = [0] + [match.end() for match in re.finditer(r"\r\n|\r|\n", source)]
     starts = []
     for index, token in enumerate(tokens):

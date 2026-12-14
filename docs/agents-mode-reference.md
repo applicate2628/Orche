@@ -347,7 +347,13 @@ Notes:
 
 ## Skill discovery results
 
+Skill search (`--json` with `--skill-query` or `--skill-group`) ranks only the host metadata supplied on standard input. It accepts a recognized provider label for compatibility, not dispatch inputs.
+
 A successful search with no matches returns `available` and an empty list. Explicitly disabled skills are not errors. Malformed or ambiguous entries make the search incomplete: if usable entries remain, the result includes `incomplete: true`; otherwise it reports `unavailable`. Do not infer absence from incomplete discovery. The receiver still needs the selected skill's exact identity and source.
+
+For ordinary native resolution, pass `--worker-skill-selection-json` with `{"id":"?","source":"?","required":false}` and the receiver's catalog on standard input. The selection comes from the admitted task, not the recommendations catalogue. The old `--worker-skill-id` option remains optional and preserves its existing result shape. Use one selector, not together; neither combines with `--task-action`.
+
+The typed result distinguishes an exact selection absent from a complete catalog, incomplete discovery that cannot establish absence, and a same-ID but different-source entry. Unconfirmed optional selections leave the ordinary invocation unchanged and report a diagnostic. An unconfirmed required selection returns a denial without an invocation. A confirmed selection carries its exact identity, source and requirement, but still requires the worker's actual read before dependent work. No selection grants launch permission.
 
 ## Model upgrade invariant
 
@@ -376,8 +382,6 @@ Resolve external routing in this order: `role eligibility -> provider selection 
 The explicit external decision from `resolve-agents-mode.py --resolve-external-dispatch` uses schema v2. Only `external-eligible` identifies a candidate route; `executionAuthorized` is always false. This is not a launch grant or a change to role-policy versions. The invoking host must establish the permitted action, authorization method, current capability, scope, spending limits and required approvals independently.
 
 Update the resolver and its sibling wrapper together. A complete v1 decision is not reusable: the current wrapper reports `E_EXTERNAL_DISPATCH_CONTRACT_MISMATCH`; the previous wrapper rejects v2 with `E_EXTERNAL_DISPATCH_POLICY_DENIED`. Restore a matching pair and resolve again, preserving explicit model identities and independent verification.
-
-Skill search (`--json` with `--skill-query` or `--skill-group`) ranks only the metadata supplied on stdin. It accepts an optional recognized provider label for compatibility, not dispatch inputs. Selection and activation still require the receiving host's normal dispatch contract.
 
 | Requested role family | External path | Meaning |
 |---|---|---|
@@ -510,7 +514,7 @@ When a non-trivial task is interrupted, record a durable resume point: current s
 
 ## Terms and Abbreviations
 
-- `agents-mode`: Orchestrarium operator configuration overlay for delegation, external provider routing, MCP use, and parallelism.
+- `agents-mode`: Orche operator configuration overlay for delegation, external provider routing, MCP use, and parallelism.
 - `agent-runs.jsonl`: JSONL execution ledger stored beside `status.md` for machine-readable work-item state.
 - `argv`: command-line argument vector passed to a process.
 - `externalCodexProfile`: shared `agents-mode` key that controls optional Codex-specific profile selection after external provider resolution chooses Codex.

@@ -186,6 +186,8 @@ class ExplicitSelectionTests(unittest.TestCase):
             shutil.copytree(ROOT / "src.codex/agents", roles)
             path = roles / (role + ".toml")
             factory = path.read_bytes()
+            carrier = roles / "default.toml"
+            stock = carrier.read_bytes()
 
             def discover(models):
                 observed = {m: ["high"] for m in models}
@@ -199,7 +201,9 @@ class ExplicitSelectionTests(unittest.TestCase):
                     configured = factory.replace(f'model = "{new}"'.encode(), f'model = "{pinned}"'.encode())
                     configured += b"\n# Keep the configured model.\n"
                     path.write_bytes(configured)
+                    carrier.write_bytes(stock)
                     both = discover([old, new])
+                    self.assertEqual(both["defaultInvocation"]["model"], pinned)
                     self.assertEqual(self.select(both, user_approved_launch=True)["resolvedModel"], pinned)
                     override = self.select(both, "gpt-6.2-sol", "xhigh", preference_deviation_reason=CHOICE_REASON)
                     self.assertEqual(override["status"], "denied", override)
@@ -208,6 +212,14 @@ class ExplicitSelectionTests(unittest.TestCase):
                     self.assertEqual(unavailable["status"], "denied")
                     self.assertNotIn("invocation", unavailable)
                     self.assertEqual(path.read_bytes(), configured)
+
+                    carrier.write_bytes(f'model = "{other}"\nmodel_reasoning_effort = "high"\n'.encode() + stock)
+                    conflict = discover([old, new])
+                    denied = self.select(conflict, user_approved_launch=True)
+                    self.assertEqual(denied["configurationDiagnostic"]["stage"], "configured-carrier-conflict")
+                    self.assertEqual(denied["configurationDiagnostic"]["reason"], "requested-tuple-overridden")
+                    self.assertEqual(conflict["defaultModel"], pinned)
+                    self.assertIsNone(conflict["defaultInvocation"])
 
     def test_legacy_host_lists_do_not_confirm_cross_product(self):
         described = self.describe(host={**HOST,
