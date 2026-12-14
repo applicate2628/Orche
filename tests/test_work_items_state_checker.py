@@ -1150,6 +1150,7 @@ def test_ordinary_terminal_pass_waits_for_final_read_admission(monkeypatch, caps
     validator = SimpleNamespace(
         validate_obligation_transfer_ownership=lambda *_a, **_kw: [],
         validate_work_item=lambda *_a, **_kw: [],
+        is_quick_fix_status=lambda _text: False,
         staged_status_fields=lambda _text: None,
     )
     monkeypatch.setattr(checker, "build_parser", lambda: SimpleNamespace(parse_args=lambda _argv: args))
@@ -1293,9 +1294,19 @@ def test_pass_surfaces_active_items_and_denies_completion(tmp_path: Path):
     Next action, and the RESULT line itself says valid-state-not-completion — so a PASS cannot be
     quoted as completion while active work remains."""
     write_valid_item(tmp_path, "active-item")
+    quick = tmp_path / "work-items" / "active" / "quick"
+    quick.mkdir()
+    (quick / "status.md").write_text(
+        "---\ntemplate: quick-fix\nstatus: active\nstarted: 2026-10-08T00:00:00Z\n"
+        "updated: 2026-10-08T00:00:00Z\n---\n- **Task**: Correct a label.\n"
+        "- **Current step**: Review.\n- **Last result**: Label changed.\n"
+        "- **Next action**: Check the adjacent control.\n", encoding="utf-8",
+    )
     result = run_checker(tmp_path)
     assert result.returncode == 0, result.stdout
     assert "STILL OPEN" in result.stdout
+    assert "quick -- Next action: Check the adjacent control." in result.stdout, result.stdout
+    assert not (quick / "agent-runs.jsonl").exists()
     assert "active-item -- Next action: Continue." in result.stdout
     assert "NOT completion" in result.stdout
     # and the empty case must not claim completion falsely either — it says 'no active work-items'

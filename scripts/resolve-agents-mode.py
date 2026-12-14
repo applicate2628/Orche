@@ -2014,10 +2014,13 @@ def _describe_ordinary_native_role_options_in_layout(
         values["unobservedPreference"] = {"profile": advisory_profile, "model": advisory,
                                           "effort": advisory_effort, "hostCapability": "capability-unknown"}
         values["defaultInvocation"] = None
-    elif ((factory_option is None and control_source == "policy-explicit-default")
-          or (model_version == "latest" and values["configurationProvenance"][
-              "genericProfileCompatibility"].get(contract["profile"]) != "compatible")):
-        # Keep the policy preference for deviation accounting, not as an executable choice.
+    elif (
+        (factory_option is None and control_source == "policy-explicit-default")
+        or values["configurationProvenance"]["genericProfileCompatibility"].get(contract["profile"]) == "conflict"
+        or (model_version == "latest" and values["configurationProvenance"][
+            "genericProfileCompatibility"].get(contract["profile"]) != "compatible")
+    ):
+        # Keep the preferred pair for deviation accounting, not as an executable choice.
         values["defaultInvocation"] = None
     values["carrierConfigurationError"] = carrier_error
     values["modelCatalog"], basis = _advisory_model_catalog(policy, "codex", options)
@@ -2876,6 +2879,23 @@ def _apply_native_task_action(decision: dict[str, Any], action: str | None, skil
     decision["taskContext"] = {"status": "attached", "skill": skill_name, "sha256": snapshot[2]}
 
 
+_SKILL_CATALOG_REQUIRED = ("name", "source", "description")
+_SKILL_CATALOG_FIELDS = frozenset((*_SKILL_CATALOG_REQUIRED, "id", "available", "group"))
+
+
+class _AmbiguousSkillCatalogIds(frozenset[str]):
+    """All exact IDs claimed by a receiver row with duplicate catalog fields."""
+
+
+def _skill_catalog_object(pairs: list[tuple[str, Any]]) -> dict[str, Any] | _AmbiguousSkillCatalogIds:
+    fields = [key for key, _ in pairs if key in _SKILL_CATALOG_FIELDS]
+    if len(fields) == len(set(fields)):
+        return dict(pairs)
+    return _AmbiguousSkillCatalogIds(
+        value for key, value in pairs if key == "id" and isinstance(value, str) and value.strip()
+    )
+
+
 def _skill_catalog(raw: Any) -> tuple[dict[str, dict[str, str]], bool]:
     """Return usable host metadata and whether discovery lost any entries."""
     if not isinstance(raw, list):
@@ -2883,8 +2903,13 @@ def _skill_catalog(raw: Any) -> tuple[dict[str, dict[str, str]], bool]:
     incomplete = False
     entries: dict[str, dict[str, str]] = {}
     seen: set[str] = set()
-    required = ("name", "source", "description")
     for row in raw:
+        if isinstance(row, _AmbiguousSkillCatalogIds):
+            incomplete = True
+            for identity in row:
+                entries.pop(identity, None)
+            seen.update(row)
+            continue
         identity = row.get("id") if isinstance(row, dict) else None
         if not isinstance(identity, str) or not identity.strip():
             incomplete = True
@@ -2899,11 +2924,11 @@ def _skill_catalog(raw: Any) -> tuple[dict[str, dict[str, str]], bool]:
         if row.get("available") is False:
             continue
         if row.get("available") is not True or not all(
-            isinstance(row.get(key), str) and row[key].strip() for key in required
+            isinstance(row.get(key), str) and row[key].strip() for key in _SKILL_CATALOG_REQUIRED
         ):
             incomplete = True
             continue
-        entries[identity] = {"id": identity, **{key: row[key] for key in required}}
+        entries[identity] = {"id": identity, **{key: row[key] for key in _SKILL_CATALOG_REQUIRED}}
         if isinstance(row.get("group"), str):
             entries[identity]["group"] = row["group"]
         elif "group" in row:
@@ -2942,23 +2967,54 @@ def _search_skill_catalog(raw: Any, query: str, group: str | None) -> dict[str, 
     }
 
 
-def _apply_worker_skill(decision: dict[str, Any], identity: str, raw: Any) -> None:
+def _apply_worker_skill(decision: dict[str, Any], identity: str, raw: Any, *,
+                        source: str | None = None, required: bool = False) -> None:
     if decision.get("status") != "resolved":
         return
-    entries, _ = _skill_catalog(raw)
+    entries, incomplete = _skill_catalog(raw)
     entry = entries.get(identity)
-    if entry is None:
+    if source is None and entry is None:
         decision["taskSkillStatus"] = "unavailable"
         return
-    decision["invocation"]["taskSkill"] = {
-        key: entry[key] for key in ("id", "source", "name")
-    }
+    if entry is None or (source is not None and entry["source"] != source):
+        status = ("source-mismatch" if entry is not None else
+                  "discovery-unknown" if incomplete else "absent")
+        if required:
+            refused = _ordinary_native_denied(
+                decision.get("taskClass"), decision.get("role"),
+                "E_ORDINARY_NATIVE_REQUIRED_SKILL_UNCONFIRMED")
+            decision.clear()
+            decision.update(refused)
+        decision["taskSkillSelection"] = {"id": identity, "source": source, "required": required}
+        decision["taskSkillStatus"] = status
+        return
+    skill = {key: entry[key] for key in ("id", "source", "name")}
+    if source is not None:
+        skill["required"] = required
+    decision["invocation"]["taskSkill"] = skill
+
+
+def _parse_worker_skill_selection(raw: str) -> dict[str, Any]:
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate worker skill field")
+        return result
+    try:
+        selection = json.loads(raw, object_pairs_hook=unique)
+        if (type(selection) is dict and set(selection) == {"id", "source", "required"}
+                and type(selection["required"]) is bool
+                and all(type(selection[key]) is str and selection[key].strip() for key in ("id", "source"))):
+            return selection
+    except (ValueError, RecursionError):
+        pass
+    raise argparse.ArgumentTypeError("expected exact worker skill id, source and boolean required")
 
 
 def _read_skill_catalog_stdin() -> Any:
     try:
-        return json.load(sys.stdin)
-    except (ValueError, OSError):
+        return json.load(sys.stdin, object_pairs_hook=_skill_catalog_object)
+    except (ValueError, OSError, RecursionError):
         return None
 
 
@@ -3021,7 +3077,10 @@ def main() -> int:
     parser.add_argument("--task-action", help="Selected contextual action for ordinary native resolve")
     parser.add_argument("--skill-query", help="Search active host skill metadata supplied as JSON on stdin")
     parser.add_argument("--skill-group", help="Optional exact topic filter for skill search")
-    parser.add_argument("--worker-skill-id", help="Selected skill ID from the receiver catalog on stdin")
+    parser.add_argument("--worker-skill-id", help="Selected optional skill ID from the receiver catalog on stdin")
+    parser.add_argument("--worker-skill-selection-json", type=_parse_worker_skill_selection, action="append",
+                        default=argparse.SUPPRESS,
+                        help="Exact worker skill id, source and required flag; receiver catalog on stdin")
     parser.add_argument("--role")
     parser.add_argument("--feature-state", choices=("enabled", "disabled"))
     parser.add_argument("--host-controls", choices=("explicit", "unavailable"))
@@ -3044,7 +3103,12 @@ def main() -> int:
     parser.add_argument("--astra-task-authorization-json", type=json.loads, default=argparse.SUPPRESS)
     parser.add_argument("--json", action="store_true", help="emit JSON output")
     args = parser.parse_args()
-    if args.host_model_list_json == Path("-") and args.worker_skill_id is not None:
+    selected_skills = getattr(args, "worker_skill_selection_json", ())
+    if len(selected_skills) > 1 or (selected_skills and args.worker_skill_id is not None):
+        parser.error("choose one worker skill selector")
+    selected_skill = selected_skills[0] if selected_skills else None
+    worker_skill_id = selected_skill["id"] if selected_skill is not None else args.worker_skill_id
+    if args.host_model_list_json == Path("-") and worker_skill_id is not None:
         parser.error("host catalog and worker skill cannot both consume stdin; supply a host catalog path")
     if args.model_version and not args.ordinary_native_action:
         parser.error("--model-version requires an ordinary Codex selection")
@@ -3081,8 +3145,9 @@ def main() -> int:
         return 0
     if args.provider is None:
         parser.error("--provider is required outside skill search")
-    if args.worker_skill_id is not None and (args.ordinary_native_action != "resolve" or args.task_action is not None):
-        parser.error("--worker-skill-id requires ordinary native resolve without --task-action")
+    if worker_skill_id is not None and (args.ordinary_native_action != "resolve" or args.task_action is not None):
+        flag = "--worker-skill-selection-json" if selected_skill is not None else "--worker-skill-id"
+        parser.error(f"{flag} requires ordinary native resolve without --task-action")
 
     resolver_path = Path(os.path.abspath(__file__))
     repo_root = Path(args.repo_root).resolve()
@@ -3226,8 +3291,10 @@ def main() -> int:
             )
             if skills_root is not None:
                 _apply_native_task_action(decision, args.task_action, skills_root)
-            if args.worker_skill_id is not None and decision.get("status") == "resolved":
-                _apply_worker_skill(decision, args.worker_skill_id, _read_skill_catalog_stdin())
+            if worker_skill_id is not None and decision.get("status") == "resolved":
+                _apply_worker_skill(decision, worker_skill_id, _read_skill_catalog_stdin(),
+                                    source=selected_skill["source"] if selected_skill else None,
+                                    required=selected_skill["required"] if selected_skill else False)
         elif (decision.get("status"), decision.get("role"), decision.get("taskClass")) == (
             "available", "analyst", "exploration"
         ):

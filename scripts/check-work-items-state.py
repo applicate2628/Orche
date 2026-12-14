@@ -382,7 +382,7 @@ def iter_work_items(active_dir: Path) -> list[Path]:
 
 
 def next_action_line(item: Path, validator=None, *, status_reader=None) -> str:
-    """First non-empty content line under the '## Next action' section of status.md,
+    """Show the current handoff field or the first legacy '## Next action' line
     for the still-open enumeration. Returns a loud marker (never silence) on a missing
     file/section — open work must stay visible. The heading match is EXACT so
     '## Next actionable' does not false-trigger (codex ff-review); a sub-heading inside
@@ -392,9 +392,16 @@ def next_action_line(item: Path, validator=None, *, status_reader=None) -> str:
     text, marker = (status_reader or _status_reader(load_lifecycle_owner()))(item)
     if marker is not None:
         return marker
-    staged_fields = validator.staged_status_fields(text) if validator is not None else None
-    if staged_fields is not None:
-        content = staged_fields.get("next action", "").strip()
+    if validator is not None and validator.is_quick_fix_status(text):
+        errors: list[str] = []
+        validator.validate_quick_fix_status(text, errors)
+        if errors:
+            return "(invalid quick-fix status)"
+        fields = validator.load_lifecycle_owner()._parse_fields(text)
+    else:
+        fields = validator.staged_status_fields(text) if validator is not None else None
+    if fields is not None:
+        content = fields.get("next action", "").strip()
         if not content:
             return "(no Next action field content)"
         return (content[:157] + "...") if len(content) > 160 else content

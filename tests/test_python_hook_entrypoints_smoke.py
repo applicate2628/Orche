@@ -136,6 +136,29 @@ def _load_module(script: Path, stem: str):
 
 
 class DirectPythonHookSmokeTests(unittest.TestCase):
+    def test_publication_entries_keep_the_script_directory_unchanged(self) -> None:
+        # A fresh cache directory would invalidate a concurrent scan's identity.
+        entries = ("check-git-push-gate.py", "check-git-push-gate-runner.py")
+        source = ROOT / "scripts" / "universal-hooks" / "scripts"
+        env = os.environ.copy()
+        env.pop("PYTHONDONTWRITEBYTECODE", None)
+        env.pop("PYTHONPYCACHEPREFIX", None)
+        for entry in entries:
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                for name in (*entries, "git_push_gate_preflight.py", "hook_common.py"):
+                    shutil.copyfile(source / name, root / name)
+                before = set(root.iterdir())
+                result = _run_python(
+                    root / entry, cwd=root, env=env,
+                    stdin=json.dumps({"tool_name": "Bash", "tool_input": {}}),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                decision = json.loads(result.stdout)["hookSpecificOutput"]
+                self.assertEqual(decision["permissionDecision"], "deny")
+                self.assertIn("PGG-PARSE-UNCERTAIN", decision["permissionDecisionReason"])
+                self.assertEqual(set(root.iterdir()), before)
+
     def test_empty_and_malformed_stdin_fail_open_from_foreign_cwd(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             for script in HOOK_PYTHON_ENTRYPOINTS:

@@ -84,6 +84,100 @@ class SkillChoicesTests(unittest.TestCase):
         self.assertEqual(result.pop("taskSkillStatus"), "unavailable")
         self.assertEqual(result, base)
 
+    def test_typed_worker_skill_selection_separates_optional_and_required(self):
+        base = run(*RESOLVE)
+        exact = {"id": "plugin:review", "source": "plugin"}
+        wrong = {**ENTRIES[1], "source": "other"}
+        for required in (False, True):
+            selected = {**exact, "required": required}
+            args = (*RESOLVE, "--worker-skill-selection-json", json.dumps(selected))
+            for status, receiver in (
+                ("absent", ENTRIES[:1]),
+                ("discovery-unknown", [ENTRIES[0], None]),
+                ("source-mismatch", [ENTRIES[0], wrong]),
+            ):
+                with self.subTest(required=required, status=status):
+                    decision = run(*args, catalog=receiver)
+                    self.assertEqual(decision.pop("taskSkillStatus"), status)
+                    self.assertEqual(decision.pop("taskSkillSelection"), selected)
+                    if required:
+                        self.assertEqual(decision["status"], "denied")
+                        self.assertEqual(decision["stableId"], "E_ORDINARY_NATIVE_REQUIRED_SKILL_UNCONFIRMED")
+                        self.assertEqual(decision["fallback"], "none")
+                        self.assertNotIn("invocation", decision)
+                    else:
+                        self.assertEqual(decision, base)
+            confirmed = run(*args, catalog=[*ENTRIES, None])
+            self.assertEqual(confirmed["invocation"].pop("taskSkill"),
+                             {**selected, "name": "review"})
+            self.assertEqual(confirmed, base)
+
+    def test_repeated_typed_worker_skill_selector_is_rejected(self):
+        flag = "--worker-skill-selection-json"
+        exact = {"id": "plugin:review", "source": "plugin"}
+        required = json.dumps({**exact, "required": True})
+        optional = json.dumps({**exact, "required": False})
+        result = subprocess.run([*CLI, *RESOLVE, flag, required, f"{flag}={optional}"],
+                                input=b"[]", cwd=ROOT, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"choose one worker skill selector", result.stderr)
+
+    def test_repeated_catalog_fields_cannot_confirm_skill(self):
+        resolver = load_module(ROOT / "scripts/resolve-agents-mode.py", "skill_catalog_repeated")
+        unique, selected, _ = ENTRIES
+        alias = {**selected, "id": "alias:review"}
+
+        def read(raw):
+            with patch.object(sys, "stdin", StringIO(raw)):
+                return resolver._read_skill_catalog_stdin()
+
+        def assert_unknown(catalog, identity):
+            for required in (False, True):
+                decision = {"status": "resolved", "role": "analyst",
+                            "taskClass": "exploration", "invocation": {}}
+                resolver._apply_worker_skill(decision, identity, catalog,
+                                             source="plugin", required=required)
+                self.assertEqual(decision.get("taskSkillStatus"), "discovery-unknown")
+                if required:
+                    self.assertEqual(decision["stableId"], "E_ORDINARY_NATIVE_REQUIRED_SKILL_UNCONFIRMED")
+                    self.assertNotIn("invocation", decision)
+                else:
+                    self.assertEqual(decision["invocation"], {})
+
+        clean = tuple(map(json.dumps, (unique, alias)))
+        for field, first, last, wanted in (
+            ("source", "other", selected["source"], {selected["id"]}),
+            ("id", alias["id"], selected["id"], {selected["id"], alias["id"]}),
+            ("available", False, True, {selected["id"]}),
+            ("available", True, False, {selected["id"]}),
+            ("name", "other", selected["name"], {selected["id"]}),
+            ("description", "other", selected["description"], {selected["id"]}),
+            ("group", "other", selected["group"], {selected["id"]}),
+        ):
+            row = json.dumps({**selected, field: last})
+            bad = "{" + json.dumps(field) + ":" + json.dumps(first) + "," + row[1:]
+            for before, rows in enumerate(((bad, *clean), (*clean, bad))):
+                with self.subTest(field=field, first=first, last=last, order=before):
+                    catalog = read("[" + ",".join(rows) + "]")
+                    for identity in wanted:
+                        assert_unknown(catalog, identity)
+                    found = resolver._search_skill_catalog(catalog, "review", None)
+                    self.assertEqual({row["id"] for row in found["skills"]},
+                                     {unique["id"], alias["id"]} - wanted)
+                    self.assertTrue(found["incomplete"])
+                    legacy = {"status": "resolved", "invocation": {}}
+                    resolver._apply_worker_skill(legacy, unique["id"], catalog)
+                    self.assertEqual(legacy["invocation"]["taskSkill"],
+                                     {"id": unique["id"], "source": "pack", "name": "review"})
+
+        unrelated = read('[{"extra":0,"extra":1,' + clean[0][1:] + ']')
+        self.assertEqual(resolver._search_skill_catalog(unrelated, "review", None),
+                         resolver._search_skill_catalog([unique], "review", None))
+
+        with patch.object(resolver.json, "load", side_effect=RecursionError):
+            assert_unknown(read("[]"), selected["id"])
+
     def test_conflicting_identity_is_not_suggested_or_attached(self):
         entries = [*ENTRIES, {**ENTRIES[1], "source": "other"}]
         result = run("--skill-query", "review", catalog=entries)

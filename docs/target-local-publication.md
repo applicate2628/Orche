@@ -21,10 +21,12 @@ authorized execution context on the target machine and verify the actual host,
 session, and repository there. Only then use that installation's interpreter
 and gate to preview the exact transfer:
 
-    python "PATH_TO_INSTALLED_GATE" --target-local-push --dry-run "ABSOLUTE_REPOSITORY" NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH
+    python -B "PATH_TO_INSTALLED_GATE" --target-local-push --dry-run "ABSOLUTE_REPOSITORY" NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH
 
 Use the verified interpreter for that installation in place of `python` if
-needed. Substitute the exact repository, configured remote, full source object
+needed. Use `-B` before the script for both preview and transfer. This prevents
+Python from creating bytecode caches while another check is reading the same
+installation. Substitute the exact repository, configured remote, full source object
 ID, and destination. Preview contacts the configured receiver but does not
 update its refs. A successful preview is not authorization. A physical console
 is not required; a connection alone does not authorize an execution context.

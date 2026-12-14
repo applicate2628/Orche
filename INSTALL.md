@@ -518,8 +518,11 @@ containment, whose qualified SDK backend remains Windows-only. The
 covers earlier Windows runtime and packaging inputs: retained-interpreter startup
 and bounded no-hook project install, repeat and uninstall. It does not qualify
 the current standard-library bundle, global installation, or hook-enabled
-execution. The current bundle has no macOS-specific notice inventory or native
-acceptance; the builder's target list does not imply either.
+execution. The source includes the
+[macOS x64 notice inventory](scripts/distribution/notices/python-build-standalone/macos-x64-cp315/source.json)
+for the recorded runtime inputs. This does not establish native macOS bundle
+acceptance or notice coverage for other macOS targets. The builder's target
+list does not establish release availability.
 
 
 This monorepo ships a Python-owned root installer (`install.py`) plus the thin POSIX launcher `install.sh`. They require Python 3.11 or newer, offer the supported Codex and Claude Code packs, then forward arguments to the matching pack-specific installers in the `scripts/` directory.
@@ -582,8 +585,8 @@ based on existing profile contents. The old shared instructions and Codex adapte
 and the old UI contract when selected, must match their exact SHA-256 hashes.
 The old shared instructions and Codex adapter
 must assemble to the managed frame already recorded in the provider receipt.
-The named rule must be unique outside code and comments in the old stock, new
-stock and installed frame. It is either a one-line `- **Name:** rule text` entry or a two-space-indented
+For clause replacement, the named rule must be unique outside code and comments
+in the old stock, new stock and installed frame. It is either a one-line `- **Name:** rule text` entry or a two-space-indented
 one-line `**Name.** rule text` subclause. The installed clause must match the
 old stock exactly; other locally edited clauses are left alone.
 
@@ -591,9 +594,16 @@ old stock exactly; other locally edited clauses are left alone.
 - `previousSourceRoot`: absolute path to the reviewed, ordinary prior source
 - `previousSharedSha256`: prior `shared/AGENTS.shared.md` hash
 - `previousCodexSha256`: prior `src.codex/AGENTS.codex.md` hash
-- `rule`: exact shared-rule name
-- `adoptCanonicalUi`: `false` for the rule only; `true` to also adopt the unclaimed
-  canonical UI copy and update the recorded local UI copy
+- `rule`: exact shared-rule name when replacing an existing stock clause
+- `insertSection`: instead of `rule`, select one new stock `##` section by
+  its exact title. Requires `adoptCanonicalUi: false`. The section must be
+  absent from the predecessor and selected managed frame. The installer uses
+  one unchanged active paragraph and the next active level-2 heading, both
+  unique and outside code, comments, and raw HTML. The original blank gap
+  must be intact. An intervening heading is not part of the selected section.
+  Only the selected section is added.
+- `adoptCanonicalUi`: `false` for an instruction-only refresh; `true` to also
+  adopt the unclaimed canonical UI copy and update the recorded local UI copy
 - `previousUiSha256`: include only when adopting the UI copies; hash the prior
   `shared/references/ui-transition-continuity.md`
 
@@ -924,7 +934,7 @@ python "$HOME/.agents/skills/lead/scripts/check-hook-health.py" --target "$HOME/
 
 After a hook command changes, review its current definition before trusting it.
 In interactive Codex, open `/hooks`; in the desktop app, open **Settings > Hooks**
-or **Review hooks**. Confirm the affected Orchestrarium entries use the intended
+or **Review hooks**. Confirm the affected Orche entries use the intended
 retained Python and existing scripts. Do not grant trust to unrelated entries.
 
 Codex records trust against each hook's current hash. New or changed non-managed

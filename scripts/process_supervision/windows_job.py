@@ -429,6 +429,11 @@ class WindowsJobProcessV1:
                             self._close_handle("job")
                             break
                     elif now >= deadline - 0.25:
+                        # The earlier sample may predate the guard or a slow
+                        # stop callback. Recheck the same Job before forcing it.
+                        if self._active_processes() == 0:
+                            active_zero = True
+                            break
                         self.terminate_job()
                 if now >= deadline:
                     self._issues.append("WJOB-JOB-NONEMPTY")

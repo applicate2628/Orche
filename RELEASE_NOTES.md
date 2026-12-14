@@ -9,6 +9,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Global installs now recognize a provider preference file linked through a directory alias. The installer checks the same physical file before and after migration, keeping the link and user-owned settings intact.
 
+- A reviewed rule-only edit refuses to change an instruction file that is also the agent preferences file. A link to separate preferences still works.
+
 - Keep the Codex addendum and common skill descriptions within their existing validation limits. The guidance and generalization triggers are unchanged.
 
 - A full global Codex upgrade now moves the two unchanged factory scientist roles from Astra 6.2 to 6.3 when the previous Lead contract and installation receipts agree. This prevents an old factory default from turning into a user pin. Edited role files and explicit settings remain unchanged; the Lead-only update does not rewrite native roles.
@@ -19,17 +21,29 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-13
 
+- Windows Job settlement rechecks the owned process count before forcing shutdown at the deadline guard. A Job that has already drained on recheck no longer reports a forced stop because of a stale sample.
+
+- The active work-item check now displays the declared next action for a valid quick fix. It still reports open work as open, without creating a new journal.
+
+- A reviewed Codex refresh can insert a new stock instruction section where its verified prior placement is unchanged. The operation leaves other instructions, user additions, UI copies, and ownership records untouched.
+
+- The ordinary worker selector can bind a skill to its exact identity and source. An unconfirmed optional skill no longer needs to be mistaken for a blocked task; an unconfirmed explicitly required skill blocks only the work that depends on it.
+
 - A reviewed Codex refresh can update a single stock instruction subclause without touching the UI copies or changing ownership. This preserves local additions without reinstalling the profile.
 
 - A reviewed global Codex document refresh applies one stock rule without removing custom lines or moving links, and updates the selected UI contract copies without reinstalling the profile.
 
 - Model selection guidance now points to the current routing policy instead of listing fixed model generations. Existing pins, host checks and launch approvals are unchanged.
 
+- Model discovery no longer suggests a default command that conflicts with the shared agent configuration. The preferred model and effort remain visible for comparison.
+
 - The Orche front page now shows available, preview and planned features alongside platform-specific install coverage. Client setup links are kept separate from feature availability.
 
 - The documentation now lists optional external skill packs by task, so operators can find upstream guidance without installing a pack or changing assignment, routing, or permissions.
 
 - When Git reports an invalid repository root, the publication check now keeps the specific reason for refusing it. Unsupported paths remain blocked, and the publication checks are unchanged.
+
+- Starting the publication gate or its registered runner no longer creates a Python cache beside the scripts. Concurrent checks still stop if the files or directories they depend on change.
 
 - The work-item checker now fails an audit if a required status read fails while checking the Epic link or listing the next action. Neighboring items are still listed and optional notices remain informational.
 

@@ -43,11 +43,13 @@ except ModuleNotFoundError as error:
 try:
     from installer_markdown import document_context as _markdown_document_context
     from installer_markdown import document_h1_starts as _markdown_document_h1_starts
+    from installer_markdown.context import document_top_level_blocks as _markdown_top_level_blocks
 except ModuleNotFoundError as error:
     if error.name != "installer_markdown":
         raise
     from scripts.installer_markdown import document_context as _markdown_document_context
     from scripts.installer_markdown import document_h1_starts as _markdown_document_h1_starts
+    from scripts.installer_markdown.context import document_top_level_blocks as _markdown_top_level_blocks
 
 try:
     from installation.document_outcomes import (
@@ -15897,7 +15899,7 @@ def _record_selected_provider_receipt(batch: _SelectedProviderUpdates) -> None:
 
 
 def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, *, apply: bool) -> int:
-    """Refresh one stock clause in a mixed Codex document, optionally with UI leaves."""
+    """Refresh selected stock material in a mixed Codex document."""
     def fail(reason, *, context="verify", code="E_CODEX_DOCUMENT_SELECTION_DRIFT"):
         raise _InstallFailure(code, context, reason)
 
@@ -15943,16 +15945,22 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         options = json.loads(raw, object_pairs_hook=unique)
     except (OSError, ValueError, _InstallFailure, RecursionError):
         invalid_manifest("manifest syntax or storage")
-    include_ui = options.get("adoptCanonicalUi") if type(options) is dict else None
+    if type(options) is not dict:
+        invalid_manifest("invalid reviewed manifest")
+    include_ui = options.get("adoptCanonicalUi")
+    insert_section = "insertSection" in options
+    selection_key = "insertSection" if insert_section else "rule"
     fields = {"schema", "previousSourceRoot", "previousSharedSha256", "previousCodexSha256",
-              "rule", "adoptCanonicalUi"}
+              selection_key, "adoptCanonicalUi"}
     if include_ui is True:
         fields.add("previousUiSha256")
     if (type(include_ui) is not bool or set(options) != fields
+            or (insert_section and include_ui)
             or options["schema"] != "orche.codex-documents.v1"
             or not all(type(options[k]) is str for k in fields - {"adoptCanonicalUi"})
-            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 /-]{0,79}", options["rule"])):
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 /-]{0,79}", options[selection_key])):
         invalid_manifest("invalid reviewed manifest")
+    selection_name = options[selection_key]
     previous = Path(options["previousSourceRoot"])
     if not previous.is_absolute() or previous == root or _contains_reparse(previous):
         fail("direct predecessor source root required")
@@ -15975,7 +15983,7 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
             fail("UI source bytes not selected", context="reviewed-document-predecessor")
 
     configuration = _provider_configuration_module(root)
-    label = re.escape(options["rule"])
+    label = re.escape(selection_name)
     rule = re.compile(r"(?m)^((?:- \*\*" + label + r":\*\*|  \*\*" + label
                       + r"\.\*\*)[^\r\n]+)\r?$")
 
@@ -15994,9 +16002,10 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         begin, end = unique_rule(text, (0, len(text)))
         return text[begin:end]
 
-    old_line, new_line = stock_line(prior), stock_line(sources[new_shared][1])
-    if old_line == new_line:
-        fail("no selected stock amendment")
+    if not insert_section:
+        old_line, new_line = stock_line(prior), stock_line(sources[new_shared][1])
+        if old_line == new_line:
+            fail("no selected stock amendment")
 
     home = _resolve_global_home()
     target = home / ".codex"
@@ -16030,7 +16039,7 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         # A rule-only update leaves known peer paths unselected, but must
         # not edit them indirectly through a link to the chosen document.
         for path in (ui_canonical, ui_local, canonical_slot,
-                     target / "config.toml", target / "hooks.json"):
+                     target / "config.toml", target / "hooks.json", target / ".agents-mode.yaml"):
             try:
                 alias = path.samefile(physical_document)
             except FileNotFoundError:
@@ -16058,14 +16067,24 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         fail("one marked Codex frame required")
     configuration.validate_selected_document(text, "codex", _markdown_document_context,
                                              document_digest=digest(before), span=frame)
-    begin, end = unique_rule(text, frame)
-    if text[begin:end] != old_line:
-        fail("current rule does not equal selected stock predecessor")
-    amended = text[:begin] + new_line + text[end:]
+    if insert_section:
+        try:
+            begin, replacement = configuration.reviewed_section_insertion(
+                prior.decode("utf-8"), sources[new_shared][1].decode("utf-8"),
+                text, frame, selection_name, _markdown_top_level_blocks)
+        except ValueError as exc:
+            fail(str(exc), context="reviewed-document-section")
+        end = begin
+    else:
+        begin, end = unique_rule(text, frame)
+        if text[begin:end] != old_line:
+            fail("current rule does not equal selected stock predecessor")
+        replacement = new_line
+    amended = text[:begin] + replacement + text[end:]
     after = amended.encode("utf-8")
     configuration.validate_selected_document(
         amended, "codex", _markdown_document_context, document_digest=digest(after),
-        span=(frame[0], frame[1] + len(new_line) - len(old_line)))
+        span=(frame[0], frame[1] + len(replacement) - (end - begin)))
 
     receipt_before = inputs[receipt][1]
     record = _provider_ownership_module(root).decode_record(receipt_before, "codex", "global")
@@ -16119,7 +16138,7 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         "beforeSha256": digest(inputs[path][1]), "afterSha256": digest(payload)}
         for path, payload in outputs.items()}
     token = digest(repr((os.name, socket.gethostname(), home, selected_bindings, changes)).encode("utf-8"))
-    result = {"status": "preview", "selectionSha256": token, "rule": options["rule"],
+    result = {"status": "preview", "selectionSha256": token, selection_key: selection_name,
               "canonicalUiAdoption": canonical_key, "localUiUpdate": local_key,
               "mixedBlockClaimChanged": False, "files": changes}
     if not apply:

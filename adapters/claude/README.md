@@ -1,6 +1,6 @@
 # Claude Pack Source
 
-This directory contains the Claude-provider source tree inside the Orchestrarium monorepo.
+This directory contains the Claude-provider source tree inside the Orche monorepo.
 
 Use it together with:
 
@@ -29,6 +29,6 @@ This subtree is the Claude runtime source owned by the monorepo. Shared governan
 
 - `CLAUDE.md`: Claude Code instruction entrypoint for user or project context.
 - `Claude Code`: Anthropic's Claude runtime and production provider line.
-- `Claude API wrapper`: Orchestrarium secret-backed helper that launches plain `claude` for advisory/review use.
+- `Claude API wrapper`: Orche secret-backed helper that launches plain `claude` for advisory/review use.
 - `commands`: Claude-side slash-command helper files maintained by this pack.
 - `runtime`: installed provider-facing files used by Claude Code outside the source tree.

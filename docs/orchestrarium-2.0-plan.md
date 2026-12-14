@@ -42,7 +42,7 @@ what changed or remains unproven.
 | --- | --- | --- |
 | A | Publication scanner, ProcessRunner and [installer](../scripts/distribution/README.md) | Check each independently: exact coverage at the receiving hook, the original failure distinct from cleanup, and a repeatable update that preserves unrelated state. |
 | B | [Workflow routing](../shared/references/subagent-operating-model.md) and [interface design](../shared/references/ui-transition-continuity.md) | Match the work to the affected contract. Check changed behavior in the relevant state; a screenshot alone cannot prove it. |
-| C | [Role presets](agents-mode-reference.md) and [skill and model selection](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route) | Trace one caller from B's decision. Verify the worker can read the selected skill. Separately check the recommended model and effort against availability, permission and actual use. For the Codex upgrade, verify the previous Lead policy and manifest against both receipts. Migrate only unchanged factory `algorithm-scientist` and `computational-scientist` roles from Astra 6.2 to 6.3; preserve user pins. Ship the accepted revision and verify each installation under H. The latest command-line client update is separate, not a release gate. |
+| C | [Role presets](agents-mode-reference.md) and [skill and model selection](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route) | Trace one caller from B's decision. Verify the worker can read the selected skill. Separately check the recommended model and effort against availability, permission and actual use. The factory-only Astra 6.3 migration shipped in [#105](https://github.com/applicate2628/Orche/pull/105); [#106](https://github.com/applicate2628/Orche/pull/106) preserves the linked preferences file during that update. The migration preserves user pins. Record installation under H; do not repeat the migration on resumption. The latest command-line client update is separate, not a release gate. |
 | D | [Review state](../scripts/review_loop_state.py) and independent reviewers | Recheck the correction against the original finding. A contradictory pass or exhausted attempts do not establish acceptance. |
 | E | [Work-item lifecycle](../scripts/mutate-work-item.py) and validation | Reconcile the board, journal and unsettled work at the intended root. Distinguish an agreed non-delivery outcome from shipment. |
 | F | [Native operations](native-operations-rust-project.md) and [SDK integration](sdk-execution.md) | Verify the selected implementation and its registration before activation. An optional native replacement does not hold up an unchanged, qualified route. |
@@ -312,7 +312,6 @@ before work; archive it only after verifying its actual closure conditions.
 | --- | --- | --- |
 | 2026-11-21 publication commit-message diagnostics | Native scanner, PR21; tagged diagnostics are historical completion of the original symptom, not the later scalability follow-up. | Current installed proof for the full agreed large-history, interruption/resume and receipt scope. |
 | 2026-11-21 machine-path review | Lead/publication workflow, PR57; previously accepted content remains subject to the existing receiver and review scope. | Merge and verify the on-demand guidance at the intended Lead installation. Keep broader decision reuse separate. |
-| 2026-11-23 active-only audit summary | Work-item checker, PR58. | Verify installed failure summaries in both modes with unchanged counts and exit status. Do not infer the six historical run outcomes. |
 | 2026-11-21 R7 private output capture | Windows private-object owner with NablaMesh capture consumer. | Verify the supported capture and failure/cleanup contract; exact receiving and a new diagnostic run require their own authority. |
 | 2026-11-21 Windows Job first settlement failure | ProcessRunner / Windows Job owner. | Demonstrate that the actual first failure survives finalization and is distinct from the child result; do not infer a cause for an unattributed run. |
 | 2026-11-21 Windows Job handle preparation | Windows Job request/receipt owner. | Qualify exact request admission and an authoritative pre-create result with no child start; preserve ambiguous historical outcomes. |
@@ -321,6 +320,9 @@ before work; archive it only after verifying its actual closure conditions.
 | 2026-11-04 standalone Codex instruction budget | Instruction installer and governance owners; deferred until after Rust/SDK. | Verify standalone installed loading and behavior without relying on a global install or raising limits. |
 
 The already archived receiver-reachability defect (PR55) stays closed.
+The 2026-11-23 active-only audit summary (PR58) is also archived. The installed
+checker distinguished active-only and full audits. Both reported one failure
+and exited with status 1. The six historical run outcomes remain unknown.
 
 ## Goal and boundary
 

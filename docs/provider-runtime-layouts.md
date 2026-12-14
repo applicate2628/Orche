@@ -1,6 +1,6 @@
 # Provider Runtime Layouts
 
-This document records the installed runtime layout for the provider lines used by Orchestrarium today, including provider source trees that already exist in the monorepo. It is an install/runtime reference, not a source-layout reference.
+This document records the installed runtime layout for the provider lines used by Orche today, including provider source trees that already exist in the monorepo. It is an install/runtime reference, not a source-layout reference.
 
 ## Codex native mechanical roles
 
@@ -38,10 +38,10 @@ Installer tree identity uses the versioned `orchestrarium.tree-manifest.sha256.v
 Read the tables with three layers in mind:
 
 - `Official provider behavior` means the provider's own documented runtime surface or configuration model.
-- `Orchestrarium runtime contract` means the install shape and conventions introduced by this repository.
+- `Orche runtime contract` means the install shape and conventions introduced by this repository.
 - `Observed installed behavior` means the result verified in an installed target.
 
-Do not collapse those layers into one claim. When a row is Orchestrarium-owned rather than provider-native, the notes call that out explicitly.
+Do not collapse those layers into one claim. When a row is Orche-owned rather than provider-native, the notes call that out explicitly.
 
 ## Scope legend
 
@@ -105,8 +105,8 @@ interval. Remote and long-path Windows variants have no new verification claim.
 
 | Installed pack root | `~/.codex/` | Global Codex pack install target |
 | Governance entrypoint | `~/.codex/AGENTS.md` | Installed Codex runtime entrypoint; intentionally the compact universal minimum rather than the full role/runtime manual |
-| Skill tree | `$HOME/.agents/skills/<role>/SKILL.md` | Orchestrarium Codex runtime organizes each role as a skill directory |
-| Legacy skill compatibility | `~/.codex/skills/<role>` | Global Codex installs preserve the `.codex/skills` root and unrelated entries, then project each absent Orchestrarium-owned name to the canonical `$HOME/.agents/skills/<role>` tree. An ordinary same-name tree or noncanonical absolute directory symlink/junction is retained and migrated only with repeatable `--migrate-legacy-skill <role>` authority. Link retention preserves the original object and raw target without traversing its referent; relative/broken/file links and occupied backup destinations remain collisions. Project installs remain `.agents`-only, and compatibility remains a separate post-commit transaction. |
+| Skill tree | `$HOME/.agents/skills/<role>/SKILL.md` | Orche Codex runtime organizes each role as a skill directory |
+| Legacy skill compatibility | `~/.codex/skills/<role>` | Global Codex installs preserve the `.codex/skills` root and unrelated entries, then project each absent Orche-owned name to the canonical `$HOME/.agents/skills/<role>` tree. An ordinary same-name tree or noncanonical absolute directory symlink/junction is retained and migrated only with repeatable `--migrate-legacy-skill <role>` authority. Link retention preserves the original object and raw target without traversing its referent; relative/broken/file links and occupied backup destinations remain collisions. Project installs remain `.agents`-only, and compatibility remains a separate post-commit transaction. |
 | Design-panel binding | `$HOME/.agents/skills/design-panel/SKILL.md` + `agents/openai.yaml` | Independent multi-lane design generation on one pinned problem, converged through one mandatory synthesis; no panel-state validator is installed |
 | Native roles | `~/.codex/agents/<role>.toml` | Absent roles are created and identical files are no-ops. Manifest v2 preserves compatible user runtime settings and descriptions byte-for-byte while binding owned profession instructions. Incompatible instructions, names, registration shapes or file types refuse without mutation; only explicitly pinned stock migrations may replace existing role payloads. The source manifest is not installed as an ownership receipt. |
 | Validation script | `$HOME/.agents/skills/lead/scripts/validate-skill-pack.sh` | Same lead script tree as the repo source |
@@ -149,8 +149,8 @@ interval. Remote and long-path Windows variants have no new verification claim.
 | Project subagents | `<project>/.claude/agents/*.md` | Official project-level custom subagent surface |
 | Design-panel binding | `<project>/.claude/agents/contracts/design-panel.md` + `<project>/.claude/commands/agents-design-panel.md` | Project-level mirror of the global design-panel binding; no panel-state validator is installed |
 | Legacy commands | `<project>/.claude/commands/*.md` | Still work, but lose precedence to a skill with the same name |
-| Orchestrarium shared governance copy | `<project>/.claude/AGENTS.md` | Repo-local overlay copied by Orchestrarium install scripts; not a Claude-native runtime requirement |
-| Orchestrarium local config | `<project>/.claude/.agents-mode.yaml` | Optional user preferences; omitted keys inherit. Global installs preserve explicit choices; project installs do not write this file. |
+| Orche shared governance copy | `<project>/.claude/AGENTS.md` | Repo-local overlay copied by Orche install scripts; not a Claude-native runtime requirement |
+| Orche local config | `<project>/.claude/.agents-mode.yaml` | Optional user preferences; omitted keys inherit. Global installs preserve explicit choices; project installs do not write this file. |
 
 ## Quick comparison
 
@@ -161,7 +161,7 @@ interval. Remote and long-path Windows variants have no new verification claim.
 
 ## Sources
 
-- Orchestrarium install and runtime contracts: `INSTALL.md`, `docs/agents-mode-reference.md`, `install.py`, `install.sh`, `src.codex/AGENTS.codex.md`, `src.codex/skills/consultant/SKILL.md`, `adapters/claude/CLAUDE.md`, `adapters/claude/agents/consultant.md`, `scripts/install-codex.py`, `scripts/install-codex.sh`, `scripts/install-claude.py`, `scripts/install-claude.sh`
+- Orche install and runtime contracts: `INSTALL.md`, `docs/agents-mode-reference.md`, `install.py`, `install.sh`, `src.codex/AGENTS.codex.md`, `src.codex/skills/consultant/SKILL.md`, `adapters/claude/CLAUDE.md`, `adapters/claude/agents/consultant.md`, `scripts/install-codex.py`, `scripts/install-codex.sh`, `scripts/install-claude.py`, `scripts/install-claude.sh`
 - Claude Code documentation:
   - Memory and `CLAUDE.md` locations: <https://code.claude.com/docs/en/memory>
   - Skills and legacy commands: <https://code.claude.com/docs/en/slash-commands>
@@ -170,7 +170,7 @@ interval. Remote and long-path Windows variants have no new verification claim.
 ## Terms and Abbreviations
 
 - `AGENTS.md`: agent governance file used directly by Codex and installed as a shared-governance module for supported packs.
-- `agents-mode`: Orchestrarium routing and operator overlay file for provider preferences and execution policy.
+- `agents-mode`: Orche routing and operator overlay file for provider preferences and execution policy.
 - `CLI`: Command-Line Interface, a terminal command surface for a provider runtime.
 - `Codex`: OpenAI Codex runtime and production provider line.
 - `Claude Code`: Anthropic's Claude runtime and production provider line.
