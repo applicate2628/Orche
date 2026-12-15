@@ -16710,6 +16710,10 @@ def _selected_lead_projection(alias: Path, canonical: Path):
             _CreateOnlyMutablePath._identity(alias) if pointer is not None else None, pointer)
 
 
+def _selected_lead_posix_xattrs_unavailable() -> bool:
+    return os.name == "posix" and not callable(getattr(os, "listxattr", None))
+
+
 def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
     """Update only an existing canonical Lead, including its composed runtime."""
     home = _resolve_global_home()
@@ -16849,6 +16853,8 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
         if dry_run or not changed:
             assert_preimage()
         else:
+            if _selected_lead_posix_xattrs_unavailable():
+                raise _InstallFailure("E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED", "verify")
             # Cooperating full and selected writers share these two slots. Neither
             # another writer's changes nor our initial observation is a rollback image.
             with _install_receipt_writers(
@@ -17417,6 +17423,11 @@ def classify_client_arguments(client: str, forwarded: list[str]) -> tuple[str, i
     issue = _install_usage_error(provider, args, _hooks_enabled(args))
     if issue is not None:
         return "invalid", *issue
+    if args.update_owned_lead and not args.dry_run and _selected_lead_posix_xattrs_unavailable():
+        # A bundle can retain a new runtime before the installer proves an
+        # existing no-op. Argument classification must not admit that write.
+        return "invalid", 1, ('FAIL: E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED: '
+                              'selected Lead apply needs descriptor-bound mode and xattr checks; no target changes started.')
     lifecycle_preview = not args.apply and (
         args.uninstall or args.materialize_legacy_skills or args.reviewed_hook_snapshot is not None
         or args.reviewed_codex_documents is not None
@@ -17463,10 +17474,9 @@ def _install_usage_error(provider: str, args: argparse.Namespace, register_hooks
             return 1, 'FAIL: --update-owned-lead is a separate global Codex operation.'
         if not args.dry_run and os.name == "posix" and (
                 not {os.open, os.mkdir, os.stat} <= os.supports_dir_fd
-                or not all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW", "fchmod"))
-                or not callable(getattr(os, "listxattr", None))):
+                or not all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW", "fchmod"))):
             return 1, ('FAIL: E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED: '
-                       'selected Lead apply needs descriptor-bound mode and xattr checks; no target changes started.')
+                       'selected Lead apply needs descriptor-bound mode checks; no target changes started.')
         return None
     if args.update_owned_skill:
         defaults = vars(_parser(provider).parse_args([]))

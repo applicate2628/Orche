@@ -165,8 +165,8 @@ class SelectedLeadModes(unittest.TestCase):
             self.assertEqual(tuple(path.read_bytes() for path in protected), before)
             self.assertEqual(tuple(sorted(p.name for p in lead.parent.iterdir())), names)
 
-    def test_missing_posix_metadata_backend_refuses_before_target_resolution(self):
-        with patch.object(os, "listxattr", None), \
+    def test_missing_posix_descriptor_backend_refuses_before_target_resolution(self):
+        with patch.object(os, "supports_dir_fd", os.supports_dir_fd - {os.open}), \
              patch.object(impl, "_resolve_global_home",
                           side_effect=AssertionError("resolved target before backend admission")), \
              patch("builtins.print") as report:

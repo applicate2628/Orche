@@ -14,8 +14,11 @@ package has no role projection. A malformed, unreadable, linked or conflicting r
 An alternate Codex skill path must identify the same canonical tree; the installer preserves that link.
 The update does not install missing skills, rewrite instructions, roles or hooks, or grant client trust.
 Checks for other clients sharing storage still apply.
-A POSIX apply requires descriptor-bound mode and xattr verification for surviving ordinary entries; without that backend
-it refuses with E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED. A read-only preview does not certify that capability.
+A changed POSIX apply requires descriptor-bound mode and xattr verification for surviving ordinary entries. When the
+xattr API is missing, the direct installer can still verify that the existing Lead and its ownership records are
+current, but refuses a change with E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED before taking writer leases or
+modifying installed files. Verification and preview do not certify write support. A bundle launch still requires its
+own lifetime and write admission before retaining a runtime copy.
 The ordinary selected non-Lead update remains `--update-owned-skill NAME`. Do not run concurrent writers on different replicas of a synchronized profile.
 
 ## Official agent SDK setup
