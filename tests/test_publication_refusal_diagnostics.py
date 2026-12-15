@@ -97,11 +97,14 @@ class TestRefusalDiagnostics(unittest.TestCase):
         self.assertEqual(hook["permissionDecision"], "deny")
         reason = hook["permissionDecisionReason"]
         self.assertTrue(reason.startswith("PGG-REMOTE-EXECUTION-UNBOUND:"))
-        self.assertIn("publication preflight stopped the send before invoking Git", reason)
+        self.assertIn(
+            "publication preflight refused this invocation before invoking Git. Nothing was sent.",
+            reason,
+        )
         self.assertIn("not a target-connection or Git failure", reason)
         self.assertIn("Target reads and a qualified literal Desktop Commander dry-run", reason)
         self.assertIn("neither supplies V3/V4 publication receipts or permission to send", reason)
-        refusal = reason.index("do not retry the send through this unbound carrier")
+        refusal = reason.index("do not retry this invocation through the unbound carrier")
         target = reason.index("supported native execution context on the target machine")
         verified = reason.index("verify the actual host, session, and repository")
         preview = reason.index("--target-local-push --dry-run")

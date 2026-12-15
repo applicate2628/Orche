@@ -4254,11 +4254,11 @@ def compose_gate_result(preflight: PreflightResult) -> int:
         "PGG-OPTION-ARITY": "Use complete documented push options.",
         "PGG-PARSE-UNCERTAIN": "Provide an unambiguous command in the actual tool dialect.",
         "PGG-REMOTE-EXECUTION-UNBOUND": (
-            "The publication preflight stopped the send before invoking Git. This is "
-            "not a target-connection or Git failure. Target reads and a qualified literal "
-            "Desktop Commander dry-run are diagnostics only; neither supplies V3/V4 "
-            "publication receipts or permission to send. Keep the original tool identity "
-            "and do not retry the send through this unbound carrier. In a supported native "
+            "The publication preflight refused this invocation before invoking Git. "
+            "Nothing was sent. This is not a target-connection or Git failure. Target reads "
+            "and a qualified literal Desktop Commander dry-run are diagnostics only; neither "
+            "supplies V3/V4 publication receipts or permission to send. Keep the original tool "
+            "identity and do not retry this invocation through the unbound carrier. In a supported native "
             "execution context on the target machine, verify the actual host, session, and "
             "repository before using that installation's interpreter and gate to preview the "
             "exact transfer: --target-local-push --dry-run \"ABSOLUTE_REPOSITORY\" "

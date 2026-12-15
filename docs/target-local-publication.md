@@ -23,9 +23,11 @@ reads and this preview supply neither native V3/V4 publication receipts nor
 permission to send.
 
 If the hook actually emits `PGG-REMOTE-EXECUTION-UNBOUND`, the publication
-preflight stopped the send before invoking Git. It did not report a failed
-target connection or a Git error. Keep the original tool identity and do not
-retry the send through the unbound carrier.
+preflight refused this invocation before invoking Git. Nothing was sent. This
+can also be a refusal of an unqualified preview; it is not evidence that a send
+was attempted, the connection failed, or Git returned an error. Keep the
+original tool identity and do not retry this invocation through the unbound
+carrier.
 
 In a supported native execution context on the target machine, verify the actual
 host, session, and repository. Only then use that installation's interpreter
