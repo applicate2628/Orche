@@ -76,6 +76,7 @@ def _run_selected(selected: tuple[str, ...], forwarded: list[str], *,
                   owned_skill_update: bool = False, run=None) -> int:
     run = _run_production if run is None else run
     dry_run = any(flag in forwarded for flag in ("--dry-run", "-DryRun"))
+    collect_all = dry_run
     first_failure = 0
     partial = False
     for index, name in enumerate(selected):
@@ -95,7 +96,9 @@ def _run_selected(selected: tuple[str, ...], forwarded: list[str], *,
             # Exit 2 can mean partial removal or invalid arguments. The
             # operation's own report establishes which; do not invent success.
             print("See the installer report above for the result and recovery steps.")
-            if dry_run:
+            if not collect_all and index + 1 < len(selected):
+                collect_all = _selected_clients_intent(selected, forwarded).effect == "preview"
+            if collect_all:
                 # Independent previews report every selected client. Preserve the
                 # first failure so a later success cannot authorize menu apply.
                 first_failure = first_failure or status
@@ -218,17 +221,32 @@ def bundle_intent(argv: list[str]) -> BundleIntent:
                 return BundleIntent("may-apply" if forwarded else "preview")
             if mode in ("list", "sdk-plan"):
                 return BundleIntent("preview")
-            from production_installer import classify_client_arguments
-            intents = [classify_client_arguments(client, forwarded) for client in clients]
     except SystemExit as exc:
         # argparse help exits successfully; the real installer presents it once.
+        if not exc.code:
+            return BundleIntent("preview")
+        return BundleIntent("invalid", int(exc.code), errors.getvalue().rstrip("\n"))
+    return _selected_clients_intent(clients, forwarded, menu=mode == "menu")
+
+
+def _selected_clients_intent(
+    clients: tuple[str, ...], forwarded: list[str], *, menu: bool = False
+) -> BundleIntent:
+    """Use the same provider argument effects for retention and dispatch."""
+    from production_installer import classify_client_arguments
+
+    errors = StringIO()
+    try:
+        with redirect_stdout(StringIO()), redirect_stderr(errors):
+            intents = [classify_client_arguments(client, forwarded) for client in clients]
+    except SystemExit as exc:
         if not exc.code:
             return BundleIntent("preview")
         return BundleIntent("invalid", int(exc.code), errors.getvalue().rstrip("\n"))
     valid = [intent for intent in intents if intent[0] != "invalid"]
     if not valid:
         return BundleIntent(*intents[0])
-    if mode == "menu":
+    if menu:
         if diagnostic := _menu_terminal_refusal():
             return BundleIntent("invalid", 2, diagnostic)
         # An interactive menu may apply after an initial lifecycle preview.
