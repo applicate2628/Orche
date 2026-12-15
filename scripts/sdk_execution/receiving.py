@@ -109,8 +109,7 @@ def preworker_failure_payload(run: Any) -> dict[str, object]:
 
 
 
-def _require_sdk_process_settlement(observation):
-    result, process = observation.result, observation.process
+def _require_owned_sdk_process_settlement(process):
     if not (
         process.event_id == "process.supervision.settled.v1"
         and process.policy_id == "sdk-worker-v1"
@@ -121,11 +120,72 @@ def _require_sdk_process_settlement(observation):
         and not process.cleanup_issues and not process.cleanup_uncertain
     ):
         raise ValueError("SDK process settlement unavailable; retain captured result")
-    if not result.protocol_closed or result.cleanup_error is not None:
-        raise ValueError("SDK protocol cleanup unavailable; retain captured result")
     if type(process.target_exit_code) is not int:
         raise ValueError("SDK worker exit observation unavailable")
     return process
+
+
+def _require_sdk_process_settlement(observation):
+    process = _require_owned_sdk_process_settlement(observation.process)
+    if not observation.result.protocol_closed or observation.result.cleanup_error is not None:
+        raise ValueError("SDK protocol cleanup unavailable; retain captured result")
+    return process
+
+
+def _pre_effect_refusal_payload(request, observation, output_context, admitted_sdk_execution):
+    from process_supervision.sdk_worker import SdkWorkerObservation
+    from .runtime import (
+        execution_role, runtime_selection_from_dict, selected_sdk_execution, validate_worker_custody,
+    )
+    if (type(observation) is not SdkWorkerObservation or not observation.is_bound_to(request)
+        or observation.pre_effect_refusal is not True or observation.result is not None
+        or observation.protocol_error is not None or observation.cancel is not None
+        or observation.observations or observation.runtime_selection_json is None):
+        raise ValueError("SDK pre-effect refusal not established; retain the observation")
+    process = _require_owned_sdk_process_settlement(observation.process)
+    if (process.outcome != "child-failure" or process.target_exit_code != 2 or process.failure_id is not None
+        or process.timed_out or process.cancelled or process.stdout.truncated or process.stderr.truncated):
+        raise ValueError("SDK pre-effect refusal did not settle with its worker exit")
+    selection = runtime_selection_from_dict(request.provider, strict_json(observation.runtime_selection_json))
+    selected = selected_sdk_execution(request, selection)
+    if selection.expected_launch_sha256 is None or admitted_sdk_execution != selected:
+        raise ValueError("SDK pre-effect refusal launch commitment mismatch")
+    if request.write_workspace is not None:
+        if observation.workspace_identity is None:
+            raise ValueError("SDK write observation has no retained workspace identity")
+        validate_worker_custody(request, selection, expected_identity=observation.workspace_identity)
+
+    owner = _provider_owner()
+    if not isinstance(output_context, owner.ProviderOutputContext):
+        raise ValueError("SDK output requires the existing auth-owner scan context")
+    coordination = type(request) is CoordinationInferenceRequest
+    payload = {
+        "schema": "orchestrarium.coordination-inference.v1" if coordination else "orchestrarium.provider-result.v3",
+        "provider": request.provider, "model": request.model, "effort": request.effort,
+        "workItem": request.work_item_id, "assignedRole": request.role,
+        "executionRole": execution_role(request), "artifactIdentity": request.artifact_id,
+        "externalDispatchId": request.external_dispatch_id, "externalEvidenceRunId": request.external_evidence_run_id,
+        "effortMappingLoss": request.effort_mapping_loss, "sdkExecution": selected,
+        "actualExecutionPath": "direct-external-sdk", "terminalClass": "external-nonauthorizing",
+        "authorizing": False, "closesRunIds": [], "status": "blocked", "gate": "none",
+        "resultText": json_text({"workerInvoked": True, "sdkOperationStarted": False,
+                                 "refusalReason": observation.unavailable_reason, "replayAuthorized": False}),
+    }
+    if coordination:
+        failure = owner.provider_output_safety_scan_terminal(
+            request.provider, output_context.needles, stdout=json_text(payload).encode("utf-8"),
+            stderr=b"", serialized_line=False,
+        )
+    else:
+        primary = {"exitCode": process.target_exit_code, "token": "UNVERIFIED:E_SDK_WORKER_PRE_EFFECT_REFUSAL",
+                   "status": "blocked", "gate": "none", "note": "SDK worker refused before adapter execution"}
+        payload.update(primary, primaryOutcome=primary, cleanupStatus="complete", independentVerificationRequired=True)
+        owner._provider_result_scan_projection(payload)
+        line = owner.SDK_RESULT_PREFIX + json_text(payload) + "\n"
+        failure = owner._provider_terminal_line_safety(request.provider, output_context.needles, line)
+    if failure is not None:
+        raise ValueError(failure)
+    return payload
 
 
 def terminal_payload(request: ExecutionRequest, observation: Any, *, output_context: Any,
@@ -135,13 +195,15 @@ def terminal_payload(request: ExecutionRequest, observation: Any, *, output_cont
     The caller must retain the pairing returned by run_sdk_worker. A deserialized
     arbitrary process receipt is not a substitute for that creator-owned return.
     """
-    from .coordination import CoordinationInferenceRequest
+    from process_supervision.sdk_worker import SdkWorkerObservation
+    from .runtime import execution_role
+
+    if type(observation) is SdkWorkerObservation and observation.pre_effect_refusal:
+        return _pre_effect_refusal_payload(request, observation, output_context, admitted_sdk_execution)
     if type(request) is CoordinationInferenceRequest:
         from .coordination_receiving import coordination_terminal_payload
         return coordination_terminal_payload(request, observation, output_context=output_context,
                                               admitted_sdk_execution=admitted_sdk_execution)
-    from process_supervision.sdk_worker import SdkWorkerObservation
-    from .runtime import execution_role
 
     if type(observation) is not SdkWorkerObservation or not observation.is_bound_to(request):
         raise ValueError("SDK worker observation pairing unavailable")
@@ -369,7 +431,8 @@ def receive_terminal(
         "--artifact-revision", hashlib.sha256(expected_artifact).hexdigest(),
         "--artifact-size-bytes", str(len(expected_artifact)),
         "--started-at", started_at, "--updated-at", updated_at,
-         "--evidence", ("command:SDK coordination inference and creator-owned process settlement"
+         "--evidence", ("command:SDK worker pre-effect refusal and creator-owned process settlement"
+            if result is None else "command:SDK coordination inference and creator-owned process settlement"
             if type(request) is CoordinationInferenceRequest
             else "command:SDK structured task and creator-owned process settlement"
             if request.result_kind == "task"

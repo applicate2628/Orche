@@ -1145,6 +1145,10 @@ class SdkReviewExecutor:
             self.terminal = terminal
             result = run.observation.result
             result_type = CoordinationInferenceResult if type(request) is CoordinationInferenceRequest else ExecutionResult
+            if result is None and run.observation.pre_effect_refusal and terminal.get("status") == "blocked":
+                # This is an incomplete tool projection of received refusal,
+                # never an observed SDK result or permission to retry.
+                result = result_type(request=request, status="incomplete", execution_error=run.observation.unavailable_reason)
             if not isinstance(result, result_type) or result.request != request:
                 raise RuntimeBindingError("runtime_result_unavailable")
             if terminal.get("status") == "blocked" and result.status == "completed":

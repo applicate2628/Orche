@@ -232,6 +232,10 @@ class AgentsCoordinator:
                 raise CoordinatorBindingError("model requested an unbound request identity")
             current = self._current(request_id, request, "execute")
             result = await self._executor.execute(current)
+            if asyncio.current_task().cancelling():
+                # The executor may consume cancellation to drain and persist
+                # its result. Keep that receipt, but do not deliver tool output.
+                raise asyncio.CancelledError()
             if not isinstance(result, ExecutionResult) or result.request != current:
                 raise CoordinatorBindingError("executor returned evidence for another request")
             # Completed artifacts are not a fresh launch conflict. Recheck only
