@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-15
+
+- Orche now distinguishes opening or updating a pull request from completing delivery. The Lead stays accountable through acceptance and verified integration into the single designated default branch. Draft, open-only and handoff-only work stops at its verified result only when that is the complete requested scope.
+
 ## 2026-12-14
 
 - Task closure and related archive operations recognize JPEG attachments by their container bytes, not their name. An unrelated screenshot no longer blocks archival, and the shared incoming-link scan still checks real text records and rejects unclassified inputs where required.
