@@ -722,6 +722,7 @@ def test_concrete_chain_failed_receive_preserves_exact_acquired_run(monkeypatch,
 
 @pytest.mark.parametrize("case", [
     "parent-preworker", "worker-pre-effect", "worker-unverified", "worker-pre-effect-unsettled",
+    "worker-pre-effect-drift-before-artifact", "worker-pre-effect-drift-after-artifact",
 ])
 def test_concrete_chain_refusal_preserves_execution_boundary(monkeypatch, tmp_path, case):
     import io
@@ -756,15 +757,43 @@ def test_concrete_chain_refusal_preserves_execution_boundary(monkeypatch, tmp_pa
         assert worker.decode_frame(h.worker_refusal)["reason"] == reason
 
     target = Path(h.selection.work_item) / "reviews/sdk-result.json"
+    export = {"workerInvoked": True, "sdkOperationStarted": False,
+              "refusalReason": reason, "replayAuthorized": False}
+    drift = case in {"worker-pre-effect-drift-before-artifact", "worker-pre-effect-drift-after-artifact"}
+    original_pins = []
+    if drift:
+        writer = provider_prompt._ledger_owner()
+        launch_digest = writer.launch_event_sha256
+
+        def observe_changed_launch_digest(event, validator=None):
+            original = launch_digest(event, validator)
+            if (h.received and event["runId"] == h.request.external_dispatch_id and
+                    (case == "worker-pre-effect-drift-before-artifact" or target.exists())):
+                # Same selected controls, but the received canonical launch pin
+                # changed at this boundary. Do not mutate the fixture's ledger.
+                original_pins.append(original)
+                return "f" * 64 if original != "f" * 64 else "e" * 64
+            return original
+
+        monkeypatch.setattr(writer, "launch_event_sha256", observe_changed_launch_digest)
     try:
-        if case in {"worker-unverified", "worker-pre-effect-unsettled"}:
-            with pytest.raises(ValueError):
+        if drift or case in {"worker-unverified", "worker-pre-effect-unsettled"}:
+            with pytest.raises(ValueError, match="SDK pre-effect refusal admitted launch changed" if drift else None):
                 asyncio.run(h.coordinator.run("fixture-request"))
             assert h.process_calls == len(h.received) == 1
-            assert h.executor.runtime_run.observation.result is None
-            assert h.executor.terminal is None and not target.exists()
+            assert h.executor.runtime_run is h.received[0]
+            observation = h.executor.runtime_run.observation
+            assert observation.result is None
+            assert h.executor.terminal is None and h.executor.execution_result is None
             assert [event["eventKind"] for event in composed_events(h)] == ["launch"]
             assert bool(h.replies) == (case == "worker-unverified")
+            if case == "worker-pre-effect-drift-after-artifact":
+                assert json.loads(target.read_text()) == export
+            else:
+                assert not target.exists()
+            if drift:
+                assert observation.pre_effect_refusal is True
+                assert original_pins == [json.loads(observation.runtime_selection_json)["expected_launch_sha256"]]
             with pytest.raises(ValueError, match="operation_already_consumed"):
                 asyncio.run(h.executor.execute(h.request))
             assert h.process_calls == 1
@@ -784,10 +813,7 @@ def test_concrete_chain_refusal_preserves_execution_boundary(monkeypatch, tmp_pa
             assert h.process_calls == len(h.received) == 1 and not h.replies
             assert h.executor.runtime_run.observation.result is None
             assert output["execution_error"] == reason
-            assert json.loads(target.read_text()) == {
-                "workerInvoked": True, "sdkOperationStarted": False,
-                "refusalReason": reason, "replayAuthorized": False,
-            }
+            assert json.loads(target.read_text()) == export
     finally:
         h.owner.__exit__(None, None, None)
 

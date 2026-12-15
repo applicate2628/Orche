@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-15
 
-- An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
+- An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
 
 ## 2026-12-14
 

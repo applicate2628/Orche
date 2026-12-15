@@ -364,18 +364,7 @@ def terminal_payload(request: ExecutionRequest, observation: Any, *, output_cont
     return payload
 
 
-def receive_terminal(
-    work_item: Path, request: ExecutionRequest, observation: Any,
-    *, artifact: str, started_at: str, updated_at: str,
-    ledger_max_events: int | None, ledger_max_bytes: int | None, output_context: Any,
-) -> dict[str, object]:
-    """Settle an already admitted launch using the existing atomic ledger writer.
-
-    Scope, role and SDK profile are inherited from the real launch by settle-launch.
-    The independently validated readback must match this exact received result.
-    No main-agent acceptance or task/review closure is performed here.
-    """
-    owner = _provider_owner()
+def _read_receiving_launch(owner, work_item, request, ledger_max_events, ledger_max_bytes):
     writer = owner._ledger_owner()
     validator = writer.load_validator()
     budget = (None if ledger_max_events is None and ledger_max_bytes is None
@@ -390,8 +379,39 @@ def receive_terminal(
                 and event.get("runId") == request.external_dispatch_id]
     if len(launches) != 1:
         raise ValueError("SDK result has no unique admitted launch")
+    return writer, validator, budget, launches[0]
+
+
+def _settlement_launch_sha256(observation, current_digest: str) -> str:
+    """Use the original sealed launch pin for an already validated refusal."""
+    if not observation.pre_effect_refusal:
+        return current_digest
+    original_pin = strict_json(observation.runtime_selection_json)["expected_launch_sha256"]
+    if original_pin != current_digest:
+        raise ValueError("SDK pre-effect refusal admitted launch changed")
+    return original_pin
+
+
+def receive_terminal(
+    work_item: Path, request: ExecutionRequest, observation: Any,
+    *, artifact: str, started_at: str, updated_at: str,
+    ledger_max_events: int | None, ledger_max_bytes: int | None, output_context: Any,
+) -> dict[str, object]:
+    """Settle an already admitted launch using the existing atomic ledger writer.
+
+    Scope, role and SDK profile are inherited from the real launch by settle-launch.
+    The independently validated readback must match this exact received result.
+    No main-agent acceptance or task/review closure is performed here.
+    """
+    owner = _provider_owner()
+    writer, validator, budget, launch = _read_receiving_launch(
+        owner, work_item, request, ledger_max_events, ledger_max_bytes,
+    )
     payload = terminal_payload(request, observation, output_context=output_context,
-                               admitted_sdk_execution=launches[0].get("sdkExecution"))
+                               admitted_sdk_execution=launch.get("sdkExecution"))
+    expected_launch_sha256 = _settlement_launch_sha256(
+        observation, writer.launch_event_sha256(launch, validator),
+    )
     result = observation.result
     artifact_path = Path(artifact)
     if artifact_path.anchor or PureWindowsPath(artifact).anchor or ".." in artifact_path.parts:
@@ -417,14 +437,14 @@ def receive_terminal(
         "externalDispatchId", "externalEvidenceRunId", "effortMappingLoss",
         "actualExecutionPath", "sdkExecution",
     )}
-    if len(launches) != 1 or launches[0].get("scope") != list(request.scope) or any(launches[0].get(key) != value for key, value in expected.items()):
+    if launch.get("scope") != list(request.scope) or any(launch.get(key) != value for key, value in expected.items()):
         raise ValueError("SDK result does not match admitted launch")
     resources = ([] if budget is None else ["--ledger-max-events", str(budget.max_events),
         "--ledger-max-bytes", str(budget.max_ledger_bytes)])
     args = [
         *resources, "--work-item", str(work_item), "settle-launch",
         "--launch-run-id", request.external_dispatch_id,
-        "--expected-launch-sha256", writer.launch_event_sha256(launches[0], validator),
+        "--expected-launch-sha256", expected_launch_sha256,
         "--run-id", request.external_evidence_run_id,
         "--status", str(payload["status"]), "--gate", str(payload["gate"]),
         "--artifact", artifact,
@@ -499,6 +519,13 @@ def receive_runtime_run(
     )
     content = (str(payload["resultText"]) + "\n").encode("utf-8")
     owner = _provider_owner()
+    if run.observation.pre_effect_refusal:
+        writer, validator, _, launch = _read_receiving_launch(
+            owner, item, run.request, run.selection.ledger_max_events, run.selection.ledger_max_bytes,
+        )
+        # A known mismatch must not create an artifact. Receiving and the
+        # atomic writer still recheck the same original pin after creation.
+        _settlement_launch_sha256(run.observation, writer.launch_event_sha256(launch, validator))
     with owner.TerminalReceiptV1.reserve(target) as receipt:
         receipt.commit(content)
     # Windows receipt handles deny sharing. Close the writer before independent
