@@ -280,6 +280,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - A Host can bind an already authorized Copilot profile revision to an admitted task without a second coordinator model. Profiles at the same endpoint and model remain separate, and the executor refuses an independent credential source or stale profile binding before launch. The optional coordinator uses the exact executor-bound profile, checks the Host grant before private preparation, and rechecks the current profile and permission after preparation before each model call. This does not add editor registration or discover accounts.
 
+- Antigravity Lead guidance now describes the explicit fresh Copilot SDK Worker route in its managed package. An isolated offline test verifies a scoped task and its nonauthorizing ledger receipt with synthetic SDK and process peers. This does not change default dispatch or qualify any live installation.
+
 ## 2026-12-14
 
 - Terminal validation of a converged V2 review now rechecks the frozen artifacts before handoff. If a snapshot changed after closure, the history remains readable but no longer confirms the reviewed result.
