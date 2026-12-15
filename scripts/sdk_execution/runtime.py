@@ -437,6 +437,17 @@ def _events(selection: Any):
     return writer, validator, events
 
 
+def _sdk_event_binding(request: ExecutionRequest, selection: Any) -> dict[str, object]:
+    return {
+        "workItem": request.work_item_id, "provider": request.provider, "model": request.model,
+        "effort": request.effort, "scope": list(request.scope), "assignedRole": request.role,
+        "executionRole": execution_role(request), "artifactIdentity": request.artifact_id,
+        "externalDispatchId": request.external_dispatch_id,
+        "externalEvidenceRunId": request.external_evidence_run_id,
+        "actualExecutionPath": "direct-external-sdk", "sdkExecution": selected_sdk_execution(request, selection),
+    }
+
+
 def assert_current_launch(request: ExecutionRequest, selection: Any, effect: str) -> None:
     """Current consistency checks, not authority manufactured by a ledger read."""
     if not isinstance(effect, str) or not effect or selection.expected_launch_sha256 is None:
@@ -447,14 +458,7 @@ def assert_current_launch(request: ExecutionRequest, selection: Any, effect: str
     if len(launches) != 1 or launches[0].get("eventKind") != "launch":
         raise RuntimeBindingError("unique_current_launch_required")
     launch = launches[0]
-    expected = {
-        "workItem": request.work_item_id, "provider": request.provider, "model": request.model,
-        "effort": request.effort, "scope": list(request.scope), "assignedRole": request.role,
-        "executionRole": execution_role(request), "artifactIdentity": request.artifact_id,
-        "externalDispatchId": request.external_dispatch_id, "externalEvidenceRunId": request.external_evidence_run_id,
-        "actualExecutionPath": "direct-external-sdk", "sdkExecution": selected_sdk_execution(request, selection),
-        "status": "running", "gate": "none",
-    }
+    expected = {**_sdk_event_binding(request, selection), "status": "running", "gate": "none"}
     if type(request) is CoordinationInferenceRequest:
         expected["role"] = "lead"
     if (writer.launch_event_sha256(launch, validator) != selection.expected_launch_sha256
@@ -1030,6 +1034,19 @@ def run_admitted_review(
     return RuntimeRun(effective, admitted, output_context, observation)
 
 
+@dataclass(frozen=True, slots=True)
+class AdmittedTaskStatus:
+    """Verified terminal reference or unresolved attempt, never acceptance."""
+
+    status: str
+    dispatch_id: str
+    evidence_run_id: str | None = None
+
+    @property
+    def authorizing(self) -> bool:
+        return False
+
+
 class SdkReviewExecutor:
     """One concrete coordinator tool: owned execution, receiving and ledger readback.
 
@@ -1173,6 +1190,78 @@ class SdkReviewExecutor:
         if not isinstance(result, ExecutionResult):
             raise RuntimeBindingError("review_result_required")
         return result
+
+    def _admitted_task_readback(self, request: ExecutionRequest) -> AdmittedTaskStatus | None:
+        if not os.path.lexists(Path(self._selection.work_item) / "agent-runs.jsonl"):
+            return None
+        writer, validator, events = _events(self._selection)
+        launches = [row for row in events if row.get("runId") == request.external_dispatch_id]
+        terminals = [row for row in events if row.get("runId") == request.external_evidence_run_id
+                     or row.get("launchRunId") == request.external_dispatch_id]
+        if not launches and not terminals:
+            return None
+        expected = _sdk_event_binding(request, self._selection)
+        if (len(launches) != 1 or launches[0].get("eventKind") != "launch"
+                or len(terminals) > 1
+                or any(row.get(key) != value for row in launches + terminals
+                       for key, value in expected.items())):
+            raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+        expected_launch = self._selection.expected_launch_sha256
+        if expected_launch is not None and writer.launch_event_sha256(launches[0], validator) != expected_launch:
+            raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+        if not terminals:
+            return AdmittedTaskStatus("unsettled", request.external_dispatch_id)
+        terminal = terminals[0]
+        if (terminal.get("eventKind") != "terminal"
+                or terminal.get("runId") != request.external_evidence_run_id
+                or terminal.get("launchRunId") != request.external_dispatch_id
+                or terminal.get("terminalClass") != "external-nonauthorizing"
+                or terminal.get("authorizing") is not False or terminal.get("closesRunIds") != []
+                or terminal.get("artifact") not in (None, self._artifact)
+                or (terminal.get("status") == "completed" and terminal.get("artifact") != self._artifact)):
+            raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+        return AdmittedTaskStatus(terminal["status"], request.external_dispatch_id,
+                                  request.external_evidence_run_id)
+
+    async def dispatch_admitted_task(self, request_id: str) -> AdmittedTaskStatus:
+        """Call an already-bound Host task, or read its durable result without replay."""
+        if type(request_id) is not str or request_id != self._request_id:
+            raise RuntimeBindingError("unbound_admitted_task_identity")
+        request = self._authority.resolve(request_id)
+        if type(request) is not ExecutionRequest or request.result_kind != "task":
+            raise RuntimeBindingError("admitted_task_request_required")
+        with self._lock:
+            if self._request is not None and self._request != request:
+                raise RuntimeBindingError("admitted_request_changed")
+        status = self._admitted_task_readback(request)
+        if status is None:
+            try:
+                await self.execute(request)
+            except ValueError as error:
+                # Concurrent callers can reach the existing single-use guard,
+                # artifact reservation, or atomic ledger claim in either order.
+                reason = str(error)
+                if reason not in {
+                    "operation_already_consumed", "existing_launch_is_not_replay_authority",
+                    "E_EXTERNAL_TERMINAL_RECEIPT_EXISTS",
+                }:
+                    raise
+                status = self._admitted_task_readback(request)
+                if status is None:
+                    if reason == "operation_already_consumed":
+                        # Preserve an existing preflight refusal, without a second dispatch.
+                        self.validate_request()
+                    raise
+            else:
+                status = self._admitted_task_readback(request)
+        caller = asyncio.current_task()
+        if caller is not None and caller.cancelling():
+            # Draining owns the evidence, not permission to reply to a cancelled caller.
+            raise asyncio.CancelledError()
+        if status is None:
+            raise RuntimeBindingError("admitted_task_launch_not_recorded")
+        self._current(request, "executor_result")
+        return status
 
     async def _execute_operation(self, request):
         with self._lock:

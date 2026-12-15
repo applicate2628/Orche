@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-15
 
+- The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. A cancelled caller receives no reply, but recorded evidence is preserved. This does not register an editor tool or grant provider access.
+
 - An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
 
 ## 2026-12-14
