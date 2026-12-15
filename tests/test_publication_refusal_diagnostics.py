@@ -96,14 +96,14 @@ class TestRefusalDiagnostics(unittest.TestCase):
         hook = json.loads(out.getvalue())["hookSpecificOutput"]
         self.assertEqual(hook["permissionDecision"], "deny")
         reason = hook["permissionDecisionReason"]
-        self.assertTrue(
-            reason.startswith(
-                "PGG-REMOTE-EXECUTION-UNBOUND: This invocation did not send a push."
-            )
-        )
-        refusal = reason.index("do not retry through this unbound carrier")
-        target = reason.index("authorized execution context on the target machine")
-        verified = reason.index("verify the actual host, session, and repository there")
+        self.assertTrue(reason.startswith("PGG-REMOTE-EXECUTION-UNBOUND:"))
+        self.assertIn("publication preflight stopped the send before invoking Git", reason)
+        self.assertIn("not a target-connection or Git failure", reason)
+        self.assertIn("Target reads and a qualified literal Desktop Commander dry-run", reason)
+        self.assertIn("neither supplies V3/V4 publication receipts or permission to send", reason)
+        refusal = reason.index("do not retry the send through this unbound carrier")
+        target = reason.index("supported native execution context on the target machine")
+        verified = reason.index("verify the actual host, session, and repository")
         preview = reason.index("--target-local-push --dry-run")
         self.assertLess(refusal, target)
         self.assertLess(target, verified)
