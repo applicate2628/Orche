@@ -21,9 +21,12 @@ from importlib import metadata
 import inspect
 import types
 import re
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from .contracts import ExecutionRequest, ExecutionResult, json_text
+
+if TYPE_CHECKING:
+    from .copilot import PreparedCopilotHostProfile
 
 class CoordinatorUnavailable(RuntimeError):
     """A required optional runtime or owner integration has not been supplied."""
@@ -345,11 +348,12 @@ class AgentsCoordinator:
         )
 
 def create_review_coordinator(
-    *, model: Any, coordinator_binding: str, authority: CoordinatorAuthority,
-    request_id: str, selection: Any, process_owner: Any,
-    source_environment: dict[str, str], artifact: str, deadline_monotonic: float,
+    *, model: Any, coordinator_binding: str, authority: CoordinatorAuthority | None = None,
+    request_id: str | None = None, selection: Any = None, process_owner: Any,
+    source_environment: dict[str, str] | None = None, artifact: str, deadline_monotonic: float,
     cancellation_probe: Any, started_at: str, max_turns: int,
     authorize_tool: Any = None, verify_account: Any = None, session: Any = None,
+    copilot_profile: PreparedCopilotHostProfile | None = None,
 ) -> tuple[AgentsCoordinator, Any]:
     """Build the actual SDK-tool → owned runtime → artifact/ledger chain.
 
@@ -357,6 +361,9 @@ def create_review_coordinator(
     runtime.prepare_codex_request before admitting a Codex task; this factory does
     not alter its prompt or invent account/budget permission. The returned executor
     retains the captured RuntimeRun, received terminal and cancellation handle.
+    A named Copilot profile replaces all four legacy binding inputs. A Host can
+    also construct the same executor directly and dispatch the admitted task
+    without creating an Agents coordinator or supplying another model.
     Model/client lifetime and authenticated snapshot ownership stay with the caller.
     """
     from .runtime import SdkReviewExecutor
@@ -366,13 +373,14 @@ def create_review_coordinator(
         process_owner=process_owner, source_environment=source_environment,
         artifact=artifact, deadline_monotonic=deadline_monotonic,
         cancellation_probe=cancellation_probe, started_at=started_at,
-        authorize_tool=authorize_tool, verify_account=verify_account,
+        authorize_tool=authorize_tool, verify_account=verify_account, copilot_profile=copilot_profile,
     )
     request = executor.validate_request()
     if request.coordinator_binding != coordinator_binding:
         raise CoordinatorBindingError("request belongs to another coordination owner")
     coordinator = AgentsCoordinator(
-        model=model, coordinator_binding=coordinator_binding, authority=authority,
+        model=model, coordinator_binding=coordinator_binding,
+        authority=authority if copilot_profile is None else copilot_profile.authority,
         executor=executor, max_turns=max_turns, session=session,
     )
     return coordinator, executor

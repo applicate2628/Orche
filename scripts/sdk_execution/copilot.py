@@ -14,9 +14,10 @@ import inspect
 import logging
 import math
 import re
-from dataclasses import dataclass, asdict
+from dataclasses import InitVar, asdict, dataclass, field
 from pathlib import Path
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
+from typing import Any, Callable, Mapping
 
 from ._async import drain_owned
 from .contracts import CancelReceipt, ExecutionRequest, ExecutionResult, Observation, json_text, strict_json, task_schema, validate_task, review_schema, validate_review
@@ -133,6 +134,122 @@ class CopilotRuntimeSelection:
                 or ("byok_base_url" in value and value["byok_base_url"] is None)):
             raise CopilotError("invalid_runtime_selection_fields")
         return cls(**value)
+
+
+def _copilot_auth_snapshot(mode: str, environment: Mapping[str, str]):
+    """Private auth comparison only; never a vendor identity or exported digest."""
+    import provider_prompt as owner
+
+    return (mode, environment.get(owner.COPILOT_BYOK_ENDPOINT_ENV),
+            tuple(environment.get(key) for key in owner.PROVIDER_AUTH_SECRET_ENV_KEYS_V1[mode]))
+
+
+def _profile_revision(value: object) -> bool:
+    return type(value) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value) is not None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class CopilotHostProfileRecord:
+    """Host-resolved profile selection; this object does not grant execution."""
+
+    account_binding: str
+    revision: str
+    selection: CopilotRuntimeSelection
+    source_environment: InitVar[dict[str, str]]
+    _source: Mapping[str, str] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self, source_environment):
+        if (type(self.account_binding) is not str or not self.account_binding.strip()
+                or not _profile_revision(self.revision)
+                or type(self.selection) is not CopilotRuntimeSelection
+                or type(source_environment) is not dict
+                or any(type(k) is not str or type(v) is not str for k, v in source_environment.items())):
+            raise CopilotError("copilot_host_profile_record_invalid")
+        object.__setattr__(self, "_source", MappingProxyType(dict(source_environment)))
+
+
+def _selected_profile_environment(request, selection, expected_revision, resolve_profile):
+    from .runtime import prepare_environment
+
+    try:
+        record = resolve_profile(request.account_binding)
+    except Exception:
+        raise CopilotError("copilot_host_profile_resolution_refused") from None
+    if inspect.iscoroutine(record):
+        record.close()
+    if (type(record) is not CopilotHostProfileRecord or record.account_binding != request.account_binding
+            or record.revision != expected_revision or record.selection != selection):
+        raise CopilotError("copilot_host_profile_binding_mismatch")
+    try:
+        environment, _ = prepare_environment(selection, dict(record._source))
+    except (OSError, ValueError, TypeError):
+        raise CopilotError("copilot_host_profile_environment_refused") from None
+    return environment
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PreparedCopilotHostProfile:
+    """Private handoff for one admitted request, not a launcher or credential registry."""
+
+    request_id: str
+    selection: CopilotRuntimeSelection
+    authority: Any
+    _request: ExecutionRequest
+    _request_sha256: str
+    _revision: str
+    _resolve_profile: Callable[[str], CopilotHostProfileRecord]
+    _environment: Mapping[str, str]
+
+    def assert_current(self, request: ExecutionRequest, effect: str) -> None:
+        from .runtime import _require_authority, request_sha256
+
+        if (type(request) is not ExecutionRequest or request != self._request
+                or request_sha256(request, self.selection) != self._request_sha256):
+            raise CopilotError("copilot_host_profile_binding_mismatch")
+        resolved = self.authority.resolve(self.request_id)
+        if type(resolved) is not ExecutionRequest or resolved != request:
+            raise CopilotError("copilot_host_profile_request_changed")
+        _require_authority(self.authority.assert_current, request, effect)
+        current = _selected_profile_environment(request, self.selection, self._revision, self._resolve_profile)
+        mode = self.selection.auth_mode
+        if _copilot_auth_snapshot(mode, current) != _copilot_auth_snapshot(mode, self._environment):
+            raise CopilotError("copilot_host_profile_changed")
+
+    def _source_environment_for(self, request: ExecutionRequest, selection: CopilotRuntimeSelection) -> dict[str, str]:
+        """Hand private input directly to the owner of the existing runtime launch."""
+        if type(selection) is not CopilotRuntimeSelection or selection != self.selection:
+            raise CopilotError("copilot_host_profile_binding_mismatch")
+        self.assert_current(request, "sdk_prepare")
+        return dict(self._environment)
+
+
+def prepare_copilot_host_profile(
+    request_id: str,
+    selection: CopilotRuntimeSelection,
+    *,
+    authority: Any,
+    resolve_profile: Callable[[str], CopilotHostProfileRecord],
+    expected_revision: str,
+) -> PreparedCopilotHostProfile:
+    """Bind a profile already authorized by the Host, never discover/select credentials."""
+    from .runtime import _require_authority, _require_request_authority, request_sha256, validate_admitted_request
+
+    _require_request_authority(request_id, authority)
+    request = authority.resolve(request_id)
+    if inspect.iscoroutine(request):
+        request.close()
+    if (type(request) is not ExecutionRequest or request.provider != "copilot"
+            or type(selection) is not CopilotRuntimeSelection or selection.expected_launch_sha256 is not None
+            or not _profile_revision(expected_revision) or not callable(resolve_profile)
+            or any(inspect.iscoroutinefunction(callback) or inspect.isasyncgenfunction(callback)
+                   for callback in (resolve_profile, getattr(resolve_profile, "__call__", None)))):
+        raise CopilotError("copilot_host_profile_binding_mismatch")
+    validate_admitted_request(request, selection)
+    _require_authority(authority.assert_current, request, "sdk_prepare")
+    environment = _selected_profile_environment(request, selection, expected_revision, resolve_profile)
+    return PreparedCopilotHostProfile(request_id, selection, authority, request,
+                                      request_sha256(request, selection), expected_revision,
+                                      resolve_profile, MappingProxyType(environment))
 
 
 FILE_TOOLS = {"orchestrarium_read":"Read", "orchestrarium_write":"Write", "orchestrarium_edit":"Edit"}

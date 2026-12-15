@@ -12,7 +12,7 @@ import pytest
 
 from _sdk_copilot_support import simulate_worker_process
 from process_supervision.process_runner import ProcessRunnerV1
-from sdk_execution import copilot, receiving, runtime
+from sdk_execution import coordinator, copilot, receiving, runtime
 from sdk_execution.contracts import json_text
 from test_sdk_copilot_byok import ENDPOINT, _profile, byok_source
 from test_sdk_copilot_dispatch import prepare as prepare_consultant
@@ -24,7 +24,8 @@ from test_sdk_copilot_worker_dispatch import native, prepare
 _PROFILES = ("fixture-profile-north", "fixture-profile-south")
 
 
-def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credential=None):
+def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credential=None,
+          executor_factory=runtime.SdkReviewExecutor):
     if profile is None:
         prepared = prepare(tmp_path, monkeypatch)
     else:
@@ -69,7 +70,7 @@ def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credenti
 
     def executor(process, *, expected_launch_sha256=None):
         monkeypatch.setattr(process, "run", partial(simulate_worker_process, requests=calls))
-        return runtime.SdkReviewExecutor(
+        return executor_factory(
             request_id="approved-task",
             authority=SimpleNamespace(resolve=resolve, assert_current=require_current),
             selection=replace(prepared.selection, expected_launch_sha256=expected_launch_sha256),
@@ -80,6 +81,76 @@ def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credenti
         )
 
     return executor, calls, sdk, Path(prepared.selection.work_item), current
+
+
+def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(coordinator, "_load_agents_sdk",
+                        lambda: pytest.fail("admitted task must not load another coordinator model"))
+    credentials = tuple(token_urlsafe(24) for _ in _PROFILES)
+    for idx, name in enumerate(_PROFILES):
+        directory = tmp_path / name
+        directory.mkdir()
+        other_credential = credentials[1 - idx]
+        drift = [False]
+        configured = []
+        factory_options = {}
+
+        def compose(*, request_id, authority, selection, source_environment, **options):
+            request = authority.resolve(request_id)
+            other_source = {**source_environment, "COPILOT_BYOK_API_KEY": other_credential}
+            configured[:] = [copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, source_environment)]
+            wrong_source = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, other_source)
+            original_current = authority.assert_current
+
+            def current(candidate, effect):
+                original_current(candidate, effect)
+                if drift[0] and effect == "sdk_launch_admission":
+                    configured[0] = wrong_source
+
+            authority.assert_current = current
+            profile = copilot.prepare_copilot_host_profile(
+                request_id, selection, authority=authority, expected_revision="fixture-r1",
+                resolve_profile=lambda binding: configured[0] if binding == name else None,
+            )
+            factory_options.update(model=object(), coordinator_binding=request.coordinator_binding,
+                                   max_turns=1, copilot_profile=profile, **options)
+            with pytest.raises(runtime.RuntimeBindingError, match="copilot_host_profile_legacy_overrides_forbidden"):
+                coordinator.create_review_coordinator(source_environment=other_source, **factory_options)
+            return profile, options
+
+        build, calls, sdk, item, _ = _case(directory, monkeypatch, profile=name,
+                                         fixture_credential=credentials[idx], executor_factory=compose)
+        ledger = item / "agent-runs.jsonl"
+
+        with ProcessRunnerV1() as process:
+            profile, options = build(process)
+            before = ledger.read_bytes() if ledger.exists() else None
+            original = configured[0]
+            drift[0] = True
+            with pytest.raises(copilot.CopilotError, match="copilot_host_profile_changed"):
+                stale = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
+                asyncio.run(stale.dispatch_admitted_task("approved-task"))
+            assert (ledger.read_bytes() if ledger.exists() else None) == before
+            assert not calls and "send" not in sdk.calls
+            drift[0] = False
+            configured[0] = original
+
+            if idx == 0:
+                _, executor = coordinator.create_review_coordinator(**factory_options)
+            else:
+                executor = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
+            first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
+            assert first.status == "completed" and not first.authorizing
+            selected = sdk.options["inference"]["providers"][0]
+            expected_private_source = selected["api_key"] == credentials[idx]
+            assert expected_private_source
+            assert selected["base_url"] == ENDPOINT
+            assert executor.terminal["sdkExecution"]["accountBinding"] == name
+            committed = ledger.read_bytes()
+            fresh = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
+            assert asyncio.run(fresh.dispatch_admitted_task("approved-task")) == first
+            assert ledger.read_bytes() == committed
+            assert len(calls) == sdk.calls.count("send") == 1
 
 
 @pytest.mark.parametrize("profile", (None, *_PROFILES))

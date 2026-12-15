@@ -2,6 +2,7 @@
 import asyncio
 from dataclasses import replace
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -78,6 +79,81 @@ def test_selected_endpoint_binds_request_and_receiving_context(tmp_path):
     assert KEY not in repr(selected) and KEY not in repr(runtime.selected_sdk_execution(req, selected))
     with pytest.raises(ValueError):
         runtime.prepare_environment(moved, byok_source())
+
+
+def test_named_host_profiles_bind_distinct_private_sources_before_effect(tmp_path, monkeypatch):
+    selected = replace(selection(tmp_path), auth_mode="copilot-byok-openai", byok_base_url=ENDPOINT)
+    first = request(account_binding="fixture-profile-a")
+    second = replace(first, account_binding="fixture-profile-b", external_dispatch_id="dispatch-b")
+    other_key = os.urandom(16).hex()
+    key_name = owner.COPILOT_BYOK_KEY_ENV
+    first_input = byok_source()
+
+    def record(admitted, revision, source_environment):
+        return copilot.CopilotHostProfileRecord(
+            account_binding=admitted.account_binding, revision=revision,
+            selection=selected, source_environment=source_environment,
+        )
+
+    a = record(first, "generation-a", first_input)
+    b = record(second, "generation-b", byok_source(**{key_name: other_key}))
+    records = {first.account_binding: a, second.account_binding: b}
+    authorized = {first, second}
+    handoffs = []
+
+    def authorize(admitted, effect):
+        if admitted not in authorized:
+            raise ValueError("fixture Host revoked admission")
+
+    def prohibit_execution(*_args, **_kwargs):
+        pytest.fail("Profile preparation must not launch or claim")
+
+    monkeypatch.setattr(runtime, "claim_launch", prohibit_execution)
+    monkeypatch.setattr(copilot, "_load_sdk", prohibit_execution)
+
+    requests = {admitted.account_binding: admitted for admitted in (first, second)}
+    authority = SimpleNamespace(resolve=requests.__getitem__, assert_current=authorize)
+
+    def prepare(admitted, revision):
+        result = copilot.prepare_copilot_host_profile(
+            admitted.account_binding, selected, authority=authority, resolve_profile=records.__getitem__,
+            expected_revision=revision,
+        )
+        handoffs.append(result)
+        return result
+
+    # Same endpoint, model, effort and runtime do not make B an authorized A.
+    assert first.model == second.model and first.effort == second.effort
+    records[first.account_binding] = b
+    with pytest.raises(ValueError, match="copilot_host_profile_binding_mismatch"):
+        prepare(first, "generation-a")
+    records[first.account_binding] = a
+    with pytest.raises(ValueError, match="copilot_host_profile_binding_mismatch"):
+        prepare(first, "generation-b")
+    assert not handoffs
+
+    # Neither the caller's original dictionary nor a received copy can retarget
+    # the prepared operation. A subsequent admitted request can still select B.
+    first_input[key_name] = other_key
+    prepared_a, prepared_b = prepare(first, "generation-a"), prepare(second, "generation-b")
+    copy_a = prepared_a._source_environment_for(first, selected)
+    copy_a[key_name] = other_key
+    first_still_bound = prepared_a._source_environment_for(first, selected)[key_name] == KEY
+    second_still_bound = prepared_b._source_environment_for(second, selected)[key_name] == other_key
+    assert first_still_bound and second_still_bound
+    private_repr = all(KEY not in repr(value) and other_key not in repr(value)
+                       for value in (a, b, prepared_a, prepared_b))
+    assert private_repr
+
+    # A misbound private credential within the same label/revision also refuses
+    # on the existing effect authorization path, not at provider readback.
+    records[first.account_binding] = record(first, "generation-a", byok_source(**{key_name: other_key}))
+    with pytest.raises(ValueError, match="copilot_host_profile_changed"):
+        prepared_a.assert_current(first, "sdk_worker_start")
+    assert prepared_b.assert_current(second, "sdk_worker_start") is None
+    authorized.remove(second)
+    with pytest.raises(ValueError, match="fixture Host revoked admission"):
+        prepared_b.assert_current(second, "copilot_start")
 
 
 @pytest.mark.parametrize("reported_provider,reported_model,can_send", [

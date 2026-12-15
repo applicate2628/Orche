@@ -23,9 +23,12 @@ from pathlib import Path, PureWindowsPath
 import re
 import threading
 import time
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from process_supervision.process_runner import MAX_STDIN_BYTES
+
+if TYPE_CHECKING:
+    from .copilot import PreparedCopilotHostProfile
 
 from ._async import drain_owned
 from .contracts import CancelReceipt, ExecutionRequest, ExecutionResult, json_text
@@ -466,6 +469,14 @@ def assert_current_launch(request: ExecutionRequest, selection: Any, effect: str
         or any(e.get("launchRunId") == request.external_dispatch_id or e.get("runId") == request.external_evidence_run_id for e in events)):
         raise RuntimeBindingError("current_launch_changed_or_settled")
     _verify_runtime(selection)
+
+
+def _require_request_authority(request_id: str, authority: Any) -> None:
+    if not isinstance(request_id, str) or not request_id or any(
+        not callable(getattr(authority, name, None)) or inspect.iscoroutinefunction(getattr(authority, name, None))
+        for name in ("resolve", "assert_current")
+    ):
+        raise RuntimeBindingError("existing_request_authority_owner_required")
 
 
 def _require_authority(authority: Callable[[ExecutionRequest, str], None], request: ExecutionRequest, effect: str) -> None:
@@ -1059,23 +1070,30 @@ class SdkReviewExecutor:
     _operation_request_type = ExecutionRequest
 
     def __init__(
-        self, *, request_id: str, authority: Any, selection: Any, process_owner: Any,
-        source_environment: dict[str, str], artifact: str, deadline_monotonic: float,
-        cancellation_probe: Callable[[], bool], started_at: str,
+        self, *, request_id: str | None = None, authority: Any = None, selection: Any = None,
+        process_owner: Any, source_environment: dict[str, str] | None = None,
+        artifact: str, deadline_monotonic: float, cancellation_probe: Callable[[], bool], started_at: str,
         authorize_tool: Callable[[ExecutionRequest, str, dict[str, Any]], None] | None = None,
         verify_account: Callable[[ExecutionRequest, dict[str, Any]], str] | None = None,
         previous_run=None, previous_terminal=None,
+        copilot_profile: PreparedCopilotHostProfile | None = None,
     ) -> None:
-        if not isinstance(request_id, str) or not request_id or any(
-            not callable(getattr(authority, name, None)) or inspect.iscoroutinefunction(getattr(authority, name, None))
-            for name in ("resolve", "assert_current")
-        ):
-            raise RuntimeBindingError("existing_request_authority_owner_required")
-        if type(source_environment) is not dict or not callable(cancellation_probe):
+        if copilot_profile is not None:
+            from .copilot import PreparedCopilotHostProfile
+
+            if any(value is not None for value in (request_id, authority, selection, source_environment)):
+                raise RuntimeBindingError("copilot_host_profile_legacy_overrides_forbidden")
+            if type(copilot_profile) is not PreparedCopilotHostProfile or self._operation_request_type is not ExecutionRequest:
+                raise RuntimeBindingError("prepared_copilot_host_profile_required")
+            request_id, authority, selection = copilot_profile.request_id, copilot_profile.authority, copilot_profile.selection
+        _require_request_authority(request_id, authority)
+        if not callable(cancellation_probe) or (copilot_profile is None and type(source_environment) is not dict):
             raise RuntimeBindingError("explicit_environment_and_cancellation_probe_required")
         self._previous_run, self._previous_terminal = previous_run, previous_terminal
         self._request_id, self._authority, self._selection = request_id, authority, selection
-        self._process_owner, self._environment = process_owner, dict(source_environment)
+        self._copilot_profile = copilot_profile
+        self._process_owner = process_owner
+        self._environment = None if copilot_profile is not None else dict(source_environment)
         self._artifact, self._deadline, self._external_cancel, self._started_at = artifact, deadline_monotonic, cancellation_probe, started_at
         self._authorize_tool, self._verify_account = authorize_tool, verify_account
         self._cancel = threading.Event()
@@ -1125,6 +1143,9 @@ class SdkReviewExecutor:
         return request
 
     def _current(self, request: ExecutionRequest, effect: str) -> None:
+        if self._copilot_profile is not None:
+            self._copilot_profile.assert_current(request, effect)
+            return
         if self._authority.resolve(self._request_id) != request:
             raise RuntimeBindingError("admitted_request_changed")
         _require_authority(self._authority.assert_current, request, effect)
@@ -1139,9 +1160,12 @@ class SdkReviewExecutor:
         if self.validate_request() != request:
             raise RuntimeBindingError("admitted_request_changed")
         self._current(request, "executor_start")
+        environment = self._environment if self._copilot_profile is None else (
+            self._copilot_profile._source_environment_for(request, self._selection)
+        )
         run = run_admitted_review(
             request, self._selection, owner=self._process_owner,
-            source_environment=self._environment, authority=self._current,
+            source_environment=environment, authority=self._current,
             deadline_monotonic=self._deadline, cancellation_probe=self._cancelled,
             started_at=self._started_at, authorize_tool=self._authorize_tool,
             verify_account=self._verify_account,

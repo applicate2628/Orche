@@ -45,12 +45,6 @@ def _owner():
     return provider_prompt
 
 
-def _copilot_auth_snapshot(auth):
-    owner = _owner()
-    return (auth.mode, auth.child_environment.get(owner.COPILOT_BYOK_ENDPOINT_ENV),
-        tuple(auth.child_environment.get(key) for key in owner.PROVIDER_AUTH_SECRET_ENV_KEYS_V1[auth.mode]))
-
-
 def _auth_context_snapshot(auth):
     """Private selected auth controls, never a vendor identity or exported digest."""
     owner = _owner()
@@ -215,8 +209,10 @@ class CodexReviewDispatch:
 
     def _check_auth_context(self):
         if self.request.provider == "copilot":
+            from .copilot import _copilot_auth_snapshot
+
             auth = _owner().resolve_provider_auth_configuration("copilot", dict(self._environment))
-            if _copilot_auth_snapshot(auth) != self._auth_snapshot:
+            if _copilot_auth_snapshot(auth.mode, auth.child_environment) != self._auth_snapshot:
                 raise DispatchError("E_COPILOT_SDK_AUTH_CONTEXT_CHANGED")
             return
         if self.request.provider != "claude":
@@ -719,13 +715,13 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
             installed_hook_root=binding.get("installedHookRoot"),
         )
     elif provider == "copilot":
-        from .copilot import CopilotRuntimeSelection, require_supported_byok_sdk
+        from .copilot import CopilotRuntimeSelection, _copilot_auth_snapshot, require_supported_byok_sdk
         base = source_environment.get("COPILOT_BASE_DIRECTORY")
         if not base or not Path(base).is_absolute():
             raise DispatchError("E_COPILOT_SDK_BASE_DIRECTORY_REQUIRED")
         owner.validate_no_reparse_components(Path(base))
         if not Path(base).is_dir(): raise DispatchError("E_COPILOT_SDK_BASE_DIRECTORY_REQUIRED")
-        auth_snapshot = _copilot_auth_snapshot(auth)
+        auth_snapshot = _copilot_auth_snapshot(auth.mode, auth.child_environment)
         endpoint = auth.child_environment.get(owner.COPILOT_BYOK_ENDPOINT_ENV)
         if endpoint is not None:
             if continuation_mode:
