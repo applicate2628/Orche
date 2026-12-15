@@ -15,6 +15,7 @@ from process_supervision.process_runner import ProcessRunnerV1
 from sdk_execution import coordinator, copilot, receiving, runtime
 from sdk_execution.contracts import json_text
 from test_sdk_copilot_byok import ENDPOINT, _profile, byok_source
+from test_sdk_coordinator import FakeModel, FakeSdk, FakeTool
 from test_sdk_copilot_dispatch import prepare as prepare_consultant
 from test_sdk_copilot_worker_dispatch import native, prepare
 
@@ -153,6 +154,97 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
             assert len(calls) == sdk.calls.count("send") == 1
 
 
+@pytest.mark.parametrize("drift", ["revision", "effective-path"])
+def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, monkeypatch, drift):
+    fake_agents = FakeSdk()
+    monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (fake_agents, FakeTool))
+    name = _PROFILES[0]
+
+    def compose(*, request_id, authority, selection, source_environment, **options):
+        current = authority.resolve(request_id)
+        configured = [copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, source_environment)]
+        profile = copilot.prepare_copilot_host_profile(
+            request_id, selection, authority=authority, expected_revision="fixture-r1",
+            resolve_profile=lambda binding: configured[0] if binding == name else None,
+        )
+
+        def drift_before_model():
+            revision = "fixture-r2" if drift == "revision" else "fixture-r1"
+            source = source_environment if drift == "revision" else {**source_environment, "PATH": str(tmp_path)}
+            configured[0] = copilot.CopilotHostProfileRecord(name, revision, selection, source)
+
+        fake_agents.before_model = drift_before_model
+        return coordinator.create_review_coordinator(
+            model=FakeModel(), coordinator_binding=current.coordinator_binding,
+            max_turns=1, copilot_profile=profile, **options,
+        )
+
+    build, process_calls, native_sdk, item, _ = _case(
+        tmp_path, monkeypatch, profile=name, executor_factory=compose,
+    )
+    ledger = item / "agent-runs.jsonl"
+    with ProcessRunnerV1() as process:
+        instance, _ = build(process)
+        before = ledger.read_bytes() if ledger.exists() else None
+        reason = "copilot_host_profile_binding_mismatch" if drift == "revision" else "copilot_host_profile_changed"
+        with pytest.raises(copilot.CopilotError, match=f"^{reason}$"):
+            asyncio.run(instance.run("approved-task"))
+    assert len(fake_agents.calls) == 1
+    assert fake_agents.model_calls == 0
+    assert not process_calls and "send" not in native_sdk.calls
+    assert (ledger.read_bytes() if ledger.exists() else None) == before
+
+
+@pytest.mark.parametrize("ledger_state", ["absent", "unrelated", "matching"])
+def test_revoked_receipt_authority_prevents_private_readback(tmp_path, monkeypatch, ledger_state):
+    revoked = False
+
+    def compose(*, authority, artifact, **options):
+        current = authority.assert_current
+
+        def require_current(request, effect):
+            current(request, effect)
+            if revoked and effect == "executor_result":
+                raise PermissionError("fixture receipt access revoked")
+
+        authority.assert_current = require_current
+        if authority.resolve("approved-task").external_dispatch_id == "fresh-dispatch":
+            artifact = "fresh-result.json"
+        return runtime.SdkReviewExecutor(authority=authority, artifact=artifact, **options)
+
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch, executor_factory=compose)
+    ledger = item / "agent-runs.jsonl"
+    existing_receipt = ledger_state != "absent"
+    read_count = 0
+    original_events = runtime._events
+
+    def observe_private_reader(selection):
+        nonlocal read_count
+        read_count += 1
+        return original_events(selection)
+
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        if existing_receipt:
+            first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
+            assert first.status == "completed"
+        if ledger_state == "unrelated":
+            current[0] = replace(
+                current[0], external_dispatch_id="fresh-dispatch",
+                external_evidence_run_id="fresh-evidence", artifact_id="fresh-artifact",
+            )
+            executor = build(process)
+        before = ledger.read_bytes() if ledger.exists() else None
+        assert (before is not None) == existing_receipt
+        monkeypatch.setattr(runtime, "_events", observe_private_reader)
+        revoked = True
+        with pytest.raises(PermissionError, match="^fixture receipt access revoked$"):
+            asyncio.run(executor.dispatch_admitted_task("approved-task"))
+    assert len(calls) == sdk.calls.count("send") == int(existing_receipt)
+    assert read_count == 0
+    assert (ledger.read_bytes() if ledger.exists() else None) == before
+
+
 @pytest.mark.parametrize("profile", (None, *_PROFILES))
 def test_admitted_task_reloads_same_receipt_without_second_dispatch(tmp_path, monkeypatch, profile):
     fixture_credential = token_urlsafe(24) if profile is not None else None
@@ -181,7 +273,7 @@ def test_admitted_task_reloads_same_receipt_without_second_dispatch(tmp_path, mo
         other = next(name for name in _PROFILES if name != profile)
         current[0] = replace(current[0], account_binding=other)
         with ProcessRunnerV1() as replacement, pytest.raises(
-            runtime.RuntimeBindingError, match="admitted_task_receipt_binding_changed",
+            ValueError, match="^fixture authority revoked or profile not granted$",
         ):
             asyncio.run(build(replacement).dispatch_admitted_task("approved-task"))
     assert (item / "agent-runs.jsonl").read_bytes() == before

@@ -211,8 +211,9 @@ class PreparedCopilotHostProfile:
             raise CopilotError("copilot_host_profile_request_changed")
         _require_authority(self.authority.assert_current, request, effect)
         current = _selected_profile_environment(request, self.selection, self._revision, self._resolve_profile)
-        mode = self.selection.auth_mode
-        if _copilot_auth_snapshot(mode, current) != _copilot_auth_snapshot(mode, self._environment):
+        # Compare only the effective child environment; the Host revision is
+        # not a content digest and unowned inputs have already been filtered.
+        if current != self._environment:
             raise CopilotError("copilot_host_profile_changed")
 
     def _source_environment_for(self, request: ExecutionRequest, selection: CopilotRuntimeSelection) -> dict[str, str]:

@@ -175,6 +175,7 @@ class AgentsCoordinator:
         executor: Executor,
         max_turns: int,
         session: Any = None,
+        copilot_profile: PreparedCopilotHostProfile | None = None,
     ) -> None:
         if model is None or isinstance(model, str):
             raise CoordinatorBindingError("supply an explicit Model object, not a default or model name")
@@ -183,10 +184,17 @@ class AgentsCoordinator:
         self._coordinator_binding = _identifier(coordinator_binding, "coordinator_binding")
         _sync_method(authority, "resolve")
         _sync_method(authority, "assert_current")
+        if copilot_profile is not None:
+            from .copilot import PreparedCopilotHostProfile
+
+            if (type(copilot_profile) is not PreparedCopilotHostProfile
+                    or copilot_profile.authority is not authority):
+                raise CoordinatorBindingError("prepared Copilot profile must use the existing Host authority")
         if not callable(getattr(executor, "execute", None)):
             raise CoordinatorUnavailable("an admitted executor is required")
         self._model = model
         self._authority = authority
+        self._copilot_profile = copilot_profile
         self._executor = executor
         self._max_turns = max_turns
         self._session = session
@@ -207,19 +215,24 @@ class AgentsCoordinator:
             raise CoordinatorBindingError("request belongs to another coordination owner")
         if expected is not None and request != expected:
             raise CoordinatorBindingError("admitted request binding changed; obtain fresh admission")
+        if self._copilot_profile is not None:
+            # The prepared profile rechecks the same Host grant and private
+            # runtime selection before named-route preflight or model effects.
+            self._copilot_profile.assert_current(request, effect)
         # The concrete executor has read-only preflight for its selected deadline,
         # cancellation and artifact. Repeat before effects, not just at composition
         # time; final artifact creation and runtime authority keep their own owners.
         validate = getattr(self._executor, "validate_request", None)
         if preflight and validate is not None and validate() != request:
             raise CoordinatorBindingError("executor preflight resolved another request")
-        decision = self._authority.assert_current(request, effect)
-        if decision is not None:
-            # A caller-provided True/False is not an authority receipt. Miswired
-            # callbacks must not silently become a permissive production policy.
-            if inspect.iscoroutine(decision):
-                decision.close()
-            raise CoordinatorBindingError("assert_current must raise on denial and return None on success")
+        if self._copilot_profile is None:
+            decision = self._authority.assert_current(request, effect)
+            if decision is not None:
+                # A caller-provided True/False is not an authority receipt. Miswired
+                # callbacks must not silently become a permissive production policy.
+                if inspect.iscoroutine(decision):
+                    decision.close()
+                raise CoordinatorBindingError("assert_current must raise on denial and return None on success")
         return request
 
     def _prepare(self, request_id: str, effect: str) -> tuple[Any, Any, Any, Any, ExecutionRequest]:
@@ -381,7 +394,7 @@ def create_review_coordinator(
     coordinator = AgentsCoordinator(
         model=model, coordinator_binding=coordinator_binding,
         authority=authority if copilot_profile is None else copilot_profile.authority,
-        executor=executor, max_turns=max_turns, session=session,
+        executor=executor, max_turns=max_turns, session=session, copilot_profile=copilot_profile,
     )
     return coordinator, executor
 

@@ -7,11 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-15
 
-- The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. A cancelled caller receives no reply, but recorded evidence is preserved. This does not register an editor tool or grant provider access.
+- The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. This combined call requires current permission to receive status before looking up a receipt or starting a worker. A cancelled caller cannot read or receive the receipt, but the producer's evidence is preserved. This does not register an editor tool or grant provider access.
 
 - An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
 
-- A Host can bind an already authorized Copilot profile revision to an admitted task without a second coordinator model. Profiles at the same endpoint and model remain separate, and the executor refuses an independent credential source or stale profile binding before launch. This does not add editor registration or discover accounts.
+- A Host can bind an already authorized Copilot profile revision to an admitted task without a second coordinator model. Profiles at the same endpoint and model remain separate, and the executor refuses an independent credential source or stale profile binding before launch. Changes to the selected runtime environment are also checked before each optional coordinator model call. This does not add editor registration or discover accounts.
 
 ## 2026-12-14
 

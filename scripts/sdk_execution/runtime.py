@@ -1216,6 +1216,10 @@ class SdkReviewExecutor:
         return result
 
     def _admitted_task_readback(self, request: ExecutionRequest) -> AdmittedTaskStatus | None:
+        caller = asyncio.current_task()
+        if caller is not None and caller.cancelling():
+            raise asyncio.CancelledError()
+        self._current(request, "executor_result")
         if not os.path.lexists(Path(self._selection.work_item) / "agent-runs.jsonl"):
             return None
         writer, validator, events = _events(self._selection)
@@ -1248,7 +1252,7 @@ class SdkReviewExecutor:
                                   request.external_evidence_run_id)
 
     async def dispatch_admitted_task(self, request_id: str) -> AdmittedTaskStatus:
-        """Call an already-bound Host task, or read its durable result without replay."""
+        """Run or replay a bound Host task only with current permission to receive status."""
         if type(request_id) is not str or request_id != self._request_id:
             raise RuntimeBindingError("unbound_admitted_task_identity")
         request = self._authority.resolve(request_id)
