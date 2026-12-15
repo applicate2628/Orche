@@ -184,17 +184,27 @@ class AgentsCoordinator:
         self._coordinator_binding = _identifier(coordinator_binding, "coordinator_binding")
         _sync_method(authority, "resolve")
         _sync_method(authority, "assert_current")
-        if copilot_profile is not None:
+        from .runtime import SdkReviewExecutor
+
+        prepared = (
+            getattr(executor, "_copilot_profile", None)
+            if issubclass(type(executor), SdkReviewExecutor) else None
+        )
+        if prepared is not None or copilot_profile is not None:
             from .copilot import PreparedCopilotHostProfile
 
-            if (type(copilot_profile) is not PreparedCopilotHostProfile
-                    or copilot_profile.authority is not authority):
-                raise CoordinatorBindingError("prepared Copilot profile must use the existing Host authority")
+            if (type(executor) is not SdkReviewExecutor
+                    or type(prepared) is not PreparedCopilotHostProfile
+                    or (copilot_profile is not None and copilot_profile is not prepared)
+                    or prepared.authority is not authority):
+                raise CoordinatorBindingError(
+                    "prepared Copilot profile must be owned by the exact executor and Host authority",
+                )
         if not callable(getattr(executor, "execute", None)):
             raise CoordinatorUnavailable("an admitted executor is required")
         self._model = model
         self._authority = authority
-        self._copilot_profile = copilot_profile
+        self._copilot_profile = prepared
         self._executor = executor
         self._max_turns = max_turns
         self._session = session
@@ -223,8 +233,13 @@ class AgentsCoordinator:
         # cancellation and artifact. Repeat before effects, not just at composition
         # time; final artifact creation and runtime authority keep their own owners.
         validate = getattr(self._executor, "validate_request", None)
-        if preflight and validate is not None and validate() != request:
-            raise CoordinatorBindingError("executor preflight resolved another request")
+        if preflight and validate is not None:
+            if validate() != request:
+                raise CoordinatorBindingError("executor preflight resolved another request")
+            if self._copilot_profile is not None:
+                # Private preflight can observe state changes; recheck before the
+                # named effect rather than acting on the incoming snapshot alone.
+                self._copilot_profile.assert_current(request, effect)
         if self._copilot_profile is None:
             decision = self._authority.assert_current(request, effect)
             if decision is not None:

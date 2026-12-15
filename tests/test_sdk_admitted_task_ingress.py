@@ -154,11 +154,12 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
             assert len(calls) == sdk.calls.count("send") == 1
 
 
-@pytest.mark.parametrize("drift", ["revision", "effective-path"])
+@pytest.mark.parametrize("drift", ["revision", "effective-path", "during-preflight"])
 def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, monkeypatch, drift):
     fake_agents = FakeSdk()
     monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (fake_agents, FakeTool))
     name = _PROFILES[0]
+    observed_drift = []
 
     def compose(*, request_id, authority, selection, source_environment, **options):
         current = authority.resolve(request_id)
@@ -168,12 +169,33 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
             resolve_profile=lambda binding: configured[0] if binding == name else None,
         )
 
-        def drift_before_model():
-            revision = "fixture-r2" if drift == "revision" else "fixture-r1"
-            source = source_environment if drift == "revision" else {**source_environment, "PATH": str(tmp_path)}
+        def drift_profile():
+            revision = "fixture-r1" if drift == "effective-path" else "fixture-r2"
+            source = (
+                {**source_environment, "PATH": str(tmp_path)} if drift == "effective-path" else source_environment
+            )
             configured[0] = copilot.CopilotHostProfileRecord(name, revision, selection, source)
+            observed_drift.append(drift)
 
-        fake_agents.before_model = drift_before_model
+        if drift == "during-preflight":
+            original_target = receiving.review_artifact_target
+
+            def target_then_drift(*args, **kwargs):
+                target = original_target(*args, **kwargs)
+                if fake_agents.calls and not observed_drift:
+                    drift_profile()
+                return target
+
+            monkeypatch.setattr(receiving, "review_artifact_target", target_then_drift)
+            executor = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
+            # The direct constructor must derive the same prepared binding from
+            # this concrete executor, not silently use the raw Host callback.
+            instance = coordinator.AgentsCoordinator(
+                model=FakeModel(), coordinator_binding=current.coordinator_binding,
+                authority=authority, executor=executor, max_turns=1,
+            )
+            return instance, executor
+        fake_agents.before_model = drift_profile
         return coordinator.create_review_coordinator(
             model=FakeModel(), coordinator_binding=current.coordinator_binding,
             max_turns=1, copilot_profile=profile, **options,
@@ -186,13 +208,76 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
     with ProcessRunnerV1() as process:
         instance, _ = build(process)
         before = ledger.read_bytes() if ledger.exists() else None
-        reason = "copilot_host_profile_binding_mismatch" if drift == "revision" else "copilot_host_profile_changed"
+        reason = "copilot_host_profile_changed" if drift == "effective-path" else "copilot_host_profile_binding_mismatch"
         with pytest.raises(copilot.CopilotError, match=f"^{reason}$"):
             asyncio.run(instance.run("approved-task"))
+    assert observed_drift == [drift]
     assert len(fake_agents.calls) == 1
     assert fake_agents.model_calls == 0
     assert not process_calls and "send" not in native_sdk.calls
     assert (ledger.read_bytes() if ledger.exists() else None) == before
+
+
+@pytest.mark.parametrize("boundary", [
+    "factory-revoked", "legacy-executor", "other-profile", "implicit-named-subclass",
+])
+def test_named_coordinator_refuses_unbound_preflight_or_executor(tmp_path, monkeypatch, boundary):
+    name = _PROFILES[0]
+
+    def compose(*, request_id, authority, selection, source_environment, **options):
+        request = authority.resolve(request_id)
+        record = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, source_environment)
+        profile = copilot.prepare_copilot_host_profile(
+            request_id, selection, authority=authority, expected_revision="fixture-r1",
+            resolve_profile=lambda binding: record if binding == name else None,
+        )
+        model = FakeModel()
+        if boundary == "factory-revoked":
+            original_current = authority.assert_current
+
+            def require_current(candidate, effect):
+                original_current(candidate, effect)
+                if effect == "sdk_prepare":
+                    raise PermissionError("fixture SDK preparation revoked")
+
+            authority.assert_current = require_current
+            monkeypatch.setattr(receiving, "review_artifact_target", lambda *_a, **_kw: pytest.fail(
+                "revoked factory inspected private artifact state",
+            ))
+            with pytest.raises(PermissionError, match="^fixture SDK preparation revoked$"):
+                coordinator.create_review_coordinator(
+                    model=model, coordinator_binding=request.coordinator_binding,
+                    max_turns=1, copilot_profile=profile, **options,
+                )
+            return
+        supplied_profile = {"copilot_profile": profile}
+        if boundary == "legacy-executor":
+            executor = runtime.SdkReviewExecutor(
+                request_id=request_id, authority=authority, selection=selection,
+                source_environment=source_environment, **options,
+            )
+        elif boundary == "other-profile":
+            # Even equivalent fields do not establish the same prepared owner.
+            executor = runtime.SdkReviewExecutor(copilot_profile=replace(profile), **options)
+        else:
+            class NoncanonicalExecutor(runtime.SdkReviewExecutor):
+                pass
+
+            executor = NoncanonicalExecutor(copilot_profile=profile, **options)
+            supplied_profile = {}
+        with pytest.raises(coordinator.CoordinatorBindingError, match="owned by the exact executor"):
+            coordinator.AgentsCoordinator(
+                model=model, coordinator_binding=request.coordinator_binding, authority=authority,
+                executor=executor, max_turns=1, **supplied_profile,
+            )
+
+    build, process_calls, native_sdk, item, _ = _case(
+        tmp_path, monkeypatch, profile=name, executor_factory=compose,
+    )
+    with ProcessRunnerV1() as process:
+        build(process)
+    assert not process_calls and "send" not in native_sdk.calls
+    assert not (item / "agent-runs.jsonl").exists()
 
 
 @pytest.mark.parametrize("ledger_state", ["absent", "unrelated", "matching"])

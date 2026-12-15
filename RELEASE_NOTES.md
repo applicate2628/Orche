@@ -11,7 +11,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
 
-- A Host can bind an already authorized Copilot profile revision to an admitted task without a second coordinator model. Profiles at the same endpoint and model remain separate, and the executor refuses an independent credential source or stale profile binding before launch. Changes to the selected runtime environment are also checked before each optional coordinator model call. This does not add editor registration or discover accounts.
+- A Host can bind an already authorized Copilot profile revision to an admitted task without a second coordinator model. Profiles at the same endpoint and model remain separate, and the executor refuses an independent credential source or stale profile binding before launch. The optional coordinator uses the exact executor-bound profile, checks the Host grant before private preparation, and rechecks the current profile and permission after preparation before each model call. This does not add editor registration or discover accounts.
 
 ## 2026-12-14
 

@@ -1111,6 +1111,8 @@ class SdkReviewExecutor:
         request = self._authority.resolve(self._request_id)
         if type(request) is not self._operation_request_type:
             raise RuntimeBindingError("executor_operation_kind_mismatch")
+        if self._copilot_profile is not None:
+            self._current(request, "sdk_prepare")
         validate_admitted_request(request, self._selection)
         if request.native_continuation is not None:
             _validate_continuation(request, self._selection, self._previous_run, self._previous_terminal)
