@@ -14,12 +14,32 @@ The universal source is `scripts/universal-hooks/scripts/`. Run the existing `sc
 
 ## Transport boundary
 
-This is not admission for Remote Desktop Commander or another remote carrier. `PGG-REMOTE-EXECUTION-UNBOUND` remains in force. A wrapper command name, device/account field or caller-supplied token is not proof that an external evaluator is bound to the target host. Do not disguise a denied remote push as this entry. A supported target-local execution boundary or separately reviewed explicit transport admission remains necessary.
+Desktop Commander can provide access to the machine that runs an admitted,
+installed target-owned publisher. Its interpreter, repository, Git and native
+callback run on that verified target. This is not generic remote-shell send
+admission: `PGG-REMOTE-EXECUTION-UNBOUND` remains in force. A wrapper name, device
+or account field, or caller-supplied token does not qualify the target or grant
+permission. Do not disguise a denied generic push as the installed entry.
 
-This invocation did not send a push or approve another route. First enter an
-authorized execution context on the target machine and verify the actual host,
-session, and repository there. Only then use that installation's interpreter
-and gate to preview the exact transfer:
+A permitted target read does not establish send admission. The
+separately qualified Commander preview is one literal `git push --dry-run`
+to a named remote, with an explicit known shell and no other operation. Target
+reads and this preview supply neither native V3/V4 publication receipts nor
+permission to send.
+
+If the hook actually emits `PGG-REMOTE-EXECUTION-UNBOUND`, the publication
+preflight refused this invocation before invoking Git. Nothing was sent. This
+can also be a refusal of an unqualified preview; it is not evidence that a send
+was attempted, the connection failed, or Git returned an error. Keep the
+original tool identity and do not retry this invocation through the unbound
+carrier.
+
+First verify the actual target host, session, repository, installed interpreter
+and gate. Use the admitted receiver, full source object ID and destination ref.
+If the publisher and required approval are already verified, use the publisher
+directly; no failed generic push is a prerequisite. If a required fact cannot
+be verified, report that first missing fact and stop. Otherwise preview the
+exact transfer:
 
     python -B "PATH_TO_INSTALLED_GATE" --target-local-push --dry-run "ABSOLUTE_REPOSITORY" NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH
 
@@ -27,11 +47,19 @@ Use the verified interpreter for that installation in place of `python` if
 needed. Use `-B` before the script for both preview and transfer. This prevents
 Python from creating bytecode caches while another check is reading the same
 installation. Substitute the exact repository, configured remote, full source object
-ID, and destination. Preview contacts the configured receiver but does not
-update its refs. A successful preview is not authorization. A physical console
-is not required; a connection alone does not authorize an execution context.
-If that context cannot be verified, stop. Do not retry through the refused
-carrier or retry automatically.
+ID, and destination. The native preview contacts the configured receiver but
+does not update its refs or authorize a send. An authorized send requires fresh
+V3/V4 receipts from its own native callback and exact destination-ref readback.
+Commander access does not require a separate manual or physical terminal once
+the target-owned route is qualified. A connection alone is not that qualification.
+Do not retry the refused invocation or switch tools to bypass it.
+
+| Report | Observed evidence |
+| --- | --- |
+| Not attempted | No send or preview was submitted. Target reads or missing admission alone do not show that a refusal occurred. |
+| Preview-only | The observed result belongs to a no-send preview, not a transfer. Report a preview failure as such. |
+| Actually refused | An attempted operation emitted a refusal. Report the exact code and phase, not an inferred connection or Git failure. |
+| Sent and verified | The authorized send used the required callback proofs, completed successfully, and readback found the exact source object at the destination ref. |
 
 ## Verification evidence
 

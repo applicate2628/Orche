@@ -96,22 +96,27 @@ class TestRefusalDiagnostics(unittest.TestCase):
         hook = json.loads(out.getvalue())["hookSpecificOutput"]
         self.assertEqual(hook["permissionDecision"], "deny")
         reason = hook["permissionDecisionReason"]
-        self.assertTrue(
-            reason.startswith(
-                "PGG-REMOTE-EXECUTION-UNBOUND: This invocation did not send a push."
-            )
+        self.assertTrue(reason.startswith("PGG-REMOTE-EXECUTION-UNBOUND:"))
+        self.assertIn(
+            "publication preflight refused this invocation before invoking Git. Nothing was sent.",
+            reason,
         )
-        refusal = reason.index("do not retry through this unbound carrier")
-        target = reason.index("authorized execution context on the target machine")
-        verified = reason.index("verify the actual host, session, and repository there")
+        self.assertIn("not a target-connection or Git failure", reason)
+        self.assertIn("Target reads and a qualified literal Desktop Commander dry-run", reason)
+        self.assertIn("neither supplies V3/V4 publication receipts or permission to send", reason)
+        refusal = reason.index("do not retry this invocation through the unbound carrier")
+        verified = reason.index("verify the actual host, session, and repository")
+        publisher = reason.index("Commander can provide access to the installed target-owned publisher")
         preview = reason.index("--target-local-push --dry-run")
-        self.assertLess(refusal, target)
-        self.assertLess(target, verified)
-        self.assertLess(verified, preview)
+        self.assertLess(refusal, verified)
+        self.assertLess(verified, publisher)
+        self.assertLess(publisher, preview)
+        self.assertIn("in that qualified context, not permission to send", reason)
         self.assertIn(
             "NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH", reason
         )
         self.assertIn("A successful dry-run is not permission to push", reason)
+        self.assertIn("fresh V3/V4 receipts from its own native callback", reason)
 
     def test_field_orders_and_line_endings(self):
         g = self.gate

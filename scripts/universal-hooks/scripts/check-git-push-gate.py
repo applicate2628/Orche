@@ -4254,14 +4254,18 @@ def compose_gate_result(preflight: PreflightResult) -> int:
         "PGG-OPTION-ARITY": "Use complete documented push options.",
         "PGG-PARSE-UNCERTAIN": "Provide an unambiguous command in the actual tool dialect.",
         "PGG-REMOTE-EXECUTION-UNBOUND": (
-            "This invocation did not send a push. Keep the original tool "
-            "identity and do not retry through this unbound carrier. First "
-            "enter an authorized execution context on the target machine and "
-            "verify the actual host, session, and repository there. Only then "
-            "use that installation's interpreter and gate to preview the exact "
-            "transfer: --target-local-push --dry-run \"ABSOLUTE_REPOSITORY\" "
+            "The publication preflight refused this invocation before invoking Git. "
+            "Nothing was sent. This is not a target-connection or Git failure. Target reads "
+            "and a qualified literal Desktop Commander dry-run are diagnostics only; neither "
+            "supplies V3/V4 publication receipts or permission to send. Keep the original tool "
+            "identity and do not retry this invocation through the unbound carrier. First "
+            "verify the actual host, session, and repository. Commander can provide access "
+            "to the installed target-owned publisher in that qualified context, not "
+            "permission to send. Use the verified target interpreter and gate to preview "
+            "the exact transfer: --target-local-push --dry-run \"ABSOLUTE_REPOSITORY\" "
             "NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH. "
-            "A successful dry-run is not permission to push."
+            "A successful dry-run is not permission to push. An authorized send still "
+            "needs fresh V3/V4 receipts from its own native callback."
         ),
         "PGG-REPOSITORY-REDIRECT": "Use the selected repository without unsupported command-local redirection.",
         "PGG-ENV-PREFIX": "Run the push without an environment-assignment prefix.",
