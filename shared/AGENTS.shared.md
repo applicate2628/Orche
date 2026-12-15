@@ -6,7 +6,7 @@ Maintainer-only; `shared/references/` is not installed; rules suffice.
 
 ## Remote execution
 
-The transport provides access. Establish an authorized connection to the target host and open a terminal there. In that terminal, verify the host name, session, shell, execution environment, working directory and authorized scope before queuing or dispatching task work. Prepare and run commands in the target shell, resolving paths and tools there. After a disconnect, reconnect and reopen the target terminal. Repeat the checks before resuming or whenever the execution context changes. Check actual effects before retrying. A connection or probe does not prove the work ran.
+The transport provides access. Establish an authorized connection to the target host and open a terminal there. In that terminal, verify the host name, session, shell, execution environment, working directory and authorized scope before queuing or dispatching task work. Prepare and run commands in the target shell, resolving paths and tools there. After a disconnect, reconnect and reopen the target terminal. Repeat the checks before resuming or whenever the execution context changes. Check actual effects before retrying. A connection or probe does not prove the work ran. For publication, verify the target session, repository, Git, callback and receiver. Metadata and carrier previews prove neither send admission nor fresh scan receipts. If no send was attempted, say so; report refusal only with its observed phase and code. Use the admitted route and verify the receiver’s exact ref.
 
 ## Role index
 - Roadmap and orchestration: `$product-manager`, `$lead`, `$consultant`, `$knowledge-archivist`.
