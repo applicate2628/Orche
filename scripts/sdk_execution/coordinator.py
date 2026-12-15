@@ -21,9 +21,12 @@ from importlib import metadata
 import inspect
 import types
 import re
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from .contracts import ExecutionRequest, ExecutionResult, json_text
+
+if TYPE_CHECKING:
+    from .copilot import PreparedCopilotHostProfile
 
 class CoordinatorUnavailable(RuntimeError):
     """A required optional runtime or owner integration has not been supplied."""
@@ -172,6 +175,7 @@ class AgentsCoordinator:
         executor: Executor,
         max_turns: int,
         session: Any = None,
+        copilot_profile: PreparedCopilotHostProfile | None = None,
     ) -> None:
         if model is None or isinstance(model, str):
             raise CoordinatorBindingError("supply an explicit Model object, not a default or model name")
@@ -180,10 +184,27 @@ class AgentsCoordinator:
         self._coordinator_binding = _identifier(coordinator_binding, "coordinator_binding")
         _sync_method(authority, "resolve")
         _sync_method(authority, "assert_current")
+        from .runtime import SdkReviewExecutor
+
+        prepared = (
+            getattr(executor, "_copilot_profile", None)
+            if issubclass(type(executor), SdkReviewExecutor) else None
+        )
+        if prepared is not None or copilot_profile is not None:
+            from .copilot import PreparedCopilotHostProfile
+
+            if (type(executor) is not SdkReviewExecutor
+                    or type(prepared) is not PreparedCopilotHostProfile
+                    or (copilot_profile is not None and copilot_profile is not prepared)
+                    or prepared.authority is not authority):
+                raise CoordinatorBindingError(
+                    "prepared Copilot profile must be owned by the exact executor and Host authority",
+                )
         if not callable(getattr(executor, "execute", None)):
             raise CoordinatorUnavailable("an admitted executor is required")
         self._model = model
         self._authority = authority
+        self._copilot_profile = prepared
         self._executor = executor
         self._max_turns = max_turns
         self._session = session
@@ -204,19 +225,29 @@ class AgentsCoordinator:
             raise CoordinatorBindingError("request belongs to another coordination owner")
         if expected is not None and request != expected:
             raise CoordinatorBindingError("admitted request binding changed; obtain fresh admission")
+        if self._copilot_profile is not None:
+            # The prepared profile rechecks the same Host grant and private
+            # runtime selection before named-route preflight or model effects.
+            self._copilot_profile.assert_current(request, effect)
         # The concrete executor has read-only preflight for its selected deadline,
         # cancellation and artifact. Repeat before effects, not just at composition
         # time; final artifact creation and runtime authority keep their own owners.
         validate = getattr(self._executor, "validate_request", None)
-        if preflight and validate is not None and validate() != request:
-            raise CoordinatorBindingError("executor preflight resolved another request")
-        decision = self._authority.assert_current(request, effect)
-        if decision is not None:
-            # A caller-provided True/False is not an authority receipt. Miswired
-            # callbacks must not silently become a permissive production policy.
-            if inspect.iscoroutine(decision):
-                decision.close()
-            raise CoordinatorBindingError("assert_current must raise on denial and return None on success")
+        if preflight and validate is not None:
+            if validate() != request:
+                raise CoordinatorBindingError("executor preflight resolved another request")
+            if self._copilot_profile is not None:
+                # Private preflight can observe state changes; recheck before the
+                # named effect rather than acting on the incoming snapshot alone.
+                self._copilot_profile.assert_current(request, effect)
+        if self._copilot_profile is None:
+            decision = self._authority.assert_current(request, effect)
+            if decision is not None:
+                # A caller-provided True/False is not an authority receipt. Miswired
+                # callbacks must not silently become a permissive production policy.
+                if inspect.iscoroutine(decision):
+                    decision.close()
+                raise CoordinatorBindingError("assert_current must raise on denial and return None on success")
         return request
 
     def _prepare(self, request_id: str, effect: str) -> tuple[Any, Any, Any, Any, ExecutionRequest]:
@@ -232,6 +263,10 @@ class AgentsCoordinator:
                 raise CoordinatorBindingError("model requested an unbound request identity")
             current = self._current(request_id, request, "execute")
             result = await self._executor.execute(current)
+            if asyncio.current_task().cancelling():
+                # The executor may consume cancellation to drain and persist
+                # its result. Keep that receipt, but do not deliver tool output.
+                raise asyncio.CancelledError()
             if not isinstance(result, ExecutionResult) or result.request != current:
                 raise CoordinatorBindingError("executor returned evidence for another request")
             # Completed artifacts are not a fresh launch conflict. Recheck only
@@ -341,11 +376,12 @@ class AgentsCoordinator:
         )
 
 def create_review_coordinator(
-    *, model: Any, coordinator_binding: str, authority: CoordinatorAuthority,
-    request_id: str, selection: Any, process_owner: Any,
-    source_environment: dict[str, str], artifact: str, deadline_monotonic: float,
+    *, model: Any, coordinator_binding: str, authority: CoordinatorAuthority | None = None,
+    request_id: str | None = None, selection: Any = None, process_owner: Any,
+    source_environment: dict[str, str] | None = None, artifact: str, deadline_monotonic: float,
     cancellation_probe: Any, started_at: str, max_turns: int,
     authorize_tool: Any = None, verify_account: Any = None, session: Any = None,
+    copilot_profile: PreparedCopilotHostProfile | None = None,
 ) -> tuple[AgentsCoordinator, Any]:
     """Build the actual SDK-tool → owned runtime → artifact/ledger chain.
 
@@ -353,6 +389,9 @@ def create_review_coordinator(
     runtime.prepare_codex_request before admitting a Codex task; this factory does
     not alter its prompt or invent account/budget permission. The returned executor
     retains the captured RuntimeRun, received terminal and cancellation handle.
+    A named Copilot profile replaces all four legacy binding inputs. A Host can
+    also construct the same executor directly and dispatch the admitted task
+    without creating an Agents coordinator or supplying another model.
     Model/client lifetime and authenticated snapshot ownership stay with the caller.
     """
     from .runtime import SdkReviewExecutor
@@ -362,14 +401,15 @@ def create_review_coordinator(
         process_owner=process_owner, source_environment=source_environment,
         artifact=artifact, deadline_monotonic=deadline_monotonic,
         cancellation_probe=cancellation_probe, started_at=started_at,
-        authorize_tool=authorize_tool, verify_account=verify_account,
+        authorize_tool=authorize_tool, verify_account=verify_account, copilot_profile=copilot_profile,
     )
     request = executor.validate_request()
     if request.coordinator_binding != coordinator_binding:
         raise CoordinatorBindingError("request belongs to another coordination owner")
     coordinator = AgentsCoordinator(
-        model=model, coordinator_binding=coordinator_binding, authority=authority,
-        executor=executor, max_turns=max_turns, session=session,
+        model=model, coordinator_binding=coordinator_binding,
+        authority=authority if copilot_profile is None else copilot_profile.authority,
+        executor=executor, max_turns=max_turns, session=session, copilot_profile=copilot_profile,
     )
     return coordinator, executor
 

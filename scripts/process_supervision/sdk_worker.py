@@ -22,7 +22,10 @@ from .process_runner import (
 )
 from sdk_execution.contracts import CancelReceipt, ExecutionRequest, ExecutionResult, Observation, json_text
 from sdk_execution.coordination import CoordinationInferenceRequest, CoordinationInferenceResult
-from sdk_execution.worker import AUTHORITY_EFFECTS, authority_context, decode_frame, encode_frame, request_binding
+from sdk_execution.worker import (
+    AUTHORITY_EFFECTS, authority_context, decode_frame, encode_frame,
+    is_worker_refusal_reason, request_binding,
+)
 
 
 _OBSERVATION_SEAL = object()
@@ -56,6 +59,7 @@ class SdkWorkerObservation:
     stderr: bytes = field(repr=False)
     _seal: object = field(repr=False, compare=False)
     workspace_identity: tuple[str, int, int] | None = field(default=None, repr=False, kw_only=True)
+    pre_effect_refusal: bool = field(default=False, kw_only=True)
 
     def is_bound_to(self, request: ExecutionRequest) -> bool:
         """In-process composition binding, never persisted authority or OS proof."""
@@ -63,7 +67,7 @@ class SdkWorkerObservation:
             self.request, self.process, self.result, self.cancel,
             self.unavailable_reason, self.protocol_error, self.job_memory_limit_bytes,
             self.runtime_selection_json,
-            self.observations, self.stdout, self.stderr, self.workspace_identity,
+            self.observations, self.stdout, self.stderr, self.workspace_identity, self.pre_effect_refusal,
         )
         return (
             type(self._seal) is tuple and len(self._seal) == len(values) + 1
@@ -174,6 +178,7 @@ def run_sdk_worker(
     result: ExecutionResult | None = None
     cancel: CancelReceipt | None = None
     unavailable: str | None = None
+    pre_effect_refusal = False
     protocol_error: str | None = None
     observations: list[Observation] = []
     observation_bytes = 0
@@ -186,7 +191,7 @@ def run_sdk_worker(
     validated_terminal = None
 
     def receive(channel: ProcessDialogueChannelV1, *, cancelling: bool = False) -> str:
-        nonlocal result, cancel, unavailable, validated_terminal, observation_bytes
+        nonlocal result, cancel, unavailable, pre_effect_refusal, validated_terminal, observation_bytes
         nonlocal authority_sequence, authority_denied, written_bytes
         try:
             frame = decode_frame(channel.read_line())
@@ -243,9 +248,18 @@ def run_sdk_worker(
                 if observed_cancel.run_id != request.run_id:
                     raise ValueError("worker cancellation run mismatch")
                 cancel = observed_cancel
-            elif kind == "unavailable" and set(frame) == {"kind", "reason"} and unavailable is None:
-                if result is not None or not isinstance(frame["reason"], str) or not frame["reason"]:
+            elif kind == "unavailable" and unavailable is None:
+                fields = {"kind", "reason"}
+                bound = fields | {"pre_effect_request_sha256"}
+                if (set(frame) not in (fields, bound) or result is not None
+                    or not isinstance(frame["reason"], str) or not frame["reason"]):
                     raise ValueError("invalid worker hold")
+                if set(frame) == bound:
+                    if (frame["pre_effect_request_sha256"] != binding or authority_sequence
+                        or observations or cancelling or cancel is not None
+                        or not is_worker_refusal_reason(frame["reason"])):
+                        raise ValueError("invalid pre-effect worker refusal")
+                    pre_effect_refusal = True
                 unavailable = frame["reason"]
             else:
                 raise ValueError("unexpected worker frame")
@@ -319,5 +333,7 @@ def run_sdk_worker(
         process_request.capture_sink_binding.bytes_for("stdout"),
         process_request.capture_sink_binding.bytes_for("stderr"),
     )
-    return SdkWorkerObservation(*values, (_OBSERVATION_SEAL, *values, workspace_identity),
-                                workspace_identity=workspace_identity)
+    return SdkWorkerObservation(
+        *values, (_OBSERVATION_SEAL, *values, workspace_identity, pre_effect_refusal),
+        workspace_identity=workspace_identity, pre_effect_refusal=pre_effect_refusal,
+    )
