@@ -73,7 +73,7 @@ outcome needs its own applicable permission. This is an external Codex session,
 not an AGY-native subagent, and the native Lead remains responsible for receiving
 and applying the result. Offline bridge tests do not establish native AGY launch.
 
-## Scoped external Worker
+## Scoped external Codex Worker
 
 Use the same entrypoint with `--sdk-task-binding` version 4 and a canonical Worker
 profession for an already authorized write task. Its `writeWorkspace` must equal
@@ -84,6 +84,22 @@ source-subtree boundaries rather than making the control plane writable. Keep
 grant permission. Review actual file changes independently: a task result is not
 proof of accepted writes or native sandbox enforcement. Preserve diagnostics and
 do not automatically replay an interrupted write.
+
+## Explicit fresh Copilot SDK Worker
+
+For an already authorized fresh external Worker, use this package's
+`scripts/invoke-copilot-prompt.py`, not another client's runtime. Select the
+official Copilot SDK and provisioned runtime through the Host. Use the existing
+version-4 `--sdk-task-binding` with `contextMode: fresh` and the canonical Worker
+profession. Pass the concrete SDK model ID and effort as `--model` and `--effort`
+after `--`. An editor label does not establish its SDK identifier or authorization.
+
+Apply the same write-workspace and receiving requirements above, with
+`COPILOT_PROMPTS_DIR` outside the workspace. Use the Host's one authorized
+private authentication route. Do not read editor credentials, download a
+runtime, change defaults, or start another route if this one is unavailable.
+This is not an AGY-native subagent. Read the canonical task artifact and ledger;
+do not treat the result as authorization or replay an uncertain write.
 
 ## Explicit native-child assignment and association
 

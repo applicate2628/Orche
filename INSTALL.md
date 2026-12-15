@@ -355,6 +355,30 @@ than automatically repeating a possibly completed write. Installed-path offline
 checks use a synthetic native result and do not establish OS sandbox enforcement
 or real model file writes. Native qualification remains separate.
 
+## Scoped external Copilot SDK Worker
+
+On the supported Windows route, an AGY Lead can explicitly select its own
+`<managed-root>/scripts/invoke-copilot-prompt.py` for one fresh Worker task. Use the
+[Copilot provisioning and authentication contract](docs/sdk-execution.md#copilot-provisioning-boundary).
+The managed package ships the wrapper, not the official SDK environment, runtime,
+or credentials. Select those through the Host; do not resolve a vendor executable
+from PATH, download one, or use an editor's account as a fallback.
+
+Pass a version-4 `--sdk-task-binding` with `contextMode: "fresh"` and the exact
+`writeWorkspace` as cwd. Supply the prompt file, absolute terminal receipt,
+work-item ledger and artifact, canonical `--ledger-role`, and task bounds.
+After `--`, use `--model SELECTED_MODEL --effort SELECTED_EFFORT`. Use the
+authorized SDK model ID for the selected token or BYOK route, not a display
+label. Keep runtime, selected account state, binding, ledger and
+`COPILOT_PROMPTS_DIR` outside the write workspace. This route uses only the
+[scoped Host file tools](docs/sdk-execution.md#copilot-scoped-host-file-tools).
+
+The Lead checks the canonical task artifact and ledger; neither confers
+authorization or proves file changes worked. There is no automatic dispatch,
+continuation, or replay after an uncertain write. Offline coverage crosses the
+installed AGY package with synthetic SDK and process peers, not a real AGY
+session, provider, account, native file writes, or OS confinement.
+
 ## Selected-client copies and uninstall
 
 Codex is the primary host. The common installer lifecycle serves the qualified
