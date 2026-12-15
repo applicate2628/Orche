@@ -70,6 +70,37 @@ def test_projection_owns_only_its_provider_receipt(tmp_path):
     assert json.loads(receipt.read_bytes())["files"] == {}
 
 
+def test_committed_projection_finalization_reports_uncertain_application(tmp_path, monkeypatch, capsys):
+    import hashlib
+    import tempfile
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(INSTALL, "_resolve_global_home", lambda: home)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    dispose = INSTALL._InstallTransaction._dispose_image
+    retained = []
+
+    def fail_cleanup(transaction, path, image):
+        if transaction.committed and path == transaction._temporary:
+            retained.append(path)
+            raise PermissionError(13, "fixture committed projection cleanup")
+        return dispose(transaction, path, image)
+
+    monkeypatch.setattr(INSTALL._InstallTransaction, "_dispose_image", fail_cleanup)
+    assert INSTALL.install("antigravity", ["--global", "--no-hypothesis-hook"]) == 1
+    result = capsys.readouterr()
+    receipt = home / ".gemini/config/orchestrarium-antigravity" / INSTALL._PROVIDER_RECEIPT_NAME
+    files = json.loads(receipt.read_bytes())["files"]
+    assert files and all(hashlib.sha256((home / path).read_bytes()).hexdigest() == digest
+                         for path, digest in files.items())
+    assert len(retained) == 1 and retained[0].is_dir()
+    assert "files and discovery installed" not in result.out
+    assert "E_ROLLBACK_SETTLEMENT_FAILED" in result.err
+    assert "E_INSTALL_POSTCOMMIT_UNRESOLVED" in result.err
+    assert "Installation may be applied. Do not retry blindly." in result.err
+
+
 def test_projection_reports_selected_registration_not_native_activation(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
