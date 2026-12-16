@@ -9,6 +9,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Copilot now checks that a scoped file tool's reply and observation fit the admitted capture limits before writing or editing. If either budget is already too small, the tool refuses without modifying the file or creating directories.
 
+- The optional SDK coordinator now refuses a missing or changed selected worker executable before it requests a model turn. This avoids spending a model call on work that cannot start. The worker still performs its own runtime and provider checks.
+
 ## 2026-12-15
 
 - The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. This combined call requires current permission to receive status before looking up a receipt or starting a worker. A cancelled caller cannot read or receive the receipt, but the producer's evidence is preserved. This does not register an editor tool or grant provider access.

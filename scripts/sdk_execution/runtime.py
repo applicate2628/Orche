@@ -1144,6 +1144,20 @@ class SdkReviewExecutor:
                 raise RuntimeBindingError("existing_copilot_tool_owner_required")
         return request
 
+    def validate_before_coordinator_model(self, request: ExecutionRequest) -> None:
+        """Check readiness after ordinary preflight, without starting a worker."""
+        if self._copilot_profile is None:
+            self._current(request, "sdk_prepare")
+            prepare_environment(self._selection, self._environment)
+        # The named route already checked its explicit environment and grant in
+        # validate_request. In both cases the existing runtime owner hashes the
+        # exact selected executable; this says nothing about the worker's SDK.
+        _verify_runtime(self._selection)
+        if self._cancelled():
+            raise RuntimeBindingError("cancelled_before_worker")
+        if time.monotonic() >= self._deadline:
+            raise RuntimeBindingError("deadline_before_worker")
+
     def _current(self, request: ExecutionRequest, effect: str) -> None:
         if self._copilot_profile is not None:
             self._copilot_profile.assert_current(request, effect)

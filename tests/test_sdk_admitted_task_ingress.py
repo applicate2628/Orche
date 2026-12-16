@@ -154,9 +154,10 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
             assert len(calls) == sdk.calls.count("send") == 1
 
 
-@pytest.mark.parametrize("drift", ["revision", "effective-path", "during-preflight"])
+@pytest.mark.parametrize("drift", ["revision", "effective-path", "during-preflight", "during-runtime-preflight"])
 def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, monkeypatch, drift):
     fake_agents = FakeSdk()
+    fake_agents.before_tool = lambda: pytest.fail("profile drift reached the execution tool")
     monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (fake_agents, FakeTool))
     name = _PROFILES[0]
     observed_drift = []
@@ -195,7 +196,17 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
                 authority=authority, executor=executor, max_turns=1,
             )
             return instance, executor
-        fake_agents.before_model = drift_profile
+        if drift == "during-runtime-preflight":
+            verify_runtime = runtime._verify_runtime
+
+            def verify_then_drift(selected):
+                verify_runtime(selected)
+                assert fake_agents.calls and fake_agents.model_calls == 0
+                drift_profile()
+
+            monkeypatch.setattr(runtime, "_verify_runtime", verify_then_drift)
+        else:
+            fake_agents.before_model = drift_profile
         return coordinator.create_review_coordinator(
             model=FakeModel(), coordinator_binding=current.coordinator_binding,
             max_turns=1, copilot_profile=profile, **options,
