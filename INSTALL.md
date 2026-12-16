@@ -166,6 +166,35 @@ Official contracts: [discovery](https://antigravity.google/docs/customization-di
 and [hooks](https://antigravity.google/docs/hooks/). The vendor discovery paths
 are distinct from Orche's chosen managed subtree and ownership identifiers.
 
+### Maintainer check for a native Planner definition
+
+The [offline proof](tests/test_antigravity_role_preview.py) renders one
+`orche-planner` definition from the existing
+[Planner role](src.codex/agents/planner.toml) and
+[canonical skill prompt](src.codex/skills/planner/SKILL.md). It does not install
+or expose a new command, edit discovery files, or start Antigravity. The existing
+`orchestrarium-lead` skill, startup hook and installer behavior are unchanged.
+
+Google documents the Markdown format for the
+[Antigravity App and command-line interface (CLI)](https://antigravity.google/docs/subagents/).
+The only declared tool is `send_message`; returning to the parent alone is
+an instruction, not native enforcement. Antigravity can message known peers
+and wake an idle agent. The Lead supplies the accepted design and evidence,
+not peer conversation IDs. A plan is not an approval or permission grant.
+
+Before connecting this projection to the installer, qualify discovery in the
+exact Antigravity App version in a separate, already trusted workspace with
+the existing Orche startup package. In that workspace only, use the vendor's
+direct `.agents/agents/orche-planner.md` location for the fixture, with no
+discovery manifest changes. Preserve any same-name role, including
+`.agents/agents/orche-planner/agent.md` or a manifest-discovered definition.
+Do not change workspace trust to make a qualification pass. With no prompt
+sent, the App's project Customizations should list exactly one `orche-planner`
+under Custom Agents and the existing `orchestrarium-lead` under Skills; the
+planner must not appear in the primary agent selector. Confirm that only the
+fixture file changed. This checks discovery, not invocation, and does not
+qualify the VS Code extension or Copilot SDK.
+
 ## Explicit AGY native-child association
 
 The managed package includes `scripts/sdk_execution/native_binding.py`. Root can
