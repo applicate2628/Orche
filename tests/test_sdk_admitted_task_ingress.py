@@ -87,31 +87,40 @@ def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credenti
 def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, monkeypatch):
     monkeypatch.setattr(coordinator, "_load_agents_sdk",
                         lambda: pytest.fail("admitted task must not load another coordinator model"))
+    from sdk_execution import dispatch
+
     credentials = tuple(token_urlsafe(24) for _ in _PROFILES)
     for idx, name in enumerate(_PROFILES):
         directory = tmp_path / name
         directory.mkdir()
+        registry = directory / "providers.json"
+        configured = {
+            "providers": [dict(name=n, type="openai", wireApi="responses", baseUrl=ENDPOINT, apiKey=key)
+                          for n, key in zip(_PROFILES, credentials)],
+            "models": [dict(provider=n, id="selected-model", maxPromptTokens=272000)
+                       for n in reversed(_PROFILES)],
+        }
+        registry.write_text(json_text(configured), encoding="utf-8")
         other_credential = credentials[1 - idx]
         drift = [False]
-        configured = []
         factory_options = {}
 
         def compose(*, request_id, authority, selection, source_environment, **options):
             request = authority.resolve(request_id)
             other_source = {**source_environment, "COPILOT_BYOK_API_KEY": other_credential}
-            configured[:] = [copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, source_environment)]
-            wrong_source = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, other_source)
             original_current = authority.assert_current
 
             def current(candidate, effect):
                 original_current(candidate, effect)
                 if drift[0] and effect == "sdk_launch_admission":
-                    configured[0] = wrong_source
+                    configured["providers"][idx]["apiKey"] = other_credential
+                    registry.write_text(json_text(configured), encoding="utf-8")
 
             authority.assert_current = current
             profile = copilot.prepare_copilot_host_profile(
                 request_id, selection, authority=authority, expected_revision="fixture-r1",
-                resolve_profile=lambda binding: configured[0] if binding == name else None,
+                resolve_profile=partial(dispatch.resolve_copilot_registry_profile, path=registry,
+                    request=captured, selection=selection, revision="fixture-r1", source_environment={}),
             )
             factory_options.update(model=object(), coordinator_binding=request.coordinator_binding,
                                    max_turns=1, copilot_profile=profile, **options)
@@ -119,14 +128,22 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
                 coordinator.create_review_coordinator(source_environment=other_source, **factory_options)
             return profile, options
 
-        build, calls, sdk, item, _ = _case(directory, monkeypatch, profile=name,
-                                         fixture_credential=credentials[idx], executor_factory=compose)
+        build, calls, sdk, item, current_request = _case(directory, monkeypatch, profile=name, executor_factory=compose)
         ledger = item / "agent-runs.jsonl"
 
         with ProcessRunnerV1() as process:
-            profile, options = build(process)
             before = ledger.read_bytes() if ledger.exists() else None
-            original = configured[0]
+            # Same Host revision, account and runtime, but the approved model
+            # changed after the resolver captured the prior request.
+            captured = current_request[0]
+            current_request[0] = replace(captured, model="not-in-registry")
+            with pytest.raises(copilot.CopilotError, match="copilot_host_profile_binding_mismatch"):
+                build(process)
+            assert (ledger.read_bytes() if ledger.exists() else None) == before
+            assert not calls and "send" not in sdk.calls
+            current_request[0] = captured
+            profile, options = build(process)
+            original = registry.read_bytes()
             drift[0] = True
             with pytest.raises(copilot.CopilotError, match="copilot_host_profile_changed"):
                 stale = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
@@ -134,7 +151,7 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
             assert (ledger.read_bytes() if ledger.exists() else None) == before
             assert not calls and "send" not in sdk.calls
             drift[0] = False
-            configured[0] = original
+            registry.write_bytes(original)
 
             if idx == 0:
                 _, executor = coordinator.create_review_coordinator(**factory_options)
@@ -142,11 +159,14 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
                 executor = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
             first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
             assert first.status == "completed" and not first.authorizing
-            selected = sdk.options["inference"]["providers"][0]
+            assert sdk.options["enable_config_discovery"] is False
+            selected, = sdk.options["inference"]["providers"]
             expected_private_source = selected["api_key"] == credentials[idx]
             assert expected_private_source
             assert selected["base_url"] == ENDPOINT
             assert executor.terminal["sdkExecution"]["accountBinding"] == name
+            assert executor.execution_result.task.content == "Admitted task fixture."
+            assert all(c.encode() not in ledger.read_bytes() for c in credentials)
             committed = ledger.read_bytes()
             fresh = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
             assert asyncio.run(fresh.dispatch_admitted_task("approved-task")) == first

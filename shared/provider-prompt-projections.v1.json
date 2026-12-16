@@ -80,7 +80,7 @@
     "sdk_execution/copilot.py": {
       "source": "scripts/sdk_execution/copilot.py",
       "destination": "scripts/sdk_execution/copilot.py",
-      "sha256": "245ce4849dbc021f0d29207edcb5b00c3108cdcb80d2c54d6f8cd050e44483d2"
+      "sha256": "23752989a39221dfed80fe0c95767a22cffe782c7a03cf23dbbec12fd16dfd39"
     },
     "sdk_execution/codex.py": {
       "source": "scripts/sdk_execution/codex.py",
@@ -95,7 +95,7 @@
     "sdk_execution/dispatch.py": {
       "source": "scripts/sdk_execution/dispatch.py",
       "destination": "scripts/sdk_execution/dispatch.py",
-      "sha256": "9782964bfa71525fc52201773bda18faae2dc678b3046d2d68036459611029cb"
+      "sha256": "5fb2ba2c36cfe23b3289562f168d3dcbbd48cbfa411cf311ea49c66d9a041a2f"
     },
     "sdk_execution/contracts.py": {
       "source": "scripts/sdk_execution/contracts.py",

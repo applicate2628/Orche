@@ -9,6 +9,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Explicit publication content scans now work outside a Git worktree. Their findings are diagnostic only; staged, range, and actual Git publication checks retain their repository and approval requirements.
 
+- A Host can now resolve one authorized Copilot provider and model from its existing private registry, even when multiple providers list the same model. No profile discovery or subscription fallback is enabled.
+
 - An invalid scratch evidence container or non-string proof kind now returns a regular work-item validation failure, including in JSON output. Scratch cleanup refuses malformed containers and non-empty claims without a valid owner identifier, and still replays older archives with empty ownership claims.
 
 - Work-item validation now distinguishes no observed terminal reference from a recorded terminal that did not qualify for settlement. Missing evidence still blocks strict acceptance, and unrelated review obligations remain open.

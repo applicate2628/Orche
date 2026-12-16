@@ -81,6 +81,44 @@ def test_selected_endpoint_binds_request_and_receiving_context(tmp_path):
         runtime.prepare_environment(moved, byok_source())
 
 
+def test_registry_rejects_ambiguous_or_different_routes_before_handoff(tmp_path):
+    from sdk_execution import dispatch
+    from sdk_execution.contracts import json_text
+
+    selected = replace(selection(tmp_path), auth_mode=owner.COPILOT_BYOK_AUTH_MODE, byok_base_url=ENDPOINT)
+    admitted = request(account_binding="named-provider")
+    path = tmp_path / "providers.json"
+    provider = dict(name=admitted.account_binding, baseUrl=ENDPOINT, apiKey=KEY, wireApi="responses")
+    model = dict(provider=admitted.account_binding, id=admitted.model)
+    for providers, models, environment in [
+        ([provider, provider], [model], {}),
+        ([provider], [model, model], {}),
+        ([provider], [dict(model, provider="unselected")], {}),
+        ([provider], [dict(model, wireModel="other-model")], {}),
+        ([dict(provider, baseUrl=ENDPOINT + "/changed")], [model], {}),
+        ([dict(provider, wireApi="completions")], [model], {}),
+        ([dict(provider, apiKeyCommand="never-execute")], [model], {}),
+        ([dict(provider, bearerToken=os.urandom(16).hex())], [model], {}),
+        ([provider], [model], {"COPILOT_GITHUB_TOKEN": os.urandom(16).hex()}),
+    ]:
+        path.write_text(json_text(dict(providers=providers, models=models)), encoding="utf-8")
+        with pytest.raises(dispatch.DispatchError, match="^E_COPILOT_SDK_REGISTRY_PROFILE_INVALID$"):
+            dispatch.resolve_copilot_registry_profile(
+                admitted.account_binding, path=path, request=admitted, selection=selected,
+                revision="revision-1", source_environment=environment,
+            )
+
+    # The component checker normalizes '..'. Never open a different,
+    # unnormalized path (e.g. through a symlink) after checking it.
+    path.write_text(json_text(dict(providers=[provider], models=[model])), encoding="utf-8")
+    (tmp_path / "nested").mkdir()
+    with pytest.raises(dispatch.DispatchError, match="^E_COPILOT_SDK_REGISTRY_PROFILE_INVALID$"):
+        dispatch.resolve_copilot_registry_profile(
+            admitted.account_binding, path=tmp_path / "nested" / ".." / path.name, request=admitted,
+            selection=selected, revision="revision-1", source_environment={},
+        )
+
+
 def test_named_host_profiles_bind_distinct_private_sources_before_effect(tmp_path, monkeypatch):
     selected = replace(selection(tmp_path), auth_mode="copilot-byok-openai", byok_base_url=ENDPOINT)
     first = request(account_binding="fixture-profile-a")
