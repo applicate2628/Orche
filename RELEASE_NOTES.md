@@ -5,9 +5,31 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-17
+
+- When upgrading shared Codex hooks, Orche replaces only stock commands that match their verified registration inventory. It leaves user-defined handlers in place, and changed stock commands still require normal client trust review. Retained Python hooks no longer write bytecode into their release, and Windows verifies the interpreter flag exactly.
+
+## 2026-12-16
+
+- An opted-in Windows process diagnostic now reports the confirmed active Job count, direct exit and reader state at settlement entry, and remaining execution and cleanup time when the grace guard requests termination. It reports after cleanup, without changing timeouts, outcomes or public output. The stock package keeps its process runner projection in sync; managed Windows callers can opt in through their existing private receiving path. A previously loaded Job helper without this optional capability continues to settle normally without the new event.
+
+- Explicit publication content scans now work outside a Git worktree. Their findings are diagnostic only; staged, range, and actual Git publication checks retain their repository and approval requirements.
+
+- An invalid scratch evidence container or non-string proof kind now returns a regular work-item validation failure, including in JSON output. Scratch cleanup refuses malformed containers and non-empty claims without a valid owner identifier, and still replays older archives with empty ownership claims.
+
+- Work-item validation now distinguishes no observed terminal reference from a recorded terminal that did not qualify for settlement. Missing evidence still blocks strict acceptance, and unrelated review obligations remain open.
+
+## 2026-12-15
+
+- The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. This combined call requires current permission to receive status before looking up a receipt or starting a worker. A cancelled caller cannot read or receive the receipt, but the producer's evidence is preserved. This does not register an editor tool or grant provider access.
+
+- An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
+
+- A Host can bind an already authorized Copilot profile revision to an admitted task without a second coordinator model. Profiles at the same endpoint and model remain separate, and the executor refuses an independent credential source or stale profile binding before launch. The optional coordinator uses the exact executor-bound profile, checks the Host grant before private preparation, and rechecks the current profile and permission after preparation before each model call. This does not add editor registration or discover accounts.
+
 ## 2026-12-14
 
-- Shared Codex hooks now start the retained Python interpreter without writing bytecode caches into the release. Stock registrations upgrade in place. Changed commands remain subject to the client's trust review.
+- Task closure and related archive operations recognize JPEG attachments by their container bytes, not their name. An unrelated screenshot no longer blocks archival, and the shared incoming-link scan still checks real text records and rejects unclassified inputs where required.
 
 - Global installs now recognize a provider preference file linked through a directory alias. The installer checks the same physical file before and after migration, keeping the link and user-owned settings intact.
 
@@ -20,6 +42,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Use `--model-version latest` for a Codex assignment that requires a confirmed version. Orche keeps the selected family, reasoning effort and explicit pins, chooses the newest compatible version reported by the host, and refuses the request if it cannot verify that choice. This does not grant permission to launch a model.
 
 - Codex model discovery shows current comparable coding benchmark evidence for the exact available profile. The comparison's cost reference is catalog data, not hard-coded to a model generation. Terminal diagnosis and repository comprehension can be compared separately; the catalog does not spend allowance, change defaults or bypass approvals.
+
+- For work that needs broad evidence or reasoning, Lead guidance now asks operators to compare eligible profiles by verified quality, time, and comparable cost per accepted result. This gives operators a consistent reason to prefer Astra without changing defaults or crossing model, effort, and approval boundaries.
 
 ## 2026-12-13
 

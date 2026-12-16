@@ -162,11 +162,16 @@ def test_registered_shared_route_refusal_names_supported_full_preview(shared_pri
     assert advertised is not None
     flags = advertised.group().split()
     launcher = load_module(ROOT / "scripts/distribution/launch.py", "supplier_route_preview_launch")
+    # Use the real classifier from source; app/install.py exists only in bundles.
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    installer = load_module(ROOT / "install.py", "supplier_route_preview_installer")
+    monkeypatch.setattr(launcher, "_distribution_module", lambda *_args: installer)
     python, install = Path("python"), Path("install.py")
     monkeypatch.setattr(launcher, "resolve_launch", lambda *_args: (python, install))
     dispatch = []
     monkeypatch.setattr(launcher, "_exec_child", lambda *args: dispatch.append(args) or 0)
     assert launcher.main(flags[1:]) == 2  # Installer-only flags are insufficient at launch.
+    assert "--shared-hook-runtime requires a pack installation" in capsys.readouterr().err
     assert not dispatch
     assert launcher.main(flags) == 0
     assert dispatch[0][1] == [str(python), "-I", "-B", str(install), *flags[1:]]

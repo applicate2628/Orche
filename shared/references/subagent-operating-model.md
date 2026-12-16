@@ -616,6 +616,10 @@ It should now be confirmed:
 
 ## 9. Practical routing patterns
 
+### Evidence for breadth-sensitive model selection
+
+Apply the shared task-first rule before choosing a candidate for any role. Name the constraints or evidence that must be reconciled and how independent acceptance can catch a miss. Compare current eligible profiles on the same task class, inputs, required quality, and accounting basis. Divide all attempts, checking, and rework costs by accepted outcomes; compare elapsed time to acceptance and completion rates against the same deadline. Unaccepted, timed out, or abandoned work is not faster acceptance. Benchmark scores, prices per attempt, and larger context windows can identify candidates but cannot stand in for accepted outcomes. With no accepted outcome or no matched evidence, record uncertainty and keep the admitted incumbent. Do not extend a result to a different effort, agent harness, or new model version without evidence.
+
 Except where a focused template is stated explicitly, the chains below are full-delivery examples. Select only the stages and risk owners required by the chosen template and current evidence; these examples do not override `quick-fix` or factual-routing rules.
 
 ### Factual lookup or investigation
