@@ -1010,8 +1010,9 @@ def _cleanup_owned_history_staging(history_path: Path, staging: Path) -> None:
 
 
 def _write_exact_staging_file(
-    path: Path, expected: bytes
+    path: Path, expected: bytes, *, create_if_missing: bool = True,
 ) -> tuple[int, int, int, int]:
+    """Qualify the exact stage and, when requested, create it if absent."""
     def confirm_path(identity: tuple[int, int, int, int]) -> None:
         try:
             metadata = path.lstat()
@@ -1059,6 +1060,9 @@ def _write_exact_staging_file(
             )
         confirm_path(identity)
         return identity
+
+    if not create_if_missing:
+        return accept_existing()
 
     try:
         path.lstat()
