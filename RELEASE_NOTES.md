@@ -270,6 +270,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Copilot now reserves capture space for each scoped file tool's reply and completion observation before writing or editing, even when another operation has the same status text. If either budget is already too small, the tool refuses without modifying the file or creating directories.
 
 - The optional SDK coordinator now refuses a missing or changed selected worker executable before it requests a model turn. This avoids spending a model call on work that cannot start. The worker still performs its own runtime and provider checks.
+- Antigravity setup and removal now preserve user-edited discovery options at an already registered path. Orche reports the conflict instead of adding a second entry that ignores the user's filters.
 
 ## 2026-12-15
 
