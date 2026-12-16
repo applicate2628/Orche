@@ -6918,11 +6918,14 @@ class _CreateOnlyMutablePath:
             raise ValueError("E_PROVIDER_RECEIPT_DRIFT: creator witness")
         return self._assert_bound_file(witness.path, witness.node, witness.parents)
 
-    def _assert_bound_file(self, path: Path, node: _PhysicalNode, parents) -> bytes:
+    def _assert_file_parents(self, path: Path, parents) -> None:
         self.destination(path.relative_to(self.anchor))
         if any(not self.transaction._binding_identity_matches(identity, self._identity(parent))
                for parent, identity in parents):
             raise ValueError("E_PROVIDER_RECEIPT_DRIFT: creator parents")
+
+    def _assert_bound_file(self, path: Path, node: _PhysicalNode, parents) -> bytes:
+        self._assert_file_parents(path, parents)
         return self.transaction._image_file_bytes(path, node)
 
     def _record_fresh_file(self, path: Path, node: _PhysicalNode, parents) -> None:
@@ -16459,16 +16462,20 @@ def _bind_selected_lead_role_supplier(root: Path, read: _InstallTransaction) -> 
 
 
 def _select_declared_lead_role_projection(
-    supplier: _SelectedLeadRoleSupplier, *, stock_manifest, installed_manifest, installed_pair, **receipts,
+    supplier: _SelectedLeadRoleSupplier | None, *, stock_manifest, installed_manifest, installed_pair, **receipts,
 ):
-    supplier.assert_current()
+    if supplier is not None:
+        supplier.assert_current()
     installed = dict(installed_manifest)
     stock = dict(stock_manifest)
     observed = tuple(hashlib.sha256(payload).hexdigest() for payload in installed_pair)
     if observed != tuple(installed.get(name) for name in _SELECTED_LEAD_ROLE_COMPANIONS):
         raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify")
     if observed == tuple(stock.get(name) for name in _SELECTED_LEAD_ROLE_COMPANIONS):
-        return None  # The selected install still verifies both existing receipts.
+        return None
+    if supplier is None or receipts["provider_receipt"] is None:
+        # A non-stock role migration still needs its independent joint ownership.
+        raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify")
     return _plan_selected_lead_role_projection(
         legacy_selected=True, supplier_record=supplier.record, projected_pair=supplier.pair,
         stock_manifest=stock_manifest, installed_manifest=installed_manifest,
@@ -16501,8 +16508,7 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
     alias = target / "skills" / "lead"
     codec = _provider_ownership_module(root)
     receipt = target / codec.RECEIPT_NAME
-    if (not target.is_dir() or _contains_reparse(target) or not lead.is_dir()
-            or _contains_reparse(receipt) or not receipt.is_file() or receipt.stat().st_size > codec.MAX_BYTES):
+    if not target.is_dir() or _contains_reparse(target) or not lead.is_dir():
         raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
     _require_provider_copy_isolation(root, "codex", "global", target, None)
     plan = transaction = None
@@ -16518,10 +16524,41 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
         key = _provider_payload_path(lead, bindings, logical=True).relative_to(home).as_posix()
         receipt_key = _provider_payload_path(skills / _LEAD_RECEIPT_NAME, bindings,
                                             logical=True).relative_to(home).as_posix()
-        reader.destination(receipt.relative_to(home))
-        node = read_transaction._capture_node(receipt)
         parents = reader._file_parent_identities(receipt)
-        old = reader._assert_bound_file(receipt, node, parents)
+
+        def receipt_slot():
+            # A missing final file is not a missing directory. Check the
+            # original parents on both sides of every non-following lookup.
+            reader._assert_file_parents(receipt, parents)
+            try:
+                info = receipt.lstat()
+            except FileNotFoundError as exc:
+                if exc.errno != errno.ENOENT or (os.name == "nt" and getattr(exc, "winerror", None) != 2):
+                    raise
+                info = None
+            reader._assert_file_parents(receipt, parents)
+            return info
+
+        try:
+            info = receipt_slot()
+        except (OSError, ValueError) as exc:
+            raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify", exc) from exc
+        if info is None:
+            old = None
+        else:
+            if not stat.S_ISREG(info.st_mode) or _is_reparse_metadata(info) or info.st_size > codec.MAX_BYTES:
+                raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
+            node = read_transaction._capture_node(receipt)
+            old = reader._assert_bound_file(receipt, node, parents)
+
+        def assert_absent_receipt():
+            if old is None:
+                try:
+                    if receipt_slot() is not None:
+                        raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
+                except (OSError, ValueError) as exc:
+                    raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
+
         observed = _admitted_tree_manifest(read_transaction, lead, ignore_runtime_cache=True)
         try:
             previous = _read_lead_receipt(skills / _LEAD_RECEIPT_NAME)
@@ -16533,7 +16570,7 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
         selected_role_files = ()
         choice = {}
-        if supplier is not None:
+        if supplier is not None or old is None:
             try:
                 selected_role_files, installed_pair = zip(*(
                     _bind_selected_lead_role_file(skills_reader, lead / name)
@@ -16553,12 +16590,13 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
             global_install=True, owned_lead_only=True, dry_run=True, **choice)
         if plan.lead_receipt.observed != previous:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
-        try:
-            updated = _selected_lead_provider_payload(codec, old, key, receipt_key,
-                previous[0], observed, plan.stage.manifest)
-        except ValueError as exc:
-            raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
-        changed = updated != old
+        if old is not None:
+            try:
+                updated = _selected_lead_provider_payload(codec, old, key, receipt_key,
+                    previous[0], observed, plan.stage.manifest)
+            except ValueError as exc:
+                raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
+        changed = observed != plan.stage.manifest
 
         def assert_projection():
             if authority is not None:
@@ -16569,24 +16607,27 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
         def assert_role_inputs(*, before: bool):
             if supplier is not None:
                 supplier.assert_current()
-                if before:
-                    try:
-                        for dependency in selected_role_files:
-                            read_transaction.assert_readonly_path(dependency, check_content=True)
-                    except (OSError, ValueError) as exc:
-                        raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify", exc) from exc
             elif _selected_lead_role_supplier_present(root):
                 raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify")
+            if before:
+                try:
+                    for dependency in selected_role_files:
+                        read_transaction.assert_readonly_path(dependency, check_content=True)
+                except (OSError, ValueError) as exc:
+                    raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify", exc) from exc
 
         def assert_preimage():
             assert_projection()
             assert_role_inputs(before=True)
-            try:
-                current = reader._assert_bound_file(receipt, node, parents)
-            except (OSError, ValueError) as exc:
-                raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
-            if current != old:
-                raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
+            if old is None:
+                assert_absent_receipt()
+            else:
+                try:
+                    current = reader._assert_bound_file(receipt, node, parents)
+                except (OSError, ValueError) as exc:
+                    raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
+                if current != old:
+                    raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
             if (_tree_sha256(lead, ignore_runtime_cache=True) != previous[2]
                     or _read_lead_receipt(skills / _LEAD_RECEIPT_NAME) != previous):
                 raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
@@ -16603,21 +16644,26 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
                 writer_check()
                 assert_preimage()
                 plan = replace(plan, directory_move_parents=_preflight_directory_move_capabilities(plan, skills))
-                paths = (*_canonical_skill_snapshot_paths(skills, plan), receipt)
+                # Never give rollback authority over an absent provider receipt.
+                paths = list(_canonical_skill_snapshot_paths(skills, plan))
+                if old is not None:
+                    paths.append(receipt)
                 transaction = _InstallTransaction(paths, enabled=True)
                 with transaction:
                     owner = _CreateOnlyMutablePath(home, transaction, dry_run=False)
                     skills_owner = _canonical_agents_writer(authority, owner)
                     writer_check()
                     assert_role_inputs(before=True)
+                    assert_absent_receipt()
                     _apply_canonical_skills_plan(plan, skills, skills_owner, root=root,
                         preserve_selected_lead_posix_modes=os.name == "posix")
                     final = _finalize_canonical_lead_receipt(plan, skills, skills_owner)
                     if final != plan.stage.digest:
                         raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
-                    published = _publish_bound_provider_receipt(owner, receipt, node, parents, old, updated)
-                    if owner._assert_bound_file(receipt, published, parents) != updated:
-                        raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
+                    if old is not None:
+                        published = _publish_bound_provider_receipt(owner, receipt, node, parents, old, updated)
+                        if owner._assert_bound_file(receipt, published, parents) != updated:
+                            raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
                     assert_projection()
                     writer_check()
                     assert_role_inputs(before=False)
@@ -16630,6 +16676,7 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
                     if (current_receipt is None or current_receipt[0] != _lead_receipt_bytes(final)
                             or current_manifest != plan.stage.manifest):
                         raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
+                    assert_absent_receipt()
                     transaction.commit()
     except BaseException as exc:
         primary = exc
