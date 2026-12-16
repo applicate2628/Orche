@@ -1268,11 +1268,12 @@ permanent provider-name restriction.
 
 Before native cleanup, the Copilot adapter scans the acquired bounded observation
 batch and sends it on the worker stream. Token fragments stay buffered until this
-whole-output check, which scans both the serialized observations and their ordered
-contents. Any new observations delivered during cleanup are scanned together with
-earlier contents before transmission; split credentials are refused even if no
-complete message arrives. The terminal result receives the same check when no
-recording callback is supplied. Failed writes are not retried. A later current result
+whole-output check, which scans the serialized observations and their ordered
+contents. When local tool records are present, it also scans the ordered assistant
+text separately. Cleanup observations are scanned together with earlier contents
+before transmission; split credentials are refused even without a complete
+message. The terminal result receives the same checks whether or not observations
+are streamed. Failed writes are not retried. A later current result
 authorization refusal withholds the terminal result while the parent retains the
 already received safe evidence. The parent compares a returned terminal with its
 captured observation stream.

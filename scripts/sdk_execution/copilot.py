@@ -404,12 +404,22 @@ class CopilotExecutor:
     def _scan_observations(self, observations):
         """Scan the bounded transport and its ordered text, including prior batches."""
         import provider_prompt as owner
-        content = "".join(strict_json(value.payload_json,
-            max_bytes=self._request.max_output_bytes)["content"] for value in observations)
-        return owner.provider_output_safety_scan_terminal(
+        ordered = []
+        assistant = []
+        for value in observations:
+            content = strict_json(value.payload_json, max_bytes=self._request.max_output_bytes)["content"]
+            ordered.append(content)
+            if value.kind == "copilot.assistant.message":
+                assistant.append(content)
+        failure = owner.provider_output_safety_scan_terminal(
             "copilot", self._output.needles,
             stdout=json_text({"observations": [value.to_dict() for value in observations]}).encode("utf-8"),
-            stderr=content.encode("utf-8"))
+            stderr="".join(ordered).encode("utf-8"))
+        if failure is not None or not assistant or len(assistant) == len(ordered):
+            return failure
+        # Host status observations are not part of the assistant text stream.
+        return owner.provider_output_safety_scan_terminal(
+            "copilot", self._output.needles, stdout=b"", stderr="".join(assistant).encode("utf-8"))
 
     async def _publish_observations(self):
         """Retain an acquired batch before cleanup, preserving whole-output scanning.

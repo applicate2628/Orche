@@ -11,7 +11,7 @@ from sdk_execution import copilot, runtime
 from sdk_execution.contracts import json_text
 
 
-def worker(tmp_path,monkeypatch):
+def worker(tmp_path,monkeypatch,*,record=None):
     state=tmp_path/'state';state.mkdir();workspace=tmp_path/'workspace';workspace.mkdir()
     trusted=tmp_path/'trusted';trusted.mkdir()
     monkeypatch.setattr(runtime,'_worker_authority_roots',lambda provider='codex':(trusted,))
@@ -24,7 +24,8 @@ def worker(tmp_path,monkeypatch):
     adapter=copilot.CopilotExecutor(runtime_path=chosen.executable,base_directory=chosen.base_directory,
         environment={},github_token='fixture-'+'worker-token',assert_current=lambda r,e:effects.append(e),
         output_context=provider_prompt.ProviderOutputContext(()),timeout_seconds=30,cleanup_timeout_seconds=30,
-        sdk=sdk,instructions=chosen.instructions,worker_selection=chosen,authorize_tool=lambda r,n,a:None)
+        sdk=sdk,instructions=chosen.instructions,worker_selection=chosen,authorize_tool=lambda r,n,a:None,
+        record=record)
     return adapter,sdk,req,workspace
 
 
@@ -128,6 +129,48 @@ def test_rejected_effect_does_not_write(tmp_path,monkeypatch,kind):
         assert 'abort' in sdk.calls
         assert sum('completed' in item.payload_json for item in result.observations
                    if item.kind=='copilot.host_tool')==int(repeat)
+
+
+@pytest.mark.parametrize('streamed',[True,False],ids=['streamed','terminal'])
+def test_mixed_observations_keep_a_separate_ordered_assistant_safety_view(tmp_path,monkeypatch,streamed):
+    received=[]
+    async def record(observation):
+        received.append(observation)
+
+    adapter,sdk,req,root=worker(tmp_path,monkeypatch,record=record if streamed else None)
+    before,after='Outline ready.\n','Review finished.\n'
+    target=root/'example.txt'
+    completed=json_text({'tool':'orchestrarium_write','status':'completed'})
+    assistant_text=(before+after+sdk.content).encode('utf-8')
+    mixed_text=(before+completed+after+sdk.content).encode('utf-8')
+    refused='E_EXTERNAL_PROVIDER_OUTPUT_SCAN_UNAVAILABLE'
+    views=[]
+    original=provider_prompt.provider_output_safety_scan_terminal
+
+    def safety(provider,needles,*,stdout,stderr,serialized_line=False):
+        views.append((stdout,stderr))
+        if provider=='copilot' and stdout==b'' and stderr==assistant_text:
+            return refused
+        return original(provider,needles,stdout=stdout,stderr=stderr,serialized_line=serialized_line)
+
+    monkeypatch.setattr(provider_prompt,'provider_output_safety_scan_terminal',safety)
+
+    async def send():
+        sdk.handler(SimpleNamespace(type='assistant.message_delta',data=SimpleNamespace(delta_content=before)))
+        outcome=await invoke(sdk,'write',{'file_path':str(target),'content':'example'})
+        assert outcome.result_type=='success'
+        sdk.handler(SimpleNamespace(type='assistant.message_delta',data=SimpleNamespace(delta_content=after)))
+
+    sdk.on_send=send
+    with pytest.raises(copilot.CopilotError,match=refused):
+        asyncio.run(adapter.execute(req))
+    result=adapter.execution_result
+    transport=json_text({'observations':[item.to_dict() for item in result.observations]}).encode('utf-8')
+    assert views.index((transport,mixed_text)) < views.index((b'',assistant_text))
+    assert not received and target.read_text()=='example'
+    assert result.protocol_closed and sdk.calls[-3:]==['unsubscribe','disconnect','stop']
+    if streamed:
+        assert result.status=='incomplete' and result.capture_error==refused
 
 
 def test_partial_write_retained_incomplete_no_retry(tmp_path,monkeypatch):
