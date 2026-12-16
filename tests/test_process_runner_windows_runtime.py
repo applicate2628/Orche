@@ -559,6 +559,81 @@ def test_creation_fault_matrix_denies_before_target_marker(
     assert not marker.exists()
 
 
+@pytest.mark.parametrize("case", ("reaped", "unreaped", "job-close-unconfirmed"))
+def test_pre_resume_refusal_observes_exit_after_job_release(monkeypatch, case):
+    """Exercise the normal runner without launching a target or an argv probe."""
+    runner = _load_runner()
+    api = runner._WindowsKernelV1()
+    native = api.k32
+    close_native = native.CloseHandle
+    job, child, thread = 0x70001, 0x70003, 0x70005
+    events = []
+
+    def create(*args):
+        assert args[5] & api.CREATE_SUSPENDED
+        info = args[-1]._obj
+        info.hProcess, info.hThread, info.dwProcessId, info.dwThreadId = child, thread, 31, 32
+        return True
+
+    def close(handle):
+        if handle not in (job, child, thread):
+            return close_native(handle)
+        assert ("close", handle) not in events
+        events.append(("close", handle))
+        return handle != job or case != "job-close-unconfirmed"
+
+    def wait(handle, milliseconds):
+        assert (handle, milliseconds) == (child, 0) and ("close", child) not in events
+        events.append(("wait", child))
+        return api.WAIT_OBJECT_0 if case == "reaped" and ("close", job) in events else api.WAIT_TIMEOUT
+
+    def exit_code(handle, code):
+        assert handle == child and case == "reaped" and ("close", job) in events
+        code._obj.value = 17
+        return True
+
+    monkeypatch.setattr(native, "CreateJobObjectW", lambda *_: job)
+    for name in ("SetInformationJobObject", "UpdateProcThreadAttribute",
+                 "TerminateJobObject", "QueryInformationJobObject"):
+        monkeypatch.setattr(native, name, lambda *_: True)
+    monkeypatch.setattr(native, "CreateProcessW", create)
+    monkeypatch.setattr(native, "IsProcessInJob", lambda *_: False)
+    monkeypatch.setattr(native, "ResumeThread", lambda *_: pytest.fail("resumed refused child"))
+    monkeypatch.setattr(native, "WaitForSingleObject", wait)
+    monkeypatch.setattr(native, "GetExitCodeProcess", exit_code)
+    monkeypatch.setattr(native, "CloseHandle", close)
+    monkeypatch.setattr(runner._WINDOWS_JOB, "_SETTLEMENT_GRACE_SECONDS", 0.0)
+    request = runner.dataclasses.replace(
+        _request(runner, (str(Path(sys.executable).resolve()), "-c", "pass")),
+        windows_argv_profile_id="native-parser-contract-v1",
+        windows_parser_contract=runner.accept_windows_parser_contract(
+            family="msvcrt-v1", domain="wide-utf16-v1", codec="msvcrt-v1",
+            basis="Python wide CRT parser in inert Windows launch fixture",
+            origin="installed-integration",
+        ),
+    )
+    owner = runner.ProcessRunnerV1(windows_api=api)
+    try:
+        result = owner.run(request)
+    finally:
+        closed = owner.close()
+        request.capture_sink_binding.close()
+
+    assert (result.failure_id, result.terminal_stage) == ("PSV1-TREE-VERIFICATION", "tree-verification")
+    assert result.outcome == "supervisor-failure" and not result.tree.ownership_confirmed
+    reaped = case == "reaped"
+    assert result.tree.direct_reaped is reaped
+    assert result.target_exit_code == (17 if reaped else None)
+    assert result.resources_closed is reaped
+    assert result.cleanup_uncertain is (not reaped)
+    assert result.tree.job_handle_closed is (case != "job-close-unconfirmed")
+    assert closed.outcome == ("closed" if reaped else "failed-unsettled")
+    expected = [("wait", child), ("close", job)]
+    if case != "job-close-unconfirmed":
+        expected.append(("wait", child))
+    assert [entry for entry in events if entry != ("close", thread)] == [*expected, ("close", child)]
+
+
 def test_wait_failure_is_typed_and_settled() -> None:
     """WAIT_FAILED cannot spin until the caller deadline or report success."""
     runner = _load_runner()

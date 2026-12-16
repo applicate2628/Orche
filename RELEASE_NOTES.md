@@ -270,6 +270,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Copilot now reserves capture space for each scoped file tool's reply and completion observation before writing or editing, even when another operation has the same status text. If either budget is already too small, the tool refuses without modifying the file or creating directories.
 
 - The optional SDK coordinator now refuses a missing or changed selected worker executable before it requests a model turn. This avoids spending a model call on work that cannot start. The worker still performs its own runtime and provider checks.
+- On a failed Windows launch before resume, if process creation is confirmed but its exit is still unknown, Orche checks the original process handle again after its Job handle closes. The check uses the existing cleanup deadline, preserves the launch error, and leaves cleanup unresolved if no exit is confirmed.
 
 ## 2026-12-15
 

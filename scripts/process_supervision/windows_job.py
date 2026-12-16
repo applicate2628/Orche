@@ -370,6 +370,7 @@ class WindowsJobProcessV1:
         self.grace_observation: tuple[float, int] | None = None
         self._record_final_measurement = False
         self._final_cpu_time: tuple[int, int] | None = None
+        self._suspended_creation_confirmed = False
         self._unconfirmed_handle_closes: set[str] = set()
 
     @property
@@ -579,13 +580,23 @@ class WindowsJobProcessV1:
         except WindowsJobError as exc:
             self._issues.append(exc.failure_id)
             self.terminate_job()
-        try:
-            self.wait(deadline)
-        except WindowsJobError as exc:
-            self._issues.append(exc.failure_id)
+        def observe_direct_exit() -> None:
+            try:
+                self.wait(deadline)
+            except WindowsJobError as exc:
+                self._issues.append(exc.failure_id)
+
+        observe_direct_exit()
         for name in self._fds:
             close_distinct(self._close_fd, name)
-        for name in ("thread", "process", "stdin_child", "stdin_parent", "stdout_child", "stdout_parent", "stderr_child", "stderr_parent"):
+        close_distinct(self._close_handle, "thread")
+        observe_after_release = (
+            terminate and self._suspended_creation_confirmed and self._exit_code is None
+            and self._handles["job"] is not None and self._handles["process"] is not None
+        )
+        if not observe_after_release:
+            close_distinct(self._close_handle, "process")
+        for name in ("stdin_child", "stdin_parent", "stdout_child", "stdout_parent", "stderr_child", "stderr_parent"):
             close_distinct(self._close_handle, name)
         if self._attribute_initialized and self._attribute_buffer is not None:
             try:
@@ -606,6 +617,16 @@ class WindowsJobProcessV1:
                 # Preserve a real interruption, but still close the owned Job.
                 interrupted_close = exc
         close_distinct(self._close_handle, "job")
+        if observe_after_release:
+            # Last-close termination can become observable only after release.
+            # Keep the original direct handle and the original settlement deadline.
+            if self.handle_closed("job"):
+                try:
+                    observe_direct_exit()
+                except BaseException as exc:
+                    if interrupted_close is None:
+                        interrupted_close = exc
+            close_distinct(self._close_handle, "process")
         self._closure = WindowsJobClosureV1(
             self._exit_code, self._exit_code is not None or self._pid == 0, active_zero,
             self._job_terminated,
@@ -789,6 +810,7 @@ class WindowsJobOwnerV1:
                             env_block, cwd, ctypes.byref(startup.StartupInfo), ctypes.byref(pending_creation),
                         ))
                         if created:
+                            process._suspended_creation_confirmed = True
                             process._adopt_created_process(pending_creation)
                         pending_creation = None
                         return created
@@ -835,6 +857,8 @@ class WindowsJobOwnerV1:
             if custody is not None:
                 # Transfer cleanup responsibility before the target can run.
                 custody.owner = process
+            # The native resume may take effect before Python receives its result.
+            process._suspended_creation_confirmed = False
             if k.ResumeThread(h["thread"]) != 1:
                 raise WindowsJobError("WJOB-RESUME", "process-resume")
             process._close_handle("thread")
