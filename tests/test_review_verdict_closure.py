@@ -1150,7 +1150,16 @@ def test_closure_recovery_preserves_scratch_ownership_checks(tmp_path, capsys) -
                 lifecycle._release_event_binding(item, terminal["runId"], "report")
             assert failure.value.failure_id == "WI-SCRATCH-RELEASE-IDENTITY"
         assert snapshot() == before
-    assert lifecycle._scratch_entries_from_events(item, [terminal]) == []
+    before = snapshot()
+    claim = dict(terminal, scratchEvidence=[dict(proof_entry, proof={"kind": "git-object-set"})])
+    del claim["runId"]
+    bad_container = dict(terminal, scratchEvidence="not-a-list")
+    for invalid_owner in (claim, dict(claim, runId=None), dict(claim, runId="not namespace safe")):
+        with pytest.raises(lifecycle.LifecycleError, match="scratchEvidence owner runId is not namespace-safe") as failure:
+            lifecycle._scratch_entries_from_events(item, [invalid_owner, bad_container])
+        assert failure.value.failure_id == "WI-LEDGER-UNSETTLED"
+    assert lifecycle._scratch_entries_from_events(item, [terminal, {}, {"scratchEvidence": []}]) == []
+    assert snapshot() == before
 
 
 def test_closure_recovery_reopens_launch_until_replacement_terminal() -> None:
