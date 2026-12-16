@@ -891,7 +891,7 @@ def test_process_exit_waits_for_readers_without_spinning(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize(
-    "mode", ["natural", "cancel", "deadline", "terminate-failed",
+    "mode", ["natural", "grace", "cancel", "deadline", "terminate-failed",
              "owner-before", "owner-after", "owner-after-probe"],
 )
 def test_post_eof_settlement_with_silent_owned_descendant(monkeypatch, mode) -> None:
@@ -926,9 +926,17 @@ def test_post_eof_settlement_with_silent_owned_descendant(monkeypatch, mode) -> 
         f"subprocess.Popen([sys.executable, '-c', 'import time; time.sleep({delay})'], "
         "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
     )
+    events = []
+
+    class Port:
+        def emit(self, event_id, fields):
+            if event_id == "process.supervision.windows.job-grace.v1":
+                events.append((fields, bool(attempts)))
+                raise OSError("a private observer must not change the result")
+
     request = _request(
         runner, (sys.executable, "-c", parent),
-        deadline=2.5 if timeout_expected or late_owner else 8.0,
+        deadline=2.5 if timeout_expected or late_owner else 8.0, diagnostic=Port(),
     )
     request = runner.dataclasses.replace(
         request,
@@ -959,7 +967,23 @@ def test_post_eof_settlement_with_silent_owned_descendant(monkeypatch, mode) -> 
         result = owner.run(request, lifecycle=lifecycle)
         assert armed.is_set(), "never observed a silent live owned process after direct exit"
         assert result.target_exit_code == 0
-        if mode == "natural":
+        if mode != "grace":
+            assert not events
+        if mode == "grace":
+            assert attempts and attempts[0]
+            assert result.failure_id == "PSV1-TREE-SETTLEMENT"
+            assert result.tree_settlement_first_cause is runner.TreeSettlementCauseV1.JOB_REQUIRED_TERMINATION
+            assert result.tree.tree_empty and result.resources_closed
+            assert len(events) == 1
+            fields, after_termination = events[0]
+            assert after_termination
+            assert fields["runTokenSha256"] == result.run_token_sha256
+            assert fields["activeProcesses"] == 1
+            assert fields["directExitObservedAtEntry"] and fields["readersFinishedAtEntry"]
+            assert 0 <= fields["cleanupRemainingMs"] <= 250
+            assert fields["cleanupRemainingMs"] <= fields["cleanupAtEntryMs"] <= 2000
+            assert fields["executionRemainingMs"] > fields["cleanupRemainingMs"]
+        elif mode == "natural":
             assert not attempts
             assert result.failure_id is None
             assert result.outcome == "success"

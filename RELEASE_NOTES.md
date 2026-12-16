@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-16
 
+- An opted-in Windows process diagnostic now reports the confirmed active Job count, direct exit and reader state at settlement entry, and remaining execution and cleanup time when the grace guard requests termination. It reports after cleanup, without changing timeouts, outcomes or public output.
+
 - Explicit publication content scans now work outside a Git worktree. Their findings are diagnostic only; staged, range, and actual Git publication checks retain their repository and approval requirements.
 
 - An invalid scratch evidence container or non-string proof kind now returns a regular work-item validation failure, including in JSON output. Scratch cleanup refuses malformed containers and non-empty claims without a valid owner identifier, and still replays older archives with empty ownership claims.
