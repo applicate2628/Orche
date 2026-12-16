@@ -3765,13 +3765,17 @@ class _WindowsBackendV1:
             if not readers_finished or (writer_thread and writer_thread.is_alive()):
                 issues.append("PSV1-RESOURCE-CLOSE")
             if job_process is not None:
-                observe_grace = request.diagnostic_port is not None and not internal_probe
-                entered = time.monotonic() if observe_grace else None
+                entered = None
+                if request.diagnostic_port is not None and not internal_probe:
+                    # The loaded helper may predate this optional diagnostic.
+                    enable_grace = getattr(job_process, "enable_grace_observation", None)
+                    if callable(enable_grace):
+                        enable_grace()
+                        entered = time.monotonic()
                 exit_observed = direct_reaped
                 record_job_closure(job_process.settle(
                     deadline,
                     stop_requested=lambda: observe_execution_stop(time.monotonic()),
-                    record_grace=observe_grace,
                 ))
                 if entered is not None and job_process.grace_observation is not None:
                     observed, active = job_process.grace_observation
@@ -4524,7 +4528,7 @@ class ProcessRunnerV1:
         self._release_lifecycle(owned_lifecycle)
         if (windows_backend is not None and windows_backend.grace_diagnostic is not None
                 and request.diagnostic_port is not None):
-            # A private observer must not hold the Job or change the verdict.
+            # Cleanup has already run; ignore ordinary observer errors, not interruptions.
             try:
                 request.diagnostic_port.emit(
                     "process.supervision.windows.job-grace.v1", windows_backend.grace_diagnostic,

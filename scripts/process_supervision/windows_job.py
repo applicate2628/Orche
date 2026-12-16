@@ -292,6 +292,7 @@ class WindowsJobProcessV1:
         self._job_terminated = False
         self._issues: list[str] = []
         self._closure: WindowsJobClosureV1 | None = None
+        self._record_grace = False
         self.grace_observation: tuple[float, int] | None = None
         self._unconfirmed_handle_closes: set[str] = set()
 
@@ -400,13 +401,16 @@ class WindowsJobProcessV1:
             self._issues.append("WJOB-JOB-TERMINATE")
         return terminated
 
+    def enable_grace_observation(self) -> None:
+        """Opt into a private snapshot without changing the settle contract."""
+        self._record_grace = True
+
     def settle(
         self,
         deadline: float,
         *,
         terminate: bool = False,
         stop_requested: Callable[[], bool] | None = None,
-        record_grace: bool = False,
     ) -> WindowsJobClosureV1:
         if self._closure is not None:
             return self._closure
@@ -439,7 +443,7 @@ class WindowsJobProcessV1:
                             break
                         # Retain the first confirmed count, not an inferred PID.
                         # Never call an observer before termination.
-                        if record_grace and self.grace_observation is None:
+                        if self._record_grace and self.grace_observation is None:
                             self.grace_observation = (time.monotonic(), active)
                         self.terminate_job()
                 if now >= deadline:

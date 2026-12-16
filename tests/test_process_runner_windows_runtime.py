@@ -740,19 +740,30 @@ def test_query_failure_denies_tree_empty_success() -> None:
     api = runner._WindowsKernelV1()
     real_k32 = api.k32
 
+    events = []
+
     class Proxy:
         def __getattr__(self, name: str):
+            original = getattr(real_k32, name)
             if name == "QueryInformationJobObject":
-                return lambda *_args: 0
-            return getattr(real_k32, name)
+                # Permit the internal argument probe; fail only the task's Job.
+                return lambda *args: 0 if events else original(*args)
+            return original
 
+    class Port:
+        def emit(self, event_id, fields):
+            events.append(event_id)
+
+    port = Port()
     api.k32 = Proxy()
     result = runner.ProcessRunnerV1(windows_api=api).run(
-        _request(runner, (sys.executable, str(CHILD), "identity"))
+        _request(runner, (sys.executable, str(CHILD), "identity"), diagnostic=port)
     )
     assert result.failure_id == "PSV1-TREE-SETTLEMENT"
     assert result.tree_settlement_first_cause is runner.TreeSettlementCauseV1.JOB_CLOSURE_INCOMPLETE
     assert result.tree.tree_empty is False
+    assert "WJOB-JOB-QUERY" in result.cleanup_issues
+    assert events == ["process.supervision.windows.job-verified.v1"]
 
 
 def test_close_failure_overrides_apparent_success() -> None:
@@ -891,14 +902,26 @@ def test_process_exit_waits_for_readers_without_spinning(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize(
-    "mode", ["natural", "grace", "cancel", "deadline", "terminate-failed",
-             "owner-before", "owner-after", "owner-after-probe"],
+    "mode", ["natural", "grace", "legacy-opt-in", "legacy-opt-out", "cancel",
+             "deadline", "terminate-failed", "owner-before", "owner-after",
+             "owner-after-probe"],
 )
 def test_post_eof_settlement_with_silent_owned_descendant(monkeypatch, mode) -> None:
     """An empty Job completes normally; an active Job observes request stop."""
     runner = _load_runner()
     armed = threading.Event()
     job_type = runner._WINDOWS_JOB.WindowsJobProcessV1
+    legacy = mode in {"legacy-opt-in", "legacy-opt-out"}
+    if legacy:
+        # Exercise the stock helper's previous ABI on a real Windows Job
+        # without storing a second copy of that helper in the test pack.
+        settle = job_type.settle
+
+        def legacy_settle(job, deadline, *, terminate=False, stop_requested=None):
+            return settle(job, deadline, terminate=terminate, stop_requested=stop_requested)
+
+        monkeypatch.setattr(job_type, "settle", legacy_settle)
+        monkeypatch.delattr(job_type, "enable_grace_observation", raising=False)
     original_query = job_type._active_processes
     late_owner = mode in {"owner-after", "owner-after-probe"}
     owner_mode = mode == "owner-before" or late_owner
@@ -936,7 +959,8 @@ def test_post_eof_settlement_with_silent_owned_descendant(monkeypatch, mode) -> 
 
     request = _request(
         runner, (sys.executable, "-c", parent),
-        deadline=2.5 if timeout_expected or late_owner else 8.0, diagnostic=Port(),
+        deadline=2.5 if timeout_expected or late_owner else 8.0,
+        diagnostic=None if mode == "legacy-opt-out" else Port(),
     )
     request = runner.dataclasses.replace(
         request,
@@ -951,9 +975,11 @@ def test_post_eof_settlement_with_silent_owned_descendant(monkeypatch, mode) -> 
         def TerminateJobObject(self, *args):
             # Really terminate the owned fixture even when simulating an
             # inconclusive native result; never leave a child for the host.
-            assert armed.is_set()
+            armed_at_stop = armed.is_set()
             result = native.TerminateJobObject(*args)
             attempts.append(result)
+            if not legacy:
+                assert armed_at_stop
             return 0 if mode == "terminate-failed" else result
 
         def __getattr__(self, name):
@@ -969,20 +995,21 @@ def test_post_eof_settlement_with_silent_owned_descendant(monkeypatch, mode) -> 
         assert result.target_exit_code == 0
         if mode != "grace":
             assert not events
-        if mode == "grace":
+        if mode == "grace" or legacy:
             assert attempts and attempts[0]
             assert result.failure_id == "PSV1-TREE-SETTLEMENT"
             assert result.tree_settlement_first_cause is runner.TreeSettlementCauseV1.JOB_REQUIRED_TERMINATION
             assert result.tree.tree_empty and result.resources_closed
-            assert len(events) == 1
-            fields, after_termination = events[0]
-            assert after_termination
-            assert fields["runTokenSha256"] == result.run_token_sha256
-            assert fields["activeProcesses"] == 1
-            assert fields["directExitObservedAtEntry"] and fields["readersFinishedAtEntry"]
-            assert 0 <= fields["cleanupRemainingMs"] <= 250
-            assert fields["cleanupRemainingMs"] <= fields["cleanupAtEntryMs"] <= 2000
-            assert fields["executionRemainingMs"] > fields["cleanupRemainingMs"]
+            if not legacy:
+                assert len(events) == 1
+                fields, after_termination = events[0]
+                assert after_termination
+                assert fields["runTokenSha256"] == result.run_token_sha256
+                assert fields["activeProcesses"] == 1
+                assert fields["directExitObservedAtEntry"] and fields["readersFinishedAtEntry"]
+                assert 0 <= fields["cleanupRemainingMs"] <= 250
+                assert fields["cleanupRemainingMs"] <= fields["cleanupAtEntryMs"] <= 2000
+                assert fields["executionRemainingMs"] > fields["cleanupRemainingMs"]
         elif mode == "natural":
             assert not attempts
             assert result.failure_id is None
