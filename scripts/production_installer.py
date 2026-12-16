@@ -12792,11 +12792,14 @@ def _codex_instruction_pack(root: Path, target: Path, shared_text: str, codex_te
 def _prepare_codex_agents(root: Path, source: Path, target: Path, *,
                          mutable_owner: _CreateOnlyMutablePath | None = None,
                          project_scope: bool = False, prefer_global: bool = False,
-                         preimages: dict[Path, str | None] | None = None) -> _DocumentResult:
+                         preimages: dict[Path, str | None] | None = None,
+                         prepared_pack: str | None = None) -> _DocumentResult:
     """Read exact inputs and propose Codex text without writing or claiming ownership."""
-    pack, _global_source = _codex_instruction_pack(
-        root, target, (root / "shared" / "AGENTS.shared.md").read_text(encoding="utf-8"),
-        (source / "AGENTS.codex.md").read_text(encoding="utf-8"), prefer_global=prefer_global)
+    pack = prepared_pack
+    if pack is None:
+        pack, _global_source = _codex_instruction_pack(
+            root, target, (root / "shared" / "AGENTS.shared.md").read_text(encoding="utf-8"),
+            (source / "AGENTS.codex.md").read_text(encoding="utf-8"), prefer_global=prefer_global)
     existing = (_read_owned_text(target, mutable_owner, preserve_newlines=True)
                 if preimages is None else preimages[target])
     scope = "project" if project_scope else "global"
@@ -12839,11 +12842,17 @@ def _write_document_outcomes(documents, dry_run, owner) -> None:
 def _merge_codex_agents(root: Path, source: Path, target: Path, dry_run: bool, *,
                        mutable_owner: _CreateOnlyMutablePath | None = None,
                        project_scope: bool = False, prefer_global: bool = False,
-                       proposed: _DocumentResult | None = None) -> None:
-    if proposed is None:
+                       ordinary: _OrdinaryDocument | None = None) -> None:
+    if ordinary is None:
         proposed = _prepare_codex_agents(
             root, source, target, mutable_owner=mutable_owner, project_scope=project_scope,
             prefer_global=prefer_global)
+    else:
+        proposed = ordinary.proposed
+        if ordinary.global_policy is not None:
+            if mutable_owner is None:
+                raise _InstallFailure("E_CODEX_DOCUMENT_SELECTION_DRIFT", "route-selection")
+            _require_ordinary_codex_global_policy(ordinary.global_policy, mutable_owner.transaction)
     if project_scope:
         _warn_codex_project_budget(proposed.after.decode("utf-8"), target=target)
     _write_document_outcomes(((target, proposed),), dry_run, mutable_owner)
@@ -12978,6 +12987,7 @@ class _OrdinaryDocument:
     proposed: _DocumentResult
     receipt_sha256: str | None
     held: bool
+    global_policy: _SelectedGlobalPolicy | None = None
 
 
 def _prepare_ordinary_documents(root, provider, mode, source, target, owner, preimages, prior, *, prefer_global=False):
@@ -12995,9 +13005,17 @@ def _prepare_ordinary_documents(root, provider, mode, source, target, owner, pre
                 pass
             else:
                 raise ValueError("E_PROVIDER_CONFIG_MODIFIED: document appeared after observation")
+    global_candidate = None
     if provider == "codex":
+        pack = None
+        if prefer_global:
+            texts = ((root / "shared" / "AGENTS.shared.md").read_text(encoding="utf-8"),
+                     (source / "AGENTS.codex.md").read_text(encoding="utf-8"))
+            pack, global_source = _codex_instruction_pack(root, target, *texts, prefer_global=True)
+            if global_source is not None:
+                global_candidate = (_codex_document_payload(*texts), global_source)
         proposals = (_prepare_codex_agents(root, source, target, project_scope=project_scope,
-                                           preimages=preimages, prefer_global=prefer_global),)
+                                           preimages=preimages, prepared_pack=pack),)
     else:
         proposals = _prepare_claude_docs(root, source, target, project_scope=project_scope,
                                          preimages=preimages)
@@ -13008,7 +13026,15 @@ def _prepare_ordinary_documents(root, provider, mode, source, target, owner, pre
         output, claim, held = configuration.reconcile_managed_document(
             doc.renderer_input, doc.after.decode("utf-8"), doc.kind, old_claims[doc.path],
             _claude_document_context)
-        results[doc.path] = _OrdinaryDocument(replace(doc, after=output.encode("utf-8")), claim, held)
+        global_policy = None
+        if global_candidate is not None and not held:
+            try:
+                global_policy = _capture_codex_global_policy(
+                    root, target, *global_candidate, transaction=owner.transaction)
+            except (OSError, ValueError) as exc:
+                raise _InstallFailure("E_CODEX_DOCUMENT_SELECTION_DRIFT", "route-selection", exc) from exc
+        results[doc.path] = _OrdinaryDocument(
+            replace(doc, after=output.encode("utf-8")), claim, held, global_policy)
     if provider == "claude" and any(plan.held for plan in results.values()):
         # Claude's provider instructions import this same shared document. A
         # held input cannot authorize changing its companion projection.
@@ -15481,6 +15507,8 @@ def _record_provider_install(root, provider, mode, target, anchor, transaction, 
         return
     codec = _provider_ownership_module(root)
     scope = "global" if mode == "global" else "project"
+    global_policy = (ordinary_documents["AGENTS.md"].global_policy
+                     if provider == "codex" and scope == "project" and ordinary_documents else None)
     bindings = _provider_payload_bindings(root, provider, mode, target, transaction, payload_owners)
     controls = {}
     if hook_control is not None:
@@ -15681,6 +15709,7 @@ def _record_provider_install(root, provider, mode, target, anchor, transaction, 
             directories.add(relative)
     payload = codec.encode_record(files, provider, scope, configs=configs, directories=sorted(directories))
     assert_controls()
+    _require_ordinary_codex_global_policy(global_policy, transaction)
     relative = receipt.relative_to(owner.anchor)
     if before is None:
         owner.create_file(relative, payload)
@@ -15701,6 +15730,7 @@ def _record_provider_install(root, provider, mode, target, anchor, transaction, 
         else:
             bound.linked_authority.assert_current()
     assert_controls()
+    _require_ordinary_codex_global_policy(global_policy, transaction)
 
 def _fresh_provider_receipt_candidate(target: Path) -> Path | None:
     """Existing receipts of every type remain on the unchanged legacy route."""
@@ -15955,6 +15985,23 @@ def _prepare_receipted_claude_instructions(
     return batch
 
 
+def _capture_codex_global_policy(
+    root: Path, document: Path, payload: str, global_source: str,
+    transaction: _InstallTransaction,
+) -> _SelectedGlobalPolicy:
+    """Capture the exact native global input used by either install route."""
+    full_pack = CODEX_BEGIN + "\n" + payload + CODEX_END
+    global_path = _matching_native_codex_global_policy(root, document, full_pack + "\n", return_path=True)
+    if global_path is None or global_path.name != global_source:
+        raise _selected_error("codex", "global source")
+    witness = _capture_selected_source(global_path, transaction)
+    text = witness.raw.decode("utf-8").replace("\r\n", "\n")
+    bounds = _provider_configuration_module(root).owned_block(text, "codex", _markdown_document_context)
+    if bounds is None or text[bounds[0]:bounds[1]] != full_pack:
+        raise _selected_error("codex", "global source changed")
+    return _SelectedGlobalPolicy(root, document, full_pack + "\n", witness)
+
+
 def _prepare_selected_codex_document(
     grant: tuple[str, tuple[int, int]], root: Path, source: Path, target: Path,
     document: Path, scope: str, owner: _CreateOnlyMutablePath, *, prefer_global: bool = False,
@@ -15973,18 +16020,10 @@ def _prepare_selected_codex_document(
     texts = tuple(item.raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
                   for item in sources)
     pack, global_source = _codex_instruction_pack(root, document, *texts, prefer_global=prefer_global)
-    global_policy = None
-    if global_source is not None:
-        full_pack = CODEX_BEGIN + "\n" + _codex_document_payload(*texts) + CODEX_END
-        global_path = _matching_native_codex_global_policy(root, document, full_pack + "\n", return_path=True)
-        if global_path is None or global_path.name != global_source:
-            raise _selected_error("codex", "global source")
-        witness = _capture_selected_source(global_path, transaction)
-        text = witness.raw.decode("utf-8").replace("\r\n", "\n")
-        bounds = _provider_configuration_module(root).owned_block(text, "codex", _markdown_document_context)
-        if bounds is None or text[bounds[0]:bounds[1]] != full_pack:
-            raise _selected_error("codex", "global source changed")
-        global_policy = _SelectedGlobalPolicy(root, document, full_pack + "\n", witness)
+    global_policy = (
+        _capture_codex_global_policy(root, document, _codex_document_payload(*texts), global_source, transaction)
+        if global_source is not None else None
+    )
     payload = pack[len(CODEX_BEGIN) + 1:-(len(CODEX_END) + 1)]
     after = _render_selected_document(
         before.decode("utf-8"), "codex", payload, _markdown_document_context,
@@ -15998,21 +16037,35 @@ def _prepare_selected_codex_document(
         "codex", scope, target / _PROVIDER_RECEIPT_NAME, owner, {key: selected}, (outcome,))
 
 
+def _codex_global_policy_is_current(policy: _SelectedGlobalPolicy | None,
+                                    transaction: _InstallTransaction) -> bool:
+    if policy is None:
+        return True
+    # A byte witness alone cannot detect a newly shadowing override or a
+    # changed native home. Re-resolve the same visible policy on every check.
+    current = _matching_native_codex_global_policy(
+        policy.root, policy.document, policy.pack, return_path=True)
+    return (current is not None and Path(os.path.abspath(current)) == policy.source.path
+            and transaction._image_file_bytes(policy.source.path, policy.source.node) == policy.source.raw)
+
+
+def _require_ordinary_codex_global_policy(policy: _SelectedGlobalPolicy | None,
+                                         transaction: _InstallTransaction) -> None:
+    try:
+        current = _codex_global_policy_is_current(policy, transaction)
+    except (OSError, ValueError) as exc:
+        raise _InstallFailure("E_CODEX_DOCUMENT_SELECTION_DRIFT", "route-selection", exc) from exc
+    if not current:
+        raise _InstallFailure("E_CODEX_DOCUMENT_SELECTION_DRIFT", "route-selection")
+
+
 def _assert_selected_sources(selected: _SelectedReplacement, owner: _CreateOnlyMutablePath,
                              provider: str) -> None:
     for source in selected.sources:
         if owner.transaction._image_file_bytes(source.path, source.node) != source.raw:
             raise _selected_error(provider, "source")
-    policy = selected.global_policy
-    if policy is not None:
-        # A byte witness alone cannot detect a newly shadowing override or a
-        # changed native home. Re-resolve the same visible policy on every check.
-        current = _matching_native_codex_global_policy(
-            policy.root, policy.document, policy.pack, return_path=True)
-        if (current != policy.source.path
-                or owner.transaction._image_file_bytes(
-                    policy.source.path, policy.source.node) != policy.source.raw):
-            raise _selected_error(provider, "global source selection")
+    if not _codex_global_policy_is_current(selected.global_policy, owner.transaction):
+        raise _selected_error(provider, "global source selection")
 
 
 def _assert_selected_replacement(
@@ -18216,6 +18269,10 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                     previous_record.get("configs", {}),
                     prefer_global=mode != "global" and not args.standalone_instructions))
             ordinary_proposals = tuple(plan.proposed for plan in ordinary_documents.values())
+            ordinary_codex_document = (
+                ordinary_documents[".codex/AGENTS.md" if mode == "global" else "AGENTS.md"]
+                if provider == "codex" and document_grant is None else None
+            )
             held_documents = tuple(key for key, plan in ordinary_documents.items() if plan.held)
             if held_documents:
                 print("  WARNING: leaving managed instruction documents unverified and unchanged: "
@@ -18417,9 +18474,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                         (root / "shared" / "AGENTS.shared.md", source / "AGENTS.codex.md"),
                         docs_target, create_only, args.dry_run)
                 else:
-                    proposed, = ordinary_proposals
                     _merge_codex_agents(root, source, docs_target, args.dry_run, mutable_owner=create_only,
-                                        project_scope=mode != "global", proposed=proposed)
+                                        project_scope=mode != "global", ordinary=ordinary_codex_document)
             else:
                 _merge_claude_docs(root, source, docs_target, args.dry_run,
                                    mutable_owner=create_only, project_scope=mode != "global",
