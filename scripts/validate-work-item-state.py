@@ -2262,6 +2262,9 @@ def _validate_scratch_evidence(
             fail(errors, f"{run_id}: {label}.proof is required for delete")
             continue
         kind = proof.get("kind")
+        if not isinstance(kind, str):
+            fail(errors, f"{run_id}: {label}.proof has invalid kind: expected a string")
+            continue
         expected_fields = SCRATCH_PROOF_FIELDS.get(kind)
         if expected_fields is None:
             fail(errors, f"{run_id}: {label}.proof has invalid kind {kind!r}")
@@ -2319,9 +2322,11 @@ def validate_scratch_ownership(events: list[dict], item: Path, errors: list[str]
     owners: dict[str, str] = {}
     for event in events:
         run_id = event.get("runId")
-        if not isinstance(run_id, str):
+        entries = event.get("scratchEvidence")
+        if not isinstance(run_id, str) or not isinstance(entries, list):
+            # Only index candidate claims; the event or selection receiver rejects bad shapes.
             continue
-        for entry in event.get("scratchEvidence", []):
+        for entry in entries:
             if not isinstance(entry, dict):
                 continue
             path = entry.get("path")
