@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from scripts import production_installer as installer
 
@@ -382,17 +384,84 @@ class ExplicitSelectionTests(unittest.TestCase):
                         self.assertEqual(self.select(desc, model, effort,
                                                     preference_deviation_reason=CHOICE_REASON)["status"], "resolved")
 
+    @staticmethod
+    def _installed_scripts(root):
+        scripts = root / ".agents/skills/lead/scripts"
+        shared = scripts.parent / "shared"
+        scripts.mkdir(parents=True)
+        shared.mkdir()
+        for name in ("resolve-agents-mode.py", "linked_runtime_subroots.py"):
+            shutil.copy2(ROOT / "scripts" / name, scripts / name)
+        shutil.copytree(ROOT / "scripts/model_routing", scripts / "model_routing", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy2(ROOT / "shared/role-routing-policy.v1.json", shared)
+        shutil.copy2(ROOT / "src.codex/agents/orchestrarium-role-manifest.json", shared)
+        shutil.copytree(ROOT / "src.codex/agents", root / ".codex/agents")
+        return scripts
+
+    @staticmethod
+    def _directory_alias(link, target):
+        if os.name == "nt":
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                           check=True, capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            link.symlink_to(target, target_is_directory=True)
+
+    def test_installed_python_native_roles_and_skill_only_carrier(self):
+        host = {**HOST, "reportedAgentTypes": ["analyst", "qa-engineer", "default"],
+                "reportedModelEfforts": {"gpt-6.1-terra": ["high"], "gpt-6.2-sol": ["high"],
+                                         "gpt-6.3-astra": ["xhigh"]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            home, project = Path(tmp) / "home", Path(tmp) / "project"
+            project.mkdir()
+            for root in (home, project):
+                scripts = self._installed_scripts(root)
+                skill = scripts.parent.parent / "toolchain-engineer"
+                skill.mkdir()
+                shutil.copy2(ROOT / "src.codex/skills/toolchain-engineer/SKILL.md", skill)
+                roles = root / ".codex/agents"
+                if root == home:
+                    backing = roles.rename(home / "roles-target")
+                    self._directory_alias(roles, backing)
+                spec = importlib.util.spec_from_file_location("installed_resolver", scripts / "resolve-agents-mode.py")
+                installed = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(installed)
+
+                def resolve(desc, model, effort="high"):
+                    return installed.resolve_ordinary_native_dispatch(
+                        desc, requested_model=model, requested_effort=effort,
+                        caller_rationale="bounded check", approved_execution_scope=SCOPE)
+
+                with patch.object(Path, "home", return_value=home), patch.object(Path, "cwd", return_value=project):
+                    for role, task, model in (("analyst", "exploration", "gpt-6.1-terra"),
+                                              ("qa-engineer", "review", "gpt-6.1-terra"),
+                                              ("toolchain-engineer", "engineering", "gpt-6.2-sol")):
+                        with self.subTest(layout=root.name, role=role):
+                            desc = installed.describe_ordinary_native_role_options(role, task, host)
+                            self.assertEqual(desc["status"], "available", desc.get("configurationDiagnostic"))
+                            decision = resolve(desc, model)
+                            self.assertEqual(decision["status"], "resolved", decision.get("configurationDiagnostic"))
+                            self.assertEqual((decision["resolvedModel"], decision["resolvedEffort"]), (model, "high"))
+                            self.assertEqual(resolve(desc, model, "xhigh")["status"], "denied")
+                    describe = installed.describe_ordinary_native_role_options
+                    if root == home:
+                        shadow = Path(tmp) / "shadow"
+                        shadow.mkdir()
+                        self._directory_alias(shadow / ".agents", home / ".agents")
+                        with patch.object(Path, "cwd", return_value=shadow):
+                            ambiguous = describe("analyst", "exploration", host)
+                        self.assertEqual((ambiguous["status"], ambiguous["fallback"]), ("denied", "none"))
+                        self.assertEqual(ambiguous["configurationDiagnostic"]["stage"], "selected-root")
+                    stale = describe("toolchain-engineer", "engineering", host)
+                    (roles / "default.toml").write_text("invalid TOML")
+                    self.assertEqual(resolve(stale, "gpt-6.2-sol")["status"], "denied")
+                    refused = resolve(describe("toolchain-engineer", "engineering", host), "gpt-6.2-sol")
+                    self.assertEqual((refused["status"], refused["fallback"]), ("denied", "none"))
+
     def test_installed_cli_foreign_home_and_cwd(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); home = base / "home"; project = base / "project"; foreign = base / "foreign"
-            scripts = home / ".agents/skills/lead/scripts"; shared = scripts.parent / "shared"
-            scripts.mkdir(parents=True); shared.mkdir(); project.mkdir(); foreign.mkdir()
-            for name in ("resolve-agents-mode.py", "linked_runtime_subroots.py"):
-                shutil.copy2(ROOT / "scripts" / name, scripts / name)
-            shutil.copytree(ROOT / "scripts/model_routing", scripts / "model_routing", ignore=shutil.ignore_patterns("__pycache__"))
-            shutil.copy2(ROOT / "shared/role-routing-policy.v1.json", shared)
-            shutil.copy2(ROOT / "src.codex/agents/orchestrarium-role-manifest.json", shared)
-            shutil.copytree(ROOT / "src.codex/agents", home / ".codex/agents")
+            project.mkdir(); foreign.mkdir()
+            scripts = self._installed_scripts(home)
             role = home / ".codex/agents/qa-engineer.toml"
             role.write_text(role.read_text().replace('model_reasoning_effort = "high"', 'model_reasoning_effort = "xhigh"'))
             common = [sys.executable, "-B", str(scripts / "resolve-agents-mode.py"), "--provider", "codex", "--project-root", str(project), "--home", str(home), "--task-class", "review", "--role", "qa-engineer", "--host-controls", "explicit", "--json"]

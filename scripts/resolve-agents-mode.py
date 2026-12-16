@@ -2054,6 +2054,34 @@ def _describe_ordinary_native_role_options_in_layout(
     )
 
 
+def _describe_installed_native_role_options(
+    role: Any,
+    task_class: Any,
+    host_observation: Any,
+    *,
+    resolver: Path,
+    project_root: Path | None = None,
+    home: Path | None = None,
+    checkpoint_profile: str | None = None,
+    model_version: str | None = None,
+) -> tuple[dict[str, Any], Path | None]:
+    try:
+        lead, manifest, roles, authority, package = _installed_role_dispatch_layout(
+            resolver, project_root or Path.cwd().resolve(), home or Path.home().resolve()
+        )
+    except (OSError, ValueError):
+        return _ordinary_native_denied(
+            task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
+            diagnostic={"stage": "selected-root", "reason": "invalid-installed-layout"},
+        ), None
+    description = _describe_ordinary_native_role_options_in_layout(
+        role, task_class, host_observation, repo_root=lead, manifest_path=manifest,
+        role_root=roles, linked_authority=authority, launch_package=package,
+        checkpoint_profile=checkpoint_profile, model_version=model_version,
+    )
+    return description, lead.parent
+
+
 def describe_ordinary_native_role_options(
     role: Any,
     task_class: Any,
@@ -2062,9 +2090,17 @@ def describe_ordinary_native_role_options(
     repo_root: Path | None = None,
     model_version: str | None = None,
 ) -> dict[str, Any]:
-    source_root = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
+    """Use an explicit source root or select the imported resolver's own layout."""
+    if repo_root is None:
+        resolver = Path(os.path.abspath(__file__))
+        repo_root = _source_layout_root(resolver, resolver.resolve().parents[1])
+        if repo_root is None:
+            description, _ = _describe_installed_native_role_options(
+                role, task_class, host_observation, resolver=resolver, model_version=model_version
+            )
+            return description
     return _describe_ordinary_native_role_options_in_layout(
-        role, task_class, host_observation, repo_root=source_root, model_version=model_version
+        role, task_class, host_observation, repo_root=Path(repo_root).resolve(), model_version=model_version
     )
 
 
@@ -3231,28 +3267,11 @@ def main() -> int:
                 model_version=args.model_version,
             )
         else:
-            try:
-                installed_root, manifest_path, role_root, authority, package = (
-                    _installed_role_dispatch_layout(resolver_path, project_root, home)
-                )
-            except (OSError, ValueError):
-                description = _ordinary_native_denied(
-                    args.task_class, args.role, "E_ORDINARY_NATIVE_SELECTION_INVALID"
-                )
-            else:
-                skills_root = installed_root.parent
-                description = _describe_ordinary_native_role_options_in_layout(
-                    args.role,
-                    args.task_class,
-                    host_observation,
-                    repo_root=installed_root,
-                    manifest_path=manifest_path,
-                    role_root=role_root,
-                    linked_authority=authority,
-                    launch_package=package,
-                    checkpoint_profile=checkpoint_profile,
-                    model_version=args.model_version,
-                )
+            description, skills_root = _describe_installed_native_role_options(
+                args.role, args.task_class, host_observation, resolver=resolver_path,
+                project_root=project_root, home=home, checkpoint_profile=checkpoint_profile,
+                model_version=args.model_version,
+            )
         decision = description
         if critical_checkpoint and description.get("status") == "available":
             profile = next((option for option in description["options"]
