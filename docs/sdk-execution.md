@@ -1269,8 +1269,11 @@ permanent provider-name restriction.
 Before native cleanup, the Copilot adapter scans the acquired bounded observation
 batch and sends it on the worker stream. Token fragments stay buffered until this
 whole-output check, which scans the serialized observations and their ordered
-contents. When local tool records are present, it also scans the ordered assistant
-text separately. Cleanup observations are scanned together with earlier contents
+contents. Separate assistant observations retain their text even when it matches
+another fragment or a local tool record. A final reply returned by the synchronous
+wait is not appended again if the same native message event, turn and text were
+already captured. When local tool records are present, the scanner also checks
+the ordered assistant text separately. Cleanup observations are scanned together with earlier contents
 before transmission; split credentials are refused even without a complete
 message. The terminal result receives the same checks whether or not observations
 are streamed. Failed writes are not retried. A later current result

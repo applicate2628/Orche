@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 import pytest
 from test_sdk_copilot import request, payload, FakeSdk
 import provider_prompt
@@ -92,13 +93,14 @@ def test_rejected_effect_does_not_write(tmp_path,monkeypatch,kind):
     if repeat and op=='edit':
         first.write_bytes(b'before')
     deltas=()
+    reply_source=root/'reply.txt'
     if repeat or kind in {'reply-budget','observation-budget'}:
         limit=max(512,len(json_text(args).encode('utf-8')),
                   len(json_text(arguments(first)).encode('utf-8')) if repeat else 0)
-        req=replace(req,max_output_bytes=limit)
         if kind=='reply-budget':
-            # Repeated Unicode deltas count twice as output but once as evidence.
-            deltas=('\u00e9'*(limit//4),)*2
+            # A successful Read spends the reply budget without retaining its body as an observation.
+            limit=max(limit,len(json_text({'file_path':str(reply_source)}).encode('utf-8')))
+            reply_source.write_bytes(b'x'*(limit-1))
         else:
             available=limit
             if repeat:
@@ -106,8 +108,12 @@ def test_rejected_effect_does_not_write(tmp_path,monkeypatch,kind):
                 available-=len(json_text({'content':completion}).encode('utf-8'))
             # Raw text leaves room for the reply; escaped JSON leaves only 34–35 bytes for another completion.
             deltas=('"'*((available-48)//2),)
+        req=replace(req,max_output_bytes=limit)
     values=[]
     async def send():
+        if kind=='reply-budget':
+            reply=await invoke(sdk,'read',{'file_path':str(reply_source)},'fill-reply')
+            assert reply.result_type=='success' and len(reply.text_result_for_llm)==limit-1
         if repeat:
             values.append(await invoke(sdk,op,arguments(first),'first'))
         for delta in deltas:
@@ -124,11 +130,11 @@ def test_rejected_effect_does_not_write(tmp_path,monkeypatch,kind):
         assert not target.exists()
     if kind in {'reply-budget','repeat-write-observation-budget'}:
         assert not target.parent.exists()
-    if deltas:
+    if deltas or kind=='reply-budget':
         assert result.status=='incomplete' and result.execution_error=='copilot_capture_limit'
         assert 'abort' in sdk.calls
         assert sum('completed' in item.payload_json for item in result.observations
-                   if item.kind=='copilot.host_tool')==int(repeat)
+                   if item.kind=='copilot.host_tool')==int(repeat or kind=='reply-budget')
 
 
 @pytest.mark.parametrize('streamed',[True,False],ids=['streamed','terminal'])
@@ -141,8 +147,11 @@ def test_mixed_observations_keep_a_separate_ordered_assistant_safety_view(tmp_pa
     before,after='Outline ready.\n','Review finished.\n'
     target=root/'example.txt'
     completed=json_text({'tool':'orchestrarium_write','status':'completed'})
-    assistant_text=(before+after+sdk.content).encode('utf-8')
-    mixed_text=(before+completed+after+sdk.content).encode('utf-8')
+    sdk.reply_none=streamed
+    final_id=UUID(int=2)
+    tail='' if streamed else sdk.content*2
+    assistant_text=(before*2+completed+after+tail).encode('utf-8')
+    mixed_text=(before+completed+before+completed+after+tail).encode('utf-8')
     refused='E_EXTERNAL_PROVIDER_OUTPUT_SCAN_UNAVAILABLE'
     views=[]
     original=provider_prompt.provider_output_safety_scan_terminal
@@ -155,11 +164,26 @@ def test_mixed_observations_keep_a_separate_ordered_assistant_safety_view(tmp_pa
 
     monkeypatch.setattr(provider_prompt,'provider_output_safety_scan_terminal',safety)
 
+    wait=sdk.send_and_wait
+    async def wait_for_reply(*args,**kwargs):
+        # The correlated wait can return a decoded copy of the native event.
+        event=await wait(*args,**kwargs)
+        if event is not None:
+            event.id=final_id
+        return event
+
+    sdk.send_and_wait=wait_for_reply
+
     async def send():
         sdk.handler(SimpleNamespace(type='assistant.message_delta',data=SimpleNamespace(delta_content=before)))
         outcome=await invoke(sdk,'write',{'file_path':str(target),'content':'example'})
         assert outcome.result_type=='success'
-        sdk.handler(SimpleNamespace(type='assistant.message_delta',data=SimpleNamespace(delta_content=after)))
+        for delta in (before,completed,after):
+            sdk.handler(SimpleNamespace(type='assistant.message_delta',data=SimpleNamespace(delta_content=delta)))
+        if not streamed:
+            for event_id in (UUID(int=1),final_id):
+                sdk.handler(SimpleNamespace(type='assistant.message',id=event_id,
+                    data=SimpleNamespace(content=sdk.content,turn_id=sdk.turn)))
 
     sdk.on_send=send
     with pytest.raises(copilot.CopilotError,match=refused):

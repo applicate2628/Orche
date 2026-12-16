@@ -18,6 +18,7 @@ from dataclasses import InitVar, asdict, dataclass, field
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, Callable, Mapping
+from uuid import UUID
 
 from ._async import drain_owned
 from .contracts import CancelReceipt, ExecutionRequest, ExecutionResult, Observation, json_text, strict_json, task_schema, validate_task, review_schema, validate_review
@@ -348,6 +349,7 @@ class CopilotExecutor:
         self._event_count = self._output_bytes = 0
         self._event_error = None
         self._observations = []
+        self._assistant_message_deliveries: set[tuple[UUID | str, str | None, str]] = set()
         self._published_observations = 0
         self._capture_error = None
 
@@ -460,12 +462,26 @@ class CopilotExecutor:
         return None
 
     def _retain_content(self, content, kind):
-        if not isinstance(content,str) or not content: return
-        payload = json_text({"content":content})
-        if any(item.payload_json == payload for item in self._observations): return
-        observation = self._prepare_observation(payload, kind)
-        if observation is not None:
-            self._observations.append(observation)
+        if not isinstance(content, str) or not content:
+            return False
+        observation = self._prepare_observation(json_text({"content": content}), kind)
+        if observation is None:
+            return False
+        self._observations.append(observation)
+        return True
+
+    @staticmethod
+    def _assistant_message_delivery_key(event, content):
+        """Match an already captured top-level message on a second delivery."""
+        data = getattr(event, "data", None)
+        if getattr(event, "agent_id", None) or getattr(data, "parent_tool_call_id", None):
+            return None
+        event_id, turn_id = getattr(event, "id", None), getattr(data, "turn_id", None)
+        if not isinstance(event_id, (UUID, str)) or not 0 < len(str(event_id)) <= 4096:
+            return None
+        if turn_id is not None and (not isinstance(turn_id, str) or len(turn_id) > 4096):
+            return None
+        return event_id, turn_id, content
 
     def _event(self, event):
         self._event_count += 1
@@ -484,7 +500,11 @@ class CopilotExecutor:
             if self._request.write_workspace is None or (getattr(data,"tool_name",None) is not None and data.tool_name not in FILE_TOOLS):
                 self._event_error = "copilot_unexpected_tool"
         if not self._event_error and kind in {"assistant.message","assistant.message_delta"}:
-            self._retain_content(content or delta,"copilot.assistant.message")
+            text = content or delta
+            if self._retain_content(text, "copilot.assistant.message") and kind == "assistant.message":
+                delivery = self._assistant_message_delivery_key(event, text)
+                if delivery is not None:
+                    self._assistant_message_deliveries.add(delivery)
         if self._event_error: self._request_abort()
 
     async def _profile(self, request, effect):
@@ -799,8 +819,10 @@ class CopilotExecutor:
                 content = getattr(getattr(event,"data",None),"content",None)
                 if not isinstance(content,str) or not content.strip(): raise CopilotError("copilot_terminal_unavailable")
                 if len(content.encode()) > request.max_output_bytes: raise CopilotError("copilot_capture_limit")
-                # Preserve bounded acquired text even when the result codec rejects it.
-                self._retain_content(content,"copilot.assistant.message")
+                # The wait can return a decoded copy of an already delivered event.
+                # Keep any other bounded final text before validating the result.
+                if self._assistant_message_delivery_key(event, content) not in self._assistant_message_deliveries:
+                    self._retain_content(content, "copilot.assistant.message")
                 if coordination:
                     evidence_result = validate_intent(content, request)
                 else:
