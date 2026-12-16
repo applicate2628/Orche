@@ -9,7 +9,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Explicit publication content scans now work outside a Git worktree. Their findings are diagnostic only; staged, range, and actual Git publication checks retain their repository and approval requirements.
 
-- Copilot now checks that a scoped file tool's reply and observation fit the admitted capture limits before writing or editing. If either budget is already too small, the tool refuses without modifying the file or creating directories.
+- Copilot now reserves capture space for each scoped file tool's reply and completion observation before writing or editing, even when another operation has the same status text. If either budget is already too small, the tool refuses without modifying the file or creating directories.
 
 - The optional SDK coordinator now refuses a missing or changed selected worker executable before it requests a model turn. This avoids spending a model call on work that cannot start. The worker still performs its own runtime and provider checks.
 

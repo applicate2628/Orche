@@ -80,7 +80,7 @@
     "sdk_execution/copilot.py": {
       "source": "scripts/sdk_execution/copilot.py",
       "destination": "scripts/sdk_execution/copilot.py",
-      "sha256": "d775174f4f9838b8f184d5a65a6f5acaee874e6bb695ad158f04ffa3588dd266"
+      "sha256": "a44dfff71ffa6d2cf045345f53c266d3c5716e42ea0df9c83a7b7546ef6416b3"
     },
     "sdk_execution/codex.py": {
       "source": "scripts/sdk_execution/codex.py",

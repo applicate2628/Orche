@@ -1301,8 +1301,13 @@ Each effect retains the existing current Host permission checks and shared
 workspace/control-path admission immediately before local UTF-8 file I/O. The Host
 rejects escapes, reparse/symlink aliases, write hardlinks, writes to control
 paths, and access to protected runtime, ledger and capture paths. Tool data is bounded by the admitted request,
-and returned content is scanned before transmission. Write/Edit are not marked
-idempotent and an interrupted operation is not automatically replayed. These are
+and returned content is scanned before transmission. Before modifying the
+filesystem, Write and Edit must have capture space for both the reply and the
+completion observation. Each distinct tool invocation gets its own completion
+observation on success, even when the status text matches another observation.
+A repeated tool-call identifier in the same execution is refused before I/O.
+Write/Edit are not marked idempotent and an interrupted operation is not
+automatically replayed. These are
 application-level file-tool checks, not atomic filesystem confinement or an OS
 sandbox; partial work must be retained and inspected rather than called complete.
 

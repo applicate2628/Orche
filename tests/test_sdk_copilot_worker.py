@@ -36,19 +36,36 @@ async def invoke(sdk,op,arguments,key='call'):
 
 def test_actual_read_write_edit_and_exact_custom_allowlist(tmp_path,monkeypatch):
     adapter,sdk,req,root=worker(tmp_path,monkeypatch);target=root/'nested'/'code.txt';values=[]
+    other=root/'other.txt';replay=root/'replay'/'code.txt'
+    completion=json_text({'tool':'orchestrarium_write','status':'completed'})
+
     async def send():
+        # A provider echo is not evidence of a Host effect.
+        sdk.handler(SimpleNamespace(type='assistant.message_delta',data=SimpleNamespace(delta_content=completion)))
         values.append(await invoke(sdk,'write',{'file_path':str(target),'content':'before'},'write'))
+        values.append(await invoke(sdk,'write',{'file_path':str(other),'content':'other'},'other'))
+        values.append(await invoke(sdk,'write',{'file_path':str(replay),'content':'replayed'},'other'))
         values.append(await invoke(sdk,'edit',{'file_path':str(target),'old_string':'before','new_string':'after'},'edit'))
         values.append(await invoke(sdk,'read',{'file_path':str(target)},'read'))
+
     sdk.on_send=send;result=asyncio.run(adapter.execute(req))
     assert result.status=='completed' and target.read_text()=='after'
-    assert [r.result_type for r in values]==['success']*3 and values[-1].text_result_for_llm=='after'
+    assert other.read_text()=='other' and not replay.parent.exists()
+    assert [r.result_type for r in values]==['success','success','failure','success','success']
+    assert values[-1].text_result_for_llm=='after'
+    echoed=json_text({'content':completion})
+    assert [item.kind for item in result.observations if item.payload_json==echoed]==[
+        'copilot.assistant.message','copilot.host_tool','copilot.host_tool',
+    ]
     assert set(sdk.options['tools']['available_tools'])==set(copilot.FILE_TOOLS)
     assert all(not t.skip_permission and not t.idempotent and not t.overrides_built_in_tool for t in sdk.options['tools']['definitions'])
     assert result.sdk_execution['sandboxMode']=='tool-restricted-workspace-write'
 
 
-@pytest.mark.parametrize('kind',['outside','control','unknown-field','reply-budget','observation-budget'])
+@pytest.mark.parametrize('kind',[
+    'outside','control','unknown-field','reply-budget','observation-budget',
+    'repeat-write-observation-budget','repeat-edit-observation-budget',
+])
 def test_rejected_effect_does_not_write(tmp_path,monkeypatch,kind):
     adapter,sdk,req,root=worker(tmp_path,monkeypatch)
     target,op=root/'valid.txt','write'
@@ -56,43 +73,61 @@ def test_rejected_effect_does_not_write(tmp_path,monkeypatch,kind):
         target=tmp_path/'outside.txt'
     elif kind=='control':
         target=root/'.git'/'config'
-    elif kind=='reply-budget':
+    elif kind in {'reply-budget','repeat-write-observation-budget'}:
         target=root/'nested'/'valid.txt'
-    elif kind=='observation-budget':
+    elif kind in {'observation-budget','repeat-edit-observation-budget'}:
         target.write_bytes(b'before')
         op='edit'
-    args={'file_path':str(target),'content':'test'} if op=='write' else {
-        'file_path':str(target),'old_string':'before','new_string':'after'}
+
+    def arguments(path):
+        if op=='write':
+            return {'file_path':str(path),'content':'test'}
+        return {'file_path':str(path),'old_string':'before','new_string':'after'}
+
+    repeat=kind.startswith('repeat-')
+    args=arguments(target)
     if kind=='unknown-field':args['extra']='unexpected'
+    first=root/'first.txt'
+    if repeat and op=='edit':
+        first.write_bytes(b'before')
     deltas=()
-    if kind in {'reply-budget','observation-budget'}:
-        limit=max(512,len(json_text(args).encode('utf-8')))
+    if repeat or kind in {'reply-budget','observation-budget'}:
+        limit=max(512,len(json_text(args).encode('utf-8')),
+                  len(json_text(arguments(first)).encode('utf-8')) if repeat else 0)
         req=replace(req,max_output_bytes=limit)
         if kind=='reply-budget':
             # Repeated Unicode deltas count twice as output but once as evidence.
             deltas=('\u00e9'*(limit//4),)*2
         else:
-            # Raw text leaves room for the reply; escaped JSON leaves only 34–35 bytes.
-            deltas=('"'*((limit-48)//2),)
+            available=limit
+            if repeat:
+                completion=json_text({'tool':'orchestrarium_'+op,'status':'completed'})
+                available-=len(json_text({'content':completion}).encode('utf-8'))
+            # Raw text leaves room for the reply; escaped JSON leaves only 34–35 bytes for another completion.
+            deltas=('"'*((available-48)//2),)
     values=[]
     async def send():
+        if repeat:
+            values.append(await invoke(sdk,op,arguments(first),'first'))
         for delta in deltas:
             sdk.handler(SimpleNamespace(type='assistant.message_delta',data=SimpleNamespace(delta_content=delta)))
-        values.append(await invoke(sdk,op,args))
+        values.append(await invoke(sdk,op,args,'second'))
     sdk.on_send=send
     result=asyncio.run(adapter.execute(req))
-    assert values[0].result_type=='failure' and values[0].text_result_for_llm=='effect_not_started'
+    if repeat:
+        assert values[0].result_type=='success' and first.read_bytes()==(b'test' if op=='write' else b'after')
+    assert values[-1].result_type=='failure' and values[-1].text_result_for_llm=='effect_not_started'
     if op=='edit':
         assert target.read_bytes()==b'before'
     else:
         assert not target.exists()
-    if kind=='reply-budget':
+    if kind in {'reply-budget','repeat-write-observation-budget'}:
         assert not target.parent.exists()
     if deltas:
         assert result.status=='incomplete' and result.execution_error=='copilot_capture_limit'
         assert 'abort' in sdk.calls
-        assert all('completed' not in item.payload_json for item in result.observations
-                   if item.kind=='copilot.host_tool')
+        assert sum('completed' in item.payload_json for item in result.observations
+                   if item.kind=='copilot.host_tool')==int(repeat)
 
 
 def test_partial_write_retained_incomplete_no_retry(tmp_path,monkeypatch):

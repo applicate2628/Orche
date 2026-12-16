@@ -441,10 +441,7 @@ class CopilotExecutor:
             if self._capture_error:
                 self._event_error = self._event_error or "copilot_evidence_persistence_failed"
 
-    def _prepare_observation(self, content, kind):
-        if not isinstance(content,str) or not content: return None
-        payload = json_text({"content":content})
-        if any(item.payload_json == payload for item in self._observations): return None
+    def _prepare_observation(self, payload, kind):
         used = sum(len(item.payload_json.encode()) for item in self._observations)
         if len(self._observations) < self._request.max_events and used + len(payload.encode()) <= self._request.max_output_bytes:
             return Observation(len(self._observations),kind,payload)
@@ -453,7 +450,10 @@ class CopilotExecutor:
         return None
 
     def _retain_content(self, content, kind):
-        observation = self._prepare_observation(content, kind)
+        if not isinstance(content,str) or not content: return
+        payload = json_text({"content":content})
+        if any(item.payload_json == payload for item in self._observations): return
+        observation = self._prepare_observation(payload, kind)
         if observation is not None:
             self._observations.append(observation)
 
@@ -577,9 +577,11 @@ class CopilotExecutor:
                 self._event_error="copilot_capture_limit"
                 self._request_abort()
                 raise CopilotError("copilot_capture_limit")
-            observation = self._prepare_observation(json_text({"tool":name,"status":"completed"}),"copilot.host_tool")
-            if self._event_error:
-                raise CopilotError(self._event_error)
+            # The invocation ID, not the status text, distinguishes an admitted effect.
+            completion = json_text({"tool":name,"status":"completed"})
+            observation = self._prepare_observation(json_text({"content":completion}),"copilot.host_tool")
+            if self._event_error or observation is None:
+                raise CopilotError(self._event_error or "copilot_capture_limit")
             result = sdk.ToolResult(text_result_for_llm=result_text,result_type="success")
 
             if operation != "Read":
@@ -594,8 +596,7 @@ class CopilotExecutor:
                     expected_identity=self._workspace_identity)
                 with target.open("wb") as stream: stream.write(encoded)
             self._output_bytes = output_bytes
-            if observation is not None:
-                self._observations.append(observation)
+            self._observations.append(observation)
             return result
         except Exception:
             if effect_started:
