@@ -9,6 +9,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - An invalid scratch evidence container or non-string proof kind now returns a regular work-item validation failure, including in JSON output. Scratch cleanup refuses malformed containers and still replays older archives with empty ownership claims.
 
+- Work-item validation now distinguishes no observed terminal reference from a recorded terminal that did not qualify for settlement. Missing evidence still blocks strict acceptance, and unrelated review obligations remain open.
+
 ## 2026-12-15
 
 - The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. This combined call requires current permission to receive status before looking up a receipt or starting a worker. A cancelled caller cannot read or receive the receipt, but the producer's evidence is preserved. This does not register an editor tool or grant provider access.

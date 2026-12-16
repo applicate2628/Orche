@@ -4466,12 +4466,42 @@ class _CurrentReductionV1(tuple):
         errors = []
         if strict:
             _history_hold_errors(self.context.history_custody, errors)
+            # A recorded reference is diagnostic only; it grants no settlement.
+            open_ids = {event["runId"] for event in self[3] if isinstance(event.get("runId"), str)}
+            terminal_refs = {}
+            rows = self.context.rows
+            references_available = len(rows) == len(self[1])
+            if open_ids and references_available:
+                for position in self[0]:
+                    if type(position) is not int or not 0 <= position < len(rows):
+                        references_available = False
+                        break
+                    row = rows[position]
+                    launch_id = row.event.get("launchRunId")
+                    if (
+                        isinstance(launch_id, str) and launch_id in open_ids
+                        and row.event.get("eventKind") == "terminal"
+                        and row.projection_transformation != "transferred"
+                        and row.epoch not in {"disposed-raw", "disposed-suffix", "migration-replaced"}
+                    ):
+                        terminal_refs.setdefault(launch_id, row)
             for event in self[3]:
-                fail(
-                    errors,
-                    f"unsettled launch: {event.get('runId')} (lane={event.get('lane')!r}) — no terminal "
-                    f"event; a lost verdict must not be invisible to the gate (re-settle or cancel it)",
-                )
+                run_id = event.get("runId")
+                terminal = terminal_refs.get(run_id) if isinstance(run_id, str) else None
+                if not references_available:
+                    reason = "terminal reference status unavailable: selected ledger rows do not align with the reduction"
+                elif terminal is None:
+                    reason = "no active terminal reference to this launch was observed in the available ledger rows"
+                else:
+                    terminal_id = terminal.event.get("runId")
+                    label = f" {terminal_id!r}" if isinstance(terminal_id, str) else ""
+                    reason = (
+                        f"recorded terminal{label} (line {terminal.raw_line_ordinal}) references this launch "
+                        "but did not qualify as a settlement; inspect its diagnostics. "
+                        "If evidence is missing or changed, restore the original bytes at the recorded path "
+                        "and revalidate without appending another terminal"
+                    )
+                fail(errors, f"unsettled launch: {run_id} (lane={event.get('lane')!r}) — {reason}")
             for event in self[2]:
                 fail(
                     errors,
