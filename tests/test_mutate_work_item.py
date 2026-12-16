@@ -2612,17 +2612,24 @@ def test_ordinary_close_preserves_opaque_unsettled_history(tmp_path, history):
     assert module.close_item(root, item.name, request, instant) == archive
 
 
-def test_ordinary_close_empty_scratch_ignores_opaque_history(tmp_path):
+@pytest.mark.parametrize("legacy_empty_claims", (False, True), ids=["opaque-bytes", "legacy-empty-declaration"])
+def test_ordinary_close_empty_scratch_ignores_opaque_history(tmp_path, legacy_empty_claims):
     module, root, item, instant = _seed_ordinary_ledger_close(tmp_path)
     ledger = item / "agent-runs.jsonl"
-    ledger.write_bytes(ledger.read_bytes() + b"\xff\n")
+    history = (b'{"schemaVersion":2,"runId":"legacy-scratch-empty","scratchEvidence":[]}\n'
+               if legacy_empty_claims else b"\xff\n")
+    ledger.write_bytes(ledger.read_bytes() + history)
     before = ledger.read_bytes()
     (root / ".scratch/work-items" / item.name).mkdir(parents=True)
     request = closure(instant).encode()
     archive = module.close_item(root, item.name, request, instant)
     assert (archive / ledger.name).read_bytes() == before
     assert json.loads((archive / module.BUG_DISPOSITIONS_RECEIPT).read_bytes())["scratchSelection"] == []
+    if legacy_empty_claims:
+        # Without settlement proof the receipt's empty selection cannot replace the ledger.
+        (archive / "lifecycle-transition-receipt.json").unlink()
     assert module.close_item(root, item.name, request, instant) == archive
+    assert (archive / ledger.name).read_bytes() == before
 
 
 def test_ordinary_close_enforces_explicit_event_ceiling(tmp_path):
