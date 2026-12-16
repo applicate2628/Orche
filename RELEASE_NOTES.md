@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
-- A [selected Codex Lead update](INSTALL.md#update-only-an-existing-codex-lead) can now repair an independently verified Lead when the Codex installation receipt is missing. It leaves that file absent rather than claiming unrelated settings or skills. Existing receipts must still agree, and a receipt appearing during the update stops the transaction without overwriting it.
+- A [selected Codex Lead update](INSTALL.md#update-only-an-existing-codex-lead) can now repair an independently verified Lead when the Codex installation receipt is missing. It leaves that file absent rather than claiming unrelated settings or skills. Existing receipts must still agree, and a new receipt detected before commit stops the transaction without overwriting it. Writer locks coordinate only cooperating local processes, not different replicas.
 
 ## 2026-12-16
 
