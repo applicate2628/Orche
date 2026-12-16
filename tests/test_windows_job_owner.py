@@ -215,6 +215,49 @@ def test_natural_completion_after_positive_accounting_snapshot_is_not_terminated
         process.close()
 
 
+@pytest.mark.parametrize("record_count", [False, True])
+def test_grace_count_cannot_delay_termination_or_identify_the_member(
+    monkeypatch: pytest.MonkeyPatch, record_count: bool,
+) -> None:
+    """A new member can replace the earlier one while both counts stay at one."""
+    from types import SimpleNamespace
+    from unittest.mock import ANY, Mock, call
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    # Direct process reaped. One assignment between the samples is compatible
+    # both with replacement and with a short-lived extra member.
+    samples = iter(((2, 1), (3, 1), (3, 0)))
+
+    def query(handle, info, pointer, size, returned):
+        if info != 1:
+            return False
+        pointer._obj.TotalProcesses, pointer._obj.ActiveProcesses = next(samples)
+        returned._obj.value = size
+        return True
+
+    boundary = Mock()
+    boundary.QueryInformationJobObject.side_effect = query
+    boundary.TerminateJobObject.return_value = True
+    boundary.stop_requested.return_value = False
+    monkeypatch.setattr(job, "time", SimpleNamespace(monotonic=lambda: 9.875, sleep=boundary.sleep))
+    owner = job.WindowsJobProcessV1(SimpleNamespace(k32=boundary, close=lambda _: True))
+    owner._handles["job"] = 42
+    owner._exit_code = 0
+    if record_count:
+        owner.enable_grace_observation()
+
+    closure = owner.settle(10.0, stop_requested=boundary.stop_requested)
+
+    accounting = call.QueryInformationJobObject(42, 1, ANY, ANY, ANY)
+    # No optional native query, callback or wait between the fresh count and force.
+    assert boundary.mock_calls[:4] == [
+        accounting, call.stop_requested(), accounting, call.TerminateJobObject(42, 1),
+    ]
+    assert [op for op in boundary.mock_calls[4:] if op != call.sleep(ANY)] == [accounting]
+    assert closure.complete and closure.job_terminated
+    assert owner.grace_observation == ((9.875, 1) if record_count else None)
+
+
 def test_direct_exit_still_reaps_job_descendant(tmp_path: Path) -> None:
     """Direct-process exit must never stand in for an empty Job."""
     job = importlib.import_module("scripts.process_supervision.windows_job")
