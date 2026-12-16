@@ -1248,6 +1248,12 @@ It does not import CLI preferences, grant access, run credential commands,
 discover ambient settings, or select a fallback. The command-line wrapper
 does not discover a registry from `accountBinding`.
 
+For an explicit Copilot BYOK selection, the programmatic executor checks the
+selected Python environment's SDK package and import origin before a coordinator
+model call or a new task launch. It does not import the vendor SDK for this check.
+The worker still verifies its own environment. Reading an existing task receipt
+does not require a launchable SDK.
+
 Do not copy secrets into command lines, bindings, project settings or logs.
 A mixed authorization selection fails instead of switching accounts or billing routes.
 See [provider access and terms](provider-access-policy.md) and the

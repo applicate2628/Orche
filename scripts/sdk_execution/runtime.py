@@ -1142,6 +1142,11 @@ class SdkReviewExecutor:
         if request.provider == "copilot" and request.write_workspace is not None:
             if not callable(self._authorize_tool) or inspect.iscoroutinefunction(self._authorize_tool):
                 raise RuntimeBindingError("existing_copilot_tool_owner_required")
+        if request.provider == "copilot" and self._selection.byok_base_url is not None:
+            # Reject a known SDK mismatch before spending a coordinator call
+            # or claiming a launch. The worker still checks its own import.
+            from .copilot import require_supported_byok_sdk
+            require_supported_byok_sdk()
         return request
 
     def _current(self, request: ExecutionRequest, effect: str) -> None:

@@ -84,6 +84,10 @@ def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credenti
     return executor, calls, sdk, Path(prepared.selection.work_item), current
 
 
+def _unqualified_byok_sdk():
+    raise copilot.CopilotError("copilot_byok_sdk_version_unqualified")
+
+
 def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, monkeypatch):
     monkeypatch.setattr(coordinator, "_load_agents_sdk",
                         lambda: pytest.fail("admitted task must not load another coordinator model"))
@@ -143,6 +147,14 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
             assert not calls and "send" not in sdk.calls
             current_request[0] = captured
             profile, options = build(process)
+            # A known missing dependency must not consume the admitted task.
+            with monkeypatch.context() as patch:
+                patch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
+                unavailable = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
+                with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_version_unqualified$"):
+                    asyncio.run(unavailable.dispatch_admitted_task("approved-task"))
+            assert not calls and "send" not in sdk.calls
+            assert (ledger.read_bytes() if ledger.exists() else None) == before
             original = registry.read_bytes()
             drift[0] = True
             with pytest.raises(copilot.CopilotError, match="copilot_host_profile_changed"):
@@ -168,13 +180,15 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
             assert executor.execution_result.task.content == "Admitted task fixture."
             assert all(c.encode() not in ledger.read_bytes() for c in credentials)
             committed = ledger.read_bytes()
+            # Reading a received status does not require a launchable SDK.
+            monkeypatch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
             fresh = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
             assert asyncio.run(fresh.dispatch_admitted_task("approved-task")) == first
             assert ledger.read_bytes() == committed
             assert len(calls) == sdk.calls.count("send") == 1
 
 
-@pytest.mark.parametrize("drift", ["revision", "effective-path", "during-preflight"])
+@pytest.mark.parametrize("drift", ["revision", "effective-path", "during-preflight", "byok-sdk"])
 def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, monkeypatch, drift):
     fake_agents = FakeSdk()
     monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (fake_agents, FakeTool))
@@ -190,6 +204,10 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
         )
 
         def drift_profile():
+            if drift == "byok-sdk":
+                monkeypatch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
+                observed_drift.append(drift)
+                return
             revision = "fixture-r1" if drift == "effective-path" else "fixture-r2"
             source = (
                 {**source_environment, "PATH": str(tmp_path)} if drift == "effective-path" else source_environment
@@ -228,7 +246,10 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
     with ProcessRunnerV1() as process:
         instance, _ = build(process)
         before = ledger.read_bytes() if ledger.exists() else None
-        reason = "copilot_host_profile_changed" if drift == "effective-path" else "copilot_host_profile_binding_mismatch"
+        reason = {
+            "effective-path": "copilot_host_profile_changed",
+            "byok-sdk": "copilot_byok_sdk_version_unqualified",
+        }.get(drift, "copilot_host_profile_binding_mismatch")
         with pytest.raises(copilot.CopilotError, match=f"^{reason}$"):
             asyncio.run(instance.run("approved-task"))
     assert observed_drift == [drift]
@@ -482,18 +503,24 @@ def test_explicit_launch_digest_must_match_before_admitted_readback(tmp_path, mo
     assert len(calls) == sdk.calls.count("send") == 1
 
 
-@pytest.mark.parametrize("refusal", ["unbound identity", "missing admission", "revoked", "ungranted profile"])
+@pytest.mark.parametrize("refusal", [
+    "unbound identity", "missing admission", "revoked", "ungranted profile", "missing SDK",
+])
 def test_admitted_task_refusal_never_reaches_runner(tmp_path, monkeypatch, refusal):
     build, calls, sdk, item, current = _case(
         tmp_path, monkeypatch, denied=refusal == "revoked",
-        profile=_PROFILES[0] if refusal == "ungranted profile" else None,
+        profile=_PROFILES[0] if refusal in {"ungranted profile", "missing SDK"} else None,
     )
+    reason = "unbound|not admitted|revoked"
+    if refusal == "missing SDK":
+        monkeypatch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
+        reason = "^copilot_byok_sdk_version_unqualified$"
     if refusal == "missing admission":
         current[0] = None
     if refusal == "ungranted profile":
         current[0] = replace(current[0], account_binding=_PROFILES[1])
     requested = "other-task" if refusal == "unbound identity" else "approved-task"
-    with ProcessRunnerV1() as process, pytest.raises(ValueError, match="unbound|not admitted|revoked"):
+    with ProcessRunnerV1() as process, pytest.raises(ValueError, match=reason):
         asyncio.run(build(process).dispatch_admitted_task(requested))
     assert not calls and "send" not in sdk.calls
     assert not (item / "agent-runs.jsonl").exists()

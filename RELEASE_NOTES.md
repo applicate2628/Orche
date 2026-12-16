@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-17
+
+- A programmatic Copilot task using your own API key now reports a missing or incompatible SDK before asking the coordinator model or recording a launch. Earlier receipts remain readable without starting a new task.
+
 ## 2026-12-16
 
 - Explicit publication content scans now work outside a Git worktree. Their findings are diagnostic only; staged, range, and actual Git publication checks retain their repository and approval requirements.
