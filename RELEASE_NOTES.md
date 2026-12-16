@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-16
+
+- Explicit publication content scans now work outside a Git worktree. Their findings are diagnostic only; staged, range, and actual Git publication checks retain their repository and approval requirements.
+
 ## 2026-12-15
 
 - The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. This combined call requires current permission to receive status before looking up a receipt or starting a worker. A cancelled caller cannot read or receive the receipt, but the producer's evidence is preserved. This does not register an editor tool or grant provider access.
