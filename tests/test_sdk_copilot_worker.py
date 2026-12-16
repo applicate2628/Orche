@@ -1,5 +1,6 @@
 ﻿"""Real bounded Host file effects with an offline official-shaped SDK."""
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
@@ -47,14 +48,51 @@ def test_actual_read_write_edit_and_exact_custom_allowlist(tmp_path,monkeypatch)
     assert result.sdk_execution['sandboxMode']=='tool-restricted-workspace-write'
 
 
-@pytest.mark.parametrize('kind',['outside','control','unknown-field'])
+@pytest.mark.parametrize('kind',['outside','control','unknown-field','reply-budget','observation-budget'])
 def test_rejected_effect_does_not_write(tmp_path,monkeypatch,kind):
-    adapter,sdk,req,root=worker(tmp_path,monkeypatch);target=(tmp_path/'outside.txt' if kind=='outside' else root/'.git'/'config' if kind=='control' else root/'valid.txt');values=[]
-    args={'file_path':str(target),'content':'test'}
+    adapter,sdk,req,root=worker(tmp_path,monkeypatch)
+    target,op=root/'valid.txt','write'
+    if kind=='outside':
+        target=tmp_path/'outside.txt'
+    elif kind=='control':
+        target=root/'.git'/'config'
+    elif kind=='reply-budget':
+        target=root/'nested'/'valid.txt'
+    elif kind=='observation-budget':
+        target.write_bytes(b'before')
+        op='edit'
+    args={'file_path':str(target),'content':'test'} if op=='write' else {
+        'file_path':str(target),'old_string':'before','new_string':'after'}
     if kind=='unknown-field':args['extra']='unexpected'
-    async def send():values.append(await invoke(sdk,'write',args))
-    sdk.on_send=send;asyncio.run(adapter.execute(req))
-    assert values[0].result_type=='failure' and not target.exists()
+    deltas=()
+    if kind in {'reply-budget','observation-budget'}:
+        limit=max(512,len(json_text(args).encode('utf-8')))
+        req=replace(req,max_output_bytes=limit)
+        if kind=='reply-budget':
+            # Repeated Unicode deltas count twice as output but once as evidence.
+            deltas=('\u00e9'*(limit//4),)*2
+        else:
+            # Raw text leaves room for the reply; escaped JSON leaves only 34–35 bytes.
+            deltas=('"'*((limit-48)//2),)
+    values=[]
+    async def send():
+        for delta in deltas:
+            sdk.handler(SimpleNamespace(type='assistant.message_delta',data=SimpleNamespace(delta_content=delta)))
+        values.append(await invoke(sdk,op,args))
+    sdk.on_send=send
+    result=asyncio.run(adapter.execute(req))
+    assert values[0].result_type=='failure' and values[0].text_result_for_llm=='effect_not_started'
+    if op=='edit':
+        assert target.read_bytes()==b'before'
+    else:
+        assert not target.exists()
+    if kind=='reply-budget':
+        assert not target.parent.exists()
+    if deltas:
+        assert result.status=='incomplete' and result.execution_error=='copilot_capture_limit'
+        assert 'abort' in sdk.calls
+        assert all('completed' not in item.payload_json for item in result.observations
+                   if item.kind=='copilot.host_tool')
 
 
 def test_partial_write_retained_incomplete_no_retry(tmp_path,monkeypatch):

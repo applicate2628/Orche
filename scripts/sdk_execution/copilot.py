@@ -441,16 +441,21 @@ class CopilotExecutor:
             if self._capture_error:
                 self._event_error = self._event_error or "copilot_evidence_persistence_failed"
 
-    def _retain_content(self, content, kind):
-        if not isinstance(content,str) or not content: return
+    def _prepare_observation(self, content, kind):
+        if not isinstance(content,str) or not content: return None
         payload = json_text({"content":content})
-        if any(item.payload_json == payload for item in self._observations): return
+        if any(item.payload_json == payload for item in self._observations): return None
         used = sum(len(item.payload_json.encode()) for item in self._observations)
         if len(self._observations) < self._request.max_events and used + len(payload.encode()) <= self._request.max_output_bytes:
-            self._observations.append(Observation(len(self._observations),kind,payload))
-        else:
-            self._event_error = "copilot_capture_limit"
-            self._request_abort()
+            return Observation(len(self._observations),kind,payload)
+        self._event_error = self._event_error or "copilot_capture_limit"
+        self._request_abort()
+        return None
+
+    def _retain_content(self, content, kind):
+        observation = self._prepare_observation(content, kind)
+        if observation is not None:
+            self._observations.append(observation)
 
     def _event(self, event):
         self._event_count += 1
@@ -563,6 +568,21 @@ class CopilotExecutor:
                     content=text.replace(old,arguments["new_string"],1)
                 encoded=content.encode("utf-8")
                 if len(encoded)>limit: raise CopilotError("copilot_capture_limit")
+                result_text="File effect completed."
+
+            # Check both capture budgets before effects; commit the reply and
+            # observation only on success. There is no await before the append.
+            output_bytes = self._output_bytes + len(result_text.encode("utf-8"))
+            if output_bytes > limit:
+                self._event_error="copilot_capture_limit"
+                self._request_abort()
+                raise CopilotError("copilot_capture_limit")
+            observation = self._prepare_observation(json_text({"tool":name,"status":"completed"}),"copilot.host_tool")
+            if self._event_error:
+                raise CopilotError(self._event_error)
+            result = sdk.ToolResult(text_result_for_llm=result_text,result_type="success")
+
+            if operation != "Read":
                 # Recheck current scope immediately before I/O, not OS-atomic confinement.
                 from .runtime import authorize_workspace_file_tool
                 authorize_workspace_file_tool(self._request,self._worker_selection,operation,arguments,
@@ -573,14 +593,10 @@ class CopilotExecutor:
                 authorize_workspace_file_tool(self._request,self._worker_selection,operation,arguments,
                     expected_identity=self._workspace_identity)
                 with target.open("wb") as stream: stream.write(encoded)
-                result_text="File effect completed."
-            self._output_bytes += len(result_text.encode("utf-8"))
-            if self._output_bytes > limit:
-                self._event_error="copilot_capture_limit"
-                self._request_abort()
-                raise CopilotError("copilot_capture_limit")
-            self._retain_content(json_text({"tool":name,"status":"completed"}),"copilot.host_tool")
-            return sdk.ToolResult(text_result_for_llm=result_text,result_type="success")
+            self._output_bytes = output_bytes
+            if observation is not None:
+                self._observations.append(observation)
+            return result
         except Exception:
             if effect_started:
                 self._event_error="copilot_file_effect_may_be_partial"
