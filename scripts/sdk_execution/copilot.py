@@ -157,11 +157,13 @@ class CopilotHostProfileRecord:
     revision: str
     selection: CopilotRuntimeSelection
     source_environment: InitVar[dict[str, str]]
+    request_sha256: str | None = field(default=None, kw_only=True)
     _source: Mapping[str, str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self, source_environment):
         if (type(self.account_binding) is not str or not self.account_binding.strip()
                 or not _profile_revision(self.revision)
+                or (self.request_sha256 is not None and type(self.request_sha256) is not str)
                 or type(self.selection) is not CopilotRuntimeSelection
                 or type(source_environment) is not dict
                 or any(type(k) is not str or type(v) is not str for k, v in source_environment.items())):
@@ -170,7 +172,7 @@ class CopilotHostProfileRecord:
 
 
 def _selected_profile_environment(request, selection, expected_revision, resolve_profile):
-    from .runtime import prepare_environment
+    from .runtime import prepare_environment, request_sha256
 
     try:
         record = resolve_profile(request.account_binding)
@@ -179,7 +181,8 @@ def _selected_profile_environment(request, selection, expected_revision, resolve
     if inspect.iscoroutine(record):
         record.close()
     if (type(record) is not CopilotHostProfileRecord or record.account_binding != request.account_binding
-            or record.revision != expected_revision or record.selection != selection):
+            or record.revision != expected_revision or record.selection != selection
+            or (record.request_sha256 is not None and record.request_sha256 != request_sha256(request, selection))):
         raise CopilotError("copilot_host_profile_binding_mismatch")
     try:
         environment, _ = prepare_environment(selection, dict(record._source))

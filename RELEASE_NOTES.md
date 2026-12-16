@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-17
+
+- A programmatic Copilot task using your own API key now reports a missing or incompatible SDK before asking the coordinator model or recording a launch. Earlier receipts remain readable without starting a new task.
+
 ## 2026-12-16
 
 - An opted-in Windows process diagnostic now reports the confirmed active Job count, direct exit and reader state at settlement entry, and remaining execution and cleanup time when the grace guard requests termination. It reports after cleanup, without changing timeouts, outcomes or public output. The stock package keeps its process runner projection in sync; managed Windows callers can opt in through their existing private receiving path. A previously loaded Job helper without this optional capability continues to settle normally without the new event.
@@ -12,6 +16,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - When Copilot captures both assistant text and local tool records, it also checks the ordered assistant text on its own before streaming observations or returning a result. Separate observations are preserved even when their text repeats. The complete capture is still checked.
 
 - Explicit publication content scans now work outside a Git worktree. Their findings are diagnostic only; staged, range, and actual Git publication checks retain their repository and approval requirements.
+
+- A Host can now resolve one authorized Copilot provider and model from its existing private registry, even when multiple providers list the same model. No profile discovery or subscription fallback is enabled.
 
 - An invalid scratch evidence container or non-string proof kind now returns a regular work-item validation failure, including in JSON output. Scratch cleanup refuses malformed containers and non-empty claims without a valid owner identifier, and still replays older archives with empty ownership claims.
 

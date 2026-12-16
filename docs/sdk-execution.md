@@ -1233,9 +1233,29 @@ Choose one authorization and billing route before submitting an explicit task:
   BYOK continuation is not qualified; the existing GitHub-token continuation
   contract is unchanged.
 
-Provision secrets through the authorized private environment, not by placing
-them in command lines, bindings, configuration files, or logs. A mixed
-authorization selection fails instead of switching accounts or billing routes.
+An application Host with an already admitted request can instead read one
+existing [Copilot registry](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson)
+entry through `sdk_execution.dispatch.resolve_copilot_registry_profile`.
+Use it inside the private `prepare_copilot_host_profile` resolver, passing the
+Host's current request, revision, selected runtime, trusted absolute registry
+path (no parent traversals) and noncredential environment. The result is bound
+to that exact request. The request's account binding must be the selected
+provider name; its model must be that provider's local ID. Both must have been
+authorized by the Host, not extracted from task text. Resolve anew on each
+check. This maps one exact OpenAI HTTP Responses entry with a static key and
+unchanged model identity into the [SDK's explicit BYOK registry](https://github.com/microsoft/copilot-sdk/blob/v2.0.1/docs/auth/byok.md).
+It does not import CLI preferences, grant access, run credential commands,
+discover ambient settings, or select a fallback. The command-line wrapper
+does not discover a registry from `accountBinding`.
+
+For an explicit Copilot BYOK selection, the programmatic executor checks the
+selected Python environment's SDK package and import origin before a coordinator
+model call or a new task launch. It does not import the vendor SDK for this check.
+The worker still verifies its own environment. Reading an existing task receipt
+does not require a launchable SDK.
+
+Do not copy secrets into command lines, bindings, project settings or logs.
+A mixed authorization selection fails instead of switching accounts or billing routes.
 See [provider access and terms](provider-access-policy.md) and the
 [official SDK authentication](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate)
 and [BYOK](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/byok) references.
