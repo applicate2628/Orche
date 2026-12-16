@@ -977,7 +977,8 @@ def _resolve_write_through_symlink(path: Path) -> Path:
     while True:
         key = os.path.normcase(str(current))
         try:
-            mode = current.lstat().st_mode
+            metadata = current.lstat()
+            mode = metadata.st_mode
         except FileNotFoundError:
             return current
         except OSError as exc:
@@ -994,16 +995,26 @@ def _resolve_write_through_symlink(path: Path) -> Path:
             raise ValueError(f"transaction symlink cycle detected at {current}")
         seen.add(key)
         try:
-            target = Path(os.readlink(current))
-        except OSError as exc:
+            raw_target = os.readlink(current)
+            target = Path(raw_target)
+            if not target.is_absolute():
+                parent = current.parent
+                expected_parent = parent.stat()
+                storage_parent = parent.resolve(strict=True)
+                storage_link = storage_parent / current.name
+                # Observe the same parent and link before selecting their target.
+                if (not os.path.samestat(expected_parent, storage_parent.stat())
+                    or not os.path.samestat(metadata, storage_link.lstat())
+                    or os.readlink(storage_link) != raw_target
+                    or not os.path.samestat(expected_parent, parent.stat())
+                    or not os.path.samestat(expected_parent, storage_parent.stat())):
+                    raise ValueError(f"transaction symlink parent or leaf changed: {current}")
+                target = storage_parent / target
+        except (OSError, RuntimeError) as exc:
             raise ValueError(
-                f"cannot read transaction symlink {current}: {exc}"
+                f"cannot resolve transaction symlink {current}: {exc}"
             ) from exc
-        current = Path(
-            os.path.abspath(
-                target if target.is_absolute() else current.parent / target
-            )
-        )
+        current = Path(os.path.abspath(target))
 
 
 def _transaction_snapshot_paths(paths: tuple[Path, ...], *,
