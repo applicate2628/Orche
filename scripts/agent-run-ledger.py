@@ -1588,12 +1588,7 @@ def _capture_ledger_preimage(path: Path, validator: Any, ledger_resource_budget=
     owner = validator.load_lifecycle_owner()
     if not os.path.lexists(path):
         return owner, None, b""
-    try:
-        snapshot = owner._capture_file_snapshot(path, failure_id="WI-LEDGER-RESOURCE-DRIFT",
-            maximum_bytes=None, ledger_resource_budget=ledger_resource_budget)
-    except owner.LifecycleError as error:
-        raise ValueError(f"{error.failure_id}: {error}") from error
-    data = validator.read_ledger_bytes(path, ledger_resource_budget, source_bytes=snapshot.data)
+    data, snapshot = validator._read_ledger_image(path, ledger_resource_budget)
     return owner, snapshot, data
 
 
