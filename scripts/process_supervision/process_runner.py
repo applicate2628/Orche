@@ -3335,6 +3335,7 @@ class _WindowsBackendV1:
         self.coordinator = coordinator
         self.admission_owner = admission_owner
         self.api = api if api is not None else _WindowsKernelV1()
+        self.grace_diagnostic: dict[str, object] | None = None
 
     def run(
         self,
@@ -3760,13 +3761,33 @@ class _WindowsBackendV1:
                 thread.join(max(0.0, deadline - time.monotonic()))
             if writer_thread is not None:
                 writer_thread.join(max(0.0, deadline - time.monotonic()))
-            if any(thread.is_alive() for thread in reader_threads) or (writer_thread and writer_thread.is_alive()):
+            readers_finished = not any(thread.is_alive() for thread in reader_threads)
+            if not readers_finished or (writer_thread and writer_thread.is_alive()):
                 issues.append("PSV1-RESOURCE-CLOSE")
             if job_process is not None:
+                entered = None
+                if request.diagnostic_port is not None and not internal_probe:
+                    # The loaded helper may predate this optional diagnostic.
+                    enable_grace = getattr(job_process, "enable_grace_observation", None)
+                    if callable(enable_grace):
+                        enable_grace()
+                        entered = time.monotonic()
+                exit_observed = direct_reaped
                 record_job_closure(job_process.settle(
                     deadline,
                     stop_requested=lambda: observe_execution_stop(time.monotonic()),
                 ))
+                if entered is not None and job_process.grace_observation is not None:
+                    observed, active = job_process.grace_observation
+                    self.grace_diagnostic = {
+                        "runTokenSha256": lifecycle.token.sha256,
+                        "activeProcesses": active,
+                        "directExitObservedAtEntry": exit_observed,
+                        "readersFinishedAtEntry": readers_finished,
+                        "cleanupAtEntryMs": max(0.0, deadline - entered) * 1000,
+                        "cleanupRemainingMs": max(0.0, deadline - observed) * 1000,
+                        "executionRemainingMs": max(0.0, request.deadline_monotonic - observed) * 1000,
+                    }
         except ProcessSupervisionError as exc:
             if failure_id is None:
                 failure_id, stage = exc.failure_id, exc.terminal_stage
@@ -4423,6 +4444,7 @@ class ProcessRunnerV1:
             )
         except ProcessSupervisionError:
             pass
+        windows_backend = None
         try:
             if (
                 bind_cwd_identity(validated_cwd.canonical_absolute)
@@ -4445,11 +4467,12 @@ class ProcessRunnerV1:
             else:
                 assert admission is not None
                 assert executable_launch_owner is not None
-                result = _WindowsBackendV1(
+                windows_backend = _WindowsBackendV1(
                     self.windows_inheritance_coordinator,
                     self.windows_argv_admission_owner,
                     executable_launch_owner.windows_api,
-                ).run(
+                )
+                result = windows_backend.run(
                     request,
                     owned_lifecycle,
                     validated_cwd,
@@ -4503,6 +4526,15 @@ class ProcessRunnerV1:
             ),
         )
         self._release_lifecycle(owned_lifecycle)
+        if (windows_backend is not None and windows_backend.grace_diagnostic is not None
+                and request.diagnostic_port is not None):
+            # Cleanup has already run; ignore ordinary observer errors, not interruptions.
+            try:
+                request.diagnostic_port.emit(
+                    "process.supervision.windows.job-grace.v1", windows_backend.grace_diagnostic,
+                )
+            except Exception:
+                pass
         return result
 
 
