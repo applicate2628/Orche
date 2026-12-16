@@ -1134,28 +1134,20 @@ class TestPublicationSafetyScanner(unittest.TestCase):
                 self.assertNotRegex(out, r"examined [1-9]\d* files?")
 
     def test_path_mode_clean_scan_reports_path_not_tracked(self) -> None:
-        # A `--path` fixture-testing invocation must self-report scan MODE
-        # "path", never "tracked" -- so it can never launder as push-gate
-        # evidence for what is actually staged (§3.3-parallel guard: the
-        # narrowed push-gate mechanism keys on the literal word "tracked").
-        # `--path` mode still requires a repo context (the scanner
-        # unconditionally `cd`s to `git rev-parse --show-toplevel`), so the
-        # fixture directory is git-init'd even though nothing is staged there.
-        git = _git()
+        # The caller's relative file is diagnostic only, outside a Git worktree.
         for scanner in SCANNERS:
-            with self.subTest(scanner=scanner.parent.parent.name):
-                with tempfile.TemporaryDirectory() as td:
-                    subprocess.run([git, "init", "-q", td], check=True, capture_output=True)
-                    fixture = Path(td) / "clean.txt"
-                    fixture.write_text("nothing machine-local here\n", encoding="utf-8")
-                    proc = subprocess.run(
-                        [sys.executable, str(scanner), "--path", str(fixture)],
-                        cwd=td,
-                        capture_output=True, text=True, encoding="utf-8",
-                    )
-                    self.assertEqual(proc.returncode, 0, proc.stderr)
-                    self.assertIn("publication-safety: clean (path, examined 1 file)", proc.stdout)
-                    self.assertNotIn("tracked", proc.stdout)
+            with self.subTest(scanner=scanner.parent.parent.name), tempfile.TemporaryDirectory() as td:
+                fixture = Path(td) / "clean.txt"
+                fixture.write_text("nothing machine-local here\n", encoding="utf-8")
+                env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+                env["GIT_CEILING_DIRECTORIES"] = str(Path(td).resolve().parent)
+                proc = subprocess.run(
+                    [sys.executable, "-B", str(scanner), "--path", fixture.name],
+                    cwd=td, env=env, capture_output=True, text=True, encoding="utf-8",
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout.strip(), "publication-safety: clean (path, examined 1 file)")
+                self.assertEqual(proc.stderr, "")
 
     def test_path_mode_directory_reports_actual_file_count_not_hardcoded_one(self) -> None:
         # Honesty regression (2026-07-26 adversarial-gate Finding 11a): a
