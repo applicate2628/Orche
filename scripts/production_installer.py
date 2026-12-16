@@ -10939,15 +10939,17 @@ def _exact_stock_native_role_contract_prior_pair(
 ) -> tuple[tuple[Path, str], ...]:
     """Admit only the stock policy+manifest pair with every other leaf current."""
 
-    prior_pair = next(
-        (pair for pair in _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS
-         if all(_file_sha256(installed / relative) == expected_digest
-                and (stage.path / relative).is_file()
-                and not (stage.path / relative).is_symlink()
-                for relative, expected_digest in pair)),
-        (),
-    )
-    if not prior_pair:
+    for prior_pair in _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS:
+        try:
+            if all(_file_sha256(installed / relative) == expected_digest
+                   and (stage.path / relative).is_file()
+                   and not (stage.path / relative).is_symlink()
+                   for relative, expected_digest in prior_pair):
+                break
+        except FileNotFoundError:
+            # A missing member rules out this prior, not ordinary adoption.
+            continue
+    else:
         return ()
     temporary = tempfile.TemporaryDirectory(prefix="orchestrarium-native-role-contract-prior-")
     candidate = Path(temporary.name) / "candidate"
