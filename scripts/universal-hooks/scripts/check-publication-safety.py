@@ -8469,9 +8469,9 @@ def main(argv: list[str] | None = None) -> int:
         _parser().error("--history-diagnostics requires a standalone --range invocation")
     script = Path(__file__).resolve()
     try:
-        repo_root = _repo_root()
-        # Explicit paths belong to the caller; only Git scans use the root.
+        # Explicit file scans need no repository observation or Git operation.
         if not (args.path or args.legacy_path):
+            repo_root = _repo_root()
             os.chdir(repo_root)
         find_machine_paths = _path_finder(script)
         work_budget = _new_scan_budget(
