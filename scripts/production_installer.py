@@ -12616,7 +12616,7 @@ def _prepare_codex_agents(root: Path, source: Path, target: Path, *,
 
 
 def _warn_codex_project_budget(content: str) -> None:
-    print(f"  WARNING: standalone project instruction budget may be exceeded "
+    print(f"  WARNING: project instruction budget may be exceeded "
           f"(rendered document: {len(content.encode('utf-8'))} UTF-8 bytes). "
           "The effective client budget and other project instructions are not verified; "
           "some rules may not be loaded.")

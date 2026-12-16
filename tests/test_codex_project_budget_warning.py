@@ -27,7 +27,7 @@ class MemoryPath(PurePosixPath):
 class CodexProjectBudgetWarningTests(unittest.TestCase):
     def setUp(self):
         self.tree = ast.parse(SOURCE.read_bytes())
-        names = {"_merge_codex_agents", "_render_codex_document", "_codex_document_payload", "_codex_instruction_pack", "_warn_codex_project_budget", "_prepare_codex_agents"}
+        names = {"_merge_codex_agents", "_render_codex_document", "_codex_document_payload", "_codex_instruction_pack", "_warn_codex_project_budget", "_prepare_codex_agents", "_write_document_outcomes"}
         functions = [n for n in self.tree.body
                      if isinstance(n, ast.FunctionDef) and n.name in names]
         self.assertEqual(len(functions), len(names))
@@ -64,7 +64,8 @@ class CodexProjectBudgetWarningTests(unittest.TestCase):
 
     def test_project_preview_warns_without_write_or_fixed_limit(self):
         output = self.invoke(project_scope=True, dry_run=True)
-        self.assertIn("standalone project instruction budget may be exceeded", output)
+        self.assertIn("WARNING: project instruction budget may be exceeded", output)
+        self.assertNotIn("standalone project instruction budget", output)
         self.assertIn("effective client budget", output)
         self.assertIn("not verified", output)
         self.assertIn("some rules may not be loaded", output)

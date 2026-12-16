@@ -239,7 +239,7 @@ class CodexDocumentPreparationTests(unittest.TestCase):
         self.adapter.assert_called_once()
         self.assertEqual(self.writes, [])
         self.assertIn(str(len(self.existing.encode("utf-8"))) + " UTF-8 bytes", output)
-        self.assertIn("WARNING: standalone project instruction budget", output)
+        self.assertIn("WARNING: project instruction budget", output)
 
     def test_dry_run_still_prepares_once_but_never_writes(self):
         self.existing = "User\r\n"
