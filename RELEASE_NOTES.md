@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-17
+
+- The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
+
 ## 2026-12-16
 
 - An opted-in Windows process diagnostic now reports the confirmed active Job count, direct exit and reader state at settlement entry, and remaining execution and cleanup time when the grace guard requests termination. It reports after cleanup, without changing timeouts, outcomes or public output. The stock package keeps its process runner projection in sync; managed Windows callers can opt in through their existing private receiving path. A previously loaded Job helper without this optional capability continues to settle normally without the new event.
