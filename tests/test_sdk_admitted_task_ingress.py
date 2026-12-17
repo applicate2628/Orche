@@ -780,6 +780,15 @@ def test_live_prompt_only_result_requires_current_owner_and_unchanged_receipt(tm
                     receipt_patch.setitem(executor.terminal, key, value)
                     with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
                         asyncio.run(read("approved-task"))
+            rows[idx] = received
+            for selected_id in (first.dispatch_id, first.evidence_run_id):
+                selected_row, = (row for row in rows if row["runId"] == selected_id)
+                alias_id = selected_id.upper()
+                assert alias_id != selected_id and alias_id.casefold() == selected_id.casefold()
+                alias = {**selected_row, "runId": alias_id}
+                ledger.write_bytes(("\n".join(map(json_text, [*rows, alias])) + "\n").encode("utf-8"))
+                with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+                    asyncio.run(read("approved-task"))
         ledger.write_bytes(before)
         assert asyncio.run(read("approved-task")).content == "Admitted task fixture."
         artifact.write_bytes(artifact.read_bytes().replace(b"Admitted", b"Modified"))

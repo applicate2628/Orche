@@ -1371,6 +1371,17 @@ class SdkReviewExecutor:
 
         def qualify_receipt(writer, validator, events):
             nonlocal status
+            # Match ledger run-ID uniqueness before any H1 artifact admission.
+            # A logical alias can block readback but cannot prove exact identity.
+            selected = {request.external_dispatch_id, request.external_evidence_run_id}
+            logical = {value.casefold() for value in selected}
+            seen = set()
+            for row in events:
+                run_id = row.get("runId")
+                if isinstance(run_id, str) and (key := run_id.casefold()) in logical:
+                    if run_id not in selected or key in seen:
+                        raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+                    seen.add(key)
             status = project_receipt(writer, validator, events)
             if status is None or status.status != "completed":
                 raise RuntimeBindingError("admitted_task_result_unavailable")
