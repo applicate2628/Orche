@@ -1,5 +1,6 @@
 """Stable admitted task ingress; real ledger, no native worker or SDK."""
 import asyncio
+import os
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -10,7 +11,7 @@ import time
 
 import pytest
 
-from _sdk_copilot_support import simulate_worker_process
+from _sdk_copilot_support import simulate_byok_metadata_probe, simulate_worker_process
 from process_supervision.process_runner import ProcessRunnerV1
 from sdk_execution import coordinator, copilot, receiving, runtime
 from sdk_execution.contracts import json_text
@@ -26,11 +27,13 @@ _PROFILES = ("fixture-profile-north", "fixture-profile-south")
 
 
 def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credential=None,
-          executor_factory=runtime.SdkReviewExecutor):
+          executor_factory=runtime.SdkReviewExecutor, actual_metadata_probe=False):
     if profile is None:
         prepared = prepare(tmp_path, monkeypatch)
     else:
         monkeypatch.setattr(copilot, "require_supported_byok_sdk", lambda: None)
+        if not actual_metadata_probe:
+            monkeypatch.setattr(ProcessRunnerV1, "_probe_sdk_worker_import_metadata", simulate_byok_metadata_probe)
         if fixture_credential is None:
             fixture_credential = token_urlsafe(24)
         prepared = prepare_consultant(
@@ -271,6 +274,112 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
     assert not process_calls and "send" not in native_sdk.calls
     assert (ledger.read_bytes() if ledger.exists() else None) == before
 
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the installed SDK worker is Windows-only")
+@pytest.mark.parametrize("location", ["user-site", "pythonpath", "worker-site"])
+def test_copilot_byok_preflight_uses_only_the_fixed_worker_import_scope(tmp_path, monkeypatch, location):
+    import sys
+    import sysconfig
+    import venv
+
+    check_caller = copilot.require_supported_byok_sdk
+    fake_agents = FakeSdk()
+    monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (fake_agents, FakeTool))
+    name = _PROFILES[0]
+
+    def compose(*, request_id, authority, selection, source_environment, **options):
+        current = authority.resolve(request_id)
+        system = {key: os.environ[key] for key in ("SystemRoot", "WINDIR") if key in os.environ}
+        record = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, system | source_environment)
+        profile = copilot.prepare_copilot_host_profile(
+            request_id, selection, authority=authority, expected_revision="fixture-r1",
+            resolve_profile=lambda binding: record if binding == name else None,
+        )
+        return coordinator.create_review_coordinator(
+            model=FakeModel(), coordinator_binding=current.coordinator_binding,
+            max_turns=1, copilot_profile=profile, **options,
+        )
+
+    build, calls, fake_copilot, item, _ = _case(
+        tmp_path, monkeypatch, profile=name, executor_factory=compose, actual_metadata_probe=True,
+    )
+    builder = venv.EnvBuilder(with_pip=False)
+    worker = builder.ensure_directories(str(tmp_path / "worker-python"))
+    builder.create_configuration(worker)
+    builder.setup_python(worker)
+    monkeypatch.setattr(sys, "executable", worker.env_exe)
+    if location == "user-site":
+        base = tmp_path / "caller-user-base"
+        monkeypatch.setenv("PYTHONUSERBASE", str(base))
+        package_root = Path(sysconfig.get_path("purelib", sysconfig.get_preferred_scheme("user"),
+                                              vars={"userbase": str(base)}))
+    elif location == "pythonpath":
+        package_root = tmp_path / "caller-pythonpath"
+        monkeypatch.setenv("PYTHONPATH", str(package_root))
+    else:
+        package_root = Path(sysconfig.get_path("purelib", "venv",
+                                              vars={"base": worker.env_dir, "platbase": worker.env_dir}))
+
+    def fake_distribution(root, version):
+        package = root / "copilot"
+        metadata = root / f"microsoft_copilot_sdk-{version}.dist-info"
+        package.mkdir(parents=True, exist_ok=True)
+        metadata.mkdir()
+        (package / "__init__.py").write_text("raise AssertionError('probe must not import vendor')\n",
+                                             encoding="utf-8")
+        (metadata / "METADATA").write_text(f"Name: microsoft-copilot-sdk\nVersion: {version}\n",
+                                           encoding="utf-8")
+        (metadata / "RECORD").write_text("copilot/__init__.py,,\n", encoding="utf-8")
+
+    fake_distribution(package_root, "2.0.1")
+    monkeypatch.setattr(copilot, "require_supported_byok_sdk", check_caller)
+    if location != "worker-site":
+        monkeypatch.syspath_prepend(str(package_root))
+        check_caller()  # The previous Host check really accepts this synthetic installation.
+        fake_agents.before_tool = lambda: pytest.fail("ambient SDK reached the model and execution tool")
+    else:
+        shadow = tmp_path / "caller-shadow"
+        fake_distribution(shadow, "1.0.0")
+        monkeypatch.syspath_prepend(str(shadow))
+        with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_version_unqualified$"):
+            check_caller()
+        # Only the in-process worker simulator lacks the real worker's sys.path.
+        fake_agents.before_tool = lambda: monkeypatch.setattr(copilot, "require_supported_byok_sdk", lambda: None)
+
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes() if ledger.exists() else None
+
+    from subprocess import CREATE_NO_WINDOW
+    from process_supervision.process_runner import _WindowsKernelV1
+
+    api = _WindowsKernelV1()
+    create = api.k32.CreateProcessW
+    observed_creates = []
+
+    def create_quietly(*args):
+        # Refuse before the native call if the probe could open a console.
+        assert args[5] & CREATE_NO_WINDOW, "SDK metadata probe must use CREATE_NO_WINDOW"
+        observed_creates.append(1)
+        return create(*args)
+
+    monkeypatch.setattr(api.k32, "CreateProcessW", create_quietly)
+    with ProcessRunnerV1(windows_api=api) as process:
+        instance, executor = build(process)
+        if location != "worker-site":
+            with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_version_unqualified$"):
+                asyncio.run(instance.run("approved-task"))
+            with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_version_unqualified$"):
+                asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        else:
+            asyncio.run(instance.run("approved-task"))
+
+    assert len(observed_creates) == 2
+    if location != "worker-site":
+        assert fake_agents.model_calls == 0 and not calls and "send" not in fake_copilot.calls
+        assert (ledger.read_bytes() if ledger.exists() else None) == before
+    else:
+        assert fake_agents.model_calls == len(calls) == fake_copilot.calls.count("send") == 1
 
 @pytest.mark.parametrize("boundary", [
     "factory-revoked", "legacy-executor", "other-profile", "implicit-named-subclass",

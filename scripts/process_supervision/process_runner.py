@@ -158,11 +158,17 @@ class SdkWorkerWindowsProfileV1:
     """One isolated worker image; never a caller-selected script or module."""
 
     profile_id = "python-sdk-worker-v1"
+    metadata_probe_id = "python-sdk-worker-metadata-v1"
 
     @staticmethod
     def build_argv() -> tuple[str, ...]:
         worker = Path(__file__).resolve().parents[1] / "sdk_execution" / "worker.py"
         return (os.path.abspath(sys.executable), "-I", "-u", str(worker))
+
+    @classmethod
+    def build_metadata_probe_argv(cls) -> tuple[str, ...]:
+        executable, *argv = cls.build_argv()
+        return (executable, "-B", *argv, "--probe-copilot-byok-sdk")
 
 
 _WINDOWS_ARGV_PROFILES = _WINDOWS_ARGV_PROFILES | frozenset(
@@ -1691,27 +1697,30 @@ class WindowsArgvAdmissionOwnerV1:
     def _probe_request(
         self,
         lifecycle: RunLifecycleV1,
-        request: ProcessRequestV1,
+        cwd: str,
+        environment: tuple[EnvironmentRowV1, ...],
+        deadline_monotonic: float,
         executable: Path,
         profile_id: str,
         purpose: str,
         argv: tuple[str, ...],
         executable_identity_sha256: str,
+        cancellation_probe: CancellationProbeV1 | None = None,
     ) -> tuple[ProcessRequestV1, WindowsInternalProbeAdmissionV1]:
-        if lifecycle.cancelled or request.deadline_monotonic <= time.monotonic():
+        if lifecycle.cancelled or deadline_monotonic <= time.monotonic():
             raise ProcessSupervisionError("PSV1-DEADLINE", "deadline")
         sink = CaptureSinkBindingV1(
             "bounded-memory-v1", BoundedMemoryCaptureSinkV1(), _SINK_BINDING_SEAL
         )
-        remaining = max(0.001, request.deadline_monotonic - time.monotonic())
+        remaining = max(0.001, deadline_monotonic - time.monotonic())
         probe_request = ProcessRequestV1(
             schema_version=1,
             argv=argv,
             resolved_executable=executable,
-            cwd=request.cwd,
-            environment=_probe_environment_rows(request.environment),
+            cwd=cwd,
+            environment=_probe_environment_rows(environment),
             stdin_bytes=None,
-            deadline_monotonic=request.deadline_monotonic,
+            deadline_monotonic=deadline_monotonic,
             capture_policy=CapturePolicyV1(
                 "windows-internal-argv-probe-v1",
                 _WINDOWS_INTERNAL_PROBE_CAPTURE_BYTES,
@@ -1721,6 +1730,7 @@ class WindowsArgvAdmissionOwnerV1:
             ),
             capture_sink_binding=sink,
             settle_policy=SettlePolicyV1(min(5.0, remaining)),
+            cancellation_probe=cancellation_probe,
             windows_argv_profile_id=None,
         )
         admission = WindowsInternalProbeAdmissionV1(
@@ -1735,7 +1745,7 @@ class WindowsArgvAdmissionOwnerV1:
                 executable_identity_sha256,
             ),
             executable_identity_sha256,
-            request.deadline_monotonic,
+            deadline_monotonic,
             _WINDOWS_INTERNAL_PROBE_ADMISSION_SEAL,
         )
         return probe_request, admission
@@ -1788,7 +1798,9 @@ class WindowsArgvAdmissionOwnerV1:
                 "PSV1-ARGV-ATTESTATION", "request-validation"
             )
         probe_request, admission = self._probe_request(
-            request=request,
+            cwd=request.cwd,
+            environment=request.environment,
+            deadline_monotonic=request.deadline_monotonic,
             lifecycle=lifecycle,
             executable=executable,
             profile_id="python-validator-json-echo-v1",
@@ -1848,7 +1860,9 @@ class WindowsArgvAdmissionOwnerV1:
                 "PSV1-ARGV-ATTESTATION", "request-validation"
             )
         probe_request, admission = self._probe_request(
-            request=request,
+            cwd=request.cwd,
+            environment=request.environment,
+            deadline_monotonic=request.deadline_monotonic,
             lifecycle=lifecycle,
             executable=executable,
             profile_id="git-rev-parse-sq-quote-v1",
@@ -2129,6 +2143,7 @@ class WindowsArgvAdmissionOwnerV1:
         valid_profiles = {
             "python-validator-json-echo-v1": "python-json-argv-echo-v1",
             "git-rev-parse-sq-quote-v1": "git-rev-parse-sq-quote-v1",
+            SdkWorkerWindowsProfileV1.metadata_probe_id: SdkWorkerWindowsProfileV1.metadata_probe_id,
         }
         valid = (
             type(admission) is WindowsInternalProbeAdmissionV1
@@ -2136,6 +2151,10 @@ class WindowsArgvAdmissionOwnerV1:
             and admission.schema_version == 1
             and admission.run_token_sha256 == lifecycle.token.sha256
             and valid_profiles.get(admission.profile_id) == admission.purpose
+            and (
+                admission.profile_id != SdkWorkerWindowsProfileV1.metadata_probe_id
+                or request.argv == SdkWorkerWindowsProfileV1.build_metadata_probe_argv()
+            )
             and admission.request_sha256
             == _internal_probe_request_sha256(
                 request,
@@ -3611,6 +3630,10 @@ class _WindowsBackendV1:
                     request.job_memory_limit_bytes
                     if type(request) is SdkWorkerProcessRequestV1 else None
                 ),
+                **({"no_console": True} if (
+                    internal_probe_admission is not None
+                    and internal_probe_admission.profile_id == SdkWorkerWindowsProfileV1.metadata_probe_id
+                ) else {}),
             )
             handles = job_process._handles
             ownership_confirmed = True
@@ -4046,6 +4069,31 @@ class ProcessRunnerV1:
             binding, _hook_health_capability=capability
         )
         return dataclasses.replace(request, capture_sink_binding=binding)
+
+    def _probe_sdk_worker_import_metadata(
+        self, *, environment: tuple[EnvironmentRowV1, ...], deadline_monotonic: float,
+        cancellation_probe: CancellationProbeV1,
+    ) -> bytes:
+        """Run only the fixed metadata probe with the existing noncredential child environment."""
+        argv = SdkWorkerWindowsProfileV1.build_metadata_probe_argv()
+        executable = Path(argv[0])
+        profile = SdkWorkerWindowsProfileV1.metadata_probe_id
+        lifecycle = self._begin_lifecycle()
+        try:
+            request, admission = self.windows_argv_admission_owner._probe_request(
+                lifecycle=lifecycle, cwd=str(Path(argv[-2]).parent), environment=environment,
+                deadline_monotonic=deadline_monotonic, executable=executable,
+                profile_id=profile, purpose=profile, argv=argv,
+                executable_identity_sha256=resolve_executable_identity(executable),
+                cancellation_probe=cancellation_probe,
+            )
+            observed = self.windows_argv_admission_owner._execute_probe(lifecycle, request, admission)
+        finally:
+            settled = lifecycle.finalize_once(time.monotonic() + RUNNER_CLOSE_TIMEOUT_SECONDS)
+            self._release_lifecycle(lifecycle)
+        if not settled.resources_closed:
+            raise ProcessSupervisionError("PSV1-RESOURCE-CLOSE", "resource-cleanup")
+        return observed
 
     def _run_internal_windows_probe(
         self,

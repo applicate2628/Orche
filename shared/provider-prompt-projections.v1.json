@@ -14,7 +14,7 @@
     },
     "process_supervision/process_runner.py": {
       "source": "scripts/process_supervision/process_runner.py",
-      "sha256": "8af4ba192baf1c672be687715b10e770ed8cfc50c6d6e42bce6ce4d2283031b0",
+      "sha256": "7f364450098b76fac4e58f4babbbb347e63b1e954eb0cf888eedb94059b338ae",
       "destination": "scripts/process_supervision/process_runner.py"
     },
     "invoke-codex-prompt.py": {
@@ -95,7 +95,7 @@
     "sdk_execution/dispatch.py": {
       "source": "scripts/sdk_execution/dispatch.py",
       "destination": "scripts/sdk_execution/dispatch.py",
-      "sha256": "5fb2ba2c36cfe23b3289562f168d3dcbbd48cbfa411cf311ea49c66d9a041a2f"
+      "sha256": "ecc4e784e8712b57bb3a68766e167b41e1a492bf7404575f9b2a39e029786a66"
     },
     "sdk_execution/contracts.py": {
       "source": "scripts/sdk_execution/contracts.py",
@@ -155,11 +155,11 @@
     "sdk_execution/runtime.py": {
       "source": "scripts/sdk_execution/runtime.py",
       "destination": "scripts/sdk_execution/runtime.py",
-      "sha256": "2769442a42da39298dff98f2d5eee15d9e5f06382df63fecab213ed1ac4153c8"
+      "sha256": "43a367852d1bba96004be7f782c66170b49900793946ddf0d1c608ba93215276"
     },
     "sdk_execution/worker.py": {
       "source": "scripts/sdk_execution/worker.py",
-      "sha256": "099bad8b69011d42dbe8b7fa356b77fc2c1185e60b2fb3398bca5c5755e971da",
+      "sha256": "18d4cc247445977ecea37893176e4efdfd29104b263cb3f2594959937ae60d89",
       "destination": "scripts/sdk_execution/worker.py"
     },
     "sdk_execution/native_binding.py": {

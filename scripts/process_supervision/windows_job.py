@@ -164,6 +164,7 @@ class WindowsKernelV1:
     CREATE_SUSPENDED = 0x4
     CREATE_UNICODE_ENVIRONMENT = 0x400
     EXTENDED_STARTUPINFO_PRESENT = 0x80000
+    CREATE_NO_WINDOW = 0x08000000
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
     JOB_OBJECT_LIMIT_JOB_MEMORY = 0x0200
     JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x0800
@@ -519,6 +520,7 @@ class WindowsJobOwnerV1:
         coordinator: WindowsInheritanceCoordinatorV1 | None = None,
         api: WindowsKernelV1 | None = None,
         job_memory_limit_bytes: int | None = None,
+        no_console: bool = False,
     ) -> WindowsJobProcessV1:
         if os.name != "nt":
             raise WindowsJobError("WJOB-UNAVAILABLE", "launch")
@@ -635,7 +637,8 @@ class WindowsJobOwnerV1:
                             executable, command, None, None, not inherit_stdio,
                             process._api.CREATE_SUSPENDED
                             | process._api.CREATE_UNICODE_ENVIRONMENT
-                            | process._api.EXTENDED_STARTUPINFO_PRESENT,
+                            | process._api.EXTENDED_STARTUPINFO_PRESENT
+                            | (process._api.CREATE_NO_WINDOW if no_console else 0),
                             env_block, cwd, ctypes.byref(startup.StartupInfo), ctypes.byref(pending_creation),
                         ))
                         if created:

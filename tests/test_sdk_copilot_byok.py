@@ -306,9 +306,12 @@ def test_byok_sdk_gate_qualifies_exact_package_and_import_origin_without_sdk_imp
 
 
 def test_public_dispatch_to_receiving_retains_only_nonsecret_byok_binding(tmp_path, monkeypatch):
+    from _sdk_copilot_support import simulate_byok_metadata_probe
+    from process_supervision.process_runner import ProcessRunnerV1
     from test_sdk_copilot_dispatch import execute_offline, prepare
 
     monkeypatch.setattr(copilot, "require_supported_byok_sdk", lambda: None)
+    monkeypatch.setattr(ProcessRunnerV1, "_probe_sdk_worker_import_metadata", simulate_byok_metadata_probe)
     operation = prepare(tmp_path, monkeypatch, authentication=byok_source())
     assert operation.selection.byok_base_url == ENDPOINT
     assert KEY not in repr(operation.selection.to_dict())

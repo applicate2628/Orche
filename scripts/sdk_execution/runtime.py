@@ -917,6 +917,31 @@ def run_admitted_codex(request: ExecutionRequest, selection: CodexRuntimeSelecti
     return run_admitted_review(request, selection, **options)
 
 
+def _verify_copilot_byok_sdk(request, selection, owner, environment, deadline, cancelled) -> None:
+    if request.provider != "copilot" or selection.byok_base_url is None:
+        return
+    from process_supervision.process_runner import EnvironmentRowV1, ProcessSupervisionError
+    from .copilot import CopilotError
+
+    try:
+        status = owner._probe_sdk_worker_import_metadata(
+            environment=tuple(EnvironmentRowV1(k, v) for k, v in environment.items()),
+            deadline_monotonic=float(deadline),
+            cancellation_probe=cancelled,
+        )
+    except (OSError, ProcessSupervisionError):
+        if cancelled():
+            raise RuntimeBindingError("cancelled_before_worker") from None
+        if time.monotonic() >= deadline:
+            raise RuntimeBindingError("deadline_before_worker") from None
+        raise CopilotError("copilot_byok_sdk_probe_unavailable") from None
+    if status == b"ready\n":
+        return
+    if status in (b"copilot_byok_sdk_version_unqualified\n", b"copilot_byok_sdk_import_owner_unqualified\n"):
+        raise CopilotError(status[:-1].decode("ascii"))
+    raise CopilotError("copilot_byok_sdk_probe_unavailable")
+
+
 def run_admitted_review(
     request: ExecutionRequest,
     selection: Any,
@@ -983,6 +1008,7 @@ def run_admitted_review(
     _require_authority(authority, effective, "sdk_prepare")
     environment, output_context = prepare_environment(selection, source_environment)
     _verify_runtime(selection)
+    _verify_copilot_byok_sdk(request, selection, owner, environment, deadline_monotonic, cancellation_probe)
     require_live_request()
     admitted = claim_launch(effective, selection, authority=authority, started_at=started_at, previous_run=previous_run, previous_terminal=previous_terminal)
     try:
@@ -1142,22 +1168,19 @@ class SdkReviewExecutor:
         if request.provider == "copilot" and request.write_workspace is not None:
             if not callable(self._authorize_tool) or inspect.iscoroutinefunction(self._authorize_tool):
                 raise RuntimeBindingError("existing_copilot_tool_owner_required")
-        if request.provider == "copilot" and self._selection.byok_base_url is not None:
-            # Reject a known SDK mismatch before spending a coordinator call
-            # or claiming a launch. The worker still checks its own import.
-            from .copilot import require_supported_byok_sdk
-            require_supported_byok_sdk()
         return request
 
     def validate_before_coordinator_model(self, request: ExecutionRequest) -> None:
-        """Check readiness after ordinary preflight, without starting a worker."""
+        """Check readiness after ordinary preflight, without starting a worker operation."""
         if self._copilot_profile is None:
             self._current(request, "sdk_prepare")
-            prepare_environment(self._selection, self._environment)
-        # The named route already checked its explicit environment and grant in
-        # validate_request. In both cases the existing runtime owner hashes the
-        # exact selected executable; this says nothing about the worker's SDK.
+            environment, _ = prepare_environment(self._selection, self._environment)
+        else:
+            environment = self._copilot_profile._source_environment_for(request, self._selection)
         _verify_runtime(self._selection)
+        _verify_copilot_byok_sdk(
+            request, self._selection, self._process_owner, environment, self._deadline, self._cancelled,
+        )
         if self._cancelled():
             raise RuntimeBindingError("cancelled_before_worker")
         if time.monotonic() >= self._deadline:

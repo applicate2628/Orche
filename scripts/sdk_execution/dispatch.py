@@ -770,7 +770,7 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
             installed_hook_root=binding.get("installedHookRoot"),
         )
     elif provider == "copilot":
-        from .copilot import CopilotRuntimeSelection, _copilot_auth_snapshot, require_supported_byok_sdk
+        from .copilot import CopilotRuntimeSelection, _copilot_auth_snapshot
         base = source_environment.get("COPILOT_BASE_DIRECTORY")
         if not base or not Path(base).is_absolute():
             raise DispatchError("E_COPILOT_SDK_BASE_DIRECTORY_REQUIRED")
@@ -778,10 +778,8 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
         if not Path(base).is_dir(): raise DispatchError("E_COPILOT_SDK_BASE_DIRECTORY_REQUIRED")
         auth_snapshot = _copilot_auth_snapshot(auth.mode, auth.child_environment)
         endpoint = auth.child_environment.get(owner.COPILOT_BYOK_ENDPOINT_ENV)
-        if endpoint is not None:
-            if continuation_mode:
-                raise DispatchError("E_COPILOT_BYOK_CONTINUATION_UNQUALIFIED")
-            require_supported_byok_sdk()
+        if endpoint is not None and continuation_mode:
+            raise DispatchError("E_COPILOT_BYOK_CONTINUATION_UNQUALIFIED")
         selection = CopilotRuntimeSelection(
             executable=str(executable), executable_sha256=digest.hexdigest(), base_directory=base,
             auth_mode=auth.mode, instructions=owner.assemble_external_prompt(b"").decode("utf-8"),
