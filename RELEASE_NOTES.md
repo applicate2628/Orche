@@ -17,6 +17,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Copilot's SDK launcher explains Host-bound task and review selection before loading the launch engine. Codex Lead points to the explicit route; missing bindings still refuse rather than falling back to the CLI. Separately authorized CLI work keeps its true origin and remains available without an SDK binding.
 
+- A [selected Codex Lead update](INSTALL.md#update-only-an-existing-codex-lead) can now repair an independently verified Lead when the Codex installation receipt is missing. It leaves that file absent rather than claiming unrelated settings or skills. Existing receipts must still agree, and a new receipt detected before commit stops the transaction without overwriting it. Writer locks coordinate only cooperating local processes, not different replicas.
+
 - Antigravity uninstall preserves a mixed or unreadable roles plugin as one bundle, including its discovery manifest. It does not copy the mixed bundle into its rollback snapshot or prevent removal of the independent Lead install.
 
 - Standard Antigravity setup places the owned Orche Roles plugin alongside the existing Lead. It respects the selected scope and preserves a pre-existing foreign or modified plugin without blocking Lead setup. Setup verifies files, not native activation or model use.

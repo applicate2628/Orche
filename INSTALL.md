@@ -6,9 +6,14 @@ Scoped child Lead coordination is an explicit Python Host integration over exist
 ## Update only an existing Codex Lead
 
 Preview with `python install.py --global --clients codex --update-owned-lead --dry-run`. To apply that scope, repeat without `--dry-run`.
-This updates the composed canonical Lead tree (including its runtime helpers) and its two ownership receipts. It does not install missing skills,
-rewrite instructions, roles or hooks, or grant client trust. An existing alternate Codex skill path must identify the same canonical tree;
-the installer does not replace that link. Missing, ambiguous, or locally modified ownership requires separate resolution.
+This updates only the canonical Lead tree (including its runtime helpers) and its existing ownership records.
+The canonical version 2 receipt must match the complete managed tree. If the Codex installation receipt exists,
+it must agree and is updated too. If only that file is absent from an existing ordinary Codex directory,
+the installer leaves it absent. This repair requires the stock role policy and manifest, even if the
+package has no role projection. A malformed, unreadable, linked or conflicting receipt is not a missing file.
+An alternate Codex skill path must identify the same canonical tree; the installer preserves that link.
+The update does not install missing skills, rewrite instructions, roles or hooks, or grant client trust.
+Checks for other clients sharing storage still apply.
 A POSIX apply requires descriptor-bound mode and xattr verification for surviving ordinary entries; without that backend
 it refuses with E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED. A read-only preview does not certify that capability.
 The ordinary selected non-Lead update remains `--update-owned-skill NAME`. Do not run concurrent writers on different replicas of a synchronized profile.
