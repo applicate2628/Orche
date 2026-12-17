@@ -5,6 +5,7 @@ any provider binding can be initialized. Protocol cleanup and process settlement
 are separate evidence. There is deliberately no CLI switch, environment flag or
 request field that asserts qualification. The fixed runtime factory checks the
 actual Job boundary and existing launch authority before provider construction.
+The separate metadata-only probe never enters that factory or grants authority.
 """
 
 from __future__ import annotations
@@ -434,5 +435,22 @@ def main() -> int:
     return 2
 
 
+def _probe_copilot_byok_sdk_import() -> None:
+    """Report only the fixed dependency guard result, without starting a worker operation."""
+    from sdk_execution.copilot import CopilotError, require_supported_byok_sdk
+
+    try:
+        require_supported_byok_sdk()
+    except CopilotError as error:
+        status = str(error)
+    else:
+        status = "ready"
+    sys.stdout.buffer.write(status.encode("ascii") + b"\n")
+    sys.stdout.buffer.flush()
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if sys.argv[1:] == ["--probe-copilot-byok-sdk"]:
+        _probe_copilot_byok_sdk_import()
+    else:
+        raise SystemExit(main())

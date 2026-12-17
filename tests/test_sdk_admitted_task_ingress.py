@@ -1,5 +1,7 @@
 """Stable admitted task ingress; real ledger, no native worker or SDK."""
 import asyncio
+import json
+import os
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -10,7 +12,7 @@ import time
 
 import pytest
 
-from _sdk_copilot_support import simulate_worker_process
+from _sdk_copilot_support import simulate_byok_metadata_probe, simulate_worker_process
 from process_supervision.process_runner import ProcessRunnerV1
 from sdk_execution import coordinator, copilot, receiving, runtime
 from sdk_execution.contracts import json_text
@@ -26,11 +28,13 @@ _PROFILES = ("fixture-profile-north", "fixture-profile-south")
 
 
 def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credential=None,
-          executor_factory=runtime.SdkReviewExecutor):
+          executor_factory=runtime.SdkReviewExecutor, actual_metadata_probe=False):
     if profile is None:
         prepared = prepare(tmp_path, monkeypatch)
     else:
         monkeypatch.setattr(copilot, "require_supported_byok_sdk", lambda: None)
+        if not actual_metadata_probe:
+            monkeypatch.setattr(ProcessRunnerV1, "_probe_sdk_worker_import_metadata", simulate_byok_metadata_probe)
         if fixture_credential is None:
             fixture_credential = token_urlsafe(24)
         prepared = prepare_consultant(
@@ -84,34 +88,47 @@ def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credenti
     return executor, calls, sdk, Path(prepared.selection.work_item), current
 
 
+def _unqualified_byok_sdk():
+    raise copilot.CopilotError("copilot_byok_sdk_version_unqualified")
+
+
 def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, monkeypatch):
     monkeypatch.setattr(coordinator, "_load_agents_sdk",
                         lambda: pytest.fail("admitted task must not load another coordinator model"))
+    from sdk_execution import dispatch
+
     credentials = tuple(token_urlsafe(24) for _ in _PROFILES)
     for idx, name in enumerate(_PROFILES):
         directory = tmp_path / name
         directory.mkdir()
+        registry = directory / "providers.json"
+        configured = {
+            "providers": [dict(name=n, type="openai", wireApi="responses", baseUrl=ENDPOINT, apiKey=key)
+                          for n, key in zip(_PROFILES, credentials)],
+            "models": [dict(provider=n, id="selected-model", maxPromptTokens=272000)
+                       for n in reversed(_PROFILES)],
+        }
+        registry.write_text(json_text(configured), encoding="utf-8")
         other_credential = credentials[1 - idx]
         drift = [False]
-        configured = []
         factory_options = {}
 
         def compose(*, request_id, authority, selection, source_environment, **options):
             request = authority.resolve(request_id)
             other_source = {**source_environment, "COPILOT_BYOK_API_KEY": other_credential}
-            configured[:] = [copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, source_environment)]
-            wrong_source = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, other_source)
             original_current = authority.assert_current
 
             def current(candidate, effect):
                 original_current(candidate, effect)
                 if drift[0] and effect == "sdk_launch_admission":
-                    configured[0] = wrong_source
+                    configured["providers"][idx]["apiKey"] = other_credential
+                    registry.write_text(json_text(configured), encoding="utf-8")
 
             authority.assert_current = current
             profile = copilot.prepare_copilot_host_profile(
                 request_id, selection, authority=authority, expected_revision="fixture-r1",
-                resolve_profile=lambda binding: configured[0] if binding == name else None,
+                resolve_profile=partial(dispatch.resolve_copilot_registry_profile, path=registry,
+                    request=captured, selection=selection, revision="fixture-r1", source_environment={}),
             )
             factory_options.update(model=object(), coordinator_binding=request.coordinator_binding,
                                    max_turns=1, copilot_profile=profile, **options)
@@ -119,14 +136,30 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
                 coordinator.create_review_coordinator(source_environment=other_source, **factory_options)
             return profile, options
 
-        build, calls, sdk, item, _ = _case(directory, monkeypatch, profile=name,
-                                         fixture_credential=credentials[idx], executor_factory=compose)
+        build, calls, sdk, item, current_request = _case(directory, monkeypatch, profile=name, executor_factory=compose)
         ledger = item / "agent-runs.jsonl"
 
         with ProcessRunnerV1() as process:
-            profile, options = build(process)
             before = ledger.read_bytes() if ledger.exists() else None
-            original = configured[0]
+            # Same Host revision, account and runtime, but the approved model
+            # changed after the resolver captured the prior request.
+            captured = current_request[0]
+            current_request[0] = replace(captured, model="not-in-registry")
+            with pytest.raises(copilot.CopilotError, match="copilot_host_profile_binding_mismatch"):
+                build(process)
+            assert (ledger.read_bytes() if ledger.exists() else None) == before
+            assert not calls and "send" not in sdk.calls
+            current_request[0] = captured
+            profile, options = build(process)
+            # A known missing dependency must not consume the admitted task.
+            with monkeypatch.context() as patch:
+                patch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
+                unavailable = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
+                with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_version_unqualified$"):
+                    asyncio.run(unavailable.dispatch_admitted_task("approved-task"))
+            assert not calls and "send" not in sdk.calls
+            assert (ledger.read_bytes() if ledger.exists() else None) == before
+            original = registry.read_bytes()
             drift[0] = True
             with pytest.raises(copilot.CopilotError, match="copilot_host_profile_changed"):
                 stale = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
@@ -134,7 +167,7 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
             assert (ledger.read_bytes() if ledger.exists() else None) == before
             assert not calls and "send" not in sdk.calls
             drift[0] = False
-            configured[0] = original
+            registry.write_bytes(original)
 
             if idx == 0:
                 _, executor = coordinator.create_review_coordinator(**factory_options)
@@ -142,21 +175,30 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
                 executor = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
             first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
             assert first.status == "completed" and not first.authorizing
-            selected = sdk.options["inference"]["providers"][0]
+            assert sdk.options["enable_config_discovery"] is False
+            selected, = sdk.options["inference"]["providers"]
             expected_private_source = selected["api_key"] == credentials[idx]
             assert expected_private_source
             assert selected["base_url"] == ENDPOINT
             assert executor.terminal["sdkExecution"]["accountBinding"] == name
+            assert asyncio.run(executor.read_admitted_task_result("approved-task")).content == "Admitted task fixture."
+            assert all(c.encode() not in ledger.read_bytes() for c in credentials)
             committed = ledger.read_bytes()
+            # Reading a received status does not require a launchable SDK.
+            monkeypatch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
             fresh = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
             assert asyncio.run(fresh.dispatch_admitted_task("approved-task")) == first
+            assert asyncio.run(executor.read_admitted_task_result("approved-task")) == executor.execution_result.task
             assert ledger.read_bytes() == committed
             assert len(calls) == sdk.calls.count("send") == 1
 
 
-@pytest.mark.parametrize("drift", ["revision", "effective-path", "during-preflight"])
+@pytest.mark.parametrize("drift", [
+    "revision", "effective-path", "during-preflight", "during-runtime-preflight", "byok-sdk",
+])
 def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, monkeypatch, drift):
     fake_agents = FakeSdk()
+    fake_agents.before_tool = lambda: pytest.fail("profile drift reached the execution tool")
     monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (fake_agents, FakeTool))
     name = _PROFILES[0]
     observed_drift = []
@@ -170,6 +212,10 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
         )
 
         def drift_profile():
+            if drift == "byok-sdk":
+                monkeypatch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
+                observed_drift.append(drift)
+                return
             revision = "fixture-r1" if drift == "effective-path" else "fixture-r2"
             source = (
                 {**source_environment, "PATH": str(tmp_path)} if drift == "effective-path" else source_environment
@@ -195,7 +241,17 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
                 authority=authority, executor=executor, max_turns=1,
             )
             return instance, executor
-        fake_agents.before_model = drift_profile
+        if drift == "during-runtime-preflight":
+            verify_runtime = runtime._verify_runtime
+
+            def verify_then_drift(selected):
+                verify_runtime(selected)
+                assert fake_agents.calls and fake_agents.model_calls == 0
+                drift_profile()
+
+            monkeypatch.setattr(runtime, "_verify_runtime", verify_then_drift)
+        else:
+            fake_agents.before_model = drift_profile
         return coordinator.create_review_coordinator(
             model=FakeModel(), coordinator_binding=current.coordinator_binding,
             max_turns=1, copilot_profile=profile, **options,
@@ -208,7 +264,10 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
     with ProcessRunnerV1() as process:
         instance, _ = build(process)
         before = ledger.read_bytes() if ledger.exists() else None
-        reason = "copilot_host_profile_changed" if drift == "effective-path" else "copilot_host_profile_binding_mismatch"
+        reason = {
+            "effective-path": "copilot_host_profile_changed",
+            "byok-sdk": "copilot_byok_sdk_version_unqualified",
+        }.get(drift, "copilot_host_profile_binding_mismatch")
         with pytest.raises(copilot.CopilotError, match=f"^{reason}$"):
             asyncio.run(instance.run("approved-task"))
     assert observed_drift == [drift]
@@ -217,6 +276,288 @@ def test_named_profile_drift_before_coordinator_model_has_no_effect(tmp_path, mo
     assert not process_calls and "send" not in native_sdk.calls
     assert (ledger.read_bytes() if ledger.exists() else None) == before
 
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the installed SDK worker is Windows-only")
+@pytest.mark.parametrize("location", ["user-site", "pythonpath", "worker-site"])
+def test_copilot_byok_preflight_uses_only_the_fixed_worker_import_scope(tmp_path, monkeypatch, location):
+    import sys
+    import sysconfig
+    import venv
+
+    check_caller = copilot.require_supported_byok_sdk
+    fake_agents = FakeSdk()
+    monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (fake_agents, FakeTool))
+    name = _PROFILES[0]
+
+    def compose(*, request_id, authority, selection, source_environment, **options):
+        current = authority.resolve(request_id)
+        system = {key: os.environ[key] for key in ("SystemRoot", "WINDIR") if key in os.environ}
+        record = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, system | source_environment)
+        profile = copilot.prepare_copilot_host_profile(
+            request_id, selection, authority=authority, expected_revision="fixture-r1",
+            resolve_profile=lambda binding: record if binding == name else None,
+        )
+        return coordinator.create_review_coordinator(
+            model=FakeModel(), coordinator_binding=current.coordinator_binding,
+            max_turns=1, copilot_profile=profile, **options,
+        )
+
+    build, calls, fake_copilot, item, _ = _case(
+        tmp_path, monkeypatch, profile=name, executor_factory=compose, actual_metadata_probe=True,
+    )
+    builder = venv.EnvBuilder(with_pip=False)
+    worker = builder.ensure_directories(str(tmp_path / "worker-python"))
+    builder.create_configuration(worker)
+    builder.setup_python(worker)
+    monkeypatch.setattr(sys, "executable", worker.env_exe)
+    if location == "user-site":
+        base = tmp_path / "caller-user-base"
+        monkeypatch.setenv("PYTHONUSERBASE", str(base))
+        package_root = Path(sysconfig.get_path("purelib", sysconfig.get_preferred_scheme("user"),
+                                              vars={"userbase": str(base)}))
+    elif location == "pythonpath":
+        package_root = tmp_path / "caller-pythonpath"
+        monkeypatch.setenv("PYTHONPATH", str(package_root))
+    else:
+        package_root = Path(sysconfig.get_path("purelib", "venv",
+                                              vars={"base": worker.env_dir, "platbase": worker.env_dir}))
+
+    def fake_distribution(root, version):
+        package = root / "copilot"
+        metadata = root / f"microsoft_copilot_sdk-{version}.dist-info"
+        package.mkdir(parents=True, exist_ok=True)
+        metadata.mkdir()
+        (package / "__init__.py").write_text("raise AssertionError('probe must not import vendor')\n",
+                                             encoding="utf-8")
+        (metadata / "METADATA").write_text(f"Name: microsoft-copilot-sdk\nVersion: {version}\n",
+                                           encoding="utf-8")
+        (metadata / "RECORD").write_text("copilot/__init__.py,,\n", encoding="utf-8")
+
+    fake_distribution(package_root, "2.0.1")
+    monkeypatch.setattr(copilot, "require_supported_byok_sdk", check_caller)
+    if location != "worker-site":
+        monkeypatch.syspath_prepend(str(package_root))
+        check_caller()  # The previous Host check really accepts this synthetic installation.
+        fake_agents.before_tool = lambda: pytest.fail("ambient SDK reached the model and execution tool")
+    else:
+        shadow = tmp_path / "caller-shadow"
+        fake_distribution(shadow, "1.0.0")
+        monkeypatch.syspath_prepend(str(shadow))
+        with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_version_unqualified$"):
+            check_caller()
+        # Only the in-process worker simulator lacks the real worker's sys.path.
+        fake_agents.before_tool = lambda: monkeypatch.setattr(copilot, "require_supported_byok_sdk", lambda: None)
+
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes() if ledger.exists() else None
+
+    from subprocess import CREATE_NO_WINDOW
+    from process_supervision.process_runner import _WindowsKernelV1
+
+    api = _WindowsKernelV1()
+    create = api.k32.CreateProcessW
+    observed_creates = []
+
+    def create_quietly(*args):
+        # Refuse before the native call if the probe could open a console.
+        assert args[5] & CREATE_NO_WINDOW, "SDK metadata probe must use CREATE_NO_WINDOW"
+        observed_creates.append(1)
+        return create(*args)
+
+    monkeypatch.setattr(api.k32, "CreateProcessW", create_quietly)
+    with ProcessRunnerV1(windows_api=api) as process:
+        instance, executor = build(process)
+        if location != "worker-site":
+            with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_version_unqualified$"):
+                asyncio.run(instance.run("approved-task"))
+            with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_version_unqualified$"):
+                asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        else:
+            asyncio.run(instance.run("approved-task"))
+
+    assert len(observed_creates) == 2
+    if location != "worker-site":
+        assert fake_agents.model_calls == 0 and not calls and "send" not in fake_copilot.calls
+        assert (ledger.read_bytes() if ledger.exists() else None) == before
+    else:
+        assert fake_agents.model_calls == len(calls) == fake_copilot.calls.count("send") == 1
+
+
+
+@pytest.mark.parametrize("denial", ["effect", "session"])
+def test_copilot_refuses_stale_or_denied_model_before_any_metadata_probe(tmp_path, monkeypatch, denial):
+    from test_sdk_coordinator import FakeSession
+
+    agents = FakeSdk()
+    session = FakeSession()
+    denied = False
+    probes = []
+    monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (agents, FakeTool))
+    name = _PROFILES[0]
+
+    def change_before_model():
+        nonlocal denied
+        denied = denial == "effect"
+        if denial == "session":
+            session.session_id = "different-conversation"
+
+    agents.before_model = change_before_model
+
+    def compose(*, request_id, authority, selection, source_environment, **options):
+        request = authority.resolve(request_id)
+        allowed = authority.assert_current
+
+        def current(candidate, effect):
+            if denied and effect == "coordinator_model":
+                raise PermissionError("fixture model effect not granted")
+            allowed(candidate, effect)
+
+        authority.assert_current = current
+        record = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, source_environment)
+        profile = copilot.prepare_copilot_host_profile(
+            request_id, selection, authority=authority, expected_revision="fixture-r1",
+            resolve_profile=lambda binding: record if binding == name else None,
+        )
+        return coordinator.create_review_coordinator(
+            model=FakeModel(), coordinator_binding=request.coordinator_binding,
+            max_turns=1, copilot_profile=profile, session=session, **options,
+        )
+
+    build, calls, native_sdk, item, _ = _case(
+        tmp_path, monkeypatch, profile=name, executor_factory=compose,
+    )
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes() if ledger.exists() else None
+    error, reason = (
+        (PermissionError, "fixture model effect not granted") if denial == "effect"
+        else (coordinator.CoordinatorBindingError, "selected session identity changed")
+    )
+
+    def probe(**_):
+        probes.append(True)
+        return b"ready\n"
+
+    with ProcessRunnerV1() as process:
+        instance, _ = build(process)
+        monkeypatch.setattr(process, "_probe_sdk_worker_import_metadata", probe)
+        with pytest.raises(error, match=reason):
+            asyncio.run(instance.run("approved-task"))
+
+    assert not probes, "denied or stale model call reached the local metadata process boundary"
+    assert agents.model_calls == 0 and not calls and "send" not in native_sdk.calls
+    assert (ledger.read_bytes() if ledger.exists() else None) == before
+
+@pytest.mark.parametrize("interruption", ["cancel", "revoke"])
+def test_copilot_model_probe_yields_and_drains_before_authorizing(tmp_path, monkeypatch, interruption):
+    import threading
+
+    fake_agents = FakeSdk()
+    fake_agents.before_tool = lambda: pytest.fail("cancelled or stale probe reached the model or tool")
+    monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (fake_agents, FakeTool))
+    name = _PROFILES[0]
+    revoked = False
+
+    def compose(*, request_id, authority, selection, source_environment, **options):
+        request = authority.resolve(request_id)
+        original = authority.assert_current
+
+        def current(candidate, effect):
+            if revoked:
+                raise PermissionError("fixture profile grant revoked")
+            original(candidate, effect)
+
+        authority.assert_current = current
+        record = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, source_environment)
+        profile = copilot.prepare_copilot_host_profile(
+            request_id, selection, authority=authority, expected_revision="fixture-r1",
+            resolve_profile=lambda binding: record if binding == name else None,
+        )
+        return coordinator.create_review_coordinator(
+            model=FakeModel(), coordinator_binding=request.coordinator_binding,
+            max_turns=1, copilot_profile=profile, **options,
+        )
+
+    build, calls, native_sdk, item, _ = _case(
+        tmp_path, monkeypatch, profile=name, executor_factory=compose,
+    )
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes() if ledger.exists() else None
+
+    async def wait_for_probe(process, instance):
+        nonlocal revoked
+        loop = asyncio.get_running_loop()
+        loop_thread = threading.get_ident()
+        entered, stopping = asyncio.Event(), asyncio.Event()
+        release = threading.Event()
+
+        def probe(*, cancellation_probe, **_):
+            loop.call_soon_threadsafe(entered.set)
+            assert threading.get_ident() != loop_thread, "metadata OS wait runs on the caller event loop"
+            while not release.wait(0.01):
+                if cancellation_probe():
+                    loop.call_soon_threadsafe(stopping.set)
+                    assert release.wait(4), "cancelled probe was not drained"
+            # An already confirmed readiness result does not authorize a model
+            # when the caller or the Host grant changed while checking it.
+            return b"ready\n"
+
+        monkeypatch.setattr(process, "_probe_sdk_worker_import_metadata", probe)
+        task = asyncio.create_task(instance.run("approved-task"))
+        try:
+            await asyncio.wait_for(entered.wait(), 4)
+            if task.done():
+                await task  # Report the actual synchronous-call assertion on RED.
+            assert fake_agents.model_calls == 0
+            if interruption == "cancel":
+                task.cancel()
+                await asyncio.wait_for(stopping.wait(), 4)
+                task.cancel()
+                await asyncio.sleep(0)
+                assert not task.done(), "model preflight detached its still-running probe"
+                with pytest.raises(asyncio.CancelledError):
+                    release.set()
+                    await task
+            else:
+                revoked = True
+                release.set()
+                with pytest.raises(PermissionError, match="fixture profile grant revoked"):
+                    await task
+        finally:
+            release.set()
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    with ProcessRunnerV1() as process:
+        instance, _ = build(process)
+        asyncio.run(wait_for_probe(process, instance))
+    assert fake_agents.model_calls == 0 and not calls and "send" not in native_sdk.calls
+    assert (ledger.read_bytes() if ledger.exists() else None) == before
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the SDK metadata probe is Windows-only")
+def test_copilot_byok_refuses_compatible_but_nonquiet_cached_job_owner(tmp_path, monkeypatch):
+    from process_supervision import process_runner as processes
+
+    class CachedJobOwner:
+        @classmethod
+        def launch(cls, *, executable, argv, cwd, environment, create_gate, before_resume,
+                   coordinator, api, job_memory_limit_bytes):
+            pytest.fail("a metadata probe must not fall back to a potentially visible launch")
+
+    monkeypatch.setattr(processes._WINDOWS_JOB, "WindowsJobOwnerV1", CachedJobOwner)
+    build, calls, native_sdk, item, _ = _case(
+        tmp_path, monkeypatch, profile=_PROFILES[0], actual_metadata_probe=True,
+    )
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes() if ledger.exists() else None
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_quiet_probe_unavailable$"):
+            asyncio.run(executor.dispatch_admitted_task("approved-task"))
+    assert not calls and "send" not in native_sdk.calls
+    assert (ledger.read_bytes() if ledger.exists() else None) == before
 
 @pytest.mark.parametrize("boundary", [
     "factory-revoked", "legacy-executor", "other-profile", "implicit-named-subclass",
@@ -365,6 +706,98 @@ def test_admitted_task_reloads_same_receipt_without_second_dispatch(tmp_path, mo
     assert len(calls) == sdk.calls.count("send") == 1
 
 
+def test_live_prompt_only_result_requires_current_owner_and_unchanged_receipt(tmp_path, monkeypatch):
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch, profile=_PROFILES[0])
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        with pytest.raises(runtime.RuntimeBindingError, match="admitted_task_result_unavailable"):
+            asyncio.run(executor.read_admitted_task_result("approved-task"))
+        assert not calls and "send" not in sdk.calls
+        first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        assert first.status == "completed"
+        ledger = item / "agent-runs.jsonl"
+        before = ledger.read_bytes()
+        read = executor.read_admitted_task_result
+        with monkeypatch.context() as patch:
+            patch.setattr(runtime, "_events", lambda *_: pytest.fail("unauthorized ledger read"))
+            with pytest.raises(runtime.RuntimeBindingError, match="unbound_admitted_task_identity"):
+                asyncio.run(read("another-task"))
+            with pytest.raises(runtime.RuntimeBindingError, match="admitted_task_result_unavailable"):
+                asyncio.run(build(process).read_admitted_task_result("approved-task"))
+            original = current[0]
+            current[0] = replace(original, coordinator_binding="other-host")
+            with pytest.raises(runtime.RuntimeBindingError, match="admitted_request_changed"):
+                asyncio.run(read("approved-task"))
+            current[0] = original
+            patch.setattr(executor, "_external_cancel", lambda: True)
+            with pytest.raises(asyncio.CancelledError):
+                asyncio.run(read("approved-task"))
+        with monkeypatch.context() as patch:
+            patch.setattr(executor, "_selection", replace(executor._selection, work_item=str(tmp_path / item.name)))
+            patch.setattr(runtime, "_events", lambda *_: pytest.fail("wrong work-item root"))
+            with pytest.raises(runtime.RuntimeBindingError, match="admitted_task_result_unavailable"):
+                asyncio.run(read("approved-task"))
+        events = runtime._events
+
+        def lose_owner_during_read(selection, **options):
+            snapshot = events(selection, **options)
+            current[0] = replace(original, coordinator_binding="other-host")
+            return snapshot
+
+        with monkeypatch.context() as patch:
+            patch.setattr(runtime, "_events", lose_owner_during_read)
+            with pytest.raises(runtime.RuntimeBindingError, match="admitted_request_changed"):
+                asyncio.run(read("approved-task"))
+        current[0] = original
+        artifact = item / executor.terminal["artifact"]
+        rows = [json.loads(line) for line in before.splitlines()]
+        idx, = (i for i, row in enumerate(rows) if row["runId"] == first.evidence_run_id)
+        received = rows[idx]
+        _, validator, _ = runtime._ledger(executor._selection)
+        lifecycle = validator.load_lifecycle_owner()
+        capture = lifecycle._capture_file_snapshot
+        path_open = Path.open
+
+        def observe_capture(path, *args, **kwargs):
+            if path == artifact:
+                pytest.fail("artifact capture preceded exact task receipt qualification")
+            return capture(path, *args, **kwargs)
+
+        def observe_open(path, *args, **kwargs):
+            if path == artifact:
+                pytest.fail("artifact open preceded exact task receipt qualification")
+            return path_open(path, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(lifecycle, "_capture_file_snapshot", observe_capture)
+            patch.setattr(Path, "open", observe_open)
+            for key, value in (("artifactRevision", "0" * 64),
+                               ("artifactSizeBytes", received["artifactSizeBytes"] + 1_048_576)):
+                rows[idx] = {**received, key: value}
+                ledger.write_bytes(("\n".join(map(json_text, rows)) + "\n").encode("utf-8"))
+                with monkeypatch.context() as receipt_patch:
+                    # A caller's mutable terminal view is not a receiving witness.
+                    receipt_patch.setitem(executor.terminal, key, value)
+                    with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+                        asyncio.run(read("approved-task"))
+            rows[idx] = received
+            for selected_id in (first.dispatch_id, first.evidence_run_id):
+                selected_row, = (row for row in rows if row["runId"] == selected_id)
+                alias_id = selected_id.upper()
+                assert alias_id != selected_id and alias_id.casefold() == selected_id.casefold()
+                alias = {**selected_row, "runId": alias_id}
+                ledger.write_bytes(("\n".join(map(json_text, [*rows, alias])) + "\n").encode("utf-8"))
+                with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+                    asyncio.run(read("approved-task"))
+        ledger.write_bytes(before)
+        assert asyncio.run(read("approved-task")).content == "Admitted task fixture."
+        artifact.write_bytes(artifact.read_bytes().replace(b"Admitted", b"Modified"))
+        with pytest.raises(runtime.RuntimeBindingError, match="current_ledger_invalid"):
+            asyncio.run(read("approved-task"))
+        assert ledger.read_bytes() == before
+        assert len(calls) == sdk.calls.count("send") == 1
+
+
 def test_admitted_task_caller_cancel_preserves_receipt_without_reply(tmp_path, monkeypatch):
     build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
     real_receive = receiving.receive_runtime_run
@@ -462,18 +895,24 @@ def test_explicit_launch_digest_must_match_before_admitted_readback(tmp_path, mo
     assert len(calls) == sdk.calls.count("send") == 1
 
 
-@pytest.mark.parametrize("refusal", ["unbound identity", "missing admission", "revoked", "ungranted profile"])
+@pytest.mark.parametrize("refusal", [
+    "unbound identity", "missing admission", "revoked", "ungranted profile", "missing SDK",
+])
 def test_admitted_task_refusal_never_reaches_runner(tmp_path, monkeypatch, refusal):
     build, calls, sdk, item, current = _case(
         tmp_path, monkeypatch, denied=refusal == "revoked",
-        profile=_PROFILES[0] if refusal == "ungranted profile" else None,
+        profile=_PROFILES[0] if refusal in {"ungranted profile", "missing SDK"} else None,
     )
+    reason = "unbound|not admitted|revoked"
+    if refusal == "missing SDK":
+        monkeypatch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
+        reason = "^copilot_byok_sdk_version_unqualified$"
     if refusal == "missing admission":
         current[0] = None
     if refusal == "ungranted profile":
         current[0] = replace(current[0], account_binding=_PROFILES[1])
     requested = "other-task" if refusal == "unbound identity" else "approved-task"
-    with ProcessRunnerV1() as process, pytest.raises(ValueError, match="unbound|not admitted|revoked"):
+    with ProcessRunnerV1() as process, pytest.raises(ValueError, match=reason):
         asyncio.run(build(process).dispatch_admitted_task(requested))
     assert not calls and "send" not in sdk.calls
     assert not (item / "agent-runs.jsonl").exists()
