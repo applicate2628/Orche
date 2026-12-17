@@ -430,6 +430,9 @@ class ExplicitSelectionTests(unittest.TestCase):
                 if root == home:
                     backing = roles.rename(home / "roles-target")
                     self._directory_alias(roles, backing)
+                    skills = scripts.parent.parent
+                    skill_backing = skills.rename(home / "skills-target")
+                    self._directory_alias(skills, skill_backing)
                 spec = importlib.util.spec_from_file_location("installed_resolver", scripts / "resolve-agents-mode.py")
                 installed = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(installed)
@@ -470,6 +473,20 @@ class ExplicitSelectionTests(unittest.TestCase):
                                     (stale_skill.exception.stage, stale_skill.exception.reason),
                                     ("snapshot-drift", "input-changed"),
                                 )
+
+                                associate = installed._package_association
+
+                                def changed_profession_directory(path):
+                                    current = associate(path)
+                                    if path == skill:
+                                        return (current[0], current[1] + 1, *current[2:])
+                                    return current
+
+                                with patch.object(installed, "_package_association", side_effect=changed_profession_directory):
+                                    changed = resolve(desc, model)
+                                self.assertEqual((changed["status"], changed["fallback"]), ("denied", "none"))
+                                self.assertEqual(changed.get("configurationDiagnostic"),
+                                                 {"stage": "snapshot-drift", "reason": "input-changed"})
 
                                 ordinary_file = installed._ordinary_file
                                 with patch.object(installed, "_ordinary_file", side_effect=(

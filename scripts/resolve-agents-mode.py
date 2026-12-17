@@ -1216,9 +1216,11 @@ class _NativeRoleSelection(dict):
     """One transient selection owns its last-check binding, never a global store."""
 
     def __init__(self, values, snapshots=(), authority=None, carrier=None, launch_package=None, *,
-                 launch_snapshot=None, eligible_pairs=(), unobserved_preference=None):
+                 launch_snapshot=None, eligible_pairs=(), unobserved_preference=None,
+                 profession_current=None):
         super().__init__(values)
         self.snapshots, self.authority, self.carrier = tuple(snapshots), authority, carrier
+        self.profession_current = profession_current
         self.launch_package = launch_package
         self.launch_snapshot = launch_snapshot
         self.eligible_pairs = frozenset(eligible_pairs)
@@ -1230,10 +1232,14 @@ class _NativeRoleSelection(dict):
                 self.launch_package.assert_current()
             if self.authority is not None:
                 self.authority.assert_current()
+            if self.profession_current is not None:
+                self.profession_current()
             for path, identity, digest in self.snapshots:
                 payload, observed = _native_snapshot(path)
                 if observed[1:] != (identity, digest):
                     raise NativeRoleContractError("snapshot-drift", "input-changed")
+            if self.profession_current is not None:
+                self.profession_current()
             if self.authority is not None:
                 self.authority.assert_current()
         except (OSError, ValueError):
@@ -1457,18 +1463,45 @@ def _ordinary_native_denied(task_class: Any, role: Any, stable_id: str, *, diagn
     return result
 
 
+def _bind_profession_skill_directories(skills_root: Path, role: str):
+    """Witness the selected root mapping and its ordinary, exact profession child."""
+    profession_dir = skills_root / role
+
+    def witness():
+        logical_root = _package_association(skills_root)
+        physical_root = skills_root.resolve(strict=True)
+        if (not _ordinary_directory(physical_root) or not _ordinary_directory(profession_dir)
+                or not _same_path(profession_dir.resolve(strict=True), physical_root / role)):
+            raise ValueError("selected profession directory is not in the selected skills root")
+        return (logical_root, physical_root, _package_association(physical_root),
+                _package_association(profession_dir))
+
+    selected = witness()
+
+    def assert_current():
+        if witness() != selected:
+            raise NativeRoleContractError("snapshot-drift", "input-changed")
+
+    return assert_current
+
+
 def _profession_skill_metadata(
     skills_root: Path, role: str, instructions: str, *, required: bool,
-) -> tuple[dict[str, Any], tuple[Path, tuple[int, ...], str] | None]:
+):
     skill_path = skills_root / role / "SKILL.md"
     present = _ordinary_file(skill_path)
     snapshot = None
+    profession_current = None
     digest = None
     if present:
         if required:
             try:
+                profession_current = _bind_profession_skill_directories(skills_root, role)
                 _, snapshot = _native_snapshot(skill_path)
-            except OSError:
+                profession_current()
+            except NativeRoleContractError:
+                raise
+            except (OSError, ValueError):
                 raise NativeRoleContractError("profession-skill", "selected-skill-unavailable") from None
             digest = snapshot[2]
         else:
@@ -1478,7 +1511,7 @@ def _profession_skill_metadata(
         "skillSha256": digest,
         "instructions": instructions,
         "instructionsSha256": hashlib.sha256(instructions.encode("utf-8")).hexdigest(),
-    }, snapshot
+    }, snapshot, profession_current
 
 
 def _catalog_record(record, *keys):
@@ -1954,7 +1987,7 @@ def _describe_ordinary_native_role_options_in_layout(
     )
     requires_skill = contract["roleKind"] == "skill-only"
     try:
-        profession, skill_snapshot = _profession_skill_metadata(
+        profession, skill_snapshot, profession_current = _profession_skill_metadata(
             skills_root, contract["role"], contract["developerInstructions"], required=requires_skill
         )
     except NativeRoleContractError as error:
@@ -2067,6 +2100,7 @@ def _describe_ordinary_native_role_options_in_layout(
         values, snapshots, linked_authority, carrier, launch_package,
         launch_snapshot=launch_policy._selected_file_snapshot, eligible_pairs=eligible_pairs,
         unobserved_preference=advisory_pair if advisory_only else None,
+        profession_current=profession_current,
     )
 
 
