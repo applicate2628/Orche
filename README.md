@@ -43,7 +43,7 @@ Ask the reviewer to export a file to a new folder in a non-default format, then 
 
 | Client | Setup |
 | --- | --- |
-| Antigravity | [Native startup](INSTALL.md#antigravity-native-startup) |
+| Antigravity | [Native startup and Planner plugin preview](INSTALL.md#antigravity-native-startup) |
 | Claude Code | [Install](INSTALL.md#claude-code-install-details) |
 | Codex | [Install](INSTALL.md#codex-install-details) |
 

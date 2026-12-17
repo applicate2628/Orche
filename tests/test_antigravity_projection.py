@@ -80,3 +80,14 @@ def test_receipt_cannot_claim_unrelated_discovery(path):
     spec = {"kind": "json-projection", "members": {}, "entries": [{"path": path}]}
     with pytest.raises(ValueError, match="outside selected"):
         OWNER.encode_record({}, "antigravity", "project", configs={".agents/skills.json": spec})
+
+
+@pytest.mark.parametrize("path", [
+    ".agents/plugins/other/plugin.json",
+    ".agents/plugins/orchestrarium-roles/hooks.json",
+    ".agents/plugins/orchestrarium-roles/.antigravity-plugin/plugin.json",
+    ".gemini/config/plugins/orchestrarium-roles/agents/orche-planner.md",
+])
+def test_project_receipt_cannot_own_other_plugin_payloads_or_scope(path):
+    with pytest.raises(ValueError, match="Owned path outside selected provider"):
+        OWNER.encode_record({path: "a" * 64}, "antigravity", "project")

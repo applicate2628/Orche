@@ -1,9 +1,12 @@
 """Private Antigravity installation fixtures, never a native client or model."""
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+
+import pytest
 
 from _module_loading_support import load_module
 
@@ -82,3 +85,107 @@ def test_projection_reports_selected_registration_not_native_activation(tmp_path
     assert json.loads(receipt.read_bytes())["configs"][key] == previous
     for report in (fresh, selected, update):
         assert "activation not verified" in report
+
+
+def invoke_isolated(home, monkeypatch, capsys, *args, project=None, expected=0):
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    monkeypatch.delenv(OPT_OUT, raising=False)
+    scope = ["--global"] if project is None else ["--target", str(project), "--allow-unsafe-target"]
+    provider, options = INSTALL.parse_client_arguments(["--client", "antigravity", *scope, *args])
+    assert INSTALL.install(provider, options) == expected
+    return capsys.readouterr().out
+
+
+@pytest.mark.parametrize("scope", ["global", "project"])
+def test_normal_install_projects_the_owned_role_plugin(tmp_path, monkeypatch, capsys, scope):
+    home = tmp_path / "home"
+    home.mkdir()
+    project = None if scope == "global" else tmp_path / "project"
+    if project is not None:
+        project.mkdir()
+    anchor = home if project is None else project
+    selected = anchor / (".gemini/config" if project is None else ".agents")
+    plugin = selected / "plugins/orchestrarium-roles"
+    lead = selected / "orchestrarium-antigravity"
+    receipt = lead / INSTALL._PROVIDER_RECEIPT_NAME
+
+    preview = invoke_isolated(home, monkeypatch, capsys, "--dry-run", project=project)
+    assert not selected.exists()
+
+    installed = invoke_isolated(home, monkeypatch, capsys, project=project)
+    assert (lead / "skills/orchestrarium-lead/SKILL.md").is_file()
+    assert not (selected / "plugins.json").exists()
+    if project is not None:
+        assert not (home / ".gemini/config/plugins").exists()
+    manifest = plugin / "plugin.json"
+    role = plugin / "agents/orche-planner.md"
+    assert set(item.relative_to(plugin).as_posix() for item in plugin.rglob("*")) == {
+        "plugin.json", "agents", "agents/orche-planner.md",
+    }
+    assert json.loads(manifest.read_bytes())["name"] == "orchestrarium-roles"
+    assert "roles plugin planned" in preview
+    assert "roles plugin installed" in installed and "activation not verified" in installed
+    recorded = json.loads(receipt.read_bytes())
+    for path in (manifest, role):
+        assert recorded["files"][path.relative_to(anchor).as_posix()] == hashlib.sha256(path.read_bytes()).hexdigest()
+    header = role.read_text(encoding="utf-8").split("\n---\n", 1)[0]
+    assert "inheritMcp: false" in header and "inheritCustomizations: false" in header
+    assert 'commandExecutionPolicy: "off"' in header and header.endswith("tools:\n  - send_message")
+
+    if project is None:
+        before = receipt.read_bytes()
+        original = role.read_bytes()
+        invoke_isolated(home, monkeypatch, capsys)
+        assert receipt.read_bytes() == before and role.read_bytes() == original
+        role.write_bytes(b"local change")
+        changed = invoke_isolated(home, monkeypatch, capsys)
+        assert "roles plugin preserved" in changed
+        assert role.read_bytes() == b"local change" and receipt.read_bytes() == before
+        role.write_bytes(original)  # Restore only this disposable fixture.
+        invoke_isolated(home, monkeypatch, capsys, "--uninstall", "--apply")
+        assert not plugin.exists()
+
+
+def test_unowned_same_name_roles_plugin_is_preserved_while_lead_installs(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    native = home / ".gemini/config"
+    plugin = native / "plugins/orchestrarium-roles"
+    plugin.mkdir(parents=True)
+    manifest = plugin / "plugin.json"
+    foreign = b'{"name":"orchestrarium-roles","version":"1.0.0","description":"Other owner"}'
+    manifest.write_bytes(foreign)
+    unrelated = plugin / "user-note.md"
+    unrelated.write_bytes(b"not an installer input")
+
+    result = invoke_isolated(home, monkeypatch, capsys)
+    lead = native / "orchestrarium-antigravity"
+    record = json.loads((lead / INSTALL._PROVIDER_RECEIPT_NAME).read_bytes())
+    assert "roles plugin preserved" in result
+    assert (lead / "skills/orchestrarium-lead/SKILL.md").is_file()
+    assert manifest.read_bytes() == foreign and unrelated.read_bytes() == b"not an installer input"
+    assert set(plugin.iterdir()) == {manifest, unrelated}
+    assert not any("/plugins/" in path for path in record["files"])
+
+
+def test_interruption_before_roles_manifest_does_not_leave_a_visible_plugin(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    native = home / ".gemini/config"
+    plugin = native / "plugins/orchestrarium-roles"
+    receipt = native / "orchestrarium-antigravity" / INSTALL._PROVIDER_RECEIPT_NAME
+    create = INSTALL._CreateOnlyMutablePath.create_file
+    observed = []
+
+    def fail_manifest(owner, relative, payload, **kwargs):
+        if relative.as_posix().endswith("/orchestrarium-roles/plugin.json"):
+            observed.append((plugin / "agents/orche-planner.md").is_file())
+            assert not (plugin / "plugin.json").exists()
+            assert not receipt.exists()
+            raise OSError("synthetic interruption")
+        return create(owner, relative, payload, **kwargs)
+
+    monkeypatch.setattr(INSTALL._CreateOnlyMutablePath, "create_file", fail_manifest)
+    invoke_isolated(home, monkeypatch, capsys, expected=1)
+    assert observed == [True]
+    assert not (plugin / "plugin.json").exists() and not receipt.exists()

@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
-- Add an offline maintainer check for a native Antigravity Planner definition. It reuses the Planner contract without adding an installer option or changing installed roles, discovery, permissions, or Lead behavior.
+- Standard Antigravity setup now places the Orche Roles plugin with one constrained Planner alongside the existing Lead. It respects the selected scope and preserves a pre-existing foreign or modified plugin without blocking Lead setup. Setup verifies files, not native activation or model use.
 
 ## 2026-12-16
 

@@ -22,6 +22,8 @@ def test_preview_keeps_the_canonical_planner_and_declares_only_the_messaging_too
         "mainAgent: false",
         "subagent: true",
         "excludeDefaultComponents: true",
+        "inheritMcp: false",
+        "inheritCustomizations: false",
         'commandExecutionPolicy: "off"',
         "tools:",
         "  - send_message",

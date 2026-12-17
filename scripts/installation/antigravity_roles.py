@@ -1,4 +1,4 @@
-"""Source preview only; never register or invoke an Antigravity agent."""
+"""Render the Orche-owned Antigravity role bundle from canonical role sources."""
 
 import json
 from pathlib import Path
@@ -27,6 +27,8 @@ def render_planner(root: Path) -> str:
         "mainAgent: false\n"
         "subagent: true\n"
         "excludeDefaultComponents: true\n"
+        "inheritMcp: false\n"
+        "inheritCustomizations: false\n"
         'commandExecutionPolicy: "off"\n'
         "tools:\n"
         "  - send_message\n"
@@ -39,3 +41,22 @@ def render_planner(root: Path) -> str:
         "A planning gate speaks only for this artifact; it grants no permission.\n"
         f"{body}"
     )
+
+
+# Add only reviewed native projections; provider models and authority are not catalog data.
+ROLE_RENDERERS = {"orche-planner": render_planner}
+
+
+def plugin_payloads(root: Path, name: str) -> dict[Path, bytes]:
+    """Roles precede the manifest so a fresh install becomes discoverable last."""
+    files = {Path("agents") / f"{role}.md": render(root).encode("utf-8")
+             for role, render in ROLE_RENDERERS.items()}
+    manifest = {
+        "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+        "name": name,
+        "displayName": "Orche Roles",
+        "version": "0.1.0",
+        "description": "Planning roles from the Orche project; no external tools or providers.",
+    }
+    files[Path("plugin.json")] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    return files

@@ -166,34 +166,40 @@ Official contracts: [discovery](https://antigravity.google/docs/customization-di
 and [hooks](https://antigravity.google/docs/hooks/). The vendor discovery paths
 are distinct from Orche's chosen managed subtree and ownership identifiers.
 
-### Maintainer check for a native Planner definition
+### Orche Roles plugin (Planner preview)
 
-The [offline proof](tests/test_antigravity_role_preview.py) renders one
-`orche-planner` definition from the existing
-[Planner role](src.codex/agents/planner.toml) and
-[canonical skill prompt](src.codex/skills/planner/SKILL.md). It does not install
-or expose a new command, edit discovery files, or start Antigravity. The existing
-`orchestrarium-lead` skill, startup hook and installer behavior are unchanged.
+When you select Antigravity, the normal Orche installer adds the
+`orchestrarium-roles` plugin alongside the existing Lead in that scope:
 
-Google documents the Markdown format for the
-[Antigravity App and command-line interface (CLI)](https://antigravity.google/docs/subagents/).
-The only declared tool is `send_message`; returning to the parent alone is
-an instruction, not native enforcement. Antigravity can message known peers
-and wake an idle agent. The Lead supplies the accepted design and evidence,
-not peer conversation IDs. A plan is not an approval or permission grant.
+| Selected scope | Plugin directory |
+| --- | --- |
+| Project | `.agents/plugins/orchestrarium-roles/` |
+| Global | `~/.gemini/config/plugins/orchestrarium-roles/` |
 
-Before connecting this projection to the installer, qualify discovery in the
-exact Antigravity App version in a separate, already trusted workspace with
-the existing Orche startup package. In that workspace only, use the vendor's
-direct `.agents/agents/orche-planner.md` location for the fixture, with no
-discovery manifest changes. Preserve any same-name role, including
-`.agents/agents/orche-planner/agent.md` or a manifest-discovered definition.
-Do not change workspace trust to make a qualification pass. With no prompt
-sent, the App's project Customizations should list exactly one `orche-planner`
-under Custom Agents and the existing `orchestrarium-lead` under Skills; the
-planner must not appear in the primary agent selector. Confirm that only the
-fixture file changed. This checks discovery, not invocation, and does not
-qualify the VS Code extension or Copilot SDK.
+These are Google's [manual plugin discovery locations](https://antigravity.google/docs/plugins/#manual-plugin-installation).
+The installer writes the versioned plugin manifest and its bundled role, not
+the application's settings or a separate direct agent registration. Preview
+does not write anything. An unowned, modified, or unexpected same-name bundle
+is preserved and reported separately; Lead setup continues. Uninstall removes
+only files that still match the Orche ownership record.
+
+The initial owned package contains one role, `orche-planner`. It reuses the
+[canonical Planner contract](src.codex/skills/planner/SKILL.md), with a
+distinct native ID so it need not reuse a generic user agent name. It declares
+only `send_message`, disables shell execution and inheritance of external
+tools or additional customizations, and cannot be selected as the primary
+agent. Returning only to the assigning Lead is an instruction, not an
+enforced restriction on which known conversation can receive messages. This
+is not a copy of an unmanaged legacy plugin, an external-worker package, or
+a source of model or spending permission.
+
+To confirm availability without starting a model, reopen Antigravity App's
+`Customizations → Installed`, open Orche Roles, and verify its Agents tab
+lists `orche-planner`. Confirm the selected project's customizations still
+include the separate `orchestrarium-lead` skill. Do not enable a disabled
+plugin or change workspace trust to make the check pass. The installer tests
+validate file placement and ownership, not application discovery, the VS Code
+extension, native dispatch, or the Copilot software development kit (SDK).
 
 ## Explicit AGY native-child association
 
