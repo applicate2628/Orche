@@ -180,8 +180,11 @@ These are Google's [manual plugin discovery locations](https://antigravity.googl
 The installer writes the versioned plugin manifest and its bundled role, not
 the application's settings or a separate direct agent registration. Preview
 does not write anything. An unowned, modified, or unexpected same-name bundle
-is preserved and reported separately; Lead setup continues. Uninstall removes
-only files that still match the Orche ownership record.
+is preserved and reported separately; Lead setup continues. Uninstall checks
+bundle ownership before taking a rollback snapshot. If it finds an unowned,
+modified, or unreadable member, it keeps the whole plugin, including its
+discovery manifest, and reports a partial uninstall. The independent Lead
+components can still be removed. An unchanged owned bundle is removed normally.
 
 The initial owned package contains one role, `orche-planner`. It reuses the
 [canonical Planner contract](src.codex/skills/planner/SKILL.md), with a

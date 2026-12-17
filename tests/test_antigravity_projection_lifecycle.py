@@ -189,3 +189,50 @@ def test_interruption_before_roles_manifest_does_not_leave_a_visible_plugin(tmp_
     invoke_isolated(home, monkeypatch, capsys, expected=1)
     assert observed == [True]
     assert not (plugin / "plugin.json").exists() and not receipt.exists()
+
+
+@pytest.mark.parametrize("drift", ["foreign-leaf", "modified-role"])
+def test_uninstall_preserves_mixed_plugin_as_a_bundle_without_snapshotting_it(tmp_path, monkeypatch, capsys, drift):
+    home = tmp_path / "home"
+    home.mkdir()
+    native = home / ".gemini/config"
+    plugin = native / "plugins/orchestrarium-roles"
+    lead = native / "orchestrarium-antigravity"
+    lead_skill = lead / "skills/orchestrarium-lead/SKILL.md"
+    receipt = lead / INSTALL._PROVIDER_RECEIPT_NAME
+    invoke_isolated(home, monkeypatch, capsys)
+    foreign = (plugin / "agents/member.md" if drift == "foreign-leaf"
+               else plugin / "agents/orche-planner.md")
+    foreign.write_bytes(b"user-owned or user-modified role")
+    before = {path.relative_to(plugin): path.read_bytes() for path in plugin.rglob("*") if path.is_file()}
+    receipt_before = json.loads(receipt.read_bytes())
+
+    snapshots = []
+    enter = INSTALL._InstallTransaction.__enter__
+
+    def check_snapshot(transaction):
+        if transaction.enabled:
+            snapshots.append(transaction.paths)
+            assert not any(path == plugin or path in plugin.parents or plugin in path.parents
+                           for path in transaction.paths), "mixed plugin must not enter an uninstall snapshot"
+        return enter(transaction)
+
+    observe = INSTALL._InstallTransaction._observe
+
+    def check_observation(path, **kwargs):
+        assert path != plugin and path not in plugin.parents and plugin not in path.parents, (
+            "uninstall must not walk preserved plugin contents"
+        )
+        return observe(path, **kwargs)
+
+    monkeypatch.setattr(INSTALL._InstallTransaction, "__enter__", check_snapshot)
+    monkeypatch.setattr(INSTALL._InstallTransaction, "_observe", staticmethod(check_observation))
+    report = invoke_isolated(home, monkeypatch, capsys, "--uninstall", "--apply", expected=2)
+
+    assert snapshots and any(receipt in paths for paths in snapshots)
+    assert "roles plugin preserved" in report
+    assert not lead_skill.exists()
+    assert {path.relative_to(plugin): path.read_bytes() for path in plugin.rglob("*") if path.is_file()} == before
+    remaining = json.loads(receipt.read_bytes())
+    assert remaining["files"] == {k: v for k, v in receipt_before["files"].items() if "/plugins/" in k}
+    assert remaining["directories"] == receipt_before["directories"]
