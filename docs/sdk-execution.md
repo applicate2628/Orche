@@ -1253,9 +1253,10 @@ origin in the selected worker's isolated Python (`-I`) before a coordinator mode
 call or a new task launch. A Host-only user-site or `PYTHONPATH` package cannot pass
 this check. The bounded local metadata probe uses the existing Windows process
 owner without opening a console, importing the vendor SDK, or passing
-credentials. The coordinator waits off its event loop, drains a cancelled probe,
-and rechecks the current request and permission before calling a model. A
-cached Windows Job owner that cannot promise a quiet launch reports
+credentials. Before starting it for a model call, the coordinator checks the
+current session and model-call permission. It waits off its event loop, drains a
+cancelled probe, and rechecks the current request and permission before calling
+a model. A cached Windows Job owner that cannot promise a quiet launch reports
 `copilot_byok_sdk_quiet_probe_unavailable`; Orche does not fall back to a console.
 The worker verifies again before use. Reading an existing task receipt does not
 run the probe.

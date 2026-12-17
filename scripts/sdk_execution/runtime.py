@@ -1177,13 +1177,16 @@ class SdkReviewExecutor:
                 raise RuntimeBindingError("existing_copilot_tool_owner_required")
         return request
 
-    async def _prepare_worker_sdk_for_model(self, request: ExecutionRequest) -> None:
+    async def _prepare_worker_sdk_for_model(
+        self, request: ExecutionRequest, *, check_model_current: Callable[[], ExecutionRequest],
+    ) -> None:
         """Drain the bounded metadata check before returning to the model gate."""
         if request.provider != "copilot" or self._selection.byok_base_url is None:
             return
         from .copilot import CopilotError
 
-        if self.validate_request() != request:
+        # Authority to prepare an SDK is not authority for this session's model act.
+        if check_model_current() != request or self.validate_request() != request:
             raise RuntimeBindingError("admitted_request_changed")
         if self._copilot_profile is None:
             self._current(request, "sdk_prepare")

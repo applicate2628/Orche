@@ -382,6 +382,70 @@ def test_copilot_byok_preflight_uses_only_the_fixed_worker_import_scope(tmp_path
         assert fake_agents.model_calls == len(calls) == fake_copilot.calls.count("send") == 1
 
 
+
+@pytest.mark.parametrize("denial", ["effect", "session"])
+def test_copilot_refuses_stale_or_denied_model_before_any_metadata_probe(tmp_path, monkeypatch, denial):
+    from test_sdk_coordinator import FakeSession
+
+    agents = FakeSdk()
+    session = FakeSession()
+    denied = False
+    probes = []
+    monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (agents, FakeTool))
+    name = _PROFILES[0]
+
+    def change_before_model():
+        nonlocal denied
+        denied = denial == "effect"
+        if denial == "session":
+            session.session_id = "different-conversation"
+
+    agents.before_model = change_before_model
+
+    def compose(*, request_id, authority, selection, source_environment, **options):
+        request = authority.resolve(request_id)
+        allowed = authority.assert_current
+
+        def current(candidate, effect):
+            if denied and effect == "coordinator_model":
+                raise PermissionError("fixture model effect not granted")
+            allowed(candidate, effect)
+
+        authority.assert_current = current
+        record = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, source_environment)
+        profile = copilot.prepare_copilot_host_profile(
+            request_id, selection, authority=authority, expected_revision="fixture-r1",
+            resolve_profile=lambda binding: record if binding == name else None,
+        )
+        return coordinator.create_review_coordinator(
+            model=FakeModel(), coordinator_binding=request.coordinator_binding,
+            max_turns=1, copilot_profile=profile, session=session, **options,
+        )
+
+    build, calls, native_sdk, item, _ = _case(
+        tmp_path, monkeypatch, profile=name, executor_factory=compose,
+    )
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes() if ledger.exists() else None
+    error, reason = (
+        (PermissionError, "fixture model effect not granted") if denial == "effect"
+        else (coordinator.CoordinatorBindingError, "selected session identity changed")
+    )
+
+    def probe(**_):
+        probes.append(True)
+        return b"ready\n"
+
+    with ProcessRunnerV1() as process:
+        instance, _ = build(process)
+        monkeypatch.setattr(process, "_probe_sdk_worker_import_metadata", probe)
+        with pytest.raises(error, match=reason):
+            asyncio.run(instance.run("approved-task"))
+
+    assert not probes, "denied or stale model call reached the local metadata process boundary"
+    assert agents.model_calls == 0 and not calls and "send" not in native_sdk.calls
+    assert (ledger.read_bytes() if ledger.exists() else None) == before
+
 @pytest.mark.parametrize("interruption", ["cancel", "revoke"])
 def test_copilot_model_probe_yields_and_drains_before_authorizing(tmp_path, monkeypatch, interruption):
     import threading

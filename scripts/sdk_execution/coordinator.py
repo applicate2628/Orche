@@ -302,7 +302,12 @@ class AgentsCoordinator:
                     raise asyncio.CancelledError()
                 executor = coordinator._executor
                 if issubclass(type(executor), SdkReviewExecutor):
-                    await executor._prepare_worker_sdk_for_model(request)
+                    await executor._prepare_worker_sdk_for_model(
+                        request,
+                        check_model_current=lambda: coordinator._current(
+                            bound_request_id, request, "coordinator_model", preflight=False,
+                        ),
+                    )
                 if caller is not None and caller.cancelling():
                     raise asyncio.CancelledError()
                 coordinator._current(bound_request_id, request, "coordinator_model")
