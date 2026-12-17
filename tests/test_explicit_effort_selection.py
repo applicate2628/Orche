@@ -16,6 +16,7 @@ from unittest.mock import patch
 from scripts import production_installer as installer
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE_SKILLS = ROOT / "src.codex" / "skills"
 spec = importlib.util.spec_from_file_location("explicit_effort_resolver", ROOT / "scripts/resolve-agents-mode.py")
 resolver = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = resolver
@@ -197,7 +198,8 @@ class ExplicitSelectionTests(unittest.TestCase):
                 observed["gpt-6.2-sol"] = ["xhigh"]
                 return resolver._describe_ordinary_native_role_options_in_layout(
                     role, "critical-design", {**HOST, "reportedModelEfforts": observed},
-                    repo_root=ROOT, manifest_path=roles / "orchestrarium-role-manifest.json", role_root=roles)
+                    repo_root=ROOT, skills_root=SOURCE_SKILLS,
+                    manifest_path=roles / "orchestrarium-role-manifest.json", role_root=roles)
 
             for pinned, other in ((old, new), (new, old)):
                 with self.subTest(pinned=pinned):
@@ -303,7 +305,7 @@ class ExplicitSelectionTests(unittest.TestCase):
 
             def describe():
                 result = resolver._describe_ordinary_native_role_options_in_layout(
-                    "backend-engineer", "engineering", HOST, repo_root=ROOT,
+                    "backend-engineer", "engineering", HOST, repo_root=ROOT, skills_root=SOURCE_SKILLS,
                     manifest_path=manifest, role_root=roles)
                 self.assertEqual(result["status"], "available", result)
                 return result
@@ -321,7 +323,8 @@ class ExplicitSelectionTests(unittest.TestCase):
                     desc = describe()
                     latest = resolver._describe_ordinary_native_role_options_in_layout(
                         "backend-engineer", "engineering", {**HOST, "reportedModelEfforts": {"gpt-6.2-sol": ["high"]}},
-                        repo_root=ROOT, manifest_path=manifest, role_root=roles, model_version="latest")
+                        repo_root=ROOT, skills_root=SOURCE_SKILLS,
+                        manifest_path=manifest, role_root=roles, model_version="latest")
                     self.assertEqual(self.select(latest)["status"], expected)
                     self.assertEqual(latest["defaultInvocation"] is not None, expected == "resolved")
                     for model, effort in ((None, None), ("gpt-6.2-sol", "high")):
@@ -376,7 +379,8 @@ class ExplicitSelectionTests(unittest.TestCase):
                         content = content.replace(control, b"", 1)
                     (roles / (role + ".toml")).write_bytes(content)
                     desc = resolver._describe_ordinary_native_role_options_in_layout(
-                        role, task, HOST, repo_root=ROOT, manifest_path=manifest, role_root=roles)
+                        role, task, HOST, repo_root=ROOT, skills_root=SOURCE_SKILLS,
+                        manifest_path=manifest, role_root=roles)
                     self.assertEqual(desc["status"], "available", desc)
                     self.assertIsNone(desc["defaultConfigurationError"])
                     default = self.select(desc)
@@ -418,7 +422,10 @@ class ExplicitSelectionTests(unittest.TestCase):
                 scripts = self._installed_scripts(root)
                 skill = scripts.parent.parent / "toolchain-engineer"
                 skill.mkdir()
-                shutil.copy2(ROOT / "src.codex/skills/toolchain-engineer/SKILL.md", skill)
+                shutil.copy2(SOURCE_SKILLS / "toolchain-engineer" / "SKILL.md", skill)
+                decoy = scripts.parent / "src.codex" / "skills" / skill.name / "SKILL.md"
+                decoy.parent.mkdir(parents=True)
+                decoy.write_bytes(b"# Unrelated layout fixture only\n")
                 roles = root / ".codex/agents"
                 if root == home:
                     backing = roles.rename(home / "roles-target")
@@ -463,6 +470,13 @@ class ExplicitSelectionTests(unittest.TestCase):
                                     (stale_skill.exception.stage, stale_skill.exception.reason),
                                     ("snapshot-drift", "input-changed"),
                                 )
+
+                                ordinary_file = installed._ordinary_file
+                                with patch.object(installed, "_ordinary_file", side_effect=(
+                                    lambda path: path != skill_file and ordinary_file(path)
+                                )):
+                                    missing = installed.describe_ordinary_native_role_options(role, task, host)
+                                self.assertEqual((missing["status"], missing["fallback"]), ("denied", "none"))
                     describe = installed.describe_ordinary_native_role_options
                     if root == home:
                         shadow = Path(tmp) / "shadow"

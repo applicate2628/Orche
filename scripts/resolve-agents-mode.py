@@ -1458,16 +1458,13 @@ def _ordinary_native_denied(task_class: Any, role: Any, stable_id: str, *, diagn
 
 
 def _profession_skill_metadata(
-    repo_root: Path, role: str, instructions: str, *, required: bool,
+    skills_root: Path, role: str, instructions: str, *, required: bool,
 ) -> tuple[dict[str, Any], tuple[Path, tuple[int, ...], str] | None]:
-    candidates = (
-        repo_root / "src.codex" / "skills" / role / "SKILL.md",
-        repo_root.parent / role / "SKILL.md",
-    )
-    skill_path = next((path for path in candidates if _ordinary_file(path)), None)
+    skill_path = skills_root / role / "SKILL.md"
+    present = _ordinary_file(skill_path)
     snapshot = None
     digest = None
-    if skill_path is not None:
+    if present:
         if required:
             try:
                 _, snapshot = _native_snapshot(skill_path)
@@ -1477,7 +1474,7 @@ def _profession_skill_metadata(
         else:
             digest = _file_sha256(skill_path)
     return {
-        "skill": f"${role}" if skill_path is not None else None,
+        "skill": f"${role}" if present else None,
         "skillSha256": digest,
         "instructions": instructions,
         "instructionsSha256": hashlib.sha256(instructions.encode("utf-8")).hexdigest(),
@@ -1695,6 +1692,7 @@ def _describe_ordinary_native_role_options_in_layout(
     host_observation: Any,
     *,
     repo_root: Path,
+    skills_root: Path,
     manifest_path: Path | None = None,
     role_root: Path | None = None,
     linked_authority: Any | None = None,
@@ -1957,7 +1955,7 @@ def _describe_ordinary_native_role_options_in_layout(
     requires_skill = contract["roleKind"] == "skill-only"
     try:
         profession, skill_snapshot = _profession_skill_metadata(
-            repo_root, contract["role"], contract["developerInstructions"], required=requires_skill
+            skills_root, contract["role"], contract["developerInstructions"], required=requires_skill
         )
     except NativeRoleContractError as error:
         return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
@@ -2092,12 +2090,13 @@ def _describe_installed_native_role_options(
             task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
             diagnostic={"stage": "selected-root", "reason": "invalid-installed-layout"},
         ), None
+    skills_root = lead.parent
     description = _describe_ordinary_native_role_options_in_layout(
-        role, task_class, host_observation, repo_root=lead, manifest_path=manifest,
-        role_root=roles, linked_authority=authority, launch_package=package,
+        role, task_class, host_observation, repo_root=lead, skills_root=skills_root,
+        manifest_path=manifest, role_root=roles, linked_authority=authority, launch_package=package,
         checkpoint_profile=checkpoint_profile, model_version=model_version,
     )
-    return description, lead.parent
+    return description, skills_root
 
 
 def describe_ordinary_native_role_options(
@@ -2117,8 +2116,10 @@ def describe_ordinary_native_role_options(
                 role, task_class, host_observation, resolver=resolver, model_version=model_version
             )
             return description
+    repo_root = Path(repo_root).resolve()
     return _describe_ordinary_native_role_options_in_layout(
-        role, task_class, host_observation, repo_root=Path(repo_root).resolve(), model_version=model_version
+        role, task_class, host_observation, repo_root=repo_root,
+        skills_root=repo_root / "src.codex" / "skills", model_version=model_version,
     )
 
 
@@ -3281,6 +3282,7 @@ def main() -> int:
                 args.task_class,
                 host_observation,
                 repo_root=source_root,
+                skills_root=skills_root,
                 checkpoint_profile=checkpoint_profile,
                 model_version=args.model_version,
             )
