@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
-- Claude installation preserves conflicting files in its agent and command payloads when the previous install receipt does not own them. It still installs independent files and reports a partial result instead of replacing the local bytes or claiming a complete update. If a conflict touches the hook scripts and hook registration is requested or already configured, installation stops before changing that profile.
+- Claude installation preserves conflicting files in its agent and command payloads when the previous install receipt does not own them. It still installs independent files and reports a partial result instead of replacing the local bytes or claiming a complete update. If a conflict touches the hook scripts and hook registration is requested or already configured, installation stops before changing that profile. Previously managed files selected for copying are also checked for hard links before profile writes, and checked again before copying.
 
 ## 2026-12-16
 

@@ -9246,6 +9246,8 @@ def _plan_claude_payload_sync(source, storage, owner, scope, prefix, receipt_fil
             if node.data != _file_sha256(source / relative):
                 held.append(relative)
             retained.append((path, node, False))
+        else:
+            _assert_single_link_runtime_file(owner.transaction, path, node)
     return tuple(held), tuple(retained)
 
 
