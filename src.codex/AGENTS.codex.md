@@ -100,7 +100,7 @@ Use `$init-project` to initialize root `AGENTS.md` project policies and `.agents
 
 Global anchors are `$lead` for approved delivery coordination, routing, artifact acceptance and gates; `$product-manager` for roadmap ownership, prioritization and admission; and `$consultant` for optional non-blocking independent advice, with usage rules, toggle check and execution paths in `$HOME/.agents/skills/consultant/SKILL.md`.
 
-`$external-worker` and `$external-reviewer` are bidirectional adapters, not Consultant aliases. Both use `auto | codex | claude | kimi | grok`; production `auto` uses only Codex/Claude, Kimi is explicit-only through fixed `kimi-code/k3`, results stay independently verified and nonauthorizing, and Grok is unavailable in 1.x.
+`$external-worker` and `$external-reviewer` are bidirectional adapters, not Consultant aliases. Configuration-driven selection uses `auto | codex | claude | kimi | grok`; production `auto` uses only Codex/Claude, Kimi is explicit-only through fixed `kimi-code/k3`, results stay independently verified and nonauthorizing, and Grok is unavailable in 1.x. For separately selected SDK routes and required bindings, use `$lead`'s `external-dispatch.md`.
 - Worker: eligible non-owner, non-review roles. Kimi uses the canonical file-prompt wrapper; validated capability files may select scoped worker tools only for `engineering` and a taxonomy-mapped `external-worker` profession.
 - Reviewer: eligible review/QA roles. Explicit Kimi supports policy-admitted read-only exploration, research, planning or review. Omitted capability files leave tools, Model Context Protocol servers and subagents empty with permission `reject`; validated files may select read tools/servers.
 
