@@ -3873,24 +3873,35 @@ def test_generic_claude_payload_collision_disposition(tmp_path, monkeypatch, cap
             assert leaf.read_bytes() == authored and not sibling.exists()
             assert receipt.read_bytes() == receipt_before
             assert not registration.exists()
-            # Skipping new registration does not deactivate already configured hooks.
-            registration.write_text('{"hooks":{"PreToolUse":[{"hooks":[]}]}}', encoding="utf-8")
-            settings = registration.read_bytes()
-            assert installer.install("claude", flags) == 1
-            output = capsys.readouterr()
-            assert key in output.out and "E_PROVIDER_PAYLOAD_MODIFIED" in output.err
-            assert registration.read_bytes() == settings
-            assert leaf.read_bytes() == authored and not sibling.exists()
-            assert receipt.read_bytes() == receipt_before
-            registration.unlink()
+            # Skipping registration neither disables configured hooks nor proves
+            # that an unknown registration shape has no handlers.
+            for settings in (
+                b'{"hooks":[]}',
+                b'{"hooks":{"PreToolUse":[{}]}}',
+                b'{"hooks":{"PreToolUse":[{"hooks":[{"type":"command",'
+                b'"command":"synthetic-handler","args":[]}]}]}}',
+            ):
+                registration.write_bytes(settings)
+                assert installer.install("claude", flags) == 1
+                output = capsys.readouterr()
+                assert key in output.out and "E_PROVIDER_PAYLOAD_MODIFIED" in output.err
+                assert registration.read_bytes() == settings
+                assert leaf.read_bytes() == authored and not sibling.exists()
+                assert receipt.read_bytes() == receipt_before
+        settings = b'{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[]}],"SessionStart":[]}}'
+        registration.write_bytes(settings)
 
     assert installer.install("claude", [*flags, "--dry-run"]) == 0
     preview = capsys.readouterr().out
     assert leaf.read_bytes() == authored and not sibling.exists()
     assert receipt.read_bytes() == receipt_before
+    if not linked:
+        assert registration.read_bytes() == settings
 
     result = installer.install("claude", flags)
     applied = capsys.readouterr().out
+    if not linked:
+        assert registration.read_bytes() == settings
     assert leaf.read_bytes() == authored, "an unmatched provider leaf is not write authority"
     assert sibling.read_bytes() == sibling_before
     assert result == installer.INSTALL_PARTIAL_EXIT

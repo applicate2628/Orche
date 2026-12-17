@@ -17957,15 +17957,24 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 )
                 hook_holds = [member for member in held_agents if member.parts[0] in {"hooks", "scripts"}]
                 if hook_holds:
-                    settings_has_hooks = True
+                    settings_allow_partial = False
                     if not register_hooks and not _contains_reparse(registration):
-                        # Only an actual held hook payload depends on the existing settings.
                         hook_settings_dependency, raw_settings = transaction._bind_readonly_file(
                             create_only, registration)
                         settings = _parse_claude_settings(
                             None if raw_settings is None else raw_settings.decode("utf-8"))
-                        settings_has_hooks = bool(settings.get("hooks"))
-                    if register_hooks or settings_has_hooks:
+                        if "hooks" not in settings:
+                            settings_allow_partial = True
+                        else:
+                            health = _hook_health_module(root)
+                            host = "windows" if os.name == "nt" else "posix"
+                            try:
+                                settings_allow_partial = not any(
+                                    health._iter_owned_hooks(settings, None, "claude", host))
+                            except ValueError:
+                                # Unknown registration shape does not prove zero handlers.
+                                pass
+                    if not settings_allow_partial:
                         print("  Held unowned Claude hook payloads; installation was not applied: "
                               + ", ".join(agents_prefix + "/" + path.as_posix() for path in hook_holds))
                         raise _InstallFailure("E_PROVIDER_PAYLOAD_MODIFIED", "verify")
