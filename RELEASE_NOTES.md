@@ -11,6 +11,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - A Host can retrieve a completed prompt-only SDK task from its original live executor without calling the model again. Changed receipts and cancelled requests do not qualify for this read. Conflicting IDs for the selected launch or receipt, including case-only aliases, are refused before reading the artifact. The journal alone cannot restore a reply after restart or connect an editor chat.
 
+- Restoring a Windows directory junction during installer rollback no longer opens a console window. Linking failures still report the captured command output.
+
 - A programmatic Copilot task using your own API key checks for a compatible SDK in the isolated Python worker before asking the coordinator model or recording a launch. An SDK that is only visible to the calling application no longer spends a model turn or creates a launch record. Earlier receipts remain readable without starting a new task. The coordinator stays responsive during this local check, refuses a stale session or denied model call before starting it, and reports an older Windows process helper that cannot run it quietly instead of opening a console.
 
 - Copilot's SDK launcher explains Host-bound task and review selection before loading the launch engine. Codex Lead points to the explicit route; missing bindings still refuse rather than falling back to the CLI. Separately authorized CLI work keeps its true origin and remains available without an SDK binding.

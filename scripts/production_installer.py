@@ -9803,6 +9803,7 @@ def _create_directory_projection(
         text=True,
         encoding="utf-8",
         errors="replace",
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
     if result.returncode != 0:
         raise OSError(
