@@ -2578,6 +2578,10 @@ class _ExactRetentionSourceChanged(ValueError):
     """The exact source check refused before a retention effect could start."""
 
 
+class _PreEffectParentChanged(ValueError):
+    """A conclusive parent mismatch before this writer could start."""
+
+
 class _InstallTransaction:
     """Snapshot the coherent install surface and restore it unless committed."""
 
@@ -3085,9 +3089,11 @@ class _InstallTransaction:
         owner.destination(path.relative_to(owner.anchor))
         self._assert_readonly_parents(dependency.parents)
 
-    def _assert_readonly_parents(self, parents) -> None:
+    def _assert_readonly_parents(self, parents, *, preserve_created: bool = False,
+                                 before_write: bool = False) -> None:
+        """Recheck original parents and optionally require already-born parents to remain."""
         for parent, before in parents:
-            if before is None and not self._node_metadata_matches(parent, None):
+            if before is None and (preserve_created or not self._node_metadata_matches(parent, None)):
                 # Both persistent-parent producers retain an original birth proof;
                 # consume it here without adding a second inverse owner.
                 creators = [record.current_node for record in self._slice_a_created
@@ -3106,9 +3112,12 @@ class _InstallTransaction:
                         raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: scalar creator")
                     self._assert_scalar_binding(entry, check_storage=False)
                     creators.append(current)
+                if preserve_created and len(creators) > 1:
+                    raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: ambiguous parent creator")
                 before = creators[0] if len(creators) == 1 else None
             if not (self._node_metadata_matches(parent, None) if before is None else self._point_matches(parent, before)):
-                raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: original parent")
+                error = _PreEffectParentChanged if before_write else ValueError
+                raise error("E_READ_ONLY_DEPENDENCY_CHANGED: original parent")
 
     def _assert_readonly_members(self, path: Path, image) -> None:
         if not self._image_matches(path, dict(image), check_content=False):
@@ -6739,10 +6748,10 @@ class _CreateOnlyMutablePath:
         self._walk_existing(candidate, allow_leaf_reparse=allow_leaf_reparse)
         return candidate
 
-    def _ensure_parent(self, path: Path) -> None:
-        self._ensure_directory_path(path.parent)
+    def _ensure_parent(self, path: Path, *, parent_preimage=()) -> None:
+        self._ensure_directory_path(path.parent, parent_preimage=parent_preimage)
 
-    def _ensure_directory_path(self, parent: Path) -> None:
+    def _ensure_directory_path(self, parent: Path, *, parent_preimage=()) -> None:
         _require_transaction_disposal_backend()
         missing: list[Path] = []
         while not parent.exists():
@@ -6753,6 +6762,7 @@ class _CreateOnlyMutablePath:
             def record_directory(path, node):
                 self.transaction._advance(path, {path: node})
                 self._record_created(path, "directory", _tree_sha256(path), acquired_node=node)
+            self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
             self.transaction._create_owned_directory(directory, record_directory)
 
     @classmethod
@@ -7252,7 +7262,9 @@ class _CreateOnlyMutablePath:
         return path
 
     @_InstallTransaction.direct_writer
-    def create_file(self, relative: Path, payload: bytes, *, require_absent: bool = False) -> Path:
+    def create_file(self, relative: Path, payload: bytes, *, require_absent: bool = False,
+                    parent_preimage=()) -> Path:
+        self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True, before_write=True)
         path = self.destination(relative)
         if path.exists() or path.is_symlink():
             if require_absent:
@@ -7263,7 +7275,8 @@ class _CreateOnlyMutablePath:
             raise ValueError(f"E_CREATE_ONLY_COLLISION: {relative}")
         if self.dry_run:
             return path
-        self._ensure_parent(path)
+        self._ensure_parent(path, parent_preimage=parent_preimage)
+        self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
         fresh_parents = self._fresh_file_parents(path)
         prepared = {}
         temporary = None
@@ -7276,10 +7289,11 @@ class _CreateOnlyMutablePath:
         try:
             temporary, node = self.transaction._prepare_payload_file(path.parent, f".{path.name}.", payload, record)
             self._final_absence(path)
+            self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
             effect = self.transaction.arm_replacement(path, temporary, self)
             effect.prepared_path = temporary
             effect.prepared_state = dict(prepared)
-            self._replace_prepared(path, temporary, effect=effect)
+            self._replace_prepared(path, temporary, effect=effect, parent_preimage=parent_preimage)
             published = True
         except BaseException as error:
             original = error
@@ -7299,8 +7313,10 @@ class _CreateOnlyMutablePath:
         return path
 
     @_InstallTransaction.direct_writer
-    def replace_exact_file(self, relative: Path, expected_digest: str, payload: bytes) -> Path:
+    def replace_exact_file(self, relative: Path, expected_digest: str, payload: bytes, *,
+                           parent_preimage=()) -> Path:
         """Replace one preflighted accepted-prior file inside the outer transaction."""
+        self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True, before_write=True)
         path = self.destination(relative)
         if self.dry_run:
             return path
@@ -7319,12 +7335,13 @@ class _CreateOnlyMutablePath:
             effect.prepared_state = dict(prepared_state)
             self.transaction._advance(member, {member: node})
         try:
+            self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
             temporary, _node = self.transaction._prepare_payload_file(path.parent, f".{path.name}.", payload, record)
             self._walk_existing(path.parent)
             self._assert_regular(path, existing=True)
             if _file_sha256(path) != expected_digest:
                 raise ValueError(f"E_ACCEPTED_PRIOR_COLLISION: {relative}")
-            self._replace_prepared(path, temporary, effect=effect)
+            self._replace_prepared(path, temporary, effect=effect, parent_preimage=parent_preimage)
         except BaseException as exc:
             original = exc
             raise
@@ -7355,7 +7372,7 @@ class _CreateOnlyMutablePath:
             ) from original
 
     def _replace_prepared(self, path: Path, prepared: Path, *, effect: _DeclaredPathEffect | None = None,
-                          migration: _SliceAMigratedFileRecord | None = None) -> None:
+                          migration: _SliceAMigratedFileRecord | None = None, parent_preimage=()) -> None:
         """Retain the bound old image and account for every performed transition."""
         if effect is None:
             effect = self.transaction.arm_replacement(path, prepared, self)
@@ -7374,6 +7391,7 @@ class _CreateOnlyMutablePath:
         if effect.before:
             before_move = dict(effect.actual)
             primary = None
+            self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
             try:
                 self.transaction._publish_retained(path, effect.retained, effect=effect, migration=migration)
             except BaseException as exc:
@@ -7391,6 +7409,7 @@ class _CreateOnlyMutablePath:
         self._final_absence(path)
         published = None
         primary = None
+        self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
         try:
             published = self.transaction._publish_retained(prepared, path, effect=effect, migration=migration)
         except BaseException as exc:

@@ -185,33 +185,74 @@ def run(backend, root: Path, args, *, register_hooks: bool) -> int:
                 old = None if current is None else current.encode("utf-8")
                 planned[path] = (old, config.json_projection(old, previous_configs.get(relative), spec))
                 config_records[relative] = spec
+            plugin_preimage = ()
+            directory_names = {path.relative_to(anchor).as_posix() for path in plugin_directories}
             file_records = dict(previous_files)
             file_records.update({path.relative_to(anchor).as_posix(): hashlib.sha256(data).hexdigest()
                                  for path, data in payloads.items()})
-            directory_records = set(previous_directories)
+
+            def encode_receipt(files, directories):
+                return codec.encode_record(files, "antigravity", scope, configs=config_records,
+                                           directories=sorted(directories) if directories else None)
+
+            lead_receipt = encode_receipt(file_records, previous_directories)
+            plugin_receipt = lead_receipt
             if plugin_plan is not None:
-                file_records.update({path.relative_to(anchor).as_posix(): hashlib.sha256(data).hexdigest()
-                                     for path, data in plugin_payloads.items()})
-                directory_records.update(path.relative_to(anchor).as_posix() for path in plugin_directories)
-                planned.update(plugin_plan)
-            receipt_bytes = codec.encode_record(file_records, "antigravity", scope, configs=config_records,
-                                                directories=sorted(directory_records) if directory_records else None)
-            planned[receipt] = (receipt_before, receipt_bytes)
+                role_files = {path.relative_to(anchor).as_posix(): hashlib.sha256(data).hexdigest()
+                              for path, data in plugin_payloads.items()}
+                plugin_receipt = encode_receipt(file_records | role_files, previous_directories | directory_names)
+
+            def role_effect_cursor():
+                return (len(transaction._effects), len(transaction._slice_a_created),
+                        len(transaction._migration_retention), transaction._transition_order)
+
+            def verify_plugin(*, before_write=False):
+                transaction._assert_readonly_parents(plugin_preimage, preserve_created=True,
+                                                     before_write=before_write)
+                _verify_plugin_members(owner, plugin_directories, plugin_plan, directory_names)
+
+            def write_projection(path, old, payload, *, parent_preimage=(), require_absent=False):
+                relative = path.relative_to(anchor)
+                if old is None:
+                    owner.create_file(relative, payload, require_absent=require_absent,
+                                      parent_preimage=parent_preimage)
+                elif old != payload:
+                    owner.replace_exact_file(relative, hashlib.sha256(old).hexdigest(), payload,
+                                             parent_preimage=parent_preimage)
+                transaction._assert_readonly_parents(parent_preimage, preserve_created=True,
+                                                     before_write=old == payload)
+                if backend._read_owned_text(path, owner, preserve_newlines=True).encode("utf-8") != payload:
+                    raise ValueError("Antigravity projection readback failed")
+
             if not args.dry_run:
                 writer_check()
                 for path, (old, payload) in planned.items():
-                    relative = path.relative_to(anchor)
-                    if plugin_plan is not None and path in {plugin_root / "plugin.json", receipt}:
-                        created = {row.leaf_path.relative_to(anchor).as_posix()
-                                   for row in transaction._slice_a_created if row.kind == "directory"}
-                        _verify_plugin_members(owner, plugin_directories, plugin_plan, previous_directories | created)
-                    if old is None:
-                        owner.create_file(relative, payload, require_absent=path in (plugin_plan or ()))
-                    elif old != payload:
-                        owner.replace_exact_file(relative, hashlib.sha256(old).hexdigest(), payload)
-                    if backend._read_owned_text(path, owner, preserve_newlines=True).encode("utf-8") != payload:
-                        raise ValueError("Antigravity projection readback failed")
-                writer_check()
+                    write_projection(path, old, payload)
+                if plugin_plan is not None:
+                    original = dict(plugin_source.image)
+                    plugin_preimage = plugin_source.parents + tuple(
+                        (path, original.get(path)) for path in plugin_directories)
+                    start = role_effect_cursor()
+                    try:
+                        verify_plugin(before_write=True)
+                        for path, (old, payload) in plugin_plan.items():
+                            if path == plugin_root / "plugin.json":
+                                verify_plugin(before_write=role_effect_cursor() == start)
+                            write_projection(path, old, payload, parent_preimage=plugin_preimage, require_absent=True)
+                        verify_plugin(before_write=role_effect_cursor() == start)
+                        write_projection(receipt, receipt_before, plugin_receipt, parent_preimage=plugin_preimage)
+                        writer_check()
+                        verify_plugin(before_write=role_effect_cursor() == start)
+                    except (backend._PreEffectParentChanged, _RolePluginHeld):
+                        if role_effect_cursor() != start:
+                            raise
+                        # A conclusive refusal with no role or receipt intent or effect.
+                        plugin_plan = None
+                        plugin_preimage = ()
+                        plugin_held = "bundle changed before role writes"
+                if plugin_plan is None:
+                    write_projection(receipt, receipt_before, lead_receipt)
+                    writer_check()
                 transaction.commit()
     result = "preview only" if args.dry_run else "Antigravity files and discovery installed"
     if register_hooks:
