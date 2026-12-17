@@ -1701,7 +1701,7 @@ def _append_event_transaction(
     item: Path, validator: Any, event_factory: Any, on_abort: Any = None,
     *, candidate_custody_blobs: dict[str, bytes] | None = None, before_replace: Any = None, ledger_resource_budget=None,
     transition_resource_budget=None, _replay_run_id: str | None = None,
-    _factory_uses_parsed_events: bool = False,
+    _factory_uses_parsed_events: bool = False, _source_observation_run_id: str | None = None,
 ) -> bool:
     """Append one validator-approved event, or report an idempotent no-op.
 
@@ -1746,6 +1746,7 @@ def _append_event_transaction(
             explicit_budget.max_ledger_bytes if explicit_budget is not None else None,
             demand=acquisition_demand)
         requested = ()
+        duplicate_observation_hint = False
         previous_events = []
         if previous_bytes:
             errors: list[str] = []
@@ -1755,7 +1756,13 @@ def _append_event_transaction(
                 raise ValueError("; ".join(errors))
             if _replay_run_id is not None:
                 requested = tuple(row for row in previous_events if row.get("runId") == _replay_run_id)
-        # Settlement consumes the strict reader's already-validated JSONL objects.
+            if _source_observation_run_id is not None:
+                folded_id = _source_observation_run_id.casefold()
+                duplicate_observation_hint = any(
+                    isinstance(run_id := row.get("runId"), str) and run_id.casefold() == folded_id
+                    for row in previous_events
+                )
+        # Settlement and source observations reuse the strict reader's parsed objects.
         # Other factories retain their original exact-text contract and memory lifetime.
         if _factory_uses_parsed_events:
             event = event_factory(previous_events)
@@ -1792,6 +1799,19 @@ def _append_event_transaction(
             if any(not predicate.qualify() for predicate in resource_inputs):
                 raise ValueError("WI-LEDGER-RESOURCE-DRIFT: selected participant changed before replay receiving")
             return False
+        if duplicate_observation_hint and _is_source_observation(event, item):
+            # A raw identity hit is only a hint: history can be projected. Let the
+            # ordinary validator refuse duplicates before writing a temporary copy.
+            # A successful preview never authorizes placement.
+            preview = _append_candidate_bytes(previous_bytes, event)
+            states, acquisition = [], []
+            errors = validator.validate_work_item(item, ledger_path=ledger_path, strict_revise=False,
+                selected_ledger_bytes=preview, ledger_resource_budget=ledger_resource_budget,
+                transition_resource_budget=transition_resource_budget,
+                obligation_state_out=states, ledger_acquisition_complete_out=acquisition)
+            _receive_append_operation(item, validator, states, acquisition, errors,
+                previous_bytes, preview, (event,))
+            del preview, states
         with lifecycle.qualified_ledger_publication(ledger_path, original) as publication:
             record = publication.create_qualified_candidate(candidate, _append_candidate_bytes(previous_bytes, event))
             # The logical writer qualifies this actual native object exactly once.
@@ -2127,7 +2147,8 @@ def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, tra
             _append_event_transaction(item, validator, factory,
                 ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget,
                 _replay_run_id=event["runId"] if "reviewClosureProofs" in event else None,
-                _factory_uses_parsed_events="reviewClosureProofs" in event)
+                _factory_uses_parsed_events=observation or "reviewClosureProofs" in event,
+                _source_observation_run_id=event["runId"] if observation else None)
     except (ValueError, LedgerWriteLockError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         for note in getattr(exc, "__notes__", ()):

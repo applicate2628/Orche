@@ -11,7 +11,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Copilot's SDK launcher explains Host-bound task and review selection before loading the launch engine. Codex Lead points to the explicit route; missing bindings still refuse rather than falling back to the CLI. Separately authorized CLI work keeps its true origin and remains available without an SDK binding.
 
-- A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A duplicate fingerprint from the same source is refused. Normal launch settlement and acceptance are unchanged.
+- A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A repeat of the same source and receipt ID is refused before writing a temporary copy of the entire run ledger. New entries still use the normal validation and atomic replacement; launch settlement and acceptance are unchanged.
 
 ## 2026-12-16
 

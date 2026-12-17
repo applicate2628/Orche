@@ -400,6 +400,42 @@ def append_unclassified_revise(item: Path) -> subprocess.CompletedProcess:
     )
 
 
+def test_observe_source_duplicate_refuses_before_staging(tmp_path, monkeypatch, capsys):
+    item = prepare_valid_work_item(tmp_path)
+    ledger = item / "agent-runs.jsonl"
+    module = load_ledger_module()
+    validator = module.load_validator()
+    monkeypatch.setattr(module, "load_validator", lambda: validator)
+    target = validator.load_lifecycle_owner().LifecycleWriteTarget
+    create = target.create_qualified_candidate
+    staged = []
+
+    def record(self, path, data):
+        assert (item / "agent-runs.jsonl.lock").exists()
+        staged.append(len(data))
+        return create(self, path, data)
+
+    monkeypatch.setattr(target, "create_qualified_candidate", record)
+    command = ["--work-item", str(item), "observe-source", "--source", "opaque",
+               "--receipt-sha256", "a" * 64, "--scope", "one"]
+    assert module.main(command) == 0
+    first = ledger.read_bytes()
+    assert staged == [len(first)]
+    capsys.readouterr()
+    assert module.main([*command, "--ledger-max-events", "1", "--ledger-max-bytes", "65536"]) == 1
+    assert "WI-LEDGER-RESOURCE-INCOMPLETE" in capsys.readouterr().err
+    case_variant = command.copy()
+    case_variant[case_variant.index("--source") + 1] = "Opaque"
+    for duplicate in (command, [*command[:-1], "different"], case_variant):
+        assert module.main(duplicate) == 1
+        output = capsys.readouterr()
+        assert "duplicate runId" in output.err and "RECORDED" not in output.out
+        assert ledger.read_bytes() == first
+        assert staged == [len(first)]
+    assert module.main([*command[:-3], "b" * 64, "--scope", "one"]) == 0
+    assert staged == [len(first), ledger.stat().st_size]
+
+
 def test_observe_source_keeps_unrelated_run_and_revise_open(tmp_path: Path):
     item = prepare_valid_work_item(tmp_path)
     status_before = (item / "status.md").read_bytes()
