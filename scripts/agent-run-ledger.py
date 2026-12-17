@@ -35,6 +35,17 @@ STATUS_SECTIONS = {
 # Post-commit stdout contract for consumers that need to distinguish a durable
 # append from a rejected or rolled-back attempt. Keep the text in this writer.
 APPEND_SUCCESS_MARKER = "RESULT: PASS append"
+SOURCE_OBSERVATION_ROLE = "source-observation"
+SOURCE_OBSERVATION_RECORDED_MARKER = "RESULT: RECORDED source-observation"
+_SOURCE_OBSERVATION_LABEL = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+_SOURCE_OBSERVATION_NOTE = re.compile(
+    rf"{SOURCE_OBSERVATION_ROLE}: source=({_SOURCE_OBSERVATION_LABEL}); "
+    r"receipt-sha256=([0-9a-f]{64}); origin=unverified"
+)
+_SOURCE_OBSERVATION_FIELDS = {
+    "schemaVersion", "eventKind", "runId", "workItem", "role", "executionRole",
+    "status", "gate", "scope", "startedAt", "updatedAt", "notes",
+}
 SETTLE_SUCCESS_MARKER = "RESULT: PASS settle-launch"
 SETTLE_ALREADY_MARKER = "RESULT: PASS already-settled"
 RECOVERY_SUCCESS_MARKER = "RESULT: PASS recover-invalid-closure"
@@ -2015,8 +2026,57 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
                                      candidate_custody_blobs=blobs, before_replace=publish, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
 
 
+def _valid_source_observation_scope(scopes: object) -> bool:
+    return isinstance(scopes, list) and 1 <= len(scopes) <= 64 and all(
+        isinstance(scope, str) and not scope.endswith(" ")
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/ -]{0,159}", scope) is not None
+        for scope in scopes
+    )
+
+
+def _is_source_observation(event: dict[str, Any], item: Path) -> bool:
+    if (event.get("role") != SOURCE_OBSERVATION_ROLE or set(event) != _SOURCE_OBSERVATION_FIELDS
+            or type(event["schemaVersion"]) is not int or event["schemaVersion"] != 2
+            or event["workItem"] != item.name or event["eventKind"] != "standalone"
+            or event["executionRole"] != "none" or event["status"] != "completed"
+            or event["gate"] != "none" or not _valid_source_observation_scope(event["scope"])):
+        return False
+    timestamp = event["startedAt"]
+    if (not isinstance(timestamp, str) or event["updatedAt"] != timestamp
+            or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", timestamp) is None):
+        return False
+    match = _SOURCE_OBSERVATION_NOTE.fullmatch(event["notes"]) if isinstance(event["notes"], str) else None
+    return match is not None and event["runId"] == f"{SOURCE_OBSERVATION_ROLE}-{match[1]}-{match[2]}"
+
+
+def _build_source_observation(args: argparse.Namespace, item: Path) -> dict[str, Any]:
+    if re.fullmatch(_SOURCE_OBSERVATION_LABEL, args.source) is None:
+        raise ValueError("observe-source requires a bounded source label")
+    if re.fullmatch(r"[0-9A-Fa-f]{64}", args.receipt_sha256) is None:
+        raise ValueError("observe-source requires a SHA-256 receipt digest")
+    if not _valid_source_observation_scope(args.scope):
+        raise ValueError("observe-source requires 1 to 64 bounded single-line scope labels")
+    digest = args.receipt_sha256.lower()
+    timestamp = utc_timestamp()
+    return {
+        "schemaVersion": 2,
+        "eventKind": "standalone",
+        "runId": f"{SOURCE_OBSERVATION_ROLE}-{args.source}-{digest}",
+        "workItem": item.name,
+        "role": SOURCE_OBSERVATION_ROLE,
+        "executionRole": "none",
+        "status": "completed",
+        "gate": "none",
+        "scope": args.scope,
+        "startedAt": timestamp,
+        "updatedAt": timestamp,
+        "notes": f"{SOURCE_OBSERVATION_ROLE}: source={args.source}; receipt-sha256={digest}; origin=unverified",
+    }
+
+
 def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, transition_resource_budget=None) -> int:
-    item = active_work_item(args, "append")
+    observation = getattr(args, "command", None) == "observe-source"
+    item = active_work_item(args, "observe-source" if observation else "append")
     if item is None:
         return 1
     if not item.exists():
@@ -2025,7 +2085,7 @@ def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, tra
 
     validator = load_validator()
     try:
-        event = build_event(args, validator)
+        event = _build_source_observation(args, item) if observation else build_event(args, validator)
         retained_errors: list[str] = []
         retained_profiles = validator.retained_preimage_profiles(event, item, retained_errors)
         if retained_errors:
@@ -2074,7 +2134,10 @@ def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, tra
             print(f"FAIL: {note}", file=sys.stderr)
         return 1
 
-    print(f"{APPEND_SUCCESS_MARKER} ({item / 'agent-runs.jsonl'})")
+    if observation:
+        print(SOURCE_OBSERVATION_RECORDED_MARKER)
+    else:
+        print(f"{APPEND_SUCCESS_MARKER} ({item / 'agent-runs.jsonl'})")
     return 0
 
 
@@ -2465,8 +2528,11 @@ def command_rollup(args: argparse.Namespace, *, ledger_resource_budget=None, tra
             if validation_errors:
                 raise ValueError("; ".join(validation_errors))
         malformed_total += malformed
-        per_item.append((item.name, len(events)))
+        item_runs = 0
         for event in events:
+            if _is_source_observation(event, item):
+                continue
+            item_runs += 1
             total += 1
             for field, bucket in (
                 ("role", by_role),
@@ -2483,6 +2549,7 @@ def command_rollup(args: argparse.Namespace, *, ledger_resource_budget=None, tra
             evidence = event.get("evidence")
             if isinstance(evidence, list) and evidence:
                 with_evidence += 1
+        per_item.append((item.name, item_runs))
 
     if args.json:
         print(json.dumps(
@@ -2516,11 +2583,11 @@ def command_rollup(args: argparse.Namespace, *, ledger_resource_budget=None, tra
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Initialize, append, and roll up Orchestrarium agent-run ledger events.")
+    parser = argparse.ArgumentParser(description="Initialize, append, observe, and roll up Orchestrarium agent-run ledger events.")
     parser.add_argument(
         "--work-item",
         type=Path,
-        help="Path to one work-items/active/<item> directory. Required for init/append; optional for rollup (omit to roll up all active items via --root).",
+        help="Path to one work-items/active/<item> directory. Required for init, append, and observe-source; optional for rollup (omit to roll up all active items via --root).",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -2591,6 +2658,13 @@ def build_parser() -> argparse.ArgumentParser:
     append.add_argument("--review-closure-proof-json", action="append",
                         help="One exact anchored native review settlement proof; repeat per target.")
     append.set_defaults(func=command_append)
+
+    observation = subparsers.add_parser(
+        "observe-source", help="Record a receipt digest as an observation, never as role acceptance")
+    observation.add_argument("--source", required=True, help="Opaque source label (for example, copilot-cli).")
+    observation.add_argument("--receipt-sha256", required=True, help="SHA-256 of an already retained receipt.")
+    observation.add_argument("--scope", action="append", required=True, help="Public work-item scope label; repeatable.")
+    observation.set_defaults(func=command_append)
 
     settle = subparsers.add_parser(
         "settle-launch",

@@ -29,7 +29,7 @@
     },
     "invoke-copilot-prompt.py": {
       "source": "scripts/invoke-copilot-prompt.py",
-      "sha256": "e5b1a0251210733664592d9aa6049b41c6e4da15ef80933fc260214c03929755",
+      "sha256": "475dc450b7a4ebc3a78b339d43edd3a5f11ad64bc97a37a47e04b1efa1a0b958",
       "destination": "scripts/invoke-copilot-prompt.py"
     },
     "invoke-kimi-prompt.py": {

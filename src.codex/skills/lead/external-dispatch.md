@@ -12,8 +12,8 @@ Follow the shared external routing rule: `external-eligible` classifies a route 
 
 The repository-local `--sdk-review-binding <path>` option selects the direct Codex
 software development kit (SDK) path only for a policy-admitted `external-reviewer`
-invocation. Omission preserves the legacy command-line interface (CLI) route;
-workers, consultants and other providers are not migrated. The same invoking Host
+invocation. Omission preserves that Codex provider's legacy command-line interface
+(CLI) route; this option does not migrate a worker or Consultant. The same invoking Host
 (the existing orchestration session) retains authority. The bounded binding file
 supplies selected account/scope/artifact and resource constraints, never permission,
 a new coordinator, automatic fallback or separate API billing. Current containment
@@ -38,6 +38,29 @@ Binding version 3 explicitly selects fresh review or selected-context handoff.
 Supply only authorized task evidence; handoff is not native history cloning.
 The choice stays bound to the existing request/result, without adding authority.
 Versions 1/2 remain fresh; public new-turn resume/fork is not yet implemented.
+
+## Explicit Copilot SDK from a Codex Host
+
+Here Codex is the calling Host, not the selected provider. For an explicitly
+admitted GitHub Copilot SDK assignment, use the selected `invoke-copilot-prompt.py`
+entrypoint with exactly one binding:
+
+- `--sdk-review-binding` selects a fresh, prompt-only `$external-reviewer`.
+- `--sdk-task-binding` selects a supported Consultant task or a version-4
+  `$external-worker` with a separately admitted write workspace.
+
+The invoking Lead supplies the binding from the accepted assignment: selected
+account context, scope, artifact identity and limits. The same Host owns approval
+for the launch, data disclosure and billing; the file and provider profile grant
+none of those. If the binding, approved data scope or qualified runtime is missing,
+report that dependency. Do not guess a binding, invoke the Copilot CLI, or fall
+back to another provider.
+
+This explicit route is outside `externalProvider` and `auto`; it uses the existing
+SDK admission and Version 3 (V3) receiving, not legacy wrapper flags or a V2 result.
+See the source repository's `docs/sdk-execution.md`, under Explicit Copilot read-only
+execution and Copilot scoped Host file tools. Source support is not installed or
+native qualification.
 
 ## Canonical config
 
@@ -292,13 +315,13 @@ Rules:
 - `Requested provider: internal` means no explicit external provider was requested by the caller and routing/default resolution picked the provider. It must not be rendered as `auto` in the artifact.
 - `internal consultant` is valid only for the consultant role when `consultantMode: internal`.
 - Provider-backed consultant execution in `external` mode plus `$external-worker` and `$external-reviewer` must show a direct external transport path. An internal agent/helper/subagent host means the route failed the contract and must be reported as disabled or rerouted.
-- This prompt-wrapper worker route remains CLI or disabled. Separately selected, supported scoped SDK worker routes use their own canonical receiving contract (see the repository source reference `docs/sdk-execution.md`, current source matrix and scoped-worker sections). A Codex `$external-reviewer` may use the explicit SDK opt-in above under the same Host admission. Neither case implies an internal relay, fallback, new grant, or native qualification.
+- This legacy prompt-wrapper worker route remains CLI or disabled. Separately selected SDK Worker and Reviewer routes follow the provider-specific admission and receiving described above and in the source repository's `docs/sdk-execution.md`. They do not imply an internal relay, fallback, new grant, or native qualification.
 - `Actual execution path: internal subagent (provider-labeled)` is always invalid for external adapter roles and must be treated as a routing violation, not as partial success.
 - If a run is blocked because the provider is unavailable, report that explicitly and let the orchestrator reroute.
 
 ## Terms and Abbreviations
 
-- `SDK`: Software Development Kit; the explicit Codex review transport, not a new policy owner.
+- `SDK`: Software Development Kit; an explicitly selected transport, not a new policy owner.
 - `Host`: existing invoking orchestration session that retains authorization.
 - `V3` / `V2`: version-three SDK / version-two legacy CLI provider-result envelopes.
 - `API`: Application Programming Interface; no new billing route is selected by the SDK opt-in.

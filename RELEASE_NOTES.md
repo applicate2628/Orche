@@ -9,6 +9,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - A programmatic Copilot task using your own API key checks for a compatible SDK in the isolated Python worker before asking the coordinator model or recording a launch. An SDK that is only visible to the calling application no longer spends a model turn or creates a launch record. Earlier receipts remain readable without starting a new task. The coordinator stays responsive during this local check, refuses a stale session or denied model call before starting it, and reports an older Windows process helper that cannot run it quietly instead of opening a console.
 
+- Copilot's SDK launcher explains Host-bound task and review selection before loading the launch engine. Codex Lead points to the explicit route; missing bindings still refuse rather than falling back to the CLI.
+
+- A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A duplicate fingerprint from the same source is refused. Normal launch settlement and acceptance are unchanged.
+
 ## 2026-12-16
 
 - An opted-in Windows process diagnostic now reports the confirmed active Job count, direct exit and reader state at settlement entry, and remaining execution and cleanup time when the grace guard requests termination. It reports after cleanup, without changing timeouts, outcomes or public output. The stock package keeps its process runner projection in sync; managed Windows callers can opt in through their existing private receiving path. A previously loaded Job helper without this optional capability continues to settle normally without the new event.

@@ -400,6 +400,92 @@ def append_unclassified_revise(item: Path) -> subprocess.CompletedProcess:
     )
 
 
+def test_observe_source_keeps_unrelated_run_and_revise_open(tmp_path: Path):
+    item = prepare_valid_work_item(tmp_path)
+    status_before = (item / "status.md").read_bytes()
+    assert append_unclassified_revise(item).returncode == 0
+    pending = run_ledger(
+        item, "append", "--run-id", "run-pending-001", "--role", "qa-engineer",
+        "--execution-role", "internal", "--status", "running", "--gate", "none",
+        "--scope", "provider evidence", "--event-kind", "launch",
+    )
+    assert pending.returncode == 0, pending.stderr
+    earlier_source = run_ledger(
+        item, "append", "--run-id", "run-legacy-source-001", "--role", "source-observation",
+        "--execution-role", "none", "--status", "completed", "--gate", "none",
+        "--scope", "provider evidence", "--event-kind", "standalone",
+        "--notes", f"source-observation: source=legacy; receipt-sha256={'a' * 64}; origin=unverified",
+        "--started-at", "2026-07-18T10:00:00Z", "--updated-at", "2026-07-18T10:00:00Z",
+    )
+    assert earlier_source.returncode == 0, earlier_source.stderr
+    ledger = item / "agent-runs.jsonl"
+    prefix = ledger.read_bytes()
+    scope = ["provider evidence", "scripts/agent-run-ledger.py"]
+    for label in ("copilot-cli", "previously-unknown-source"):
+        digest = hashlib.sha256(label.encode("ascii")).hexdigest()
+        args = (
+            "observe-source", "--source", label, "--receipt-sha256", digest.upper(),
+            "--scope", scope[0], "--scope", scope[1],
+        )
+        result = run_ledger(item, *args)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "RESULT: RECORDED source-observation"
+        recorded = ledger.read_bytes()
+        event = json.loads(recorded.splitlines()[-1])
+        assert {key: event[key] for key in ("schemaVersion", "eventKind", "role",
+            "executionRole", "status", "gate", "scope", "workItem")} == {
+            "schemaVersion": 2, "eventKind": "standalone", "role": "source-observation",
+            "executionRole": "none", "status": "completed", "gate": "none",
+            "scope": scope, "workItem": item.name,
+        }
+        assert event["notes"] == f"source-observation: source={label}; receipt-sha256={digest}; origin=unverified"
+        assert set(event) == {"schemaVersion", "eventKind", "role", "executionRole",
+            "status", "gate", "scope", "workItem", "runId", "notes", "startedAt", "updatedAt"}
+        duplicate = run_ledger(item, *args)
+        assert duplicate.returncode != 0
+        assert "duplicate runId" in duplicate.stderr
+        assert ledger.read_bytes() == recorded
+
+    assert (item / "status.md").read_bytes() == status_before
+    assert ledger.read_bytes().startswith(prefix)
+    observed = subprocess.run(
+        [sys.executable, str(VALIDATOR), "--work-item", str(item), "--obligations-json"],
+        text=True, capture_output=True,
+    )
+    assert observed.returncode == 1, observed.stdout
+    obligations = json.loads(observed.stdout)["obligations"]
+    assert [row["runId"] for row in obligations["openLaunches"]] == ["run-pending-001"]
+    assert [row["runId"] for row in obligations["openRevises"]] == ["run-security-revise-001"]
+    rollup = run_ledger(item, "rollup", "--json")
+    assert rollup.returncode == 0, rollup.stderr
+    data = json.loads(rollup.stdout)
+    assert data["totalRuns"] == 3 and data["perItem"] == {item.name: 3}
+    # An older ordinary row can resemble a receipt note; only the exact observed identity is excluded.
+    assert data["byRole"]["source-observation"] == 1
+    assert data["byStatus"] == {"revise": 1, "running": 1, "completed": 1}
+    assert data["byGate"] == {"REVISE": 1, "none": 2}
+
+
+@pytest.mark.parametrize("label,digest,scope,extra", [
+    ("invalid label", "a" * 64, "review", ()),
+    ("x" * 65, "a" * 64, "review", ()),
+    ("copilot-cli", "short-digest", "review", ()),
+    ("copilot-cli", "a" * 64, "multi\nline", ()),
+    ("copilot-cli", "a" * 64, "review", ("--scope", "review") * 64),
+    ("copilot-cli", "a" * 64, "review", ("--gate", "PASS")),
+], ids=["label-shape", "label-length", "digest-shape", "one-line-scope", "scope-count", "no-gate-argument"])
+def test_observe_source_refuses_unusable_metadata_without_writing(tmp_path, label, digest, scope, extra):
+    item = prepare_valid_work_item(tmp_path)
+    assert append_unclassified_revise(item).returncode == 0
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes()
+    result = run_ledger(item, "observe-source", "--source", label, "--receipt-sha256", digest,
+                        "--scope", scope, *extra)
+    assert result.returncode != 0
+    assert "RESULT: RECORDED" not in result.stdout
+    assert ledger.read_bytes() == before
+
+
 def test_append_records_event_and_validator_passes(tmp_path: Path):
     item = prepare_valid_work_item(tmp_path)
 
