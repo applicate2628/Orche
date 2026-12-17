@@ -14557,9 +14557,15 @@ def _install_hooks(
     codex_command = None
     if health_module is not None and not preview:
         codex_command = _resolve_codex_hook_client(health_module)
+    # Same-release native selection owns only its marker, not sibling commands or trust keys.
+    native_only_marker = (
+        native.marker if native is not None and prior_installed_root == installed_root else None
+    )
     selected_by_marker = {spec[0]: spec for spec in selected_specs}
     relocated = set()
     for marker, event, expected_entry in scoped_transitions:
+        if native_only_marker is not None and marker != native_only_marker:
+            continue
         successor = selected_by_marker.get(marker)
         if successor is not None and successor[2] == event:
             # The update owner carries handler metadata to the new matcher.
@@ -14612,8 +14618,7 @@ def _install_hooks(
     for marker, script, event, matcher in selected_specs:
         if marker in relocated:
             continue
-        if native is not None and marker != native.marker and prior_installed_root == installed_root:
-            # Same-release native selection owns only its marker, not sibling commands or trust keys.
+        if native_only_marker is not None and marker != native_only_marker:
             continue
         if owned or preview:
             install_selected((marker, script, event, matcher))
