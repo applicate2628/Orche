@@ -200,6 +200,67 @@ def synced_global_layout(tmp_path, provider="claude", foreign=False):
     return home, source, aliases
 
 
+@pytest.mark.parametrize("case, expected", [
+    ("source", "context=migration-source-root"),
+    ("target", "context=migration-target-root"),
+    ("layout", "context=migration-backing-roots"),
+    ("unrelated", "cause=validation-failed"),
+    ("denied", "cause=filesystem-operation-failed"),
+    ("wrapped-denied", "cause=filesystem-operation-failed"),
+])
+def test_synced_global_refusal_identifies_only_the_binding_phase(tmp_path, monkeypatch, capsys, case, expected):
+    from errno import EACCES
+    import stat
+    from types import SimpleNamespace
+
+    # Model native link metadata without creating links or requesting link privileges.
+    source, target = tmp_path / ".agents", tmp_path / ".claude/skills"
+    runtime = INSTALL._linked_runtime_subroots_module(ROOT)
+    authority = runtime.LinkedRuntimeSubrootAuthority
+    real_bind, real_lstat, real_readlink = authority.bind, Path.lstat, os.readlink
+    collision = "E_PROVIDER_PROJECTION_MIGRATION_COLLISION"
+    link_reads = []
+
+    def lstat(path, *args, **kwargs):
+        if path in (source, target):
+            if case == "unrelated":
+                raise ValueError(f"{collision}: {tmp_path}")
+            mode = stat.S_IFLNK if case == "wrapped-denied" and path == source else stat.S_IFDIR
+            return SimpleNamespace(st_mode=mode, st_file_attributes=0x400)
+        return real_lstat(path, *args, **kwargs)
+
+    def readlink(path, *args, **kwargs):
+        if case == "wrapped-denied" and path == source:
+            link_reads.append(path)
+            raise PermissionError(EACCES, "private detail", str(path))
+        return real_readlink(path, *args, **kwargs)
+
+    def bind(path, **kwargs):
+        if case == "denied":
+            raise PermissionError(EACCES, "private detail", str(tmp_path))
+        if path == {"source": source, "target": target, "wrapped-denied": source}.get(case):
+            return real_bind(path, **kwargs)
+        return SimpleNamespace(resolved_root=path)
+
+    monkeypatch.setattr(INSTALL, "_resolve_global_home", lambda: tmp_path)
+    monkeypatch.setattr(INSTALL, "_linked_runtime_subroots_module", lambda _: runtime)
+    monkeypatch.setattr(authority, "bind", staticmethod(bind))
+    monkeypatch.setattr(Path, "lstat", lstat)
+    monkeypatch.setattr(os, "readlink", readlink)
+    monkeypatch.setattr(INSTALL, "_install_receipt_writers", lambda *a, **kw: pytest.fail("writer entered"))
+    for flags in ([], ["--apply"]):
+        assert INSTALL.install("claude", ["--global", "--materialize-legacy-skills", *flags]) == 1
+        out, err = capsys.readouterr()
+        assert not out and not list(tmp_path.iterdir())
+        assert str(tmp_path) not in err and "private detail" not in err
+        assert expected in err, err
+        assert (collision in err) == (case in ("source", "target", "layout"))
+        if case in ("denied", "wrapped-denied"):
+            assert f"primary-cause=kind:filesystem-error;id:unavailable;context:unavailable;errno:{EACCES};" in err
+    if case == "wrapped-denied":
+        assert link_reads == [source, source]
+
+
 def test_synced_global_consumer_materializes_only_selected_inner_link(tmp_path, monkeypatch):
     home, source, aliases = synced_global_layout(tmp_path)
     monkeypatch.setattr(INSTALL, "_resolve_global_home", lambda: home)
