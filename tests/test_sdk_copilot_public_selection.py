@@ -66,3 +66,224 @@ def test_public_entrypoint_refuses_legacy_before_any_native_effect(tmp_path):
     assert result.returncode != 0
     assert "E_COPILOT_SDK_BINDING_REQUIRED" in result.stdout+result.stderr
     assert list(tmp_path.iterdir())==[]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    (
+        ("--help",),
+        ("-h",),
+        ("--help", "--sdk-task-binding", "fixture.json"),
+        ("fixture", "--sdk-review-binding", "fixture.json", "-h"),
+        ("fixture", "--", "--help"),
+    ),
+)
+def test_public_help_explains_sdk_binding_without_importing_launch_owner(arguments, monkeypatch, capsys):
+    import builtins
+    import runpy
+    import sys
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "scripts/invoke-copilot-prompt.py"
+    import_module = builtins.__import__
+
+    def guarded_import(name, *args, **kwargs):
+        if name == "provider_prompt":
+            raise AssertionError("local help must not enter the provider launch owner")
+        return import_module(name, *args, **kwargs)
+
+    monkeypatch.setattr(sys, "argv", [str(script), *arguments])
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    with pytest.raises(SystemExit) as status:
+        runpy.run_path(str(script), run_name="__main__")
+
+    stdout, stderr = capsys.readouterr()
+    assert status.value.code == 0 and not stderr
+    assert "--sdk-task-binding PATH" in stdout
+    assert "--sdk-review-binding PATH" in stdout
+    assert "A binding is not permission" in stdout
+    assert "no legacy CLI fallback" in stdout
+    assert "use ./--help or ./-h" in stdout
+
+
+
+def test_public_prompt_path_named_like_help_passes_to_launch_unchanged(monkeypatch):
+    import runpy
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    script = Path(__file__).resolve().parents[1] / "scripts/invoke-copilot-prompt.py"
+    arguments = ["fixture", "--prompt-file", "./--help"]
+    calls = []
+
+    def launch(provider, argv, *, runtime_namespace):
+        calls.append((provider, argv, runtime_namespace))
+        return 0
+
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "argv", [str(script), *arguments])
+    monkeypatch.setitem(sys.modules, "provider_prompt", SimpleNamespace(launch=launch))
+    with pytest.raises(SystemExit) as status:
+        runpy.run_path(str(script), run_name="__main__")
+
+    assert status.value.code == 0
+    assert calls == [("copilot", arguments, script.parent)]
+
+
+def test_public_wrapper_delivers_one_prompt_only_byok_consultant_result(
+    tmp_path, monkeypatch, capsysbinary,
+):
+    import hashlib
+    import importlib.util
+    import json
+    import os
+    import runpy
+    import socket
+    import subprocess
+    import sys
+    from importlib import metadata
+    from importlib.machinery import PathFinder
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from _sdk_copilot_support import (
+        FakeSdk, payload, simulate_byok_metadata_probe, simulate_worker_process,
+    )
+    from sdk_execution import copilot, dispatch
+    from test_agent_run_ledger import prepare_valid_work_item
+    from test_sdk_copilot_byok import ENDPOINT, KEY, _profile, byok_source
+    from test_sdk_dispatch import binding
+
+    neutral, base, capture, repo, control, sdk_site = (tmp_path.resolve() / name for name in
+        ("neutral", "sdk-state", "capture", "outside-provider-repository", "control", "sdk-site"))
+    for directory in (neutral, base, capture, repo, control, sdk_site):
+        directory.mkdir()
+    repo_marker = "fixture-repository-content-must-stay-local"
+    (repo / "source.txt").write_text(repo_marker, encoding="utf-8")
+    item = prepare_valid_work_item(repo)
+    selected, prompt, receipt = (control / name for name in ("task.json", "prompt.txt", "receipt.json"))
+    selected.write_text(json.dumps({**binding(), "scope": ["fixture text only"]}), encoding="utf-8")
+    prompt_text = "Summarize this synthetic sentence only."
+    prompt.write_bytes(prompt_text.encode("utf-8"))
+    runtime = sdk_site / "copilot-fixture.exe"
+    runtime.write_bytes(b"offline fixture, never executable")
+    monkeypatch.chdir(neutral)
+    monkeypatch.setattr(os, "environ", byok_source(COPILOT_CLI_PATH=str(runtime),
+        COPILOT_BASE_DIRECTORY=str(base), COPILOT_PROMPTS_DIR=str(capture)))
+
+    # Exercise production capsule snapshot and SDK eligibility with fixture-only inputs.
+    capsule = control / owner.EXTERNAL_GOVERNANCE_CAPSULE_NAME
+    capsule_bytes = b"Fixture governance; bounded advisory evidence only.\n"
+    capsule.write_bytes(capsule_bytes)
+    monkeypatch.setattr(owner, "external_governance_capsule_path", lambda: capsule)
+    monkeypatch.setattr(owner, "EXTERNAL_GOVERNANCE_CAPSULE_SHA256", hashlib.sha256(capsule_bytes).hexdigest())
+    package, info = sdk_site / "copilot", sdk_site / "microsoft_copilot_sdk-2.0.1.dist-info"
+    package.mkdir()
+    info.mkdir()
+    (package / "__init__.py").touch()
+    (info / "METADATA").write_text("Name: microsoft-copilot-sdk\nVersion: 2.0.1\n", encoding="utf-8")
+    (info / "RECORD").write_text("copilot/__init__.py,,\n", encoding="utf-8")
+
+    def distribution(name):
+        if name != "microsoft-copilot-sdk":
+            raise metadata.PackageNotFoundError(name)
+        return metadata.PathDistribution(info)
+
+    original_find_spec = importlib.util.find_spec
+
+    def find_spec(name, package=None):
+        if name == "copilot":
+            return PathFinder.find_spec(name, [str(sdk_site)])
+        return original_find_spec(name, package)
+
+    monkeypatch.setattr(metadata, "distribution", distribution)
+    monkeypatch.setattr(importlib.util, "find_spec", find_spec)
+    monkeypatch.setitem(sys.modules, "copilot", None)
+    # The existing protocol double simulates a supported worker even off Windows.
+    monkeypatch.setattr(dispatch, "_require_supported_platform", lambda: None)
+
+    def forbid_effect(*args, **kwargs):
+        pytest.fail("the offline public fixture must not run a process or use a network")
+
+    for module, name in ((subprocess, "Popen"), (socket, "create_connection"), (socket, "getaddrinfo")):
+        monkeypatch.setattr(module, name, forbid_effect)
+    requests = []
+    model, effort = "selected-model", "high"
+    sdk = FakeSdk()
+    sdk.rpc.model.get_current = lambda **_: _profile(SimpleNamespace(effort=effort), "orche-byok", model)
+
+    async def reply():
+        (request,) = requests
+        sdk.content = json.dumps(payload(run_id=request.external_evidence_run_id,
+                                         artifact_id=request.artifact_id))
+
+    metadata_preflight_done = False
+
+    def metadata_boundary(runner, **options):
+        nonlocal metadata_preflight_done
+        result = simulate_byok_metadata_probe(runner, **options)
+        metadata_preflight_done = True
+        return result
+
+    def worker_boundary(_runner, process_request, *, dialogue):
+        assert metadata_preflight_done
+        assert process_request.policy_id == "sdk-worker-v1"
+        assert Path(process_request.cwd) == neutral
+        return simulate_worker_process(process_request, dialogue=dialogue, requests=requests)
+
+    sdk.on_send = reply
+    monkeypatch.setattr(copilot, "_load_sdk", lambda: sdk)
+    # The admitted runtime has a separate native metadata probe before the worker.
+    monkeypatch.setattr(
+        owner.ProcessRunnerV1, "_probe_sdk_worker_import_metadata", metadata_boundary,
+    )
+    monkeypatch.setattr(owner.ProcessRunnerV1, "run", worker_boundary)
+    script = Path(__file__).resolve().parents[1] / "scripts/invoke-copilot-prompt.py"
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "argv", [
+        str(script), "fixture", "--prompt-file", str(prompt), "--terminal-receipt", str(receipt),
+        "--sdk-task-binding", str(selected), "--ledger", str(item), "--ledger-role", "consultant",
+        "--ledger-artifact", "advice.json", "--ledger-max-events", "100", "--ledger-max-bytes", "1048576",
+        "--timeout-secs", "30", "--", "--model", model, "--effort", effort,
+    ])
+    with pytest.raises(SystemExit) as outcome:
+        runpy.run_path(str(script), run_name="__main__")
+
+    output = capsysbinary.readouterr()
+    assert outcome.value.code == 0, output.err
+    (request,) = requests
+    assert (request.role, request.result_kind, request.context_mode) == ("consultant", "task", "fresh")
+    assert request.tool_profile == "prompt-only" and request.write_workspace is None
+    assert sdk.calls.count("send") == 1 and "resume" not in sdk.calls
+    assert sdk.prompt == prompt_text and list(neutral.iterdir()) == []
+    assert sdk.runtime["path"] == str(runtime)
+    assert sdk.runtime["working_directory"] == sdk.options["working_directory"] == str(neutral)
+    assert sdk.runtime["base_directory"] == str(base)
+    assert sdk.client_options["github"] == {"use_logged_in_user": False}
+    options = sdk.options
+    assert options["model"] == f"orche-byok/{model}" and options["inference"]["reasoning_effort"] == effort
+    assert options["inference"]["providers"][0]["base_url"] == ENDPOINT and KEY not in repr(sdk.runtime)
+    capsule_frame = owner.EXTERNAL_GOVERNANCE_BEGIN + capsule_bytes + owner.EXTERNAL_GOVERNANCE_END
+    assert options["system_message"] == {"mode": "append", "content": capsule_frame.decode("utf-8")}
+    assert options["enable_config_discovery"] is False
+    assert options["tools"] == {"available_tools": []}
+    assert options["mcp"] == {"servers": {}, "enable_apps": False}
+    assert options["instructions"] == {"skip_custom_instructions": True, "on_demand_discovery": False, "directories": []}
+    assert options["hooks"] == {"enable_repository_hooks": False, "directories": []}
+    assert options["skills"] == {"enabled": False, "directories": [], "included_builtin_skills": []}
+
+    terminal_bytes = receipt.read_bytes()
+    assert output.out == terminal_bytes
+    terminal = owner.parse_provider_result(terminal_bytes.decode("utf-8"))
+    assert (terminal["provider"], terminal["model"], terminal["effort"]) == ("copilot", model, effort)
+    assert (terminal["status"], terminal["executionRole"], terminal["gate"]) == ("completed", "consultant", "none")
+    assert terminal["authorizing"] is False and terminal["closesRunIds"] == []
+    assert terminal["externalEvidenceRunId"] == request.external_evidence_run_id
+    artifact = (item / "advice.json").read_bytes()
+    ledger = (item / "agent-runs.jsonl").read_bytes()
+    assert b"Bounded advice." in artifact and KEY.encode() not in terminal_bytes + artifact + ledger
+    sent_and_received = repr((sdk.runtime, sdk.options, sdk.prompt, terminal_bytes, artifact, ledger))
+    sent_and_received = sent_and_received.replace("\\\\", "/").casefold()
+    for forbidden in (repo.name, repo_marker, script.parents[1].as_posix()):
+        assert forbidden.casefold() not in sent_and_received

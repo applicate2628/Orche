@@ -1233,9 +1233,48 @@ Choose one authorization and billing route before submitting an explicit task:
   BYOK continuation is not qualified; the existing GitHub-token continuation
   contract is unchanged.
 
-Provision secrets through the authorized private environment, not by placing
-them in command lines, bindings, configuration files, or logs. A mixed
-authorization selection fails instead of switching accounts or billing routes.
+An application Host with an already admitted request can instead read one
+existing [Copilot registry](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson)
+entry through `sdk_execution.dispatch.resolve_copilot_registry_profile`.
+Use it inside the private `prepare_copilot_host_profile` resolver, passing the
+Host's current request, revision, selected runtime, trusted absolute registry
+path (no parent traversals) and noncredential environment. The result is bound
+to that exact request. The request's account binding must be the selected
+provider name; its model must be that provider's local ID. Both must have been
+authorized by the Host, not extracted from task text. Resolve anew on each
+check. This maps one exact OpenAI HTTP Responses entry with a static key and
+unchanged model identity into the [SDK's explicit BYOK registry](https://github.com/microsoft/copilot-sdk/blob/v2.0.1/docs/auth/byok.md).
+It does not import CLI preferences, grant access, run credential commands,
+discover ambient settings, or select a fallback. The command-line wrapper
+does not discover a registry from `accountBinding`.
+
+For an explicit Copilot BYOK selection, Orche checks the SDK package and import
+origin in the selected worker's isolated Python (`-I`) before a coordinator model
+call or a new task launch. A Host-only user-site or `PYTHONPATH` package cannot pass
+this check. The bounded local metadata probe uses the existing Windows process
+owner without opening a console, importing the vendor SDK, or passing
+credentials. Before starting it for a model call, the coordinator checks the
+current session and model-call permission. It waits off its event loop, drains a
+cancelled probe, and rechecks the current request and permission before calling
+a model. A cached Windows Job owner that cannot promise a quiet launch reports
+`copilot_byok_sdk_quiet_probe_unavailable`; Orche does not fall back to a console.
+The worker verifies again before use. Reading an existing task receipt does not
+run the probe.
+
+After a prompt-only task completes, the same live Host can call
+`await executor.read_admitted_task_result(request_id)` with the exact opaque ID
+it used for `dispatch_admitted_task`. This returns the already scanned
+`TaskResult` as evidence, not a verdict. It never launches or retries a task.
+The executor checks current permission and its original launch and terminal
+fingerprints before opening the recorded artifact. It then checks the artifact
+before releasing the result. Cancellation, a changed binding or a missing
+receipt withholds it. A replacement executor can still reconcile status, but
+cannot reconstruct a reply from a ledger or a file.
+The calling application owns the return to the originating chat; this method
+does not connect an editor or establish that chat's identity.
+
+Do not copy secrets into command lines, bindings, project settings or logs.
+A mixed authorization selection fails instead of switching accounts or billing routes.
 See [provider access and terms](provider-access-policy.md) and the
 [official SDK authentication](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate)
 and [BYOK](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/byok) references.
@@ -1268,11 +1307,15 @@ permanent provider-name restriction.
 
 Before native cleanup, the Copilot adapter scans the acquired bounded observation
 batch and sends it on the worker stream. Token fragments stay buffered until this
-whole-output check, which scans both the serialized observations and their ordered
-contents. Any new observations delivered during cleanup are scanned together with
-earlier contents before transmission; split credentials are refused even if no
-complete message arrives. The terminal result receives the same check when no
-recording callback is supplied. Failed writes are not retried. A later current result
+whole-output check, which scans the serialized observations and their ordered
+contents. Separate assistant observations retain their text even when it matches
+another fragment or a local tool record. A final reply returned by the synchronous
+wait is not appended again if the same native message event, turn and text were
+already captured. When local tool records are present, the scanner also checks
+the ordered assistant text separately. Cleanup observations are scanned together with earlier contents
+before transmission; split credentials are refused even without a complete
+message. The terminal result receives the same checks whether or not observations
+are streamed. Failed writes are not retried. A later current result
 authorization refusal withholds the terminal result while the parent retains the
 already received safe evidence. The parent compares a returned terminal with its
 captured observation stream.
@@ -1301,8 +1344,13 @@ Each effect retains the existing current Host permission checks and shared
 workspace/control-path admission immediately before local UTF-8 file I/O. The Host
 rejects escapes, reparse/symlink aliases, write hardlinks, writes to control
 paths, and access to protected runtime, ledger and capture paths. Tool data is bounded by the admitted request,
-and returned content is scanned before transmission. Write/Edit are not marked
-idempotent and an interrupted operation is not automatically replayed. These are
+and returned content is scanned before transmission. Before modifying the
+filesystem, Write and Edit must have capture space for both the reply and the
+completion observation. Each distinct tool invocation gets its own completion
+observation on success, even when the status text matches another observation.
+A repeated tool-call identifier in the same execution is refused before I/O.
+Write/Edit are not marked idempotent and an interrupted operation is not
+automatically replayed. These are
 application-level file-tool checks, not atomic filesystem confinement or an OS
 sandbox; partial work must be retained and inspected rather than called complete.
 

@@ -1637,8 +1637,11 @@ def verify_config(
     else:
         data = _load(target)
         expected = _manifest_stems(repo_root, platform)
+    linked_package_fallback = False
     if installed_root is None:
-        installed_root = _implicit_installed_root(target, platform, repo_root, authority)
+        installed_root, linked_package_fallback = _implicit_installed_root(
+            target, platform, repo_root, authority
+        )
     if installed_root is None:
         raise ValueError("managed hook package is not bound to this target; provide --installed-root")
     manifest = _hook_manifest(repo_root)
@@ -1678,7 +1681,10 @@ def verify_config(
             raise _HookHealthFailure(
                 "E_HOOK_INVENTORY_TARGET_INVALID",
                 "inventory",
-                "Codex hook registration drifted from generated inventory",
+                ("Codex hook registration differs from generated inventory under the implicit "
+                 "logical package; adjacent retained bundle marker unavailable"
+                 if linked_package_fallback else
+                 "Codex hook registration drifted from generated inventory"),
             )
     counts: dict[str, int] = {stem: 0 for stem in expected}
     messages: list[str] = (["SCOPE inventory-declared registrations only"]
@@ -1803,15 +1809,16 @@ def _default_checks(repo_root: Path) -> list[tuple[Path, str, Path | None]]:
 
 def _implicit_installed_root(
     target: Path, platform: str, repo_root: Path, authority: _InventoryAuthority | None
-) -> Path | None:
-    if (platform == "codex" and authority is not None and authority.link_chain
-            and (repo_root.parent / "bundle.json").is_file()):
+) -> tuple[Path | None, bool]:
+    """Return the package root and whether a linked inventory used the logical fallback."""
+    linked_inventory = platform == "codex" and authority is not None and bool(authority.link_chain)
+    if linked_inventory and (repo_root.parent / "bundle.json").is_file():
         # Use the same retained-package qualification as the installer. Do not
         # derive executable paths from hooks.json or inventory data.
         from production_installer import _retained_codex_hook_root
 
-        return _retained_codex_hook_root(repo_root, target)
-    return _installed_root_for_target(target, platform)
+        return _retained_codex_hook_root(repo_root, target), False
+    return _installed_root_for_target(target, platform), linked_inventory
 
 
 def _installed_root_for_target(target: Path, platform: str) -> Path | None:
