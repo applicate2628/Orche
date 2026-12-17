@@ -80,7 +80,9 @@ except ModuleNotFoundError as error:
         fresh_control_paths as _fresh_control_paths)
 
 try:
-    from installation.configuration import render_selected_document as _render_selected_document
+    from installation.configuration import (
+        render_selected_document as _render_selected_document,
+        unique_json_object as _unique_json_object)
     from installation.instruction_selection import (
         parse_claude_instruction_grants as _parse_claude_instruction_grants,
         parse_codex_document_grant as _parse_codex_document_grant,
@@ -92,7 +94,9 @@ try:
 except ModuleNotFoundError as error:
     if error.name not in {"installation", "installation.configuration", "installation.instruction_selection", "installation.receipt_plan"}:
         raise
-    from scripts.installation.configuration import render_selected_document as _render_selected_document
+    from scripts.installation.configuration import (
+        render_selected_document as _render_selected_document,
+        unique_json_object as _unique_json_object)
     from scripts.installation.instruction_selection import (
         parse_claude_instruction_grants as _parse_claude_instruction_grants,
         parse_codex_document_grant as _parse_codex_document_grant,
@@ -12883,11 +12887,12 @@ def _load_claude_settings(settings_path: Path, *,
     return _parse_claude_settings(text)
 
 
-def _parse_claude_settings(text: str | None) -> dict[str, Any]:
+def _parse_claude_settings(text: str | None, *, require_unique_members: bool = False) -> dict[str, Any]:
     if text is None:
         return {}
     try:
-        data = json.loads(text)
+        data = (json.loads(text, object_pairs_hook=_unique_json_object)
+                if require_unique_members else json.loads(text))
     except json.JSONDecodeError as exc:
         raise ValueError(f"Claude settings are not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
@@ -17961,19 +17966,20 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                     if not register_hooks and not _contains_reparse(registration):
                         hook_settings_dependency, raw_settings = transaction._bind_readonly_file(
                             create_only, registration)
-                        settings = _parse_claude_settings(
-                            None if raw_settings is None else raw_settings.decode("utf-8"))
-                        if "hooks" not in settings:
-                            settings_allow_partial = True
-                        else:
-                            health = _hook_health_module(root)
-                            host = "windows" if os.name == "nt" else "posix"
-                            try:
+                        try:
+                            settings = _parse_claude_settings(
+                                None if raw_settings is None else raw_settings.decode("utf-8"),
+                                require_unique_members=True)
+                            if "hooks" not in settings:
+                                settings_allow_partial = True
+                            else:
+                                health = _hook_health_module(root)
+                                host = "windows" if os.name == "nt" else "posix"
                                 settings_allow_partial = not any(
                                     health._iter_owned_hooks(settings, None, "claude", host))
-                            except ValueError:
-                                # Unknown registration shape does not prove zero handlers.
-                                pass
+                        except ValueError:
+                            # Ambiguous or unknown settings do not prove zero handlers.
+                            pass
                     if not settings_allow_partial:
                         print("  Held unowned Claude hook payloads; installation was not applied: "
                               + ", ".join(agents_prefix + "/" + path.as_posix() for path in hook_holds))
