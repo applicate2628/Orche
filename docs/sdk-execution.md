@@ -1261,6 +1261,18 @@ a model. A cached Windows Job owner that cannot promise a quiet launch reports
 The worker verifies again before use. Reading an existing task receipt does not
 run the probe.
 
+After a prompt-only task completes, the same live Host can call
+`await executor.read_admitted_task_result(request_id)` with the exact opaque ID
+it used for `dispatch_admitted_task`. This returns the already scanned
+`TaskResult` as evidence, not a verdict. It never launches or retries a task.
+The executor checks current permission and its original launch and terminal
+fingerprints before opening the recorded artifact. It then checks the artifact
+before releasing the result. Cancellation, a changed binding or a missing
+receipt withholds it. A replacement executor can still reconcile status, but
+cannot reconstruct a reply from a ledger or a file.
+The calling application owns the return to the originating chat; this method
+does not connect an editor or establish that chat's identity.
+
 Do not copy secrets into command lines, bindings, project settings or logs.
 A mixed authorization selection fails instead of switching accounts or billing routes.
 See [provider access and terms](provider-access-policy.md) and the

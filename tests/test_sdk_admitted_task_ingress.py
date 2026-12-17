@@ -1,5 +1,6 @@
 """Stable admitted task ingress; real ledger, no native worker or SDK."""
 import asyncio
+import json
 import os
 from dataclasses import replace
 from functools import partial
@@ -180,13 +181,14 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
             assert expected_private_source
             assert selected["base_url"] == ENDPOINT
             assert executor.terminal["sdkExecution"]["accountBinding"] == name
-            assert executor.execution_result.task.content == "Admitted task fixture."
+            assert asyncio.run(executor.read_admitted_task_result("approved-task")).content == "Admitted task fixture."
             assert all(c.encode() not in ledger.read_bytes() for c in credentials)
             committed = ledger.read_bytes()
             # Reading a received status does not require a launchable SDK.
             monkeypatch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
             fresh = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
             assert asyncio.run(fresh.dispatch_admitted_task("approved-task")) == first
+            assert asyncio.run(executor.read_admitted_task_result("approved-task")) == executor.execution_result.task
             assert ledger.read_bytes() == committed
             assert len(calls) == sdk.calls.count("send") == 1
 
@@ -702,6 +704,89 @@ def test_admitted_task_reloads_same_receipt_without_second_dispatch(tmp_path, mo
             asyncio.run(build(replacement).dispatch_admitted_task("approved-task"))
     assert (item / "agent-runs.jsonl").read_bytes() == before
     assert len(calls) == sdk.calls.count("send") == 1
+
+
+def test_live_prompt_only_result_requires_current_owner_and_unchanged_receipt(tmp_path, monkeypatch):
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch, profile=_PROFILES[0])
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        with pytest.raises(runtime.RuntimeBindingError, match="admitted_task_result_unavailable"):
+            asyncio.run(executor.read_admitted_task_result("approved-task"))
+        assert not calls and "send" not in sdk.calls
+        first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        assert first.status == "completed"
+        ledger = item / "agent-runs.jsonl"
+        before = ledger.read_bytes()
+        read = executor.read_admitted_task_result
+        with monkeypatch.context() as patch:
+            patch.setattr(runtime, "_events", lambda *_: pytest.fail("unauthorized ledger read"))
+            with pytest.raises(runtime.RuntimeBindingError, match="unbound_admitted_task_identity"):
+                asyncio.run(read("another-task"))
+            with pytest.raises(runtime.RuntimeBindingError, match="admitted_task_result_unavailable"):
+                asyncio.run(build(process).read_admitted_task_result("approved-task"))
+            original = current[0]
+            current[0] = replace(original, coordinator_binding="other-host")
+            with pytest.raises(runtime.RuntimeBindingError, match="admitted_request_changed"):
+                asyncio.run(read("approved-task"))
+            current[0] = original
+            patch.setattr(executor, "_external_cancel", lambda: True)
+            with pytest.raises(asyncio.CancelledError):
+                asyncio.run(read("approved-task"))
+        with monkeypatch.context() as patch:
+            patch.setattr(executor, "_selection", replace(executor._selection, work_item=str(tmp_path / item.name)))
+            patch.setattr(runtime, "_events", lambda *_: pytest.fail("wrong work-item root"))
+            with pytest.raises(runtime.RuntimeBindingError, match="admitted_task_result_unavailable"):
+                asyncio.run(read("approved-task"))
+        events = runtime._events
+
+        def lose_owner_during_read(selection, **options):
+            snapshot = events(selection, **options)
+            current[0] = replace(original, coordinator_binding="other-host")
+            return snapshot
+
+        with monkeypatch.context() as patch:
+            patch.setattr(runtime, "_events", lose_owner_during_read)
+            with pytest.raises(runtime.RuntimeBindingError, match="admitted_request_changed"):
+                asyncio.run(read("approved-task"))
+        current[0] = original
+        artifact = item / executor.terminal["artifact"]
+        rows = [json.loads(line) for line in before.splitlines()]
+        idx, = (i for i, row in enumerate(rows) if row["runId"] == first.evidence_run_id)
+        received = rows[idx]
+        _, validator, _ = runtime._ledger(executor._selection)
+        lifecycle = validator.load_lifecycle_owner()
+        capture = lifecycle._capture_file_snapshot
+        path_open = Path.open
+
+        def observe_capture(path, *args, **kwargs):
+            if path == artifact:
+                pytest.fail("artifact capture preceded exact task receipt qualification")
+            return capture(path, *args, **kwargs)
+
+        def observe_open(path, *args, **kwargs):
+            if path == artifact:
+                pytest.fail("artifact open preceded exact task receipt qualification")
+            return path_open(path, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(lifecycle, "_capture_file_snapshot", observe_capture)
+            patch.setattr(Path, "open", observe_open)
+            for key, value in (("artifactRevision", "0" * 64),
+                               ("artifactSizeBytes", received["artifactSizeBytes"] + 1_048_576)):
+                rows[idx] = {**received, key: value}
+                ledger.write_bytes(("\n".join(map(json_text, rows)) + "\n").encode("utf-8"))
+                with monkeypatch.context() as receipt_patch:
+                    # A caller's mutable terminal view is not a receiving witness.
+                    receipt_patch.setitem(executor.terminal, key, value)
+                    with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+                        asyncio.run(read("approved-task"))
+        ledger.write_bytes(before)
+        assert asyncio.run(read("approved-task")).content == "Admitted task fixture."
+        artifact.write_bytes(artifact.read_bytes().replace(b"Admitted", b"Modified"))
+        with pytest.raises(runtime.RuntimeBindingError, match="current_ledger_invalid"):
+            asyncio.run(read("approved-task"))
+        assert ledger.read_bytes() == before
+        assert len(calls) == sdk.calls.count("send") == 1
 
 
 def test_admitted_task_caller_cancel_preserves_receipt_without_reply(tmp_path, monkeypatch):

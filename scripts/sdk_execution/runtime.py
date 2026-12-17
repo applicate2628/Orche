@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from .copilot import PreparedCopilotHostProfile
 
 from ._async import drain_owned
-from .contracts import CancelReceipt, ExecutionRequest, ExecutionResult, json_text
+from .contracts import CancelReceipt, ExecutionRequest, ExecutionResult, TaskResult, json_text
 from .coordination import (
     CoordinationInferenceRequest, CoordinationInferenceResult,
     _render_child_coordination_payload, child_choice_binding,
@@ -415,29 +415,50 @@ def _ledger(selection: Any):
     return writer, validator, budget
 
 
-def _events(selection: Any):
+def _events(
+    selection: Any, *, qualify_receipt: Callable[[Any, Any, list[dict]], None] | None = None,
+):
     writer, validator, budget = _ledger(selection)
     item = Path(selection.work_item)
     ledger = item / "agent-runs.jsonl"
     lifecycle = validator.load_lifecycle_owner()
     try:
         raw, snapshot = validator._read_ledger_image(ledger, budget)
+        def decode_events(resource_budget):
+            errors: list[str] = []
+            parsed = validator.load_jsonl(ledger, errors, source_bytes=raw, ledger_resource_budget=resource_budget)
+            if errors:
+                raise RuntimeBindingError("current_ledger_invalid")
+            return parsed
+
+        events = None
+        if qualify_receipt is not None:
+            # Both admission (including H1 participants) and validation can
+            # follow artifact locators. Qualify the same captured bytes first.
+            events = decode_events(budget)
+            qualify_receipt(writer, validator, events)
         budget, resource_inputs = lifecycle._admit_ledger_operation(
             item, ledger, raw, ledger_resource_budget=budget, validator=validator)
-        errors = validator.validate_work_item(item, selected_ledger_bytes=raw,
-            strict_revise=False, ledger_resource_budget=budget)
-        events = validator.load_jsonl(ledger, errors, source_bytes=raw, ledger_resource_budget=budget)
-        if errors:
+        if validator.validate_work_item(item, selected_ledger_bytes=raw,
+                strict_revise=False, ledger_resource_budget=budget):
             raise RuntimeBindingError("current_ledger_invalid")
+        if events is None:
+            events = decode_events(budget)
         # Supplied selected bytes do not themselves prove that live custody is
         # still current. Requalify the captured primary and selected participants.
         if snapshot is not None:
             lifecycle._verify_captured_file(snapshot, "WI-LEDGER-RESOURCE-DRIFT")
         if any(not predicate.qualify() for predicate in resource_inputs):
             raise RuntimeBindingError("current_ledger_invalid")
+    except RuntimeBindingError:
+        raise
     except (OSError, ValueError, lifecycle.LifecycleError):
         raise RuntimeBindingError("current_ledger_invalid") from None
     return writer, validator, events
+
+
+def _task_terminal_sha256(terminal: dict[str, object]) -> str:
+    return hashlib.sha256(json_text(terminal).encode("utf-8")).hexdigest()
 
 
 def _sdk_event_binding(request: ExecutionRequest, selection: Any) -> dict[str, object]:
@@ -1135,6 +1156,7 @@ class SdkReviewExecutor:
         self.runtime_run: RuntimeRun | None = None
         self.terminal: dict[str, object] | None = None
         self.execution_result: ExecutionResult | None = None
+        self._received_task_terminal_sha256: str | None = None
 
     def validate_request(self) -> ExecutionRequest:
         """Preflight the owner-resolved input before a coordinator model effect."""
@@ -1264,6 +1286,9 @@ class SdkReviewExecutor:
             from .receiving import receive_runtime_run
             updated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
             terminal = receive_runtime_run(run, artifact=self._artifact, started_at=self._started_at, updated_at=updated_at)
+            if (type(request) is ExecutionRequest and request.result_kind == "task"
+                    and request.tool_profile == "prompt-only" and terminal.get("status") == "completed"):
+                self._received_task_terminal_sha256 = _task_terminal_sha256(terminal)
             self.terminal = terminal
             result = run.observation.result
             result_type = CoordinationInferenceResult if type(request) is CoordinationInferenceRequest else ExecutionResult
@@ -1296,44 +1321,64 @@ class SdkReviewExecutor:
             raise RuntimeBindingError("review_result_required")
         return result
 
-    def _admitted_task_readback(self, request: ExecutionRequest) -> AdmittedTaskStatus | None:
+    def _admitted_task_readback(
+        self, request: ExecutionRequest, *, retained: RuntimeRun | None = None,
+    ) -> AdmittedTaskStatus | None:
         caller = asyncio.current_task()
         if caller is not None and caller.cancelling():
             raise asyncio.CancelledError()
         self._current(request, "executor_result")
-        if not os.path.lexists(Path(self._selection.work_item) / "agent-runs.jsonl"):
+        selection, artifact = self._selection, self._artifact
+        if not os.path.lexists(Path(selection.work_item) / "agent-runs.jsonl"):
             return None
-        writer, validator, events = _events(self._selection)
-        launches = [row for row in events if row.get("runId") == request.external_dispatch_id]
-        terminals = [row for row in events if row.get("runId") == request.external_evidence_run_id
-                     or row.get("launchRunId") == request.external_dispatch_id]
-        if not launches and not terminals:
-            return None
-        expected = _sdk_event_binding(request, self._selection)
-        if (len(launches) != 1 or launches[0].get("eventKind") != "launch"
-                or len(terminals) > 1
-                or any(row.get(key) != value for row in launches + terminals
-                       for key, value in expected.items())):
-            raise RuntimeBindingError("admitted_task_receipt_binding_changed")
-        expected_launch = self._selection.expected_launch_sha256
-        if expected_launch is not None and writer.launch_event_sha256(launches[0], validator) != expected_launch:
-            raise RuntimeBindingError("admitted_task_receipt_binding_changed")
-        if not terminals:
-            return AdmittedTaskStatus("unsettled", request.external_dispatch_id)
-        terminal = terminals[0]
-        if (terminal.get("eventKind") != "terminal"
-                or terminal.get("runId") != request.external_evidence_run_id
-                or terminal.get("launchRunId") != request.external_dispatch_id
-                or terminal.get("terminalClass") != "external-nonauthorizing"
-                or terminal.get("authorizing") is not False or terminal.get("closesRunIds") != []
-                or terminal.get("artifact") not in (None, self._artifact)
-                or (terminal.get("status") == "completed" and terminal.get("artifact") != self._artifact)):
-            raise RuntimeBindingError("admitted_task_receipt_binding_changed")
-        return AdmittedTaskStatus(terminal["status"], request.external_dispatch_id,
-                                  request.external_evidence_run_id)
+        expected_launch = (retained.selection if retained is not None else selection).expected_launch_sha256
+        received_terminal = self._received_task_terminal_sha256
 
-    async def dispatch_admitted_task(self, request_id: str) -> AdmittedTaskStatus:
-        """Run or replay a bound Host task only with current permission to receive status."""
+        def project_receipt(writer, validator, events):
+            launches = [row for row in events if row.get("runId") == request.external_dispatch_id]
+            terminals = [row for row in events if row.get("runId") == request.external_evidence_run_id
+                         or row.get("launchRunId") == request.external_dispatch_id]
+            if not launches and not terminals:
+                return None
+            expected = _sdk_event_binding(request, selection)
+            if (len(launches) != 1 or launches[0].get("eventKind") != "launch"
+                    or len(terminals) > 1
+                    or any(row.get(key) != value for row in launches + terminals
+                           for key, value in expected.items())
+                    or (expected_launch is not None
+                        and writer.launch_event_sha256(launches[0], validator) != expected_launch)):
+                raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+            if not terminals:
+                return AdmittedTaskStatus("unsettled", request.external_dispatch_id)
+            terminal = terminals[0]
+            if (terminal.get("eventKind") != "terminal"
+                    or terminal.get("runId") != request.external_evidence_run_id
+                    or terminal.get("launchRunId") != request.external_dispatch_id
+                    or terminal.get("terminalClass") != "external-nonauthorizing"
+                    or terminal.get("authorizing") is not False or terminal.get("closesRunIds") != []
+                    or (retained is not None and (terminal.get("gate") != "none"
+                        or _task_terminal_sha256(terminal) != received_terminal))
+                    or terminal.get("artifact") not in (None, artifact)
+                    or (terminal.get("status") == "completed" and terminal.get("artifact") != artifact)):
+                raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+            return AdmittedTaskStatus(terminal["status"], request.external_dispatch_id,
+                                      request.external_evidence_run_id)
+
+        if retained is None:
+            return project_receipt(*_events(selection))
+
+        status = None
+
+        def qualify_receipt(writer, validator, events):
+            nonlocal status
+            status = project_receipt(writer, validator, events)
+            if status is None or status.status != "completed":
+                raise RuntimeBindingError("admitted_task_result_unavailable")
+
+        _events(selection, qualify_receipt=qualify_receipt)
+        return status
+
+    def _admitted_task_request(self, request_id: str) -> ExecutionRequest:
         if type(request_id) is not str or request_id != self._request_id:
             raise RuntimeBindingError("unbound_admitted_task_identity")
         request = self._authority.resolve(request_id)
@@ -1342,6 +1387,35 @@ class SdkReviewExecutor:
         with self._lock:
             if self._request is not None and self._request != request:
                 raise RuntimeBindingError("admitted_request_changed")
+        return request
+
+    async def read_admitted_task_result(self, request_id: str) -> TaskResult:
+        """Return this live Host's scanned prompt-only evidence, never dispatch or restore it."""
+        request = self._admitted_task_request(request_id)
+        if self._cancelled():
+            raise asyncio.CancelledError()
+        run, result = self.runtime_run, self.execution_result
+        if (request.tool_profile != "prompt-only" or run is None or run.request != request
+                or run.observation is None or result is None or result is not run.observation.result
+                or result.status != "completed" or result.task is None
+                or not _sha256(run.selection.expected_launch_sha256)
+                or not _sha256(self._received_task_terminal_sha256)
+                or replace(run.selection, expected_launch_sha256=None) != self._selection):
+            raise RuntimeBindingError("admitted_task_result_unavailable")
+        # The ledger owner revalidates the exact artifact bytes. Release only
+        # the immutable task already checked at receiving, never a file payload.
+        status = self._admitted_task_readback(request, retained=run)
+        if status is None or status.status != "completed":
+            raise RuntimeBindingError("admitted_task_result_unavailable")
+        self._current(request, "executor_result")
+        caller = asyncio.current_task()
+        if self._cancelled() or (caller is not None and caller.cancelling()):
+            raise asyncio.CancelledError()
+        return result.task
+
+    async def dispatch_admitted_task(self, request_id: str) -> AdmittedTaskStatus:
+        """Run or replay a bound Host task only with current permission to receive status."""
+        request = self._admitted_task_request(request_id)
         status = self._admitted_task_readback(request)
         if status is None:
             try:
