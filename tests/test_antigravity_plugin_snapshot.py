@@ -1,5 +1,6 @@
-"""Antigravity installer snapshot admission, without a host or a reparse fixture."""
+"""The role bundle is never input to a generic installer snapshot."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -13,41 +14,64 @@ ROLES = load_module(ROOT / "scripts/installation/antigravity_roles.py", "agy_plu
 
 
 @pytest.mark.parametrize("foreign", (False, True))
-def test_snapshot_uses_link_objects_only_for_planned_plugin_leaves(tmp_path, monkeypatch, capsys, foreign):
+def test_role_bundle_has_only_qualified_leaf_snapshots(tmp_path, monkeypatch, capsys, foreign):
     home = tmp_path / "home"
     home.mkdir()
-    for key in ("HOME", "USERPROFILE"):
+    # A disposable scope. Do not consult the actual host settings or run the App.
+    for key in ("HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"):
         monkeypatch.setenv(key, str(home))
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
 
     selected = home / ".gemini/config"
-    receipt = selected / "orchestrarium-antigravity/.orche-install.v1.json"
+    lead = selected / "orchestrarium-antigravity"
+    receipt = lead / INSTALL._PROVIDER_RECEIPT_NAME
     plugin = selected / "plugins/orchestrarium-roles"
-    expected = {plugin / relative for relative in ROLES.plugin_payloads(ROOT, plugin.name)}
+    payloads = ROLES.plugin_payloads(ROOT, plugin.name)
+    observations = []
+    entering = False
+
     if foreign:
         plugin.mkdir(parents=True)
-        (plugin / "user-note.md").write_bytes(b"not installer-owned")
+        foreign_leaf = plugin / "user-note.md"
+        foreign_leaf.write_bytes(b"not installer-owned")
 
-    init = INSTALL._InstallTransaction.__init__
-    acquisitions = []
+    enter = INSTALL._InstallTransaction.__enter__
+    observe = INSTALL._InstallTransaction._observe
+    read_image = INSTALL._InstallTransaction._image_file_bytes
 
-    def record_acquisition(transaction, paths, **options):
-        paths = tuple(paths)
-        if receipt in paths and len(paths) > 1:
-            acquisitions.append((set(paths), set(options.get("link_object_paths", ()))))
-        init(transaction, paths, **options)
+    def bound_snapshot(transaction):
+        nonlocal entering
+        entering = True
+        try:
+            return enter(transaction)
+        finally:
+            entering = False
 
-    monkeypatch.setattr(INSTALL._InstallTransaction, "__init__", record_acquisition)
-    provider, arguments = INSTALL.parse_client_arguments(["--client", "antigravity", "--global", "--dry-run"])
+    def no_generic_plugin_snapshot(path, **kwargs):
+        if entering:
+            assert not INSTALL._InstallTransaction._paths_overlap(plugin, path)
+            observations.append(path)
+        return observe(path, **kwargs)
+
+    def no_unowned_snapshot_bytes(path, node, **kwargs):
+        if foreign:
+            assert path != foreign_leaf
+        return read_image(path, node, **kwargs)
+
+    monkeypatch.setattr(INSTALL._InstallTransaction, "__enter__", bound_snapshot)
+    monkeypatch.setattr(INSTALL._InstallTransaction, "_observe", staticmethod(no_generic_plugin_snapshot))
+    monkeypatch.setattr(INSTALL._InstallTransaction, "_image_file_bytes", staticmethod(no_unowned_snapshot_bytes))
+    provider, arguments = INSTALL.parse_client_arguments(["--client", "antigravity", "--global"])
     assert INSTALL.install(provider, arguments) == 0
-    (paths, link_objects), = acquisitions
-    assert not receipt.exists()
+
+    assert observations and (lead / "skills/orchestrarium-lead/SKILL.md").is_file()
+    recorded = json.loads(receipt.read_bytes())["files"]
+    roles = {path for path in recorded if path.startswith(plugin.relative_to(home).as_posix() + "/")}
     if foreign:
-        assert paths.isdisjoint(expected)
-        assert not link_objects
-        assert set(plugin.iterdir()) == {plugin / "user-note.md"}
+        assert not roles and set(plugin.iterdir()) == {foreign_leaf}
+        assert foreign_leaf.read_bytes() == b"not installer-owned"
         assert "roles plugin preserved" in capsys.readouterr().out
     else:
-        assert expected <= paths
-        assert link_objects == expected
-        assert not plugin.exists()
-        assert "roles plugin planned" in capsys.readouterr().out
+        assert roles == {(plugin / relative).relative_to(home).as_posix() for relative in payloads}
+        assert all((plugin / relative).read_bytes() == data for relative, data in payloads.items())
+        assert "roles plugin installed" in capsys.readouterr().out

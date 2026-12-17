@@ -6,6 +6,7 @@ No provider process, account, tool approval or native lifecycle execution.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import os
 from pathlib import Path
@@ -48,26 +49,45 @@ def _verify_plugin_members(owner, directories, files, owned_directories):
 
 
 def _plan_role_plugin(backend, owner, directories, payloads, previous_files, previous_directories):
+    transaction = owner.transaction
     try:
+        root = owner.destination(directories[0].relative_to(owner.anchor))
+        parents = transaction._capture_readonly_parents(root, ())
+        if any(node is not None and node.kind != "directory" for _, node in parents):
+            raise _RolePluginHeld("unqualified bundle namespace")
         _verify_plugin_members(owner, directories, payloads, previous_directories)
-        planned = {}
-        for path, payload in payloads.items():
+        image = {}
+        for path in (*directories, *payloads):
             relative = path.relative_to(owner.anchor)
             selected = owner.destination(relative)
-            expected = previous_files.get(relative.as_posix())
-            if expected is None and selected.exists():
-                raise _RolePluginHeld("unowned file")
-            current = backend._read_owned_text(selected, owner, preserve_newlines=True)
-            old = None if current is None else current.encode("utf-8")
-            if old is not None and expected != hashlib.sha256(old).hexdigest():
-                raise _RolePluginHeld("file differs from its receipt")
+            try:
+                node = transaction._capture_node(selected, metadata_only=True)
+            except FileNotFoundError:
+                continue
+            if path in directories:
+                if node.kind != "directory" or relative.as_posix() not in previous_directories:
+                    raise _RolePluginHeld("unowned directory")
+            else:
+                expected = previous_files.get(relative.as_posix())
+                if node.kind != "file" or expected is None:
+                    raise _RolePluginHeld("unowned file")
+                node = replace(node, data=expected)
+            image[selected] = node
+        dependency = backend._ReadOnlyPathDependency(owner, root, tuple(image.items()), parents)
+        transaction.assert_readonly_path(dependency)
+        planned = {}
+        for path, payload in payloads.items():
+            old = transaction._readonly_file_bytes(dependency, path) if path in image else None
+            if old is not None:
+                old.decode("utf-8")  # A prior role payload must still be text.
             planned[path] = (old, payload)
-        return planned, None
+        transaction.assert_readonly_path(dependency)
+        return planned, dependency, None
     except _RolePluginHeld as error:
-        return None, str(error)
+        return None, None, str(error)
     except (OSError, ValueError):
         # A pre-existing unsafe or unreadable plugin does not own startup setup.
-        return None, "existing bundle could not be read safely"
+        return None, None, "existing bundle could not be read safely"
 
 
 def run(backend, root: Path, args, *, register_hooks: bool) -> int:
@@ -133,20 +153,19 @@ def run(backend, root: Path, args, *, register_hooks: bool) -> int:
         previous_files = {} if prior is None else prior["files"]
         previous_configs = {} if prior is None else prior.get("configs", {})
         previous_directories = set() if prior is None else set(prior.get("directories", ()))
-        plugin_plan, plugin_held = _plan_role_plugin(backend, reader, plugin_directories, plugin_payloads,
-                                                    previous_files, previous_directories)
-        plugin_paths = tuple(plugin_plan or ())
-        # Snapshot the selected leaf itself, never a link's referent.
+        plugin_plan, plugin_source, plugin_held = _plan_role_plugin(
+            backend, reader, plugin_directories, plugin_payloads, previous_files, previous_directories)
         transaction = backend._InstallTransaction(
-            [receipt, *children, *specs, *plugin_paths],
-            enabled=not args.dry_run, link_object_paths=plugin_paths,
+            [receipt, *children, *specs], enabled=not args.dry_run, excluded_snapshot_root=plugin_root,
         )
         owner = backend._CreateOnlyMutablePath(anchor, transaction, dry_run=args.dry_run)
         with transaction:
             if backend._read_owned_text(receipt, owner, preserve_newlines=True) != text:
                 raise ValueError("Antigravity ownership record changed during planning")
-            if plugin_plan is not None:
-                _verify_plugin_members(owner, plugin_directories, plugin_plan, previous_directories)
+            if (plugin_plan is not None and not args.dry_run
+                    and not transaction.snapshot_admitted_leaves(owner, plugin_source, tuple(plugin_plan))):
+                plugin_plan = None
+                plugin_held = "bundle changed before snapshot admission"
             planned = {}
             for path, payload in payloads.items():
                 relative = path.relative_to(anchor).as_posix()

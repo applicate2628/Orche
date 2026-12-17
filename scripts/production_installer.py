@@ -2586,7 +2586,8 @@ class _InstallTransaction:
                  deferred_copy_paths: tuple[Path, ...] = (),
                  link_object_paths: tuple[Path, ...] = (),
                  readonly_paths: tuple[Path, ...] = (),
-                 track_fresh_files: bool = False) -> None:
+                 track_fresh_files: bool = False,
+                 excluded_snapshot_root: Path | None = None) -> None:
         self.paths = tuple(
             sorted(
                 {Path(os.path.abspath(path)) for path in paths},
@@ -2596,6 +2597,8 @@ class _InstallTransaction:
         self.enabled = enabled
         self._link_object_paths = tuple(Path(os.path.abspath(path)) for path in link_object_paths)
         self._readonly_paths = tuple(Path(os.path.abspath(path)) for path in readonly_paths)
+        self._excluded_snapshot_root = (None if excluded_snapshot_root is None else
+                                        Path(os.path.abspath(excluded_snapshot_root)))
         self._readonly_parents: dict[Path, tuple[tuple[Path, _PhysicalNode | None], ...]] = {}
         if any(not any(path == root or root in path.parents for root in self.paths)
                for path in self._link_object_paths):
@@ -5591,11 +5594,73 @@ class _InstallTransaction:
             raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: snapshot copy drift")
         return dict(actual)
 
+    def snapshot_admitted_leaves(self, owner: "_CreateOnlyMutablePath",
+                                 dependency: _ReadOnlyPathDependency,
+                                 paths: tuple[Path, ...]) -> bool:
+        """Admit one complete file-or-absence selection without a fresh census."""
+        if (not self.enabled or self._temporary is None or self.committed
+                or owner.transaction is not self or owner.anchor != dependency.owner.anchor
+                or dependency.path != self._excluded_snapshot_root
+                or self._paths_overlap(dependency.path, self._temporary)
+                or any(self._paths_overlap(dependency.path, root) for root in self.paths)):
+            raise ValueError("E_MUTABLE_PATH_ESCAPE: exact leaf snapshot scope")
+        image = dict(dependency.image)
+        if (not paths or len(set(paths)) != len(paths)
+                or any(dependency.path not in path.parents or
+                       (path in image and image[path].kind != "file") for path in paths)
+                or any(node.kind not in {"file", "directory"} or
+                       (node.kind == "file" and path not in paths) for path, node in image.items())):
+            raise ValueError("E_MUTABLE_PATH_ESCAPE: exact leaf snapshot selection")
+
+        source = dependency.owner.transaction
+        try:
+            source.assert_readonly_path(dependency)
+            payloads = {path: source._readonly_file_bytes(dependency, path)
+                        for path in paths if path in image}
+            source.assert_readonly_path(dependency)
+        except (OSError, ValueError):
+            return False  # The complete group is held before any plugin effect.
+
+        def record(member, node):
+            self._backup_states[member] = {member: node}
+            self._backup_root_state[member] = node
+            self._advance(member, {member: node})
+
+        entries = []
+        for path in paths:
+            if path in payloads:
+                if not self._node_metadata_matches(self._temporary, self._backup_root_state[self._temporary]):
+                    raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: snapshot parent drift")
+                backup, _node = self._prepare_payload_file(
+                    self._temporary, "admitted-leaf-", payloads[path], record,
+                    mode=stat.S_IMODE(image[path].python_identity[2]))
+                entries.append({"path": path, "kind": "file", "backup": backup})
+            else:
+                entries.append({"path": path, "kind": "absent"})
+        if not self._image_matches(self._temporary, self._backup_root_state):
+            raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: snapshot membership drift")
+        try:
+            source.assert_readonly_path(dependency)
+        except (OSError, ValueError):
+            # The backup owner cleans its own verified bytes; no plugin inverse is armed.
+            return False
+
+        for path in paths:
+            original = {path: image[path]} if path in image else {}
+            self._expected[path] = dict(original)
+            self._original[path] = original
+        self._entries.extend(entries)
+        self.paths += paths
+        return True
+
     def __enter__(self) -> "_InstallTransaction":
         if not self.enabled:
             return self
         _require_transaction_disposal_backend()
         self.paths = _transaction_snapshot_paths(self.paths, link_object_paths=self._link_object_paths)
+        if self._excluded_snapshot_root is not None and any(
+                self._paths_overlap(path, self._excluded_snapshot_root) for path in self.paths):
+            raise ValueError("E_MUTABLE_PATH_ESCAPE: generic snapshot overlaps excluded namespace")
         backup_root = None
         def record_root(path, node):
             self._temporary = path
