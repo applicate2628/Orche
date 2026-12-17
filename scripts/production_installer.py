@@ -3056,16 +3056,40 @@ class _InstallTransaction:
         self.assert_readonly_path(dependency)
         return dependency
 
-    def _capture_readonly_parents(self, path: Path, covered: tuple[Path, ...]):
+    def _bind_readonly_file(self, owner: "_CreateOnlyMutablePath",
+                            path: Path) -> tuple[_ReadOnlyPathDependency, bytes | None]:
+        """Acquire one ordinary input without putting it in the mutation snapshot."""
+        path = owner.destination(path.relative_to(owner.anchor))
+        if owner.transaction is not self or any(self._paths_overlap(path, root) for root in self.paths):
+            raise ValueError("E_READ_ONLY_DEPENDENCY_UNBOUND: file owner or mutation overlap")
+        dependency = _ReadOnlyPathDependency(
+            owner, path, (), self._capture_readonly_parents(path, (), ordinary_only=True))
+        self._assert_readonly_bindings(dependency)
+        try:
+            node = self._capture_node(path, metadata_only=True)
+        except FileNotFoundError:
+            payload = None
+        else:
+            if node.kind != "file":
+                raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: expected ordinary file")
+            with self._copy_reference(path, node) as (descriptor, _bound):
+                payload = self._descriptor_bytes(descriptor, path=path)
+            dependency = replace(dependency, image=((path, replace(node, data=hashlib.sha256(payload).hexdigest())),))
+        self.assert_readonly_path(dependency)
+        return dependency, payload
+
+    def _capture_readonly_parents(self, path: Path, covered: tuple[Path, ...], *, ordinary_only=False):
         parents = []
+        kinds = {"directory"} if ordinary_only else {"directory", "link", "reparse"}
         for parent in reversed(path.parents):
             if any(parent == root or root in parent.parents for root in covered):
                 continue  # These original nodes already belong to the snapshot.
             try:
-                node = self._capture_node(parent)
+                node = (self._capture_node(parent, metadata_only=True)
+                        if ordinary_only else self._capture_node(parent))
             except FileNotFoundError:
                 node = None
-            if node is not None and node.kind not in {"directory", "link", "reparse"}:
+            if node is not None and node.kind not in kinds:
                 raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: parent type")
             parents.append((parent, node))
         return tuple(parents)
@@ -12854,13 +12878,18 @@ def _load_claude_settings(settings_path: Path, *,
     """Load the user-owned Claude settings object without repairing its shape."""
     try:
         text = _read_owned_text(settings_path, mutable_owner)
-        if text is None:
-            return {}
+    except OSError as exc:
+        raise ValueError(f"cannot read Claude settings {settings_path}: {exc}") from exc
+    return _parse_claude_settings(text)
+
+
+def _parse_claude_settings(text: str | None) -> dict[str, Any]:
+    if text is None:
+        return {}
+    try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ValueError(f"Claude settings are not valid JSON: {exc}") from exc
-    except OSError as exc:
-        raise ValueError(f"cannot read Claude settings {settings_path}: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError("Claude settings must be a JSON object")
     if "agent" in data and isinstance(data["agent"], (dict, list)):
@@ -17511,9 +17540,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
         if args.dry_run:
             print("Mode: dry-run")
 
-        if provider == "claude":
-            # Invalid JSON or an invalid agent shape is a user-settings error,
-            # not something a pack sync is allowed to repair after mutation.
+        if provider == "claude" and register_hooks:
+            # Validate user settings before admitting the registration writer.
             _load_claude_settings(registration)
 
         hooks_enabled = register_hooks and not args.dry_run
@@ -17786,11 +17814,6 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             if hook_localization.registration not in byte_pointer_objects:
                 byte_pointer_objects += (hook_localization.registration,)
             readonly_transport_paths += (hook_localization.source,)
-        claude_settings_readonly = None
-        if provider == "claude" and not register_hooks and not _contains_reparse(registration):
-            claude_settings_readonly = registration
-            transaction_paths.append(registration)
-            readonly_transport_paths += (registration,)
         transaction = _InstallTransaction(
             transaction_paths,
             enabled=not args.dry_run,
@@ -17935,13 +17958,13 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 hook_holds = [member for member in held_agents if member.parts[0] in {"hooks", "scripts"}]
                 if hook_holds:
                     settings_has_hooks = True
-                    if claude_settings_readonly is not None:
-                        hook_settings_dependency = transaction.bind_readonly_path(
-                            create_only, claude_settings_readonly)
-                        settings = (json.loads(transaction._readonly_file_bytes(
-                            hook_settings_dependency, claude_settings_readonly))
-                            if hook_settings_dependency.image else {})
-                        settings_has_hooks = not isinstance(settings, dict) or bool(settings.get("hooks"))
+                    if not register_hooks and not _contains_reparse(registration):
+                        # Only an actual held hook payload depends on the existing settings.
+                        hook_settings_dependency, raw_settings = transaction._bind_readonly_file(
+                            create_only, registration)
+                        settings = _parse_claude_settings(
+                            None if raw_settings is None else raw_settings.decode("utf-8"))
+                        settings_has_hooks = bool(settings.get("hooks"))
                     if register_hooks or settings_has_hooks:
                         print("  Held unowned Claude hook payloads; installation was not applied: "
                               + ", ".join(agents_prefix + "/" + path.as_posix() for path in hook_holds))
@@ -18033,6 +18056,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                             move_legacy=move_legacy, transaction=transaction, mutable_owner=create_only,
                         )
 
+            if hook_settings_dependency is not None:
+                transaction.assert_readonly_path(hook_settings_dependency, check_content=True)
             # Canonical roles resolve the neutral contract through .agents.
             # Publish that leaf before the canonical skills tree, while the
             # transaction still owns both canonical and provider destinations.

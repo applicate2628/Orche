@@ -3826,7 +3826,24 @@ def test_generic_claude_payload_collision_disposition(tmp_path, monkeypatch, cap
         return
 
     linked = case == "linked"
-    assert installer.install("claude", flags) == 0
+    registration = home / ".claude" / "settings.json"
+    if linked:
+        assert installer.install("claude", flags) == 0
+    else:
+        registration.parent.mkdir()
+        unrelated = b"not JSON: this is not the no-hook install's input\n"
+        registration.write_bytes(unrelated)
+        observe = installer._InstallTransaction._observe
+
+        def observe_without_settings(path, **kwargs):
+            assert path != registration and path not in registration.parents
+            return observe(path, **kwargs)
+
+        with monkeypatch.context() as clean:
+            clean.setattr(installer._InstallTransaction, "_observe", staticmethod(observe_without_settings))
+            assert installer.install("claude", flags) == 0
+        assert registration.read_bytes() == unrelated
+        registration.unlink()
     capsys.readouterr()
     if linked:
         root = home / ".claude" / "agents"
@@ -3846,7 +3863,6 @@ def test_generic_claude_payload_collision_disposition(tmp_path, monkeypatch, cap
     sibling.unlink()
 
     if not linked:
-        registration = home / ".claude" / "settings.json"
         # A normal install must not begin writing a hook cohort that includes a held leaf.
         with monkeypatch.context() as hooks:
             hooks.setattr(installer, "_install_ui_continuity_contract", unexpected_write)
