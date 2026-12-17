@@ -1469,12 +1469,19 @@ def _bind_profession_skill_directories(skills_root: Path, role: str):
 
     def witness():
         logical_root = _package_association(skills_root)
-        physical_root = skills_root.resolve(strict=True)
-        if (not _ordinary_directory(physical_root) or not _ordinary_directory(profession_dir)
-                or not _same_path(profession_dir.resolve(strict=True), physical_root / role)):
+        if not _ordinary_directory(profession_dir):
+            raise ValueError("selected profession directory is not ordinary")
+        try:
+            physical_root = skills_root.resolve(strict=True)
+            physical_profession = profession_dir.resolve(strict=True)
+        except RuntimeError:
+            raise ValueError("selected profession directory cannot be resolved") from None
+        if (not _ordinary_directory(physical_root)
+                or not _same_path(physical_profession.parent, physical_root)
+                or os.path.normcase(physical_profession.name) != os.path.normcase(role)):
             raise ValueError("selected profession directory is not in the selected skills root")
         return (logical_root, physical_root, _package_association(physical_root),
-                _package_association(profession_dir))
+                physical_profession, _package_association(profession_dir))
 
     selected = witness()
 
@@ -1488,23 +1495,28 @@ def _bind_profession_skill_directories(skills_root: Path, role: str):
 def _profession_skill_metadata(
     skills_root: Path, role: str, instructions: str, *, required: bool,
 ):
+    # Use the canonical installed skill name grammar, not installer receipt ownership rules.
+    if required and (not isinstance(role, str) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", role) is None):
+        raise NativeRoleContractError("profession-skill", "invalid-skill-name")
     skill_path = skills_root / role / "SKILL.md"
-    present = _ordinary_file(skill_path)
     snapshot = None
     profession_current = None
     digest = None
-    if present:
-        if required:
-            try:
-                profession_current = _bind_profession_skill_directories(skills_root, role)
+    if required:
+        try:
+            profession_current = _bind_profession_skill_directories(skills_root, role)
+            present = _ordinary_file(skill_path)
+            if present:
                 _, snapshot = _native_snapshot(skill_path)
                 profession_current()
-            except NativeRoleContractError:
-                raise
-            except (OSError, ValueError):
-                raise NativeRoleContractError("profession-skill", "selected-skill-unavailable") from None
-            digest = snapshot[2]
-        else:
+                digest = snapshot[2]
+        except NativeRoleContractError:
+            raise
+        except (OSError, ValueError):
+            raise NativeRoleContractError("profession-skill", "selected-skill-unavailable") from None
+    else:
+        present = _ordinary_file(skill_path)
+        if present:
             digest = _file_sha256(skill_path)
     return {
         "skill": f"${role}" if present else None,

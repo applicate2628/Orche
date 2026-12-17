@@ -426,6 +426,11 @@ class ExplicitSelectionTests(unittest.TestCase):
                 decoy = scripts.parent / "src.codex" / "skills" / skill.name / "SKILL.md"
                 decoy.parent.mkdir(parents=True)
                 decoy.write_bytes(b"# Unrelated layout fixture only\n")
+                custom_role = "Review2_Tool-Check"
+                custom_skill = scripts.parent.parent / custom_role
+                custom_skill.mkdir()
+                custom_body = b"# Ordinary custom profession fixture\n"
+                (custom_skill / "SKILL.md").write_bytes(custom_body)
                 roles = root / ".codex/agents"
                 if root == home:
                     backing = roles.rename(home / "roles-target")
@@ -436,6 +441,11 @@ class ExplicitSelectionTests(unittest.TestCase):
                 spec = importlib.util.spec_from_file_location("installed_resolver", scripts / "resolve-agents-mode.py")
                 installed = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(installed)
+                metadata, snapshot, current = installed._profession_skill_metadata(
+                    scripts.parent.parent, custom_role, "Fixture instructions", required=True)
+                self.assertEqual(metadata["skill"], f"${custom_role}")
+                self.assertEqual(snapshot[2], hashlib.sha256(custom_body).hexdigest())
+                current()
 
                 def resolve(desc, model, effort="high"):
                     return installed.resolve_ordinary_native_dispatch(

@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
-- Installed Python callers can now select native and skill-only roles with the host's exact model and effort pairs. They use the same project or global role files, including supported linked global directories, as the command-line selector. Incorrect or changed inputs still prevent dispatch, including if the required skill, its profession directory or its skills root no longer matches the selected layout. A same-named file in a different skills tree is not a substitute.
+- Installed Python callers can now select native and skill-only roles with the host's exact model and effort pairs. They use the same project or global role files, including supported linked global directories, as the command-line selector. Incorrect or changed inputs still prevent dispatch, including if the required skill, its profession directory or its skills root no longer matches the selected layout. A required profession name identifies one directory directly under the selected skills root; a same-named file in a different skills tree is not a substitute.
 
 ## 2026-12-16
 
