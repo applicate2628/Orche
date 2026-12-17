@@ -144,15 +144,23 @@ def test_full_shared_hook_preimage_must_match_admitted_transaction(tmp_path, mon
     original = PI._PhysicalNode("file", (1, 2, 0, 0), "approved-config")
     authority = SimpleNamespace(resolved_target=registration, target_identity=original.python_identity,
                                 inventory=inventory, inventory_identity=None)
-    health = SimpleNamespace(_recheck_inventory_authority=lambda *_args, **_kwargs: authority)
+    health = PI._hook_health_module(ROOT)
+    monkeypatch.setattr(health, "_recheck_inventory_authority", lambda *_args, **_kwargs: authority)
     monkeypatch.setattr(PI._InstallTransaction, "_capture_node", staticmethod({registration: original}.__getitem__))
+
+    def read_bound(path, node):
+        assert (path, node) == (registration, original)
+        return b'{"hooks": {}}'
+
+    monkeypatch.setattr(PI._InstallTransaction, "_image_file_bytes", staticmethod(read_bound))
     monkeypatch.setattr(PI._InstallTransaction, "_point_matches",
                         staticmethod(lambda path, node, *, check_file_content: (
                             path == registration and node == original and check_file_content)))
     monkeypatch.setattr(PI._InstallTransaction, "_node_metadata_matches",
                         staticmethod(lambda path, node: path == inventory and node is None))
 
-    require_preimage = PI._shared_hook_preimage_check(health, authority)
+    require_preimage, read_bytes = PI._shared_hook_preimage_check(health, authority)
+    assert health._load(registration, read_bytes=read_bytes) == {"hooks": {}}
     transaction = PI._InstallTransaction([registration, inventory], enabled=True)
     approved = {registration: {registration: original}, inventory: {}}
     transaction._expected = approved.copy()

@@ -22,7 +22,7 @@ import time
 from os.path import isfile, realpath
 from pathlib import Path
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 
 _POSIX_PROCESS_GROUP_CONTRACT_V1 = "orchestrarium.posix-process-group.module.v1"
@@ -1092,11 +1092,12 @@ def _load_codex_inventory(
     host_os: str,
     authority: _InventoryAuthority | None = None,
     native_invocation=None,
+    read_bytes: Callable[[Path], bytes] | None = None,
 ) -> tuple[set[str], set[str]]:
     try:
         if authority is None:
             authority = _inventory_authority(target, inventory_path, for_write=False)
-        data = _load(authority.inventory)
+        data = _load(authority.inventory, read_bytes=read_bytes)
         version = data.get("schemaVersion")
         if type(version) is not int or version not in (1, 2):
             raise ValueError("Codex hook inventory schema is unsupported")
@@ -1244,10 +1245,14 @@ def _recheck_selected_hook_targets(witnesses, stem=None):
             raise ValueError("selected managed hook target changed")
 
 
-def _load(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        raise ValueError(f"registration file does not exist: {path}")
-    data = json.loads(path.read_text(encoding="utf-8"))
+def _load(path: Path, *, read_bytes: Callable[[Path], bytes] | None = None) -> dict[str, Any]:
+    if read_bytes is None:
+        if not path.is_file():
+            raise ValueError(f"registration file does not exist: {path}")
+        text = path.read_text(encoding="utf-8")
+    else:
+        text = read_bytes(path).decode("utf-8")
+    data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError(f"registration root is not an object: {path}")
     return data
@@ -1607,8 +1612,14 @@ def verify_config(
     installed_root: Path | None = None,
     selected_stems: set[str] | None = None,
     native_invocation=None,
+    read_bytes: Callable[[Path], bytes] | None = None,
 ) -> list[str]:
     native = native_invocation
+    if read_bytes is not None and (
+        platform != "codex" or inventory_path is None or verify_fires or codex_trust_mode is not None
+        or native is not None
+    ):
+        raise ValueError("admitted hook bytes are only for structural Codex inventory checks")
     if native is not None and (platform != "codex" or host_os != "windows" or inventory_path is None
                                or verify_fires):
         raise ValueError("retained invocation requires Windows Codex inventory without dispatch")
@@ -1618,10 +1629,10 @@ def verify_config(
         if platform != "codex":
             raise ValueError("generated hook inventory is Codex-only")
         authority = _inventory_authority(target, inventory_path, for_write=False)
-        data = _load(authority.resolved_target)
+        data = _load(authority.resolved_target, read_bytes=read_bytes)
         expected, inventory_identities = _load_codex_inventory(
             inventory_path, target=target, host_os=host_os, authority=authority,
-            native_invocation=native,
+            native_invocation=native, read_bytes=read_bytes,
         )
     else:
         data = _load(target)

@@ -9,7 +9,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - When upgrading shared Codex hooks, Orche replaces only stock commands that match their verified registration inventory. It leaves user-defined handlers in place, and changed stock commands still require normal client trust review. A missing inventory cannot be replaced by a legacy script fingerprint as evidence of command ownership. A portable inventory valid for a scoped health check must still account for every proposed replacement before a full upgrade can proceed. Retained Python hooks no longer write bytecode into their release, and Windows verifies the interpreter flag exactly.
 
-- A full shared Codex hook upgrade now stops if its admitted hook registration, inventory, or linked location has changed before installation. This preserves intervening user edits instead of treating a later snapshot as approval to replace them.
+- A full shared Codex hook upgrade now stops if its admitted hook registration, inventory, or linked location has changed before installation. Ownership and format checks read those same verified bytes, so a different snapshot cannot authorize replacing the user's inputs.
 
 ## 2026-12-16
 

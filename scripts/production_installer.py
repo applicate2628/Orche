@@ -14251,7 +14251,10 @@ def _shared_hook_preimage_check(health, authority):
         except (OSError, ValueError) as exc:
             raise _InstallFailure("E_SHARED_HOOK_RUNTIME", "preimage", exc) from exc
 
-    return require_current
+    def read_admitted_bytes(path: Path) -> bytes:
+        return _InstallTransaction._image_file_bytes(path, before.get(path))
+
+    return require_current, read_admitted_bytes
 
 
 _RETAINED_PYTHON_FLAG = "-B"
@@ -17457,29 +17460,32 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             installed_hook_root = skills_target / "lead"
             registration = target / "hooks.json"
             prior_installed_hook_root = installed_hook_root if args.shared_hook_runtime else None
-            shared_inventory = None
-            if mode == "global" and register_hooks:
+            if mode == "global" and register_hooks and not args.shared_hook_runtime:
                 try:
                     shared_inventory = _find_portable_codex_inventory(root, registration)
                 except ValueError as exc:
                     raise _InstallFailure("E_SHARED_HOOK_RUNTIME", "inventory", exc) from exc
-            if shared_inventory is not None and not args.shared_hook_runtime:
-                raise _InstallFailure("E_SHARED_HOOK_RUNTIME", "route-selection")
+                if shared_inventory is not None:
+                    raise _InstallFailure("E_SHARED_HOOK_RUNTIME", "route-selection")
             if args.shared_hook_runtime:
                 installed_hook_root = _retained_codex_hook_root(root, registration)
                 health = _hook_health_module(root)
                 host = "windows" if os.name == "nt" else "posix"
                 try:
-                    authority = health._inventory_authority(registration, shared_inventory, for_write=True)
-                    shared_hook_recheck = _shared_hook_preimage_check(health, authority)
+                    authority = health._inventory_authority(registration, None, for_write=True)
+                    if not authority.link_chain:
+                        raise ValueError("a linked hooks.json is required")
+                    shared_hook_recheck, read_bytes = _shared_hook_preimage_check(health, authority)
+                    # Select the inventory format from the same bytes used in the ownership check.
+                    portable = (authority.inventory_identity is not None
+                                and health._load(authority.inventory, read_bytes=read_bytes).get("schemaVersion") == 2)
                     # Check both direct targets that full registration can replace.
-                    portable = shared_inventory is not None
                     ordinary = _hook_specs("codex", prior_installed_hook_root)
                     targets, _ = health._selected_hook_targets(ordinary)
                     retained_scripts = {stem: path for stem, path, *_ in _hook_specs("codex", installed_hook_root)}
                     for stem, script in retained_scripts.items():
                         targets[stem].add(str(script))
-                    data = health._load(authority.resolved_target)
+                    data = health._load(authority.resolved_target, read_bytes=read_bytes)
                     rows = list(health._iter_owned_hooks(data, set(targets), "codex", host, targets))
                     if authority.inventory_identity is None:
                         legacy_targets = _verified_legacy_hook_targets(
@@ -17505,6 +17511,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                         # by identity without inspecting or launching it.
                         expected, identities = health._load_codex_inventory(
                             authority.inventory, target=registration, host_os=host, authority=authority,
+                            read_bytes=read_bytes,
                         )
                         observed = {
                             health.canonical_identity(event, argv, host, matcher=matcher,
@@ -17520,7 +17527,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                         health.verify_config(
                             target=registration, platform="codex", host_os=host,
                             repo_root=root, installed_root=installed_hook_root,
-                            inventory_path=shared_inventory, verify_fires=False,
+                            inventory_path=authority.inventory, verify_fires=False, read_bytes=read_bytes,
                         )
                     shared_hook_recheck()
                 except (OSError, ValueError) as exc:
