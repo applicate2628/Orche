@@ -844,15 +844,40 @@ def test_concrete_chain_artifact_preflight_precedes_model_and_provider(monkeypat
         h.owner.__exit__(None, None, None)
 
 
-def test_concrete_chain_rechecks_artifact_immediately_before_model(monkeypatch, tmp_path):
+@pytest.mark.parametrize("drift, reason", [
+    ("artifact", "RECEIPT_EXISTS"),
+    ("runtime-missing", "^selected_runtime_unavailable$"),
+    ("runtime-replaced", "^selected_runtime_changed$"),
+])
+def test_concrete_chain_rechecks_launch_readiness_immediately_before_model(monkeypatch, tmp_path, drift, reason):
     h = composed_harness(monkeypatch, tmp_path)
-    target = Path(h.selection.work_item) / "reviews/sdk-result.json"
-    h.sdk.before_model = lambda: target.write_text("other owner's artifact")
+    item = Path(h.selection.work_item)
+    target = item / "reviews/sdk-result.json"
+    executable = Path(h.selection.executable)
+
+    def introduce_drift():
+        if drift == "artifact":
+            target.write_text("other owner's artifact", encoding="utf-8")
+        elif drift == "runtime-missing":
+            executable.unlink()
+        else:
+            replacement = executable.with_name("replacement.exe")
+            replacement.write_bytes(b"replacement synthetic runtime")
+            replacement.replace(executable)
+
+    h.sdk.before_model = introduce_drift
+    h.sdk.before_tool = lambda: pytest.fail("known invalid launch reached the execution tool")
     try:
-        with pytest.raises(ValueError, match="RECEIPT_EXISTS"):
+        with pytest.raises(ValueError, match=reason):
             asyncio.run(h.coordinator.run("fixture-request"))
+        assert len(h.sdk.calls) == 1
         assert h.sdk.model_calls == h.process_calls == 0
-        assert target.read_text() == "other owner's artifact"
+        assert h.executor.runtime_run is None and not h.received
+        assert not (item / "agent-runs.jsonl").exists()
+        if drift == "artifact":
+            assert target.read_text(encoding="utf-8") == "other owner's artifact"
+        else:
+            assert not target.exists()
     finally:
         h.owner.__exit__(None, None, None)
 
@@ -1203,14 +1228,26 @@ def test_final_root_currentness_withholds_result_without_reexecuting(harness,dri
     assert harness.sdk.model_calls==1
 
 
-def test_final_root_check_does_not_repeat_consumed_launch_preflight(harness):
-    preflights=[]
+@pytest.mark.parametrize("with_model_preflight", [False, True])
+def test_final_root_check_does_not_repeat_consumed_launch_preflight(harness, monkeypatch, with_model_preflight):
+    monkeypatch.setattr(asyncio, "to_thread", lambda *_: pytest.fail("generic preflight must not start a thread"))
+    preflights = []
+    model_preflights = []
+
     def validate_request():
         assert not harness.executor.calls, "completed artifact is not a new launch"
         preflights.append(True)
         return harness.authority.current
-    harness.executor.validate_request=validate_request
-    result=asyncio.run(harness.instance.run("fixture-request"))
-    assert len(preflights)==3
-    assert harness.authority.effects[-1]=="executor_result"
+
+    def validate_before_coordinator_model(request):
+        assert harness.sdk.model_calls == 0 and not harness.executor.calls
+        model_preflights.append(request)
+
+    harness.executor.validate_request = validate_request
+    if with_model_preflight:
+        harness.executor.validate_before_coordinator_model = validate_before_coordinator_model
+    result = asyncio.run(harness.instance.run("fixture-request"))
+    assert len(preflights) == 3
+    assert model_preflights == ([harness.authority.current] if with_model_preflight else [])
+    assert harness.authority.effects[-1] == "executor_result"
     assert json.loads(result.final_output)["authoritative"] is False
