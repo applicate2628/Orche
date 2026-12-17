@@ -1,6 +1,7 @@
 """Isolated shared hooks-only registration transaction. No native trust mutation."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -135,6 +136,49 @@ def test_scoped_preview_and_apply_preserve_foreign_profile_and_link(shared_prior
     published = {p: (p.read_bytes(), p.stat().st_ino) for p in (s.common, s.sidecar)}
     assert PI.install("codex", args) == 0
     assert all((p.read_bytes(), p.stat().st_ino) == before for p, before in published.items())
+
+
+@pytest.mark.parametrize("shared_prior", [False, "legacy-retained"], indirect=True)
+def test_full_shared_preview_refuses_unreceipted_custom_legacy_command(
+    shared_prior, monkeypatch, capsys,
+):
+    s = shared_prior
+    args = ["--global", "--shared-hook-runtime", "--dry-run"]
+
+    def stop_at_plan(*_):
+        raise LookupError("reached verified full plan")
+
+    monkeypatch.setattr(PI, "_source_codex_role_manifest", stop_at_plan)
+    with pytest.raises(LookupError, match="reached verified full plan"):
+        PI.install("codex", args)
+
+    _, script, event, matcher = s.specs[0]
+    relative = Path("skills/lead") / script.relative_to(s.owned_lead).with_suffix(".ps1")
+    legacy = s.profile / relative
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    stock = b"# synthetic previous package file\n"
+    legacy.write_bytes(stock)
+    monkeypatch.setitem(PI._CODEX_RETIRED_PS1, relative.as_posix(), hashlib.sha256(stock).hexdigest())
+    s.sidecar.unlink()
+
+    def registration(selected_script):
+        invocation = HELPER.HookTarget("pwsh", ("-File", str(selected_script), "-UserOption"))
+        entry = HELPER.build_codex_entry(invocation, s.host, event, matcher)
+        return HELPER.encode_hook_config({"hooks": {event: [s.foreign, entry]}})
+
+    foreign = registration(s.tmp_path / "unrelated" / legacy.name)
+    s.common.write_bytes(foreign)
+    with pytest.raises(LookupError, match="reached verified full plan"):
+        PI.install("codex", args)
+    assert s.common.read_bytes() == foreign and not s.sidecar.exists()
+
+    custom = registration(legacy)
+    s.common.write_bytes(custom)
+    assert PI.install("codex", args) == 1
+    assert "E_SHARED_HOOK_RUNTIME" in capsys.readouterr().err
+    assert s.common.read_bytes() == custom and legacy.read_bytes() == stock
+    assert not s.sidecar.exists() and not s.calls
+    assert all(p.read_bytes() == s.before[p] for p in (s.settings, s.owner_receipt))
 
 
 def test_registered_shared_route_refusal_names_supported_full_preview(shared_prior, monkeypatch, capsys):

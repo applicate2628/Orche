@@ -14348,13 +14348,15 @@ def _install_hooks(
     managed_targets = {marker: {str(script)} for marker, script, _event, _matcher in selected_specs}
     legacy_witnesses = {}
     legacy_root = registration.parent if provider == "codex" else None
-    legacy_targets = {} if hooks_only else _verified_legacy_hook_targets(
+    # Shared registration owns the admitted direct predecessors, not commands
+    # identified only by a fingerprint of the script they invoke.
+    legacy_targets = {} if portable_inventory else _verified_legacy_hook_targets(
         provider, installed_checker_root, set(managed_targets), legacy_provider_root=legacy_root,
         witnesses=legacy_witnesses,
     )
 
     def recheck_legacy(marker):
-        if hooks_only:
+        if portable_inventory:
             return
         expected = {path: legacy_witnesses[path] for path in legacy_targets.get(marker, ())}
         _recheck_legacy_hook_targets(provider, installed_checker_root, marker, expected, legacy_root)
@@ -17443,11 +17445,20 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                     retained_scripts = {stem: path for stem, path, *_ in _hook_specs("codex", installed_hook_root)}
                     for stem, script in retained_scripts.items():
                         targets[stem].add(str(script))
-                    rows = list(health._iter_owned_hooks(health._load(authority.resolved_target),
-                                                         set(targets), "codex", host, targets))
+                    data = health._load(authority.resolved_target)
+                    rows = list(health._iter_owned_hooks(data, set(targets), "codex", host, targets))
                     if authority.inventory_identity is None:
+                        legacy_targets = _verified_legacy_hook_targets(
+                            "codex", prior_installed_hook_root, set(targets),
+                            legacy_provider_root=registration.parent,
+                        )
+                        # A known legacy script can identify conflicts, never ownership
+                        # of its registered command and the operator's arguments.
+                        legacy_present = any(legacy_targets.values()) and any(
+                            health._owned_records(data, set(legacy_targets), "codex", host, legacy_targets)
+                        )
                         current = health._recheck_inventory_authority(authority, for_write=True)
-                        if rows or current.inventory_identity is not None:
+                        if rows or legacy_present or current.inventory_identity is not None:
                             raise ValueError("existing shared commands require their installer inventory")
                     else:
                         if any(not _stock_hook_argv(argv, retained=portable) or not Path(argv[0]).is_absolute()

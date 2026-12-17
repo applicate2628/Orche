@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
-- When upgrading shared Codex hooks, Orche replaces only stock commands that match their verified registration inventory. It leaves user-defined handlers in place, and changed stock commands still require normal client trust review. Retained Python hooks no longer write bytecode into their release, and Windows verifies the interpreter flag exactly.
+- When upgrading shared Codex hooks, Orche replaces only stock commands that match their verified registration inventory. It leaves user-defined handlers in place, and changed stock commands still require normal client trust review. A missing inventory cannot be replaced by a legacy script fingerprint as evidence of command ownership. Retained Python hooks no longer write bytecode into their release, and Windows verifies the interpreter flag exactly.
 
 ## 2026-12-16
 
