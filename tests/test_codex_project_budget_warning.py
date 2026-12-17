@@ -5,7 +5,9 @@ import ast
 import contextlib
 import inspect
 import io
+import stat
 import sys
+from types import SimpleNamespace
 from pathlib import Path, PurePosixPath
 import unittest
 
@@ -18,6 +20,13 @@ from installer_markdown import document_h1_starts
 
 class MemoryPath(PurePosixPath):
     texts = {}
+    metadata = {}
+
+    def lstat(self):
+        try:
+            return self.metadata[str(self)]
+        except KeyError:
+            raise FileNotFoundError(str(self)) from None
 
     def read_text(self, *, encoding):
         assert encoding == "utf-8"
@@ -27,7 +36,7 @@ class MemoryPath(PurePosixPath):
 class CodexProjectBudgetWarningTests(unittest.TestCase):
     def setUp(self):
         self.tree = ast.parse(SOURCE.read_bytes())
-        names = {"_merge_codex_agents", "_render_codex_document", "_codex_document_payload", "_codex_instruction_pack", "_warn_codex_project_budget", "_prepare_codex_agents", "_write_document_outcomes"}
+        names = {"_merge_codex_agents", "_render_codex_document", "_codex_document_payload", "_codex_instruction_pack", "_warn_codex_project_budget", "_prepare_codex_agents", "_write_document_outcomes", "_is_reparse_metadata"}
         functions = [n for n in self.tree.body
                      if isinstance(n, ast.FunctionDef) and n.name in names]
         self.assertEqual(len(functions), len(names))
@@ -41,7 +50,7 @@ class CodexProjectBudgetWarningTests(unittest.TestCase):
                         constants[target.id] = ast.literal_eval(node.value)
         self.existing = "# Project\nKeep my rule.\n"
         self.writes = []
-        self.scope = dict(constants,
+        self.scope = dict(constants, stat=stat,
                           _render_document_outcomes=render_documents,
                           _markdown_document_h1_starts=document_h1_starts,
                           _markdown_document_context=lambda text: (text, []),
@@ -52,6 +61,7 @@ class CodexProjectBudgetWarningTests(unittest.TestCase):
         self.root = MemoryPath("/source")
         self.pack = self.root / "src.codex"
         self.target = MemoryPath("/synthetic-project/AGENTS.md")
+        MemoryPath.metadata = {}
         MemoryPath.texts = {"/source/shared/AGENTS.shared.md": "Shared rules.\n",
                             "/source/src.codex/AGENTS.codex.md": "Codex rules.\n"}
 
@@ -72,6 +82,23 @@ class CodexProjectBudgetWarningTests(unittest.TestCase):
         self.assertNotIn("32768", output)
         self.assertIn("[dry-run]", output)
         self.assertEqual(self.writes, [])
+
+    def test_project_override_warning_distinguishes_shadow_from_unverified_budget(self):
+        override = self.target.with_name("AGENTS.override.md")
+        expected = "project AGENTS.override.md takes precedence over AGENTS.md"
+        for mode, reparse, shadows in (
+            (stat.S_IFREG, 0, True),
+            (stat.S_IFDIR, 0, False),
+            (stat.S_IFREG, stat.FILE_ATTRIBUTE_REPARSE_POINT, False),
+        ):
+            with self.subTest(mode=mode, reparse=reparse):
+                before = SimpleNamespace(st_mode=mode, st_size=0, st_file_attributes=reparse)
+                MemoryPath.metadata[str(override)] = before
+                output = self.invoke(project_scope=True, dry_run=True)
+                self.assertEqual(expected in output, shadows, output)
+                self.assertIn("effective client budget", output)
+                self.assertEqual(self.writes, [])
+                self.assertIs(MemoryPath.metadata[str(override)], before)
 
     def test_unicode_count_matches_in_memory_rendered_content(self):
         MemoryPath.texts["/source/shared/AGENTS.shared.md"] = "Общие правила.\n"

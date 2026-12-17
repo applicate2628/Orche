@@ -1061,6 +1061,10 @@ use `python install.py --clients codex --standalone-instructions` with the same
 project target options. Reapplying without that flag may reuse a matching global
 policy again. This option does not change other clients or remove the global file.
 Preview reports the selected layout without writing either instruction file.
+It reports a regular project AGENTS.override.md next to the managed AGENTS.md
+because [Codex 0.177.4 selects that override first](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/agents_md.rs#L356-L370),
+even when empty. The installer leaves the override unchanged. This advisory
+does not measure the settings or instruction chain of a running session.
 
 Start a new Codex session after changing the instruction layout: existing sessions
 may hold an earlier global snapshot. A different machine, CODEX_HOME, or removed

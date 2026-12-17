@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
-- The Codex installer no longer labels every project instruction budget warning as standalone. The warning still reports the document size in bytes and leaves the effective client budget unverified.
+- The Codex installer no longer labels every project instruction budget warning as standalone. It reports the rendered size in bytes without claiming the effective client budget. It also identifies a regular project override that takes precedence over the rendered file, without modifying that override.
 
 ## 2026-12-16
 

@@ -286,9 +286,10 @@ class SelectedCodexDocumentWiringTests(unittest.TestCase):
         self.one(ast.Module(body=branch.orelse, type_ignores=[]), "_merge_codex_agents")
         self.assertLess(self.one(install, "_install_codex_native_roles").lineno, apply.lineno)
         self.require(apply, '(root / "shared" / "AGENTS.shared.md", source / "AGENTS.codex.md")')
-        self.require(branch, '_warn_codex_project_budget(selected_updates.items[key].after.decode("utf-8"))')
+        self.require(branch, '_warn_codex_project_budget(selected_updates.items[key].after.decode("utf-8"), target=docs_target)')
         self.assertFalse(any(isinstance(node, ast.Try) for node in ast.walk(branch)))
-        self.one(self.definition("_merge_codex_agents"), "_warn_codex_project_budget")
+        self.require(self.definition("_merge_codex_agents"),
+                     '_warn_codex_project_budget(proposed.after.decode("utf-8"), target=target)')
         self.require(self.definition("_warn_codex_project_budget"), "len(content.encode('utf-8'))")
 
     def test_one_selected_or_fresh_finalizer_and_receipt_share_transaction(self):

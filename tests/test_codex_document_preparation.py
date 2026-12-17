@@ -23,6 +23,9 @@ from installer_markdown import document_context, document_h1_starts
 
 
 class MemorySource(PurePosixPath):
+    def lstat(self):
+        raise FileNotFoundError(str(self))
+
     texts = {}
     events = []
 
@@ -60,7 +63,7 @@ class CodexDocumentPreparationTests(unittest.TestCase):
         self.owner = object()
         self.root = MemorySource("/synthetic-source")
         self.source = self.root / "src.codex"
-        self.target = PurePosixPath("/synthetic-target/instructions.md")
+        self.target = MemorySource("/synthetic-target/instructions.md")
         MemorySource.events = self.events
         MemorySource.texts = {
             str(self.root / "shared" / "AGENTS.shared.md"):
