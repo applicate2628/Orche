@@ -9,6 +9,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Standard Antigravity setup now places the Orche Roles plugin with one constrained Planner alongside the existing Lead. It respects the selected scope and preserves a pre-existing foreign or modified plugin without blocking Lead setup. Setup verifies files, not native activation or model use.
 
+- Antigravity setup snapshots the selected roles plugin files as leaf objects. A link at a selected file cannot add its target to the snapshot. Existing path checks and rollback remain in place.
+
 ## 2026-12-16
 
 - An opted-in Windows process diagnostic now reports the confirmed active Job count, direct exit and reader state at settlement entry, and remaining execution and cleanup time when the grace guard requests termination. It reports after cleanup, without changing timeouts, outcomes or public output. The stock package keeps its process runner projection in sync; managed Windows callers can opt in through their existing private receiving path. A previously loaded Job helper without this optional capability continues to settle normally without the new event.

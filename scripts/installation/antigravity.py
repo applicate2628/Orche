@@ -135,8 +135,12 @@ def run(backend, root: Path, args, *, register_hooks: bool) -> int:
         previous_directories = set() if prior is None else set(prior.get("directories", ()))
         plugin_plan, plugin_held = _plan_role_plugin(backend, reader, plugin_directories, plugin_payloads,
                                                     previous_files, previous_directories)
-        transaction = backend._InstallTransaction([receipt, *children, *specs, *(plugin_plan or ())],
-                                                  enabled=not args.dry_run)
+        plugin_paths = tuple(plugin_plan or ())
+        # Snapshot the selected leaf itself, never a link's referent.
+        transaction = backend._InstallTransaction(
+            [receipt, *children, *specs, *plugin_paths],
+            enabled=not args.dry_run, link_object_paths=plugin_paths,
+        )
         owner = backend._CreateOnlyMutablePath(anchor, transaction, dry_run=args.dry_run)
         with transaction:
             if backend._read_owned_text(receipt, owner, preserve_newlines=True) != text:
