@@ -53,8 +53,13 @@ The invoking Lead supplies the binding from the accepted assignment: selected
 account context, scope, artifact identity and limits. The same Host owns approval
 for the launch, data disclosure and billing; the file and provider profile grant
 none of those. If the binding, approved data scope or qualified runtime is missing,
-report that dependency. Do not guess a binding, invoke the Copilot CLI, or fall
-back to another provider.
+report that dependency. Do not guess a binding or automatically fall back from
+SDK to CLI or another provider.
+
+Separately authorized Copilot CLI work can proceed as CLI. Preserve the actual
+source and received result; record an unverified receipt as a journal observation
+rather than SDK evidence. The existing review owner still determines whether a
+received result meets the applicable scope, independence and acceptance rules.
 
 This explicit route is outside `externalProvider` and `auto`; it uses the existing
 SDK admission and Version 3 (V3) receiving, not legacy wrapper flags or a V2 result.

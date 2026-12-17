@@ -9,7 +9,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - A programmatic Copilot task using your own API key checks for a compatible SDK in the isolated Python worker before asking the coordinator model or recording a launch. An SDK that is only visible to the calling application no longer spends a model turn or creates a launch record. Earlier receipts remain readable without starting a new task. The coordinator stays responsive during this local check, refuses a stale session or denied model call before starting it, and reports an older Windows process helper that cannot run it quietly instead of opening a console.
 
-- Copilot's SDK launcher explains Host-bound task and review selection before loading the launch engine. Codex Lead points to the explicit route; missing bindings still refuse rather than falling back to the CLI.
+- Copilot's SDK launcher explains Host-bound task and review selection before loading the launch engine. Codex Lead points to the explicit route; missing bindings still refuse rather than falling back to the CLI. Separately authorized CLI work keeps its true origin and remains available without an SDK binding.
 
 - A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A duplicate fingerprint from the same source is refused. Normal launch settlement and acceptance are unchanged.
 
