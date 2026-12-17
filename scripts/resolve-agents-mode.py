@@ -1457,18 +1457,31 @@ def _ordinary_native_denied(task_class: Any, role: Any, stable_id: str, *, diagn
     return result
 
 
-def _profession_skill_metadata(repo_root: Path, role: str, instructions: str) -> dict[str, Any]:
+def _profession_skill_metadata(
+    repo_root: Path, role: str, instructions: str, *, required: bool,
+) -> tuple[dict[str, Any], tuple[Path, tuple[int, ...], str] | None]:
     candidates = (
         repo_root / "src.codex" / "skills" / role / "SKILL.md",
         repo_root.parent / role / "SKILL.md",
     )
     skill_path = next((path for path in candidates if _ordinary_file(path)), None)
+    snapshot = None
+    digest = None
+    if skill_path is not None:
+        if required:
+            try:
+                _, snapshot = _native_snapshot(skill_path)
+            except OSError:
+                raise NativeRoleContractError("profession-skill", "selected-skill-unavailable") from None
+            digest = snapshot[2]
+        else:
+            digest = _file_sha256(skill_path)
     return {
         "skill": f"${role}" if skill_path is not None else None,
-        "skillSha256": _file_sha256(skill_path) if skill_path is not None else None,
+        "skillSha256": digest,
         "instructions": instructions,
         "instructionsSha256": hashlib.sha256(instructions.encode("utf-8")).hexdigest(),
-    }
+    }, snapshot
 
 
 def _catalog_record(record, *keys):
@@ -1941,13 +1954,18 @@ def _describe_ordinary_native_role_options_in_layout(
         and carrier == (None, None) and carrier_error is None
         and all((model, effort) != advisory_pair for _, model, effort in eligible_pairs)
     )
-    profession = _profession_skill_metadata(
-        repo_root, contract["role"], contract["developerInstructions"]
-    )
-    if contract["roleKind"] == "skill-only" and profession["skill"] is None:
-        return _ordinary_native_denied(
-            task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID"
+    requires_skill = contract["roleKind"] == "skill-only"
+    try:
+        profession, skill_snapshot = _profession_skill_metadata(
+            repo_root, contract["role"], contract["developerInstructions"], required=requires_skill
         )
+    except NativeRoleContractError as error:
+        return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
+            diagnostic={"stage": error.stage, "reason": error.reason})
+    if requires_skill:
+        if skill_snapshot is None:
+            return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID")
+        snapshots.append(skill_snapshot)
     default_invocation = {
             "mode": "generic-explicit-profile",
             "omitAgentType": True,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -442,6 +443,26 @@ class ExplicitSelectionTests(unittest.TestCase):
                             self.assertEqual(decision["status"], "resolved", decision.get("configurationDiagnostic"))
                             self.assertEqual((decision["resolvedModel"], decision["resolvedEffort"]), (model, "high"))
                             self.assertEqual(resolve(desc, model, "xhigh")["status"], "denied")
+                            if role == "toolchain-engineer":
+                                skill_file = skill / "SKILL.md"
+                                selected = [item for item in desc.snapshots if item[0] == skill_file]
+                                self.assertEqual(len(selected), 1)
+                                self.assertEqual(selected[0][2], desc["profession"]["skillSha256"])
+                                read_snapshot = installed._native_snapshot
+
+                                def mismatched_snapshot(path):
+                                    if path == skill_file:
+                                        payload = b"different in-memory skill bytes"
+                                        return payload, (path, selected[0][1], hashlib.sha256(payload).hexdigest())
+                                    return read_snapshot(path)
+
+                                with patch.object(installed, "_native_snapshot", side_effect=mismatched_snapshot):
+                                    with self.assertRaises(installed.NativeRoleContractError) as stale_skill:
+                                        desc.assert_current()
+                                self.assertEqual(
+                                    (stale_skill.exception.stage, stale_skill.exception.reason),
+                                    ("snapshot-drift", "input-changed"),
+                                )
                     describe = installed.describe_ordinary_native_role_options
                     if root == home:
                         shadow = Path(tmp) / "shadow"
