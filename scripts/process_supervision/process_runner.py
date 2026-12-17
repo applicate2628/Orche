@@ -79,6 +79,7 @@ FAILURE_IDS = frozenset(
         "PSV1-GROK-ACP-PROTOCOL",
         "PSV1-SDK-WORKER-PROTOCOL",
     "PSV1-SDK-WORKER-AUTHORITY",
+    "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE",
         "PSV1-CAPTURE-LIMIT",
         "PSV1-CAPTURE-IO",
         "PSV1-DEADLINE",
@@ -3373,6 +3374,15 @@ class _WindowsBackendV1:
                 "PSV1-ARGV-CODEC-UNSUPPORTED", "request-validation"
             )
         internal_probe = internal_probe_admission is not None
+        job_helper = _WINDOWS_JOB
+        quiet_probe = (
+            internal_probe_admission is not None
+            and internal_probe_admission.profile_id == SdkWorkerWindowsProfileV1.metadata_probe_id
+        )
+        if quiet_probe and getattr(job_helper.WindowsJobOwnerV1, "supports_no_console_v1", None) is not True:
+            raise ProcessSupervisionError(
+                "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE", "request-validation"
+            )
         handle_prefix = "windows-probe-handle:" if internal_probe else "windows-handle:"
         backend_resource_name = (
             "windows-probe-backend" if internal_probe else "windows-backend"
@@ -3591,7 +3601,8 @@ class _WindowsBackendV1:
         try:
             if self.coordinator.poisoned:
                 raise ProcessSupervisionError("PSV1-INHERITANCE-POISONED", "handle-preparation")
-            helper = _WINDOWS_JOB
+            helper = job_helper
+
             def admitted_create(create_once: Callable[[], bool]) -> bool:
                 create_owner = WindowsCreateOwnerV1(
                     self.admission_owner, request, create_once, executable_launch_owner
@@ -3630,10 +3641,7 @@ class _WindowsBackendV1:
                     request.job_memory_limit_bytes
                     if type(request) is SdkWorkerProcessRequestV1 else None
                 ),
-                **({"no_console": True} if (
-                    internal_probe_admission is not None
-                    and internal_probe_admission.profile_id == SdkWorkerWindowsProfileV1.metadata_probe_id
-                ) else {}),
+                **({"no_console": True} if quiet_probe else {}),
             )
             handles = job_process._handles
             ownership_confirmed = True

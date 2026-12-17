@@ -381,6 +381,118 @@ def test_copilot_byok_preflight_uses_only_the_fixed_worker_import_scope(tmp_path
     else:
         assert fake_agents.model_calls == len(calls) == fake_copilot.calls.count("send") == 1
 
+
+@pytest.mark.parametrize("interruption", ["cancel", "revoke"])
+def test_copilot_model_probe_yields_and_drains_before_authorizing(tmp_path, monkeypatch, interruption):
+    import threading
+
+    fake_agents = FakeSdk()
+    fake_agents.before_tool = lambda: pytest.fail("cancelled or stale probe reached the model or tool")
+    monkeypatch.setattr(coordinator, "_load_agents_sdk", lambda: (fake_agents, FakeTool))
+    name = _PROFILES[0]
+    revoked = False
+
+    def compose(*, request_id, authority, selection, source_environment, **options):
+        request = authority.resolve(request_id)
+        original = authority.assert_current
+
+        def current(candidate, effect):
+            if revoked:
+                raise PermissionError("fixture profile grant revoked")
+            original(candidate, effect)
+
+        authority.assert_current = current
+        record = copilot.CopilotHostProfileRecord(name, "fixture-r1", selection, source_environment)
+        profile = copilot.prepare_copilot_host_profile(
+            request_id, selection, authority=authority, expected_revision="fixture-r1",
+            resolve_profile=lambda binding: record if binding == name else None,
+        )
+        return coordinator.create_review_coordinator(
+            model=FakeModel(), coordinator_binding=request.coordinator_binding,
+            max_turns=1, copilot_profile=profile, **options,
+        )
+
+    build, calls, native_sdk, item, _ = _case(
+        tmp_path, monkeypatch, profile=name, executor_factory=compose,
+    )
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes() if ledger.exists() else None
+
+    async def wait_for_probe(process, instance):
+        nonlocal revoked
+        loop = asyncio.get_running_loop()
+        loop_thread = threading.get_ident()
+        entered, stopping = asyncio.Event(), asyncio.Event()
+        release = threading.Event()
+
+        def probe(*, cancellation_probe, **_):
+            loop.call_soon_threadsafe(entered.set)
+            assert threading.get_ident() != loop_thread, "metadata OS wait runs on the caller event loop"
+            while not release.wait(0.01):
+                if cancellation_probe():
+                    loop.call_soon_threadsafe(stopping.set)
+                    assert release.wait(4), "cancelled probe was not drained"
+            # An already confirmed readiness result does not authorize a model
+            # when the caller or the Host grant changed while checking it.
+            return b"ready\n"
+
+        monkeypatch.setattr(process, "_probe_sdk_worker_import_metadata", probe)
+        task = asyncio.create_task(instance.run("approved-task"))
+        try:
+            await asyncio.wait_for(entered.wait(), 4)
+            if task.done():
+                await task  # Report the actual synchronous-call assertion on RED.
+            assert fake_agents.model_calls == 0
+            if interruption == "cancel":
+                task.cancel()
+                await asyncio.wait_for(stopping.wait(), 4)
+                task.cancel()
+                await asyncio.sleep(0)
+                assert not task.done(), "model preflight detached its still-running probe"
+                with pytest.raises(asyncio.CancelledError):
+                    release.set()
+                    await task
+            else:
+                revoked = True
+                release.set()
+                with pytest.raises(PermissionError, match="fixture profile grant revoked"):
+                    await task
+        finally:
+            release.set()
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    with ProcessRunnerV1() as process:
+        instance, _ = build(process)
+        asyncio.run(wait_for_probe(process, instance))
+    assert fake_agents.model_calls == 0 and not calls and "send" not in native_sdk.calls
+    assert (ledger.read_bytes() if ledger.exists() else None) == before
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the SDK metadata probe is Windows-only")
+def test_copilot_byok_refuses_compatible_but_nonquiet_cached_job_owner(tmp_path, monkeypatch):
+    from process_supervision import process_runner as processes
+
+    class CachedJobOwner:
+        @classmethod
+        def launch(cls, *, executable, argv, cwd, environment, create_gate, before_resume,
+                   coordinator, api, job_memory_limit_bytes):
+            pytest.fail("a metadata probe must not fall back to a potentially visible launch")
+
+    monkeypatch.setattr(processes._WINDOWS_JOB, "WindowsJobOwnerV1", CachedJobOwner)
+    build, calls, native_sdk, item, _ = _case(
+        tmp_path, monkeypatch, profile=_PROFILES[0], actual_metadata_probe=True,
+    )
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes() if ledger.exists() else None
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_quiet_probe_unavailable$"):
+            asyncio.run(executor.dispatch_admitted_task("approved-task"))
+    assert not calls and "send" not in native_sdk.calls
+    assert (ledger.read_bytes() if ledger.exists() else None) == before
+
 @pytest.mark.parametrize("boundary", [
     "factory-revoked", "legacy-executor", "other-profile", "implicit-named-subclass",
 ])

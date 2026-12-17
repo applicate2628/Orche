@@ -295,6 +295,16 @@ class AgentsCoordinator:
 
         class CurrentAuthorityHooks(sdk.RunHooks):
             async def on_llm_start(self, context, agent, system_prompt, input_items):
+                from .runtime import SdkReviewExecutor
+
+                caller = asyncio.current_task()
+                if caller is not None and caller.cancelling():
+                    raise asyncio.CancelledError()
+                executor = coordinator._executor
+                if issubclass(type(executor), SdkReviewExecutor):
+                    await executor._prepare_worker_sdk_for_model(request)
+                if caller is not None and caller.cancelling():
+                    raise asyncio.CancelledError()
                 coordinator._current(bound_request_id, request, "coordinator_model")
 
         agent = sdk.Agent(

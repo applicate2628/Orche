@@ -1229,7 +1229,8 @@ def test_final_root_currentness_withholds_result_without_reexecuting(harness,dri
 
 
 @pytest.mark.parametrize("with_model_preflight", [False, True])
-def test_final_root_check_does_not_repeat_consumed_launch_preflight(harness, with_model_preflight):
+def test_final_root_check_does_not_repeat_consumed_launch_preflight(harness, monkeypatch, with_model_preflight):
+    monkeypatch.setattr(asyncio, "to_thread", lambda *_: pytest.fail("generic preflight must not start a thread"))
     preflights = []
     model_preflights = []
 

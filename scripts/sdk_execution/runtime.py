@@ -923,17 +923,24 @@ def _verify_copilot_byok_sdk(request, selection, owner, environment, deadline, c
     from process_supervision.process_runner import EnvironmentRowV1, ProcessSupervisionError
     from .copilot import CopilotError
 
+    if cancelled():
+        raise RuntimeBindingError("cancelled_before_worker")
+    if time.monotonic() >= deadline:
+        raise RuntimeBindingError("deadline_before_worker")
     try:
         status = owner._probe_sdk_worker_import_metadata(
             environment=tuple(EnvironmentRowV1(k, v) for k, v in environment.items()),
             deadline_monotonic=float(deadline),
             cancellation_probe=cancelled,
         )
-    except (OSError, ProcessSupervisionError):
+    except (OSError, ProcessSupervisionError) as error:
         if cancelled():
             raise RuntimeBindingError("cancelled_before_worker") from None
         if time.monotonic() >= deadline:
             raise RuntimeBindingError("deadline_before_worker") from None
+        if (isinstance(error, ProcessSupervisionError)
+                and error.failure_id == "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE"):
+            raise CopilotError("copilot_byok_sdk_quiet_probe_unavailable") from None
         raise CopilotError("copilot_byok_sdk_probe_unavailable") from None
     if status == b"ready\n":
         return
@@ -1170,17 +1177,44 @@ class SdkReviewExecutor:
                 raise RuntimeBindingError("existing_copilot_tool_owner_required")
         return request
 
-    def validate_before_coordinator_model(self, request: ExecutionRequest) -> None:
-        """Check readiness after ordinary preflight, without starting a worker operation."""
+    async def _prepare_worker_sdk_for_model(self, request: ExecutionRequest) -> None:
+        """Drain the bounded metadata check before returning to the model gate."""
+        if request.provider != "copilot" or self._selection.byok_base_url is None:
+            return
+        from .copilot import CopilotError
+
+        if self.validate_request() != request:
+            raise RuntimeBindingError("admitted_request_changed")
         if self._copilot_profile is None:
             self._current(request, "sdk_prepare")
             environment, _ = prepare_environment(self._selection, self._environment)
         else:
             environment = self._copilot_profile._source_environment_for(request, self._selection)
+        stop = threading.Event()
+
+        def cancelled():
+            return stop.is_set() or self._cancelled()
+
+        probe = asyncio.create_task(asyncio.to_thread(
+            _verify_copilot_byok_sdk,
+            request, self._selection, self._process_owner, environment, self._deadline, cancelled,
+        ))
+        try:
+            await asyncio.shield(probe)
+        except asyncio.CancelledError:
+            stop.set()
+            try:
+                await drain_owned(probe)
+            except (CopilotError, RuntimeBindingError):
+                pass  # The caller is cancelled regardless of the settled metadata outcome.
+            raise
+
+    def validate_before_coordinator_model(self, request: ExecutionRequest) -> None:
+        """Recheck live launch inputs without waiting for a process on the event loop."""
+        if self._copilot_profile is None:
+            self._current(request, "sdk_prepare")
+            prepare_environment(self._selection, self._environment)
         _verify_runtime(self._selection)
-        _verify_copilot_byok_sdk(
-            request, self._selection, self._process_owner, environment, self._deadline, self._cancelled,
-        )
         if self._cancelled():
             raise RuntimeBindingError("cancelled_before_worker")
         if time.monotonic() >= self._deadline:

@@ -503,6 +503,9 @@ class WindowsJobLaunchCustodyV1:
 
 
 class WindowsJobOwnerV1:
+    # A cached compatible owner without this capability must not launch a probe visibly.
+    supports_no_console_v1 = True
+
     @classmethod
     def launch(
         cls,

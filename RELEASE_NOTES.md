@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
-- A programmatic Copilot task using your own API key checks for a compatible SDK in the isolated Python worker before asking the coordinator model or recording a launch. An SDK that is only visible to the calling application no longer spends a model turn or creates a launch record. Earlier receipts remain readable without starting a new task.
+- A programmatic Copilot task using your own API key checks for a compatible SDK in the isolated Python worker before asking the coordinator model or recording a launch. An SDK that is only visible to the calling application no longer spends a model turn or creates a launch record. Earlier receipts remain readable without starting a new task. The coordinator stays responsive during this local check, and an older Windows process helper that cannot run it quietly is reported instead of opening a console.
 
 ## 2026-12-16
 

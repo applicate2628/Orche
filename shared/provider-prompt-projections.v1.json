@@ -14,7 +14,7 @@
     },
     "process_supervision/process_runner.py": {
       "source": "scripts/process_supervision/process_runner.py",
-      "sha256": "7f364450098b76fac4e58f4babbbb347e63b1e954eb0cf888eedb94059b338ae",
+      "sha256": "15a7f7f2ac6444cdc19c79dd12ee7c4b89bffeec57a96cd22a7cdd3e90c2a1be",
       "destination": "scripts/process_supervision/process_runner.py"
     },
     "invoke-codex-prompt.py": {
@@ -104,7 +104,7 @@
     },
     "sdk_execution/coordinator.py": {
       "source": "scripts/sdk_execution/coordinator.py",
-      "sha256": "46312150c0a22290f5c40b5ec85519aca21a9695b75f7bf918f1e142e04d0630",
+      "sha256": "e8302f62764909c98b6e27b895671ed5077cc0e6c9efb9aaa875cbfe95143fec",
       "destination": "scripts/sdk_execution/coordinator.py"
     },
     "sdk_execution/coordination.py": {
@@ -155,7 +155,7 @@
     "sdk_execution/runtime.py": {
       "source": "scripts/sdk_execution/runtime.py",
       "destination": "scripts/sdk_execution/runtime.py",
-      "sha256": "43a367852d1bba96004be7f782c66170b49900793946ddf0d1c608ba93215276"
+      "sha256": "de2962023b9f7c7ade613c970b66c02dbe1c9b732050ba4e6271706821463855"
     },
     "sdk_execution/worker.py": {
       "source": "scripts/sdk_execution/worker.py",
