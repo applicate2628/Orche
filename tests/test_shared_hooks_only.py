@@ -138,6 +138,35 @@ def test_scoped_preview_and_apply_preserve_foreign_profile_and_link(shared_prior
     assert all((p.read_bytes(), p.stat().st_ino) == before for p, before in published.items())
 
 
+def test_full_shared_hook_preimage_must_match_admitted_transaction(tmp_path, monkeypatch):
+    registration = tmp_path / "hooks.json"
+    inventory = tmp_path / "inventory.json"
+    original = PI._PhysicalNode("file", (1, 2, 0, 0), "approved-config")
+    authority = SimpleNamespace(resolved_target=registration, target_identity=original.python_identity,
+                                inventory=inventory, inventory_identity=None)
+    health = SimpleNamespace(_recheck_inventory_authority=lambda *_args, **_kwargs: authority)
+    monkeypatch.setattr(PI._InstallTransaction, "_capture_node", staticmethod({registration: original}.__getitem__))
+    monkeypatch.setattr(PI._InstallTransaction, "_point_matches",
+                        staticmethod(lambda path, node, *, check_file_content: (
+                            path == registration and node == original and check_file_content)))
+    monkeypatch.setattr(PI._InstallTransaction, "_node_metadata_matches",
+                        staticmethod(lambda path, node: path == inventory and node is None))
+
+    require_preimage = PI._shared_hook_preimage_check(health, authority)
+    transaction = PI._InstallTransaction([registration, inventory], enabled=True)
+    approved = {registration: {registration: original}, inventory: {}}
+    transaction._expected = approved.copy()
+    require_preimage(transaction)
+
+    for path, node in (
+        (registration, PI._PhysicalNode("file", original.python_identity, "different-config")),
+        (inventory, PI._PhysicalNode("file", (1, 3, 0, 0), "unapproved-inventory")),
+    ):
+        transaction._expected = approved | {path: {path: node}}
+        with pytest.raises(PI._InstallFailure, match="E_SHARED_HOOK_RUNTIME"):
+            require_preimage(transaction)
+
+
 @pytest.mark.parametrize("shared_prior", [False, "legacy-retained"], indirect=True)
 def test_full_shared_preview_refuses_unreceipted_custom_legacy_command(
     shared_prior, monkeypatch, capsys,
@@ -179,6 +208,26 @@ def test_full_shared_preview_refuses_unreceipted_custom_legacy_command(
     assert s.common.read_bytes() == custom and legacy.read_bytes() == stock
     assert not s.sidecar.exists() and not s.calls
     assert all(p.read_bytes() == s.before[p] for p in (s.settings, s.owner_receipt))
+
+
+@pytest.mark.parametrize("shared_prior", ["legacy-retained"], indirect=True)
+def test_full_shared_preview_requires_complete_portable_inventory(shared_prior, monkeypatch, capsys):
+    s = shared_prior
+    specs = PI._hook_specs("codex", s.retained)
+    assert len(specs) > 1
+    s.health.write_codex_inventory(
+        target=s.alias, specs=specs[:-1], inventory_path=s.sidecar, host_os=s.host, portable=True,
+    )
+    before = {path: path.read_bytes() for path in s.before}
+
+    def stop_at_plan(*_):
+        pytest.fail("a scoped inventory does not authorize a full hook upgrade")
+
+    monkeypatch.setattr(PI, "_source_codex_role_manifest", stop_at_plan)
+    assert PI.install("codex", ["--global", "--shared-hook-runtime", "--dry-run"]) == 1
+    assert "E_SHARED_HOOK_RUNTIME | context=inventory" in capsys.readouterr().err
+    assert not s.calls and all(path.read_bytes() == value for path, value in before.items())
+    assert s.alias.is_symlink() and s.alias.resolve() == s.common
 
 
 def test_registered_shared_route_refusal_names_supported_full_preview(shared_prior, monkeypatch, capsys):

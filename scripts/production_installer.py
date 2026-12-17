@@ -14225,6 +14225,35 @@ def _resolve_codex_hook_client(health_module) -> list[str]:
         raise _InstallFailure("E_HOOK_HEALTH_FAILED", "health-client-resolution", exc) from exc
 
 
+def _shared_hook_preimage_check(health, authority):
+    """Keep the exact registration and inventory admitted by a full shared install."""
+    before = {}
+    for path, identity in ((authority.resolved_target, authority.target_identity),
+                           (authority.inventory, authority.inventory_identity)):
+        node = None if identity is None else _InstallTransaction._capture_node(path)
+        if node is not None and (node.kind != "file" or node.python_identity != identity):
+            raise ValueError("shared hook input changed during observation")
+        before[path] = node
+
+    def require_current(transaction: _InstallTransaction | None = None) -> None:
+        try:
+            current = health._recheck_inventory_authority(authority, for_write=True)
+            if current.inventory_identity != authority.inventory_identity:
+                raise ValueError("shared hook inventory presence changed")
+            for path, node in before.items():
+                if transaction is not None and transaction.enabled:
+                    if _admitted_mutation_image(transaction, path).get(path) != node:
+                        raise ValueError("shared hook transaction preimage differs from admission")
+                matches = (_InstallTransaction._node_metadata_matches(path, None) if node is None
+                           else _InstallTransaction._point_matches(path, node, check_file_content=True))
+                if not matches:
+                    raise ValueError("shared hook registration or inventory changed after admission")
+        except (OSError, ValueError) as exc:
+            raise _InstallFailure("E_SHARED_HOOK_RUNTIME", "preimage", exc) from exc
+
+    return require_current
+
+
 _RETAINED_PYTHON_FLAG = "-B"
 
 
@@ -14244,6 +14273,7 @@ def _install_hooks(
     *, transaction: _InstallTransaction | None = None,
     mutable_owner: _CreateOnlyMutablePath | None = None,
     prior_installed_root: Path | None = None,
+    shared_hook_recheck=None,
     hooks_only_recheck=None,
     prior_specs=None,
     scoped_transitions=(),
@@ -14498,6 +14528,8 @@ def _install_hooks(
         health_module._recheck_selected_hook_targets(predecessor_witnesses)
         if _read_owned_text(registration, mutable_owner) != initial_text:
             raise ValueError("E_SHARED_HOOK_RUNTIME: registration changed during planning")
+        if shared_hook_recheck is not None:
+            shared_hook_recheck(transaction)
         if hooks_only:
             authority = hooks_only_recheck()
             planned_inventory = health_module._render_codex_inventory(
@@ -17417,6 +17449,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
         codex_agents_target: Path | None = None
         claude_commands_target: Path | None = None
         claude_skills_projection_target: Path | None = None
+        shared_hook_recheck = None
         if provider == "codex":
             agents_root = target if mode == "global" else project / ".agents"
             skills_target = canonical_skills_target
@@ -17438,6 +17471,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 host = "windows" if os.name == "nt" else "posix"
                 try:
                     authority = health._inventory_authority(registration, shared_inventory, for_write=True)
+                    shared_hook_recheck = _shared_hook_preimage_check(health, authority)
                     # Check both direct targets that full registration can replace.
                     portable = shared_inventory is not None
                     ordinary = _hook_specs("codex", prior_installed_hook_root)
@@ -17466,19 +17500,21 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                                or (portable and Path(argv[0]) != Path(sys.executable))
                                for _, stem, argv, _ in rows):
                             raise ValueError("non-stock predecessor invocation")
-                        if not portable:
-                            # The recorded old Python may be gone. Match it, never inspect or launch it.
-                            expected, identities = health._load_codex_inventory(
-                                authority.inventory, target=registration, host_os=host, authority=authority,
-                            )
-                            observed = {
-                                health.canonical_identity(event, argv, host, matcher=matcher,
-                                                          source_path=authority.resolved_target)
-                                for event, _, argv, matcher in rows
-                            }
-                            if (len(rows) != len(expected) or {stem for _, stem, _, _ in rows} != expected
-                                    or observed != identities):
-                                raise ValueError("ordinary shared commands differ from their inventory")
+                        # Full replacement must own every candidate, not only the subset declared
+                        # for scoped health checks. A recorded old Python may be gone; match it
+                        # by identity without inspecting or launching it.
+                        expected, identities = health._load_codex_inventory(
+                            authority.inventory, target=registration, host_os=host, authority=authority,
+                        )
+                        observed = {
+                            health.canonical_identity(event, argv, host, matcher=matcher,
+                                                      source_path=authority.resolved_target)
+                            for event, _, argv, matcher in rows
+                        }
+                        if (len(rows) != len(expected) or {stem for _, stem, _, _ in rows} != expected
+                                or observed != identities):
+                            kind = "portable" if portable else "ordinary"
+                            raise ValueError(f"{kind} shared commands differ from their inventory")
                     if portable:
                         health._recheck_inventory_authority(authority, for_write=False)
                         health.verify_config(
@@ -17486,6 +17522,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                             repo_root=root, installed_root=installed_hook_root,
                             inventory_path=shared_inventory, verify_fires=False,
                         )
+                    shared_hook_recheck()
                 except (OSError, ValueError) as exc:
                     raise _InstallFailure("E_SHARED_HOOK_RUNTIME", "inventory", exc) from exc
             source_tree = source / "skills"
@@ -17824,6 +17861,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             canonical_agents_authority.assert_current()
         writer_check()
         with transaction:
+            if shared_hook_recheck is not None:
+                shared_hook_recheck(transaction)
             mutable_anchor = project if project is not None else _resolve_global_home()
             if mutable_anchor.is_dir():
                 create_only = _CreateOnlyMutablePath(
@@ -18124,6 +18163,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                         codex_hook_inventory,
                         transaction=transaction, mutable_owner=create_only,
                         prior_installed_root=prior_installed_hook_root,
+                        shared_hook_recheck=shared_hook_recheck,
                     )
                 _reconcile_codex_native_config(
                     target / "config.toml",
