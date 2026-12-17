@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
+- Antigravity uninstall preserves a mixed or unreadable roles plugin as one bundle, including its discovery manifest. It does not copy the mixed bundle into its rollback snapshot or prevent removal of the independent Lead install.
+
 - Standard Antigravity setup now places the Orche Roles plugin with one constrained Planner alongside the existing Lead. It respects the selected scope and preserves a pre-existing foreign or modified plugin without blocking Lead setup. Setup verifies files, not native activation or model use.
 
 ## 2026-12-16

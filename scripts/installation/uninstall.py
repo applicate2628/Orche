@@ -66,6 +66,35 @@ def _payload_location(anchor, bindings, relative):
     return logical, None
 
 
+def _antigravity_roles_bundle(backend, root, reader, record, scope):
+    projection = backend._load_module_from_path("orche_antigravity_uninstall_scope",
+                                               root / "scripts/installation/antigravity.py")
+    relative_root = projection.antigravity_role_plugin_root(scope)
+    prefix = relative_root.as_posix()
+    files = {path for path in record["files"] if path == prefix or path.startswith(prefix + "/")}
+    directories = {path for path in record.get("directories", ()) if path == prefix or path.startswith(prefix + "/")}
+    if not files and not directories:
+        return files, directories, False
+    plugin = reader.anchor / relative_root
+    expected_directories = (plugin, plugin / "agents")
+    try:
+        if not directories <= {path.relative_to(reader.anchor).as_posix() for path in expected_directories}:
+            return files, directories, True
+        projection._verify_plugin_members(reader, expected_directories,
+                                          (reader.anchor / path for path in files), directories)
+        for relative in files:
+            path = reader.destination(Path(relative))
+            try:
+                node = reader.transaction._capture_node(path)
+            except FileNotFoundError:
+                continue
+            if node.kind != "file" or node.data != record["files"][relative]:
+                return files, directories, True
+    except (OSError, RuntimeError, ValueError):
+        return files, directories, True
+    return files, directories, False
+
+
 def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) -> int:
     mode, target, project = backend._target(provider, args)
     backend._require_provider_copy_isolation(root, provider, mode, target, project, removing=True)
@@ -92,7 +121,12 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
     if "configs" not in record:
         raise ValueError("Legacy receipt lacks configuration ownership; migration required")
     apply = bool(args.apply and not args.dry_run)
-    payload_paths = tuple(record["files"]) + tuple(record.get("directories", []))
+    plugin_files, plugin_directories, plugin_held = (
+        _antigravity_roles_bundle(backend, root, reader, record, scope)
+        if provider == "antigravity" else (set(), set(), False)
+    )
+    held = plugin_files | plugin_directories if plugin_held else set()
+    payload_paths = tuple(path for path in (*record["files"], *record.get("directories", ())) if path not in held)
     if _linked_claude_payloads(backend, root, provider, mode, target, anchor, payload_paths):
         # A logical claim does not prove historical physical ownership,
         # even if today's linked target has the same content and file ID.
@@ -117,6 +151,8 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
             raise ValueError("Ownership record changed during uninstall")
         observed = {}
         for relative in record["files"]:
+            if relative in held:
+                continue
             path = owner.destination(Path(relative), allow_leaf_reparse=True)
             try:
                 node = transaction._capture_node(path)
@@ -128,9 +164,14 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
                 observed[relative] = node.data if node.kind == "file" else None
         plan = codec.plan_file_removal(record, observed)
         preserve = set(plan["preserve"])
+        if plugin_held or plugin_files & preserve:
+            plugin_held = True
+            preserve.update(plugin_files)
+            print("NOTICE: Antigravity roles plugin preserved as one bundle; unowned, modified or unreadable content")
         protected_skills = {"/".join(path.split("/")[:3]) + "/" for path in preserve
                             if len(path.split("/")) > 3 and path.split("/")[1] == "skills"}
-        remove = [path for path in plan["remove"] if not any(path.startswith(prefix) for prefix in protected_skills)]
+        remove = [path for path in plan["remove"] if path not in preserve
+                  and not any(path.startswith(prefix) for prefix in protected_skills)]
         preserve.update(set(plan["remove"]) - set(remove))
         config_effects = []
         residual_configs = {}
@@ -168,7 +209,7 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
                   "installations. Project files are not scanned or changed; reinstall "
                   "those projects with --standalone-instructions for independent use.")
         print(json.dumps({"provider": provider, "apply": apply, "removeFiles": len(remove),
-                          "preservedFiles": sorted(preserve), "absentFiles": len(plan["absent"]),
+                          "preservedFiles": sorted(preserve), "absentFiles": len(set(plan["absent"]) - preserve),
                           "configurationChanges": len(config_effects),
                           "preservedConfiguration": sorted(residual_configs),
                           "runtime": "retained; interpreter lifecycle is separate"}, sort_keys=True))
@@ -196,7 +237,8 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
         # Retain maximal wholly-owned trees before individual file tombstones
         # are created. Otherwise those rollback artifacts make every containing
         # directory appear nonempty until commit, leaving empty install trees.
-        owned_directories = set(record.get("directories", []))
+        retained_plugin_directories = plugin_directories if plugin_held else set()
+        owned_directories = set(record.get("directories", [])) - retained_plugin_directories
         removable_files = set(remove)
         removed_roots = []
         for relative in sorted(owned_directories, key=lambda value: (len(Path(value).parts), value)):
@@ -224,8 +266,8 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
             path = anchor / relative
             if not any(base in path.parents for base in removed_roots):
                 owner.remove_exact_file(Path(relative), record["files"][relative])
-        remaining_directories = []
-        for relative in sorted(record.get("directories", []), key=lambda value: (-len(Path(value).parts), value)):
+        remaining_directories = list(retained_plugin_directories)
+        for relative in sorted(owned_directories, key=lambda value: (-len(Path(value).parts), value)):
             path = owner.destination(Path(relative), allow_leaf_reparse=True)
             image = transaction._observe(path)
             if not image:
@@ -245,7 +287,7 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
         assert_config_state()
         writer_check()
         transaction.commit()
-    if preserve or residual_configs:
+    if preserve or residual_configs or plugin_held:
         print("RESULT: partial uninstall; modified content preserved")
         return 2
     print("RESULT: selected owned content removed; user files and runtime preserved")
