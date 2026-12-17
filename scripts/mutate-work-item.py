@@ -79,6 +79,7 @@ README_SECTIONS = (
     "Roadmap and milestones",
     "Recently completed",
 )
+README_OPTIONAL_SECTIONS = ("Cancelled", "Archive metadata")
 UTC_INSTANT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*$")
 OPTIONAL_RELATION_ABSENCE_MARKERS = frozenset({"none"})
@@ -10502,7 +10503,7 @@ def _archived_work_item_entry(item: Path,
         if not occurrences:
             _require_canonical_schema_marker(occurrences, member)
     closed = fields.get("closed", "")
-    _validate_closure(closure_data, closed)
+    declared_terminal = _validate_closure(closure_data, closed, allow_cancellation=True)
     expected_month = archive_month(closed)
     if expected_month != item.parent.name:
         raise LifecycleError(
@@ -10521,6 +10522,10 @@ def _archived_work_item_entry(item: Path,
             "WI-CATEGORY-STATUS-INVALID",
             f"work-item:{item.name} has invalid archived V1 status {status_value!r}",
         )
+    if declared_terminal is not None:
+        if status_value != declared_terminal:
+            raise LifecycleError("WI-CATEGORY-STATUS-INVALID", f"work-item:{item.name} status differs from closure")
+        return ReadmeEntry("Cancelled", f"work-item:{item.name}", item.name, closure, False, source_paths=sources)
     return ReadmeEntry(
         "Recently completed",
         f"work-item:{item.name}",
@@ -10625,8 +10630,7 @@ def _collect_readme_entries(root: Path, *, archive_inventory: ArchiveEntityInven
                 f"duplicate README logical reference: {entry.logical_reference}",
             )
         seen.add(entry.logical_reference)
-    order = {section: index for index, section in enumerate(README_SECTIONS)}
-    order["Archive metadata"] = len(order)
+    order = {section: index for index, section in enumerate(README_SECTIONS + README_OPTIONAL_SECTIONS)}
     return sorted(entries, key=lambda entry: (order[entry.section], entry.logical_reference))
 
 
@@ -10805,8 +10809,9 @@ transition_resource_budget=None) -> bytes:
         f"Canonical input digest: sha256:{input_digest}",
         "",
     ]
-    sections = README_SECTIONS + (("Archive metadata",) if any(
-        entry.section == "Archive metadata" for entry in entries) else ())
+    sections = README_SECTIONS + tuple(
+        name for name in README_OPTIONAL_SECTIONS if any(entry.section == name for entry in entries)
+    )
     by_section = {section: [] for section in sections}
     for entry in entries:
         by_section[entry.section].append(entry)
@@ -10824,7 +10829,7 @@ transition_resource_budget=None) -> bytes:
                     part for part in (entry.detail, entry.classification) if part
                 ]
             detail = f" — {' — '.join(detail_parts)}" if detail_parts else ""
-            if section == "Archive metadata":
+            if section in README_OPTIONAL_SECTIONS:
                 lines.append(f"- [{label}]({link}){detail}")
             else:
                 lines.append(f"- [{marker}] [{label}]({link}){detail}")
@@ -12314,9 +12319,12 @@ def update_status(root: Path, slug: str, status_data: bytes, *, inject_readme_fa
     return status
 
 
-def _validate_closure(data: bytes, terminal_instant: str) -> None:
+def _validate_closure(data: bytes, terminal_instant: str, *, allow_cancellation: bool = False) -> str | None:
+    """Return only an explicit terminal declaration, never a status inferred from prose."""
+    occurrences = []
     try:
-        fields = _parse_fields(data.decode("utf-8"))
+        text = data.decode("utf-8")
+        fields = _parse_fields(text, occurrences_out=occurrences)
     except UnicodeDecodeError as exc:
         raise LifecycleError("WI-CATEGORY-TERMINAL-EVIDENCE-MISSING", "closure must be UTF-8") from exc
     required = {"closed", "outcome", "evidence", "residual risk"}
@@ -12332,9 +12340,18 @@ def _validate_closure(data: bytes, terminal_instant: str) -> None:
             "closure Closed does not match requested terminal instant",
         )
     _strict_utc(fields["closed"])
+    # Recognize a first-line marker after a UTF-8 BOM without changing other fields or replay bytes.
+    marker_fields = _authoritative_field_occurrences(text[1:]) if text.startswith("\ufeff") else occurrences
+    declarations = [line for _, name, _, line in marker_fields if name == "work-item-terminal"]
+    if not declarations:
+        return None
+    if not allow_cancellation or declarations != ["Work-item-terminal: cancelled"]:
+        raise LifecycleError("WI-CATEGORY-STATUS-INVALID",
+                             "only ordinary close supports a single 'Work-item-terminal: cancelled' declaration")
+    return "cancelled"
 
 
-def _terminalize_status(data: bytes) -> bytes:
+def _terminalize_status(data: bytes, *, cancelled: bool = False) -> bytes:
     if _schema_marker_occurrences(data, "status.md"):
         raise LifecycleError(
             "WI-CATEGORY-SCHEMA-INVALID",
@@ -12343,7 +12360,7 @@ def _terminalize_status(data: bytes) -> bytes:
     text = data.decode("utf-8")
     replaced, count = re.subn(
         r"(?im)^(\s*status\s*:\s*)(active|blocked)\s*$",
-        r"\1completed",
+        r"\1cancelled" if cancelled else r"\1completed",
         text,
         count=1,
     )
@@ -14992,7 +15009,7 @@ def _close_item_directory(
         raise LifecycleError("WI-CLOSE-LINK-AUTHORITY", "URI-upkeep authority must be boolean")
     _validate_slug(slug)
     month = archive_month(terminal_instant)
-    _validate_closure(closure_data, terminal_instant)
+    declared_terminal = _validate_closure(closure_data, terminal_instant, allow_cancellation=True)
     archived_closure_data = _stamp_schema_marker(closure_data, "closure.md")
     root = Path(os.path.abspath(root))
     work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget)
@@ -15109,10 +15126,11 @@ def _close_item_directory(
     status_source = f"work-items/active/{slug}/status.md"
     prior_fields = _parse_fields(prior_status.decode("utf-8"), active_board_source=status_source)
     _active_board_relation_slugs(prior_fields, status_source)
+    status_after = _terminalize_status(prior_status, cancelled=declared_terminal == "cancelled")
     target = work_items / "archive" / month / slug
     link_plan = _plan_parent_archive_links(
         root, active, target, bug_plans=bug_plans, bug_manifest=manifest_preview,
-        target_after_images={status_path: _terminalize_status(prior_status),
+        target_after_images={status_path: status_after,
                              closure_path: archived_closure_data},
         allow_protected_uri_updates=allow_protected_uri_updates, ledger_resource_budget=ledger_resource_budget
     )
@@ -15248,7 +15266,7 @@ def _close_item_directory(
             written_link_captures[row["path"]] = captured_after
         _verify_parent_archive_link_targets(link_plan, archived=False, failure_id="WI-CLOSE-LINK-DRIFT")
         _atomic_write(closure_path, archived_closure_data)
-        _atomic_write(status_path, _terminalize_status(prior_status))
+        _atomic_write(status_path, status_after)
         LifecycleWriteTarget.make_directories(target.parent, _CURRENT_LIFECYCLE_TRANSACTION.get(), created=created_dirs)
         _replace_lifecycle_directory(active, target)
         item_moved = True

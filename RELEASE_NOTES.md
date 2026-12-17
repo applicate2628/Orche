@@ -73,6 +73,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - For work that needs broad evidence or reasoning, Lead guidance now asks operators to compare eligible profiles by verified quality, time, and comparable cost per accepted result. This gives operators a consistent reason to prefer Astra without changing defaults or crossing model, effort, and approval boundaries.
 
+- An explicitly cancelled work item can now close without being counted as delivered. Its archive records the cancellation and the status board lists it separately from completed work.
+
 ## 2026-12-13
 
 - Windows Job settlement rechecks the owned process count before forcing shutdown at the deadline guard. A Job that has already drained on recheck no longer reports a forced stop because of a stale sample.
