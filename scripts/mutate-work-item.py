@@ -80,6 +80,7 @@ README_SECTIONS = (
     "Recently completed",
 )
 README_OPTIONAL_SECTIONS = ("Cancelled", "Archive metadata")
+WORK_ITEM_CANCELLED_DECLARATION = "Work-item-terminal: cancelled"
 UTC_INSTANT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*$")
 OPTIONAL_RELATION_ABSENCE_MARKERS = frozenset({"none"})
@@ -2680,6 +2681,7 @@ class ReadmeEntry:
     source_paths: list[Path] = field(default_factory=list)
     classification: str | None = None
     status_metadata_unreadable: bool = False
+    declared_terminal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -9947,13 +9949,23 @@ def _resolve_category_read_model(root: Path, reference: str, *, prepared_categor
 def work_item_dependency_state(root: Path, slug: str, *, ledger_resource_budget=None) -> str:
     """Resolve one dependency through the lifecycle owner.
 
-    Physical location owns the state: backlog and active records are open,
-    while only a dated archive record is done. Missing and duplicate identities
-    retain ``resolve_category``'s stable fail-closed errors.
+    A dated archive is done unless the ordinary archived closure proves
+    cancellation. Missing and duplicate identities retain the resolver's errors.
     """
     location = resolve_category(root, f"work-item:{slug}", ledger_resource_budget=ledger_resource_budget)
     archive = (_work_items_root(root, ledger_resource_budget=ledger_resource_budget) / "archive").resolve()
-    return "done" if archive in location.parents else "open"
+    if archive not in location.parents:
+        return "open"
+    closure = location / "closure.md"
+    if _readme_input_is_file(closure):
+        # Keep the old location rule for archives that never declare cancellation.
+        data = _readme_input_bytes(closure, failure_id="WI-CATEGORY-TERMINAL-EVIDENCE-MISSING")
+        if data is not None and WORK_ITEM_CANCELLED_DECLARATION.encode("ascii") in data:
+            entry = _archived_work_item_entry(location, ledger_resource_budget=ledger_resource_budget,
+                                              input_role="historical-catalogue")
+            if entry.declared_terminal == "cancelled":
+                return "open"
+    return "done"
 
 
 def resolve_legacy_path(root: Path, legacy_path: str, *, ledger_resource_budget=None) -> Path:
@@ -10525,7 +10537,8 @@ def _archived_work_item_entry(item: Path,
     if declared_terminal is not None:
         if status_value != declared_terminal:
             raise LifecycleError("WI-CATEGORY-STATUS-INVALID", f"work-item:{item.name} status differs from closure")
-        return ReadmeEntry("Cancelled", f"work-item:{item.name}", item.name, closure, False, source_paths=sources)
+        return ReadmeEntry("Cancelled", f"work-item:{item.name}", item.name, closure, False,
+                           source_paths=sources, declared_terminal=declared_terminal)
     return ReadmeEntry(
         "Recently completed",
         f"work-item:{item.name}",
@@ -12345,7 +12358,7 @@ def _validate_closure(data: bytes, terminal_instant: str, *, allow_cancellation:
     declarations = [line for _, name, _, line in marker_fields if name == "work-item-terminal"]
     if not declarations:
         return None
-    if not allow_cancellation or declarations != ["Work-item-terminal: cancelled"]:
+    if not allow_cancellation or declarations != [WORK_ITEM_CANCELLED_DECLARATION]:
         raise LifecycleError("WI-CATEGORY-STATUS-INVALID",
                              "only ordinary close supports a single 'Work-item-terminal: cancelled' declaration")
     return "cancelled"

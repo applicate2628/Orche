@@ -2570,6 +2570,17 @@ class TestArchiveOnlyDependencyTerminality(unittest.TestCase):
             )
 
 
+    def test_archived_cancelled_predecessor_remains_an_open_dependency(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _, lifecycle, roots, _, _, close_member = _goal_fixture(Path(directory), preservation=True)
+            archive = close_member("A", "g", closure=(
+                b"Work-item-terminal: cancelled\nClosed: 2026-10-08T00:05:00Z\n"
+                b"Outcome: Scope withdrawn.\nEvidence: Explicit decision.\nResidual risk: None.\n"
+            ))
+            self.assertIn("status: cancelled", (archive / "status.md").read_text(encoding="utf-8").splitlines())
+            self.assertEqual(lifecycle.work_item_dependency_state(roots["A"], "g"), "open")
+
+
 def test_decision_schema_failure_reaches_repository_state_checker(tmp_path: Path) -> None:
     decision = (
         tmp_path
