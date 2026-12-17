@@ -268,6 +268,76 @@ def test_interruption_before_roles_manifest_does_not_leave_a_visible_plugin(tmp_
     assert not (plugin / "plugin.json").exists() and not receipt.exists()
 
 
+def test_role_bundle_retention_uses_only_its_original_image():
+    uninstall = load_module(ROOT / "scripts/installation/uninstall.py", "agy_uninstall_role_bundle")
+    anchor = Path("project")
+    relative = Path(".agents/plugins/orchestrarium-roles")
+    root = anchor / relative
+    parent = object()
+    parents = ((root.parent, parent),)
+    image = {root: object(), root / "plugin.json": object()}
+    absence = {}
+    held = root.with_name("retained")
+    retained, checked = [], []
+
+    def check_parent(path, witness):
+        assert (path, witness) == parents[0]
+        return True
+
+    def check_image(path, selected):
+        assert path == root and (selected is image or selected is absence)
+        return current
+
+    def relocate(selected, source, target):
+        return {target / member.relative_to(source): node for member, node in selected.items()}
+
+    def retain(*args, **kwargs):
+        retained.append((args, kwargs))
+        if refusal is not None:
+            raise refusal
+        return effect
+
+    owner = SimpleNamespace(
+        destination=lambda path, **_options: anchor / path,
+        transaction=SimpleNamespace(
+            _node_metadata_matches=check_parent, _image_matches=check_image,
+            _assert_readonly_parents=lambda witness: check_parent(*witness[0]),
+            _relocate=relocate, assert_effect_current=checked.append,
+        ),
+        retain_path=retain,
+    )
+    effect = SimpleNamespace(owner=owner, location=root, before=image, actual={},
+                             retained=held, retained_state=relocate(image, root, held))
+    plan = (relative, parents, image)
+    current = False
+    refusal = None
+    assert uninstall._retain_current_role_plugin(INSTALL, owner, plan) == (False, None)
+    assert not retained
+
+    current = True
+    refusal = INSTALL._ExactRetentionSourceChanged("pre-effect comparison refused")
+    assert uninstall._retain_current_role_plugin(INSTALL, owner, plan) == (False, None)
+
+    refusal = ValueError("exact retained image unconfirmed")
+    with pytest.raises(ValueError, match="retained image unconfirmed") as result:
+        uninstall._retain_current_role_plugin(INSTALL, owner, plan)
+    assert result.value is refusal
+
+    refusal = None
+    accepted, witness = uninstall._retain_current_role_plugin(INSTALL, owner, plan)
+    assert accepted and witness is effect
+    assert retained == [((relative, image), {"exact_source_image": True})] * 3
+    uninstall._assert_role_plugin_retirement(owner, plan, witness)
+    assert checked == [effect]
+    with pytest.raises(ValueError, match="exact role bundle retention witness"):
+        uninstall._assert_role_plugin_retirement(owner, plan, None)
+
+    absence_plan = (relative, parents, absence)
+    assert uninstall._retain_current_role_plugin(INSTALL, owner, absence_plan) == (True, None)
+    uninstall._assert_role_plugin_retirement(owner, absence_plan, None)
+    assert len(retained) == 3 and len(checked) == 1
+
+
 @pytest.mark.parametrize("drift", ["foreign-leaf", "modified-role"])
 def test_uninstall_preserves_mixed_plugin_as_a_bundle_without_snapshotting_it(tmp_path, monkeypatch, capsys, drift):
     home = tmp_path / "home"

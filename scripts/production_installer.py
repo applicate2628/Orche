@@ -2574,6 +2574,10 @@ def _require_transaction_disposal_backend() -> None:
         )
 
 
+class _ExactRetentionSourceChanged(ValueError):
+    """The exact source check refused before a retention effect could start."""
+
+
 class _InstallTransaction:
     """Snapshot the coherent install surface and restore it unless committed."""
 
@@ -4136,7 +4140,8 @@ class _InstallTransaction:
     def arm_replacement(self, path: Path, prepared: Path | None, owner: Any, *,
                         retained_destination: Path | None = None,
                         preserve_on_commit: bool = False,
-                        retained_owner: Any | None = None) -> _DeclaredPathEffect:
+                        retained_owner: Any | None = None,
+                        admitted_before: dict[Path, _PhysicalNode] | None = None) -> _DeclaredPathEffect:
         destination_owner = owner if retained_owner is None else retained_owner
         if owner.transaction is not self or destination_owner.transaction is not self:
             raise ValueError("E_MUTABLE_PATH_IDENTITY_CHANGED: effect transaction owner")
@@ -4145,7 +4150,14 @@ class _InstallTransaction:
         known = next(({member: node for member, node in image.items()
                        if member == path or path in member.parents}
                       for root, image in self._expected.items() if root == path or root in path.parents), None)
+        if admitted_before is not None:
+            # Consume the caller's already qualified image, not a new tree census.
+            if known is not None and known != admitted_before:
+                raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: admitted replacement image")
+            known = dict(admitted_before)
         if known is not None and not self._image_matches(path, known):
+            if admitted_before is not None:
+                raise _ExactRetentionSourceChanged("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: exact source changed")
             raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: replacement current image")
         before = self._observe(path) if known is None else known
         proposed = self._relocate(self._observe(prepared), prepared, path) if prepared is not None else {}
@@ -7347,13 +7359,16 @@ class _CreateOnlyMutablePath:
                     preserve_on_commit: bool = False,
                     retained_owner: "_CreateOnlyMutablePath | None" = None,
                     readonly_dependencies: tuple[_ReadOnlyPathDependency, ...] = (),
-                    preserve_windows_security: bool = False) -> Path:
-        """Retain an exact admitted regular/link/tree image without following links."""
+                    preserve_windows_security: bool = False,
+                    exact_source_image: bool = False) -> Path | _DeclaredPathEffect:
+        """Retain an exact image; exact-source apply returns the verified stock effect."""
         path = self.destination(relative, allow_leaf_reparse=True)
         root = expected.get(path)
         if root is None or root.kind not in {"file", "link", "reparse", "directory"}:
             raise ValueError("E_MUTABLE_PATH_POSTCONDITION: typed retention image")
         if (not self.transaction._image_matches(path, expected)):
+            if exact_source_image:
+                raise _ExactRetentionSourceChanged("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: exact source changed")
             raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: retention original source")
         if self.dry_run:
             return path
@@ -7361,7 +7376,8 @@ class _CreateOnlyMutablePath:
             self.transaction.assert_readonly_path(dependency, check_content=True)
         effect = self.transaction.arm_replacement(path, None, self,
             retained_destination=retained_destination, preserve_on_commit=preserve_on_commit,
-            retained_owner=retained_owner)
+            retained_owner=retained_owner,
+            **({"admitted_before": expected} if exact_source_image else {}))
         effect.readonly_dependencies = tuple(readonly_dependencies)
         if preserve_windows_security:
             self.transaction.capture_replacement_security(effect)
@@ -7380,11 +7396,13 @@ class _CreateOnlyMutablePath:
                 retained = self.transaction._relocate(before_move, path, effect.retained)
                 if self.transaction._image_matches(effect.retained, retained):
                     self.transaction.retained_replacement(effect, before_move)
+                elif exact_source_image and primary is None:
+                    raise ValueError("E_MUTABLE_PATH_POSTCONDITION: exact retained image")
             except BaseException as receiving:
                 if primary is None:
                     raise
                 raise self.transaction._receiving_failure(primary, receiving, effect.retained) from primary
-        return path
+        return effect if exact_source_image else path
 
     def migrate_exact_file(
         self, relative: Path, expected_digest: str, payload: bytes,

@@ -13,7 +13,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Antigravity setup snapshots the selected roles plugin files as leaf objects. A link at a selected file cannot add its target to the snapshot. Existing path checks and rollback remain in place.
 
-- The Orche Roles plugin 0.2.0 upgrades an unchanged owned Planner bundle in place and adds six bounded design roles. It leaves the Planner and Lead unchanged; the new roles work from provided material and do not add shell, write or provider capabilities. This is not a migration of an unmanaged legacy catalog or proof of model dispatch.
+- The Orche Roles plugin 0.2.0 upgrades an unchanged owned Planner bundle in place and adds six bounded design roles. It leaves the Planner and Lead unchanged; the new roles work from provided material and do not add shell, write or provider capabilities. This is not a migration of an unmanaged legacy catalog or proof of model dispatch. Uninstall preserves the whole role bundle on a pre-effect ownership refusal and can still remove independently owned Lead files. It drops bundle ownership only after verifying the exact retained bundle or confirmed absence; an unverified move fails closed.
 
 ## 2026-12-16
 
