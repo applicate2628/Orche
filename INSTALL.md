@@ -166,7 +166,7 @@ Official contracts: [discovery](https://antigravity.google/docs/customization-di
 and [hooks](https://antigravity.google/docs/hooks/). The vendor discovery paths
 are distinct from Orche's chosen managed subtree and ownership identifiers.
 
-### Orche Roles plugin (Planner preview)
+### Orche Roles plugin (bounded design preview)
 
 When you select Antigravity, the normal Orche installer adds the
 `orchestrarium-roles` plugin alongside the existing Lead in that scope:
@@ -177,7 +177,7 @@ When you select Antigravity, the normal Orche installer adds the
 | Global | `~/.gemini/config/plugins/orchestrarium-roles/` |
 
 These are Google's [manual plugin discovery locations](https://antigravity.google/docs/plugins/#manual-plugin-installation).
-The installer writes the versioned plugin manifest and its bundled role, not
+The installer writes the versioned plugin manifest and its bundled roles, not
 the application's settings or a separate direct agent registration. Preview
 does not write anything. An unowned, modified, or unexpected same-name bundle
 is preserved and reported separately; Lead setup continues. Uninstall checks
@@ -186,19 +186,34 @@ modified, or unreadable member, it keeps the whole plugin, including its
 discovery manifest, and reports a partial uninstall. The independent Lead
 components can still be removed. An unchanged owned bundle is removed normally.
 
-The initial owned package contains one role, `orche-planner`. It reuses the
-[canonical Planner contract](src.codex/skills/planner/SKILL.md), with a
-distinct native ID so it need not reuse a generic user agent name. It declares
-only `send_message`, disables shell execution and inheritance of external
-tools or additional customizations, and cannot be selected as the primary
-agent. Returning only to the assigning Lead is an instruction, not an
-enforced restriction on which known conversation can receive messages. This
-is not a copy of an unmanaged legacy plugin, an external-worker package, or
-a source of model or spending permission.
+Version `0.2.0` adds six design advisory roles to the existing Planner.
+It upgrades an unchanged installer-owned `0.1.0` bundle without changing
+Planner's bytes. The compatibility map below lists each canonical Orche role
+(the unprefixed name in the unmanaged legacy catalog) and its owned native
+identifier. The prefixes avoid claiming generic user agent names. Other
+legacy roles and external worker or reviewer routes are not included.
+
+| Canonical role | Owned native ID | Assignment mode |
+| --- | --- | --- |
+| `planner` | `orche-planner` | Plan from the supplied design and constraints |
+| `algorithm-scientist` | `orche-algorithm-scientist` | Algorithm design |
+| `computational-scientist` | `orche-computational-scientist` | Modeling design, not conformance review |
+| `product-analyst` | `orche-product-analyst` | Product brief |
+| `ux-designer` | `orche-ux-designer` | Static design, not live behavior review |
+| `security-engineer` | `orche-security-engineer` | Defensive design from redacted evidence |
+| `reliability-engineer` | `orche-reliability-engineer` | Reliability design, not a recovery exercise |
+
+Each role works from the assigning Lead's supplied packet. The package declares
+only `send_message`, disables shell execution and inheritance of external tools
+or additional customizations, and does not expose any primary agent. Returning
+only to the assigning Lead is an instruction, not an enforced restriction on
+which known conversation can receive messages. Orche setup does not call a
+model. Antigravity may select enabled subagents for background delegation;
+model use and spending still follow the host and the user's authorization.
 
 To confirm availability without starting a model, reopen Antigravity App's
-`Customizations → Installed`, open Orche Roles, and verify its Agents tab
-lists `orche-planner`. Confirm the selected project's customizations still
+`Customizations → Installed`, open Orche Roles, and compare its Agents tab
+with the exact identifiers above. Confirm the selected project's customizations still
 include the separate `orchestrarium-lead` skill. Do not enable a disabled
 plugin or change workspace trust to make the check pass. The installer tests
 validate file placement and ownership, not application discovery, the VS Code

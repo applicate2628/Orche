@@ -9,6 +9,7 @@ from _module_loading_support import load_module
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = load_module(ROOT / "scripts/production_installer.py", "agy_plugin_snapshot_installer")
+ROLES = load_module(ROOT / "scripts/installation/antigravity_roles.py", "agy_plugin_snapshot_roles")
 
 
 @pytest.mark.parametrize("foreign", (False, True))
@@ -21,7 +22,7 @@ def test_snapshot_uses_link_objects_only_for_planned_plugin_leaves(tmp_path, mon
     selected = home / ".gemini/config"
     receipt = selected / "orchestrarium-antigravity/.orche-install.v1.json"
     plugin = selected / "plugins/orchestrarium-roles"
-    expected = {plugin / "agents/orche-planner.md", plugin / "plugin.json"}
+    expected = {plugin / relative for relative in ROLES.plugin_payloads(ROOT, plugin.name)}
     if foreign:
         plugin.mkdir(parents=True)
         (plugin / "user-note.md").write_bytes(b"not installer-owned")

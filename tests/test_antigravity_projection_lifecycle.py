@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +13,18 @@ from _module_loading_support import load_module
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = load_module(ROOT / "scripts/production_installer.py", "agy_lifecycle_installer")
+ROLES = load_module(ROOT / "scripts/installation/antigravity_roles.py", "agy_lifecycle_roles")
 OPT_OUT = "ORCHESTRARIUM_NO_HYPOTHESIS_HOOK"
+ROLE_IDS = {
+    "orche-planner",
+    "orche-algorithm-scientist",
+    "orche-computational-scientist",
+    "orche-product-analyst",
+    "orche-ux-designer",
+    "orche-security-engineer",
+    "orche-reliability-engineer",
+}
+PLANNER_DIGEST_0_1 = "71ceec85a1047cf579b79c345f76838c69a03bf290daf9e9353a2da2344cf2b8"
 
 
 def run(home, *args, opt_out=None, held=False):
@@ -97,6 +109,27 @@ def invoke_isolated(home, monkeypatch, capsys, *args, project=None, expected=0):
     return capsys.readouterr().out
 
 
+def bundle_files(plugin):
+    return {item.relative_to(plugin): item.read_bytes()
+            for item in plugin.rglob("*") if item.is_file()}
+
+
+def assert_managed_catalog(plugin, receipt, anchor):
+    payloads = bundle_files(plugin)
+    assert set(payloads) == {Path("plugin.json")} | {Path("agents") / f"{role}.md" for role in ROLE_IDS}
+    manifest = json.loads(payloads[Path("plugin.json")])
+    assert manifest["name"] == "orchestrarium-roles" and manifest["version"] == "0.2.0"
+    for role in ROLE_IDS:
+        header = payloads[Path("agents") / f"{role}.md"].decode("utf-8").split("\n---\n", 1)[0]
+        assert f"name: {role}" in header.splitlines()
+    keys = {((plugin / relative).relative_to(anchor).as_posix()): hashlib.sha256(payload).hexdigest()
+            for relative, payload in payloads.items()}
+    records = json.loads(receipt.read_bytes())["files"]
+    prefix = plugin.relative_to(anchor).as_posix() + "/"
+    assert {path: digest for path, digest in records.items() if path.startswith(prefix)} == keys
+    return payloads
+
+
 @pytest.mark.parametrize("scope", ["global", "project"])
 def test_normal_install_projects_the_owned_role_plugin(tmp_path, monkeypatch, capsys, scope):
     home = tmp_path / "home"
@@ -104,6 +137,11 @@ def test_normal_install_projects_the_owned_role_plugin(tmp_path, monkeypatch, ca
     project = None if scope == "global" else tmp_path / "project"
     if project is not None:
         project.mkdir()
+        global_plugin = home / ".gemini/config/plugins/orchestrarium-roles"
+        (global_plugin / "agents").mkdir(parents=True)
+        (global_plugin / "plugin.json").write_bytes(b'{"name":"orchestrarium-roles","version":"1.0.0"}')
+        (global_plugin / "agents/user-role.md").write_bytes(b"unowned global scope canary")
+        global_before = bundle_files(global_plugin)
     anchor = home if project is None else project
     selected = anchor / (".gemini/config" if project is None else ".agents")
     plugin = selected / "plugins/orchestrarium-roles"
@@ -116,35 +154,74 @@ def test_normal_install_projects_the_owned_role_plugin(tmp_path, monkeypatch, ca
     installed = invoke_isolated(home, monkeypatch, capsys, project=project)
     assert (lead / "skills/orchestrarium-lead/SKILL.md").is_file()
     assert not (selected / "plugins.json").exists()
-    if project is not None:
-        assert not (home / ".gemini/config/plugins").exists()
-    manifest = plugin / "plugin.json"
-    role = plugin / "agents/orche-planner.md"
-    assert set(item.relative_to(plugin).as_posix() for item in plugin.rglob("*")) == {
-        "plugin.json", "agents", "agents/orche-planner.md",
-    }
-    assert json.loads(manifest.read_bytes())["name"] == "orchestrarium-roles"
     assert "roles plugin planned" in preview
     assert "roles plugin installed" in installed and "activation not verified" in installed
-    recorded = json.loads(receipt.read_bytes())
-    for path in (manifest, role):
-        assert recorded["files"][path.relative_to(anchor).as_posix()] == hashlib.sha256(path.read_bytes()).hexdigest()
-    header = role.read_text(encoding="utf-8").split("\n---\n", 1)[0]
-    assert "inheritMcp: false" in header and "inheritCustomizations: false" in header
-    assert 'commandExecutionPolicy: "off"' in header and header.endswith("tools:\n  - send_message")
+    original = assert_managed_catalog(plugin, receipt, anchor)
+    before = receipt.read_bytes()
+    invoke_isolated(home, monkeypatch, capsys, project=project)
+    assert receipt.read_bytes() == before and bundle_files(plugin) == original
 
     if project is None:
-        before = receipt.read_bytes()
-        original = role.read_bytes()
-        invoke_isolated(home, monkeypatch, capsys)
-        assert receipt.read_bytes() == before and role.read_bytes() == original
+        relative = Path("agents/orche-ux-designer.md")
+        role = plugin / relative
         role.write_bytes(b"local change")
         changed = invoke_isolated(home, monkeypatch, capsys)
         assert "roles plugin preserved" in changed
-        assert role.read_bytes() == b"local change" and receipt.read_bytes() == before
-        role.write_bytes(original)  # Restore only this disposable fixture.
-        invoke_isolated(home, monkeypatch, capsys, "--uninstall", "--apply")
-        assert not plugin.exists()
+        assert bundle_files(plugin) == (original | {relative: b"local change"})
+        assert receipt.read_bytes() == before
+        role.write_bytes(original[relative])  # Restore only this disposable fixture.
+    invoke_isolated(home, monkeypatch, capsys, "--uninstall", "--apply", project=project)
+    assert not plugin.exists()
+    if project is not None:
+        assert bundle_files(global_plugin) == global_before
+        assert not (home / ".gemini/config/orchestrarium-antigravity").exists()
+
+
+def test_owned_planner_0_1_upgrades_without_changing_existing_role_or_lead(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    native = home / ".gemini/config"
+    plugin = native / "plugins/orchestrarium-roles"
+    lead = native / "orchestrarium-antigravity"
+    receipt = lead / INSTALL._PROVIDER_RECEIPT_NAME
+    planner = Path("agents/orche-planner.md")
+    planner_before = ROLES.render_planner(ROOT).encode("utf-8")
+    assert hashlib.sha256(planner_before).hexdigest() == PLANNER_DIGEST_0_1
+
+    def legacy_payloads(_root, name):
+        # Exact 0.1 manifest and Planner from the first installer-owned bundle.
+        manifest = {
+            "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+            "name": name,
+            "displayName": "Orche Roles",
+            "version": "0.1.0",
+            "description": "Planning roles from the Orche project; no external tools or providers.",
+        }
+        manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+        return {planner: planner_before, Path("plugin.json"): manifest_bytes}
+
+    load = INSTALL._load_module_from_path
+    with monkeypatch.context() as old:
+        def with_legacy_roles(name, path):
+            if name == "orche_antigravity_roles":
+                return SimpleNamespace(plugin_payloads=legacy_payloads)
+            return load(name, path)
+
+        old.setattr(INSTALL, "_load_module_from_path", with_legacy_roles)
+        invoke_isolated(home, monkeypatch, capsys)
+    assert bundle_files(plugin) == legacy_payloads(ROOT, "orchestrarium-roles")
+    recorded_before = json.loads(receipt.read_bytes())
+    lead_skill = lead / "skills/orchestrarium-lead/SKILL.md"
+    lead_before = lead_skill.read_bytes()
+
+    assert "roles plugin installed" in invoke_isolated(home, monkeypatch, capsys)
+    assert assert_managed_catalog(plugin, receipt, home)[planner] == planner_before
+    assert lead_skill.read_bytes() == lead_before
+    recorded_after = json.loads(receipt.read_bytes())
+    assert recorded_after["directories"] == recorded_before["directories"]
+    assert recorded_after["configs"] == recorded_before["configs"]
+    prior_other = {key: digest for key, digest in recorded_before["files"].items() if "/plugins/" not in key}
+    assert {key: digest for key, digest in recorded_after["files"].items() if "/plugins/" not in key} == prior_other
 
 
 def test_unowned_same_name_roles_plugin_is_preserved_while_lead_installs(tmp_path, monkeypatch, capsys):
@@ -179,7 +256,7 @@ def test_interruption_before_roles_manifest_does_not_leave_a_visible_plugin(tmp_
 
     def fail_manifest(owner, relative, payload, **kwargs):
         if relative.as_posix().endswith("/orchestrarium-roles/plugin.json"):
-            observed.append((plugin / "agents/orche-planner.md").is_file())
+            observed.append({path.stem for path in (plugin / "agents").glob("*.md")})
             assert not (plugin / "plugin.json").exists()
             assert not receipt.exists()
             raise OSError("synthetic interruption")
@@ -187,7 +264,7 @@ def test_interruption_before_roles_manifest_does_not_leave_a_visible_plugin(tmp_
 
     monkeypatch.setattr(INSTALL._CreateOnlyMutablePath, "create_file", fail_manifest)
     invoke_isolated(home, monkeypatch, capsys, expected=1)
-    assert observed == [True]
+    assert observed == [ROLE_IDS]
     assert not (plugin / "plugin.json").exists() and not receipt.exists()
 
 
@@ -202,7 +279,9 @@ def test_uninstall_preserves_mixed_plugin_as_a_bundle_without_snapshotting_it(tm
     receipt = lead / INSTALL._PROVIDER_RECEIPT_NAME
     invoke_isolated(home, monkeypatch, capsys)
     foreign = (plugin / "agents/member.md" if drift == "foreign-leaf"
-               else plugin / "agents/orche-planner.md")
+               else plugin / "agents/orche-ux-designer.md")
+    if drift == "modified-role":
+        assert foreign.is_file()
     foreign.write_bytes(b"user-owned or user-modified role")
     before = {path.relative_to(plugin): path.read_bytes() for path in plugin.rglob("*") if path.is_file()}
     receipt_before = json.loads(receipt.read_bytes())
