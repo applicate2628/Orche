@@ -3788,3 +3788,77 @@ def test_copy_layout_admission_does_not_require_removal_claim_for_witnessed_tran
     else:
         with pytest.raises(installer._InstallFailure, match="E_SHARED_LAYOUT_MIGRATION_REQUIRED"):
             installer._require_provider_copy_isolation(ROOT, "codex", "global", tmp_path / ".codex", None)
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["ordinary", "linked"])
+def test_generic_claude_payload_preserves_unowned_collision(tmp_path, monkeypatch, capsys, linked):
+    installer = _load_installer()
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
+    flags = ["--global", "--no-hypothesis-hook"]
+    assert installer.install("claude", flags) == 0
+    capsys.readouterr()
+    if linked:
+        root = home / ".claude" / "agents"
+        backing = tmp_path / "linked-agents"
+        root.rename(backing)
+        _native_transport_directory_link(root, backing)
+        link_before = root.lstat().st_ino, os.readlink(root)
+
+    codec = installer._provider_ownership_module(ROOT)
+    receipt = home / ".claude" / codec.RECEIPT_NAME
+    record = codec.decode_record(receipt.read_bytes(), "claude", "global")
+    key = ".claude/agents/scripts/invoke-claude-api.py"
+    leaf = home / key
+    sibling = leaf.with_suffix(".sh")
+    sibling_before = sibling.read_bytes()
+    assert record["files"].pop(key) == _sha(leaf.read_bytes())
+    receipt.write_bytes(codec.serialize_record(record, "claude", "global"))
+    receipt_before = receipt.read_bytes()
+    authored = b"# user-owned fixture; not a known factory predecessor\n"
+    leaf.write_bytes(authored)
+    sibling.unlink()
+
+    if not linked:
+        registration = home / ".claude" / "settings.json"
+        # A normal install must not begin writing a hook cohort that includes a held leaf.
+        with monkeypatch.context() as hooks:
+            def unexpected_write(*_args, **_kwargs):
+                pytest.fail("hook conflict must stop before the first installer producer")
+            hooks.setattr(installer, "_install_ui_continuity_contract", unexpected_write)
+            hooks.setattr(installer, "_install_hooks", unexpected_write)
+            assert installer.install("claude", ["--global"]) == 1
+            output = capsys.readouterr()
+            assert key in output.out and "E_PROVIDER_PAYLOAD_MODIFIED" in output.err
+            assert leaf.read_bytes() == authored and not sibling.exists()
+            assert receipt.read_bytes() == receipt_before
+            assert not registration.exists()
+            # Skipping new registration does not deactivate already configured hooks.
+            registration.write_text('{"hooks":{"PreToolUse":[{"hooks":[]}]}}', encoding="utf-8")
+            settings = registration.read_bytes()
+            assert installer.install("claude", flags) == 1
+            output = capsys.readouterr()
+            assert key in output.out and "E_PROVIDER_PAYLOAD_MODIFIED" in output.err
+            assert registration.read_bytes() == settings
+            assert leaf.read_bytes() == authored and not sibling.exists()
+            assert receipt.read_bytes() == receipt_before
+            registration.unlink()
+
+    assert installer.install("claude", [*flags, "--dry-run"]) == 0
+    preview = capsys.readouterr().out
+    assert leaf.read_bytes() == authored and not sibling.exists()
+    assert receipt.read_bytes() == receipt_before
+
+    result = installer.install("claude", flags)
+    applied = capsys.readouterr().out
+    assert leaf.read_bytes() == authored, "an unmatched provider leaf is not write authority"
+    assert sibling.read_bytes() == sibling_before
+    assert result == installer.INSTALL_PARTIAL_EXIT
+    assert key in preview and key in applied
+    assert key not in codec.decode_record(receipt.read_bytes(), "claude", "global")["files"]
+    if linked:
+        assert root.samefile(backing)
+        assert (root.lstat().st_ino, os.readlink(root)) == link_before
