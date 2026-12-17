@@ -12887,12 +12887,18 @@ def _load_claude_settings(settings_path: Path, *,
     return _parse_claude_settings(text)
 
 
-def _parse_claude_settings(text: str | None, *, require_unique_members: bool = False) -> dict[str, Any]:
+def _parse_claude_settings(text: str | None, *, require_strict_json: bool = False) -> dict[str, Any]:
     if text is None:
         return {}
     try:
-        data = (json.loads(text, object_pairs_hook=_unique_json_object)
-                if require_unique_members else json.loads(text))
+        if require_strict_json:
+            def reject_nonstandard_constant(_value: str) -> None:
+                raise ValueError("Nonstandard JSON numeric constant")
+
+            data = json.loads(text, object_pairs_hook=_unique_json_object,
+                              parse_constant=reject_nonstandard_constant)
+        else:
+            data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ValueError(f"Claude settings are not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
@@ -17969,7 +17975,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                         try:
                             settings = _parse_claude_settings(
                                 None if raw_settings is None else raw_settings.decode("utf-8"),
-                                require_unique_members=True)
+                                require_strict_json=True)
                             if "hooks" not in settings:
                                 settings_allow_partial = True
                             else:
