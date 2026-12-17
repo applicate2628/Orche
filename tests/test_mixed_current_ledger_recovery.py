@@ -594,6 +594,69 @@ def test_crash_replay_and_receipt_reconstruction(
     assert not stage.exists()
 
 
+def test_existing_stage_replay_rechecks_the_witness_before_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lifecycle = load_script(LIFECYCLE, "mixed_replay_existing_stage")
+    item = tmp_path / "work-items" / "active" / "mixed-item"
+    raw, request = _raw_mixed_request(item)
+    request_bytes = _line(request)
+    ledger = item / "agent-runs.jsonl"
+    history = item / f"agent-runs.history.{_sha(raw)}.jsonl"
+    stage = ledger.with_suffix(".jsonl.tmp")
+    receipt = item / f"agent-runs.mixed.{request['operationId']}.receipt.json"
+    assert lifecycle.recover_mixed_current_ledger(tmp_path, request_bytes, apply_admitted=True)["applied"]
+    committed = ledger.read_bytes()
+    receipt_bytes = receipt.read_bytes()
+    receipt.unlink()
+
+    # Model the sidecar left by the old replay on an interrupted receipt write.
+    invalid_stage = b"unrelated staged bytes"
+    stage.write_bytes(invalid_stage)
+    with pytest.raises(lifecycle.LifecycleError) as failure:
+        lifecycle.recover_mixed_current_ledger(tmp_path, request_bytes, apply_admitted=True)
+    assert failure.value.failure_id == "WI-MIXED-LEDGER-WRITER"
+    assert stage.read_bytes() == invalid_stage and not receipt.exists()
+    assert ledger.read_bytes() == committed and history.read_bytes() == raw
+
+    stage.write_bytes(committed)
+    writer = lifecycle._load_agent_run_ledger()
+    qualify = writer._write_exact_staging_file
+    original_identity = writer._noncanonical_file_identity(stage.lstat())
+    for availability in ("different", "unavailable"):
+        checked = False
+
+        def observe_stage(path, expected, *, create_if_missing=True):
+            nonlocal checked
+            witness = qualify(path, expected, create_if_missing=create_if_missing)
+            if not checked:
+                checked = True
+                return witness
+            # Supply a different observation, without changing any fixture file.
+            if availability == "unavailable":
+                writer._noncanonical_fail("HISTORY-CONFLICT", "fixture witness unavailable")
+            return witness[0], witness[1] + 1, witness[2], witness[3]
+
+        with monkeypatch.context() as local:
+            local.setattr(writer, "_write_exact_staging_file", observe_stage)
+            writes = _observe_stage_write_opens(local, lifecycle, stage)
+            with pytest.raises(lifecycle.LifecycleError) as failure:
+                lifecycle.recover_mixed_current_ledger(tmp_path, request_bytes, apply_admitted=True)
+        assert failure.value.failure_id == "WI-MIXED-LEDGER-RESIDUE"
+        assert writes == [] and not receipt.exists()
+        assert stage.read_bytes() == committed
+        assert ledger.read_bytes() == committed and history.read_bytes() == raw
+
+    with monkeypatch.context() as local:
+        writes = _observe_stage_write_opens(local, lifecycle, stage)
+        result = lifecycle.recover_mixed_current_ledger(tmp_path, request_bytes, apply_admitted=True)
+    assert result["applied"] is True and result["replay"] is True
+    assert writes == [] and receipt.read_bytes() == receipt_bytes
+    assert stage.read_bytes() == committed
+    assert writer._noncanonical_file_identity(stage.lstat()) == original_identity
+    assert ledger.read_bytes() == committed and history.read_bytes() == raw
+
+
 def test_partial_suffix_or_drift_refuses(tmp_path: Path) -> None:
     """A partial or conflicting suffix is preserved for diagnosis, never truncated."""
     lifecycle = load_script(LIFECYCLE, "mixed_drift_lifecycle")

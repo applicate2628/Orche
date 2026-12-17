@@ -27989,7 +27989,9 @@ def recover_mixed_current_ledger(
                 if not stage_preexisting:
                     owned_stage_identity = stage_identity
             elif not in_memory:
-                writer._write_exact_staging_file(stage_path, candidate, create_if_missing=False)
+                stage_identity = writer._write_exact_staging_file(
+                    stage_path, candidate, create_if_missing=False
+                )
             obligations: list = []
             authority: list = []
             acquisition: list = []
@@ -28147,6 +28149,16 @@ def recover_mixed_current_ledger(
                 if in_memory:
                     _verify_project_binding_evidence((("absent", stage_path),), "WI-MIXED-LEDGER-RESIDUE")
                 if apply_admitted:
+                    if stage_identity is not None:
+                        # The existing sidecar must still be the qualified image
+                        # at the receipt boundary, without taking write ownership.
+                        try:
+                            if writer._write_exact_staging_file(
+                                stage_path, candidate, create_if_missing=False
+                            ) != stage_identity:
+                                _mixed_recovery_fail("RESIDUE", "existing staging identity changed")
+                        except writer.LedgerNoncanonicalRecoveryError as exc:
+                            _mixed_recovery_fail("RESIDUE", str(exc))
                     _projection_create_or_exact(receipt_path, receipt_bytes, "WI-MIXED-LEDGER-RECEIPT")
                 if owned_stage_identity is not None and not writer.remove_exact_mixed_owned_file(
                     stage_path, candidate, owned_stage_identity
