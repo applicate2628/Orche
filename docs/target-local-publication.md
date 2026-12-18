@@ -2,7 +2,7 @@
 
 ## Scope
 
-Orchestrarium provides `check-git-push-gate.py --target-local-push REPOSITORY REMOTE SOURCE_OID DESTINATION_REF` for an already admitted local execution context. REPOSITORY must be an absolute repository root; REMOTE is a configured named remote; SOURCE_OID is a full immutable object ID; DESTINATION_REF is a full `refs/heads/` reference. Arbitrary Git flags, shell commands, executables, callback configuration and scan receipts are not accepted.
+Orche provides `check-git-push-gate.py --target-local-push REPOSITORY REMOTE SOURCE_OID DESTINATION_REF` for an already admitted local execution context. REPOSITORY must be an absolute repository root; REMOTE is a configured named remote; SOURCE_OID is a full immutable object ID; DESTINATION_REF is a full `refs/heads/` reference. Arbitrary Git flags, shell commands, executables, callback configuration and scan receipts are not accepted.
 
 The entry constructs one argument vector, registers the existing command-scoped native Git pre-push callback, qualifies it locally, and executes that same vector with `shell=False`. Git remains the owner of the actual transfer and callback input. The callback still requires fresh Version 3 range and Version 4 native-object scans, current target identity and fail-closed findings. A callback failure produces a nonzero command exit. No force push or verification bypass is added.
 
@@ -36,6 +36,24 @@ carrier or retry automatically.
 ## Verification evidence
 
 Unit coverage includes exact argv dispatch, malformed arguments, native qualification refusal, Git identity/PATH drift, failure propagation, old-entry compatibility and rejection of nested/decorated DIRECT_ARGV provenance. A real isolated Linux test used a synthetic sender and local bare receiver: clean content produced fresh V3/V4 receipts and the exact requested destination object; a synthetic machine-path finding stopped the callback and left the receiver unchanged. No network, model or production repository was used. Windows receiving was independently repeated on 2026-11-11 with Git 2.56.0.windows.4, both a full Python 3.15 runtime and the candidate bundled minimal Python: clean transfer produced fresh V3/V4 results and the exact requested receiver OID; a following synthetic machine-path finding was refused and left the receiver unchanged. These isolated source-entry tests do not establish remote-carrier admission, installed hook dispatch, deployment readiness, or eliminate all filesystem replacement races.
+
+**Did the client run the hook?** A direct `--target-local-push` can run Git's
+`pre-push` callback without a client `PreToolUse` event. Neither the callback
+result, a hook registration nor a synthetic check proves client dispatch.
+
+For one authorized invocation, match the verified `PreToolUse` event on the
+selected host, profile and session to the trusted registered runner and the
+process that executed it. Use the resolved interpreter and runner paths
+plus launch identity, not a process ID alone. Check that invocation's first
+terminal gate result: the client hook can return `deny` with exit status
+zero. If any link is missing, mark client dispatch unverified. Do not change
+trust or replay the operation just to collect evidence.
+
+For a successful branch scan, use only the corresponding Git callback's
+fresh V3 and V4 receipts. On refusal or cancellation, distinguish the observed
+phase and first cause from the cleanup outcome. Mark missing details unknown.
+Use only nonsecret evidence. Keep raw messages and local paths out of
+published reports.
 
 ## Terms and Abbreviations
 

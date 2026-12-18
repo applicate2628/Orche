@@ -12444,6 +12444,19 @@ def _release_receipt_path(item: Path, run_id: str, entry_id: str) -> Path:
     return item / "retained-scratch-releases" / f"{identity}.json"
 
 
+def _selected_scratch_entries(event: dict, *, failure_id: str, validator: ModuleType) -> list[dict]:
+    if "scratchEvidence" not in event:
+        return []
+    entries = event["scratchEvidence"]
+    if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+        raise LifecycleError(failure_id, f"{event.get('runId')}: scratchEvidence must be a list of objects")
+    # An empty legacy array makes no ownership claim and does not qualify an event.
+    run_id = event.get("runId")
+    if entries and (not isinstance(run_id, str) or not validator.SCRATCH_IDENTIFIER_RE.fullmatch(run_id)):
+        raise LifecycleError(failure_id, "scratchEvidence owner runId is not namespace-safe")
+    return entries
+
+
 def _release_event_binding(
     item: Path, run_id: str, entry_id: str, *, event_out: list[dict] | None = None, ledger_resource_budget=None,
 ) -> tuple[str, dict]:
@@ -12470,8 +12483,8 @@ def _release_event_binding(
             matches.append((str(raw["sha256"]), event))
     if len(matches) != 1 or matches[0][1].get("eventKind") != "terminal":
         raise LifecycleError("WI-SCRATCH-RELEASE-IDENTITY", "one exact terminal event is required")
-    entries = matches[0][1].get("scratchEvidence", [])
-    selected = [entry for entry in entries if isinstance(entry, dict) and entry.get("entryId") == entry_id]
+    entries = _selected_scratch_entries(matches[0][1], failure_id="WI-SCRATCH-RELEASE-IDENTITY", validator=validator)
+    selected = [entry for entry in entries if entry.get("entryId") == entry_id]
     if len(selected) != 1 or selected[0].get("disposition") != "retain":
         raise LifecycleError("WI-SCRATCH-RELEASE-IDENTITY", "one exact retained entry is required")
     if event_out is not None:
@@ -12907,17 +12920,16 @@ def _release_rows_match(actual: tuple[dict, ...], expected: tuple[dict, ...], *,
 
 def _scratch_entries_from_events(item: Path, events: list[dict]) -> list[tuple[str, dict]]:
     validator = _validator_module()
+    selected = [
+        (event["runId"], entry)
+        for event in events
+        for entry in _selected_scratch_entries(event, failure_id="WI-LEDGER-UNSETTLED", validator=validator)
+    ]
     errors: list[str] = []
-    for event in events:
-        entries = event.get("scratchEvidence")
-        if entries is not None and (
-            not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries)
-        ):
-            errors.append(f"{event.get('runId')}: scratchEvidence must be a list of objects")
     validator.validate_scratch_ownership(events, item, errors)
     if errors:
         raise LifecycleError("WI-LEDGER-UNSETTLED", "; ".join(errors))
-    return [(event["runId"], entry) for event in events for entry in event.get("scratchEvidence", [])]
+    return selected
 
 
 def _scratch_receipt_entries(item: Path, selection: object) -> list[tuple[str, dict]]:
@@ -21700,6 +21712,14 @@ def _incoming_attachment_kind(data: bytes) -> _IncomingFormat:
     """Observe format identity separately from the existing opaque admission."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return _IncomingFormat("png", "png")
+    # SOI, a length-bearing first marker and EOI establish container identity.
+    # Do not decode image data or infer that it has no native references.
+    jpeg = re.match(rb"\xff\xd8\xff+[\xc0-\xcf\xdb-\xef\xfe]", data)
+    if jpeg is not None and data.endswith(b"\xff\xd9"):
+        offset = jpeg.end()
+        segment_length = int.from_bytes(data[offset:offset + 2], "big")
+        if 2 <= segment_length <= len(data) - offset - 2:
+            return _IncomingFormat("jpeg", "jpeg")
     if (
         data.startswith(b"BM") and len(data) >= 18
         and int.from_bytes(data[14:18], "little") in {12, 40, 52, 56, 64, 108, 124}

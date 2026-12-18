@@ -1100,15 +1100,66 @@ def test_closure_recovery_does_not_reuse_run_id() -> None:
     assert telemetry.get("recovery-accepted") == 1, telemetry
 
 
-def test_closure_recovery_preserves_scratch_ownership_checks() -> None:
+def test_closure_recovery_preserves_scratch_ownership_checks(tmp_path, capsys) -> None:
+    import pytest
+
     target = _revise()
     bad = _invalid_author_closer(target["runId"])
     line = json.dumps(bad, ensure_ascii=False, separators=(",", ":")).encode()
     recovery = _recovery("run-recovery-control-03", bad, line)
-    malformed = _event("run-scratch-bad", eventKind="terminal", launchRunId="run-missing-launch", gate="PASS", artifact="design.md", evidence=[{"kind": "review", "ref": "x"}], scratchEvidence="not-a-list")
-    errors, telemetry = _recovery_errors([target, bad, recovery, malformed])
-    assert any("scratchEvidence" in error for error in errors), errors
-    assert telemetry.get("recovery-accepted") == 1, telemetry
+    launch = _event("run-scratch-launch", eventKind="launch", status="running")
+    terminal = _event("run-scratch-bad", eventKind="terminal", launchRunId=launch["runId"],
+                      gate="PASS", artifact="design.md", evidence=[{"kind": "review", "ref": "x"}])
+    item = tmp_path / "work-items" / "active" / "fixture-item"
+    item.mkdir(parents=True)
+    (item / "status.md").write_text(STATUS_MD, encoding="utf-8")
+    (item / "design.md").write_text("fixture artifact\n", encoding="utf-8")
+    ledger = item / "agent-runs.jsonl"
+    proof_entry = {
+        "entryId": "report", "path": f".scratch/work-items/{item.name}/{terminal['runId']}/report",
+        "disposition": "delete", "reason": "test evidence", "canonicalPointer": "design.md",
+        "proof": {"kind": []},
+    }
+    shape_error = "scratchEvidence must be a non-empty bounded list"
+    cases = [(value, shape_error) for value in ("not-a-list", None, 17, [])]
+    cases.append(([proof_entry], "scratchEvidence[1].proof has invalid kind"))
+    lifecycle = vws.load_lifecycle_owner()
+
+    def snapshot():
+        return {path: path.read_bytes() if path.is_file() else None for path in tmp_path.rglob("*")}
+
+    for entries, diagnostic in cases:
+        malformed = dict(terminal, scratchEvidence=entries)
+        raw = "".join(json.dumps(row, separators=(",", ":")) + "\n"
+                      for row in (target, bad, recovery, launch, malformed)).encode("utf-8")
+        ledger.write_bytes(raw)
+        before = snapshot()
+        assert vws.main(["--work-item", str(item), "--obligations-json", "--telemetry"]) == 1
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["result"] == "FAIL"
+        assert payload["ledgerSha256"] == hashlib.sha256(raw).hexdigest()
+        assert any(f"{terminal['runId']}: {diagnostic}" in value for value in payload["diagnostics"])
+        assert [row["runId"] for row in payload["obligations"]["openLaunches"]] == [launch["runId"]]
+        assert payload["telemetry"].get("recovery-accepted") == 1, payload["telemetry"]
+        if not isinstance(entries, list):
+            with pytest.raises(lifecycle.LifecycleError, match="scratchEvidence") as failure:
+                lifecycle._scratch_entries_from_events(item, [malformed])
+            assert failure.value.failure_id == "WI-LEDGER-UNSETTLED"
+        if entries is None:
+            with pytest.raises(lifecycle.LifecycleError, match="scratchEvidence") as failure:
+                lifecycle._release_event_binding(item, terminal["runId"], "report")
+            assert failure.value.failure_id == "WI-SCRATCH-RELEASE-IDENTITY"
+        assert snapshot() == before
+    before = snapshot()
+    claim = dict(terminal, scratchEvidence=[dict(proof_entry, proof={"kind": "git-object-set"})])
+    del claim["runId"]
+    bad_container = dict(terminal, scratchEvidence="not-a-list")
+    for invalid_owner in (claim, dict(claim, runId=None), dict(claim, runId="not namespace safe")):
+        with pytest.raises(lifecycle.LifecycleError, match="scratchEvidence owner runId is not namespace-safe") as failure:
+            lifecycle._scratch_entries_from_events(item, [invalid_owner, bad_container])
+        assert failure.value.failure_id == "WI-LEDGER-UNSETTLED"
+    assert lifecycle._scratch_entries_from_events(item, [terminal, {}, {"scratchEvidence": []}]) == []
+    assert snapshot() == before
 
 
 def test_closure_recovery_reopens_launch_until_replacement_terminal() -> None:

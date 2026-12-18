@@ -5,6 +5,7 @@ any provider binding can be initialized. Protocol cleanup and process settlement
 are separate evidence. There is deliberately no CLI switch, environment flag or
 request field that asserts qualification. The fixed runtime factory checks the
 actual Job boundary and existing launch authority before provider construction.
+The separate metadata-only probe never enters that factory or grants authority.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from contextlib import ExitStack
 import hashlib
 import json
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -43,6 +45,10 @@ AUTHORITY_EFFECTS = frozenset({
 
 def request_binding(request: ExecutionRequest) -> str:
     return hashlib.sha256(json_text(request.to_dict()).encode("utf-8")).hexdigest()
+
+
+def is_worker_refusal_reason(reason: object) -> bool:
+    return type(reason) is str and re.fullmatch(r"[a-z][a-z0-9_]{0,127}", reason, re.ASCII) is not None
 
 
 def authority_context(request: ExecutionRequest, effect: str, context: object) -> str | None:
@@ -394,8 +400,20 @@ def _create_runtime_adapter(
 
 def main() -> int:
     """Use only the fixed, explicitly selected and owner-checked runtime factory."""
+    refused_request = None
+
+    def prepare_adapter(request, sink, selection):
+        nonlocal refused_request
+        try:
+            return _create_runtime_adapter(request, sink, selection)
+        except RuntimeBindingError:
+            # These factories validate and construct an adapter; serve_operation
+            # has not yet entered adapter.execute. Later failures cannot claim this.
+            refused_request = request
+            raise
+
     try:
-        asyncio.run(serve_stdio(_create_runtime_adapter))
+        asyncio.run(serve_stdio(prepare_adapter))
     except RuntimeBindingError as error:
         reason = str(error)  # The runtime owner defines content-free stable codes.
     except WindowsJobError as error:
@@ -409,10 +427,30 @@ def main() -> int:
     else:
         return 0
     # Never expose runtime/account/configuration or provider exception text.
-    sys.stdout.buffer.write(encode_frame({"kind": "unavailable", "reason": reason}))
+    frame = {"kind": "unavailable", "reason": reason}
+    if refused_request is not None and is_worker_refusal_reason(reason):
+        frame["pre_effect_request_sha256"] = request_binding(refused_request)
+    sys.stdout.buffer.write(encode_frame(frame))
     sys.stdout.buffer.flush()
     return 2
 
 
+def _probe_copilot_byok_sdk_import() -> None:
+    """Report only the fixed dependency guard result, without starting a worker operation."""
+    from sdk_execution.copilot import CopilotError, require_supported_byok_sdk
+
+    try:
+        require_supported_byok_sdk()
+    except CopilotError as error:
+        status = str(error)
+    else:
+        status = "ready"
+    sys.stdout.buffer.write(status.encode("ascii") + b"\n")
+    sys.stdout.buffer.flush()
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if sys.argv[1:] == ["--probe-copilot-byok-sdk"]:
+        _probe_copilot_byok_sdk_import()
+    else:
+        raise SystemExit(main())

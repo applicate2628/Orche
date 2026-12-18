@@ -6,11 +6,11 @@ from pathlib import PurePosixPath
 import re
 
 try:
-    from installation.clients import get_client
+    from installation.clients import antigravity_role_plugin_root, get_client
 except ModuleNotFoundError as error:
     if error.name not in {"installation", "installation.clients"}:
         raise
-    from scripts.installation.clients import get_client
+    from scripts.installation.clients import antigravity_role_plugin_root, get_client
 
 SCHEMA = "orche.provider-install.v1"
 LAYOUT = "provider-owned-copies-v1"
@@ -42,6 +42,11 @@ def validate_path(value: object, provider: str, scope: str) -> str:
     allowed = len(parts) > 1 and parts[0] in roots
     if "scope_prefixes" in client:
         allowed = value.startswith(client["scope_prefixes"][scope]) or value in client["projection_configs"][scope]
+    if provider == "antigravity":
+        plugin = antigravity_role_plugin_root(scope).as_posix()
+        allowed = allowed or value in {plugin, plugin + "/agents", plugin + "/plugin.json"} or (
+            re.fullmatch(re.escape(plugin) + r"/agents/[a-z0-9]+(?:-[a-z0-9]+)*\.md", value) is not None
+        )
     if value in client["documents"][scope]:
         allowed = True
     if not allowed or parts[-1].casefold() == RECEIPT_NAME:

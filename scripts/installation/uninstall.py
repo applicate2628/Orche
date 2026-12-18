@@ -66,6 +66,89 @@ def _payload_location(anchor, bindings, relative):
     return logical, None
 
 
+def _antigravity_roles_bundle(backend, root, reader, record, scope):
+    projection = backend._load_module_from_path("orche_antigravity_uninstall_scope",
+                                               root / "scripts/installation/antigravity.py")
+    relative_root = projection.antigravity_role_plugin_root(scope)
+    prefix = relative_root.as_posix()
+    files = {path for path in record["files"] if path == prefix or path.startswith(prefix + "/")}
+    directories = {path for path in record.get("directories", ()) if path == prefix or path.startswith(prefix + "/")}
+    if not files and not directories:
+        return files, directories, None
+    transaction = reader.transaction
+    image = {}
+    try:
+        plugin = reader.destination(relative_root)
+        expected_directories = (plugin, plugin / "agents")
+        if not directories <= {path.relative_to(reader.anchor).as_posix() for path in expected_directories}:
+            return files, directories, None
+        parents = transaction._capture_readonly_parents(plugin, ())
+        projection._verify_plugin_members(reader, expected_directories,
+                                          (reader.anchor / path for path in files), directories)
+        # Snapshot only declared objects, never recurse into an unowned member.
+        for relative in sorted(files | directories):
+            path = reader.destination(Path(relative))
+            try:
+                node = transaction._capture_node(path)
+            except FileNotFoundError:
+                continue
+            if relative in files:
+                if node.kind != "file" or node.data != record["files"][relative]:
+                    return files, directories, None
+            elif node.kind != "directory":
+                return files, directories, None
+            image[path] = node
+        if not transaction._image_matches(plugin, image):
+            return files, directories, None
+        transaction._assert_readonly_parents(parents)
+    except (OSError, RuntimeError, ValueError):
+        return files, directories, None
+    return files, directories, (relative_root, parents, image)
+
+
+def _role_plugin_image_current(owner, plan):
+    relative, parents, image = plan
+    transaction = owner.transaction
+
+    def same_namespace():
+        return all(transaction._node_metadata_matches(path, before) for path, before in parents)
+
+    return (same_namespace()
+            and transaction._image_matches(owner.destination(relative, allow_leaf_reparse=True), image)
+            and same_namespace())
+
+
+def _retain_current_role_plugin(backend, owner, plan):
+    """Return the exact retention effect, known absence, or a pre-effect hold."""
+    relative, _parents, image = plan
+    if not _role_plugin_image_current(owner, plan):
+        return False, None
+    if not image:
+        return True, None
+    try:
+        return True, owner.retain_path(relative, image, exact_source_image=True)
+    except backend._ExactRetentionSourceChanged:
+        return False, None
+
+
+def _assert_role_plugin_retirement(owner, plan, effect):
+    """Recheck the same effect or admitted absence before settling ownership."""
+    relative, parents, image = plan
+    if not image:
+        if effect is not None or not _role_plugin_image_current(owner, plan):
+            raise ValueError("E_MUTABLE_PATH_POSTCONDITION: removed role bundle absence")
+        return
+    transaction = owner.transaction
+    path = owner.destination(relative)
+    transaction._assert_readonly_parents(parents)
+    if (effect is None or effect.owner is not owner or effect.location != path
+            or effect.before != image or effect.actual
+            or effect.retained_state != transaction._relocate(image, path, effect.retained)):
+        raise ValueError("E_MUTABLE_PATH_POSTCONDITION: exact role bundle retention witness")
+    transaction.assert_effect_current(effect)
+    transaction._assert_readonly_parents(parents)
+
+
 def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) -> int:
     mode, target, project = backend._target(provider, args)
     backend._require_provider_copy_isolation(root, provider, mode, target, project, removing=True)
@@ -92,7 +175,16 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
     if "configs" not in record:
         raise ValueError("Legacy receipt lacks configuration ownership; migration required")
     apply = bool(args.apply and not args.dry_run)
-    payload_paths = tuple(record["files"]) + tuple(record.get("directories", []))
+    plugin_files, plugin_directories, plugin_plan = (
+        _antigravity_roles_bundle(backend, root, reader, record, scope)
+        if provider == "antigravity" else (set(), set(), None)
+    )
+    plugin_members = plugin_files | plugin_directories
+    plugin_held = bool(plugin_members) and plugin_plan is None
+    # The plugin has its own exact image and stock retain/rollback effect.
+    # Never admit it to generic recursive snapshots or per-file removal.
+    payload_paths = tuple(path for path in (*record["files"], *record.get("directories", ()))
+                          if path not in plugin_members)
     if _linked_claude_payloads(backend, root, provider, mode, target, anchor, payload_paths):
         # A logical claim does not prove historical physical ownership,
         # even if today's linked target has the same content and file ID.
@@ -116,7 +208,12 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
         if current_receipt is None or current_receipt.encode("utf-8") != before:
             raise ValueError("Ownership record changed during uninstall")
         observed = {}
+        if plugin_plan is not None:
+            observed.update({path.relative_to(anchor).as_posix(): node.data
+                             for path, node in plugin_plan[2].items() if node.kind == "file"})
         for relative in record["files"]:
+            if relative in plugin_files:
+                continue
             path = owner.destination(Path(relative), allow_leaf_reparse=True)
             try:
                 node = transaction._capture_node(path)
@@ -128,9 +225,13 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
                 observed[relative] = node.data if node.kind == "file" else None
         plan = codec.plan_file_removal(record, observed)
         preserve = set(plan["preserve"])
+        if plugin_held:
+            preserve.update(plugin_files)
+            print("NOTICE: Antigravity roles plugin preserved as one bundle; unowned, modified or unreadable content")
         protected_skills = {"/".join(path.split("/")[:3]) + "/" for path in preserve
                             if len(path.split("/")) > 3 and path.split("/")[1] == "skills"}
-        remove = [path for path in plan["remove"] if not any(path.startswith(prefix) for prefix in protected_skills)]
+        remove = [path for path in plan["remove"] if path not in preserve
+                  and not any(path.startswith(prefix) for prefix in protected_skills)]
         preserve.update(set(plan["remove"]) - set(remove))
         config_effects = []
         residual_configs = {}
@@ -167,11 +268,14 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
             print("NOTICE: Removing global instructions can affect global-backed project "
                   "installations. Project files are not scanned or changed; reinstall "
                   "those projects with --standalone-instructions for independent use.")
-        print(json.dumps({"provider": provider, "apply": apply, "removeFiles": len(remove),
-                          "preservedFiles": sorted(preserve), "absentFiles": len(plan["absent"]),
-                          "configurationChanges": len(config_effects),
-                          "preservedConfiguration": sorted(residual_configs),
-                          "runtime": "retained; interpreter lifecycle is separate"}, sort_keys=True))
+        def report_plan():
+            print(json.dumps({"provider": provider, "apply": apply, "removeFiles": len(set(remove) - preserve),
+                              "preservedFiles": sorted(preserve), "absentFiles": len(set(plan["absent"]) - preserve),
+                              "configurationChanges": len(config_effects),
+                              "preservedConfiguration": sorted(residual_configs),
+                              "runtime": "retained; interpreter lifecycle is separate"}, sort_keys=True))
+        if not apply or plugin_plan is None:
+            report_plan()
         if not apply:
             print("RESULT: uninstall preview only; pass --apply to remove owned content")
             return 0
@@ -193,11 +297,19 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
             else:
                 owner.replace_file_atomic(Path(relative), after, fsync="required")
             current_configs[relative] = backend._admitted_mutation_image(transaction, path)
+        plugin_effect = None
+        if plugin_plan is not None:
+            retained, plugin_effect = _retain_current_role_plugin(backend, owner, plugin_plan)
+            if not retained:
+                plugin_held = True
+                preserve.update(plugin_files)
+                print("NOTICE: Antigravity roles plugin preserved as one bundle; current image changed")
+            report_plan()  # Reflect the actual hold decision, not the earlier proposal.
         # Retain maximal wholly-owned trees before individual file tombstones
         # are created. Otherwise those rollback artifacts make every containing
         # directory appear nonempty until commit, leaving empty install trees.
-        owned_directories = set(record.get("directories", []))
-        removable_files = set(remove)
+        owned_directories = set(record.get("directories", [])) - plugin_directories
+        removable_files = set(remove) - plugin_files
         removed_roots = []
         for relative in sorted(owned_directories, key=lambda value: (len(Path(value).parts), value)):
             path = anchor / relative
@@ -221,11 +333,13 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
                 owner.retain_path(Path(relative), image)
                 removed_roots.append(path)
         for relative in remove:
+            if relative in plugin_files:
+                continue
             path = anchor / relative
             if not any(base in path.parents for base in removed_roots):
                 owner.remove_exact_file(Path(relative), record["files"][relative])
-        remaining_directories = []
-        for relative in sorted(record.get("directories", []), key=lambda value: (-len(Path(value).parts), value)):
+        remaining_directories = list(plugin_directories) if plugin_held else []
+        for relative in sorted(owned_directories, key=lambda value: (-len(Path(value).parts), value)):
             path = owner.destination(Path(relative), allow_leaf_reparse=True)
             image = transaction._observe(path)
             if not image:
@@ -237,6 +351,8 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
         remaining = {path: record["files"][path] for path in sorted(preserve)}
         payload = codec.encode_record(remaining, provider, scope, configs=residual_configs, directories=sorted(remaining_directories))
         assert_config_state()
+        if plugin_plan is not None and not plugin_held:
+            _assert_role_plugin_retirement(owner, plugin_plan, plugin_effect)
         if payload != before:
             owner.replace_file_atomic(receipt_path.relative_to(anchor), payload, fsync="required")
         current_receipt = backend._read_owned_text(receipt_path, owner, preserve_newlines=True)
@@ -244,8 +360,10 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
             raise ValueError("Uninstall record readback failed")
         assert_config_state()
         writer_check()
+        if plugin_plan is not None and not plugin_held:
+            _assert_role_plugin_retirement(owner, plugin_plan, plugin_effect)
         transaction.commit()
-    if preserve or residual_configs:
+    if preserve or residual_configs or plugin_held:
         print("RESULT: partial uninstall; modified content preserved")
         return 2
     print("RESULT: selected owned content removed; user files and runtime preserved")

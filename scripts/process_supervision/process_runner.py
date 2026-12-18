@@ -79,6 +79,7 @@ FAILURE_IDS = frozenset(
         "PSV1-GROK-ACP-PROTOCOL",
         "PSV1-SDK-WORKER-PROTOCOL",
     "PSV1-SDK-WORKER-AUTHORITY",
+    "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE",
         "PSV1-CAPTURE-LIMIT",
         "PSV1-CAPTURE-IO",
         "PSV1-DEADLINE",
@@ -158,11 +159,17 @@ class SdkWorkerWindowsProfileV1:
     """One isolated worker image; never a caller-selected script or module."""
 
     profile_id = "python-sdk-worker-v1"
+    metadata_probe_id = "python-sdk-worker-metadata-v1"
 
     @staticmethod
     def build_argv() -> tuple[str, ...]:
         worker = Path(__file__).resolve().parents[1] / "sdk_execution" / "worker.py"
         return (os.path.abspath(sys.executable), "-I", "-u", str(worker))
+
+    @classmethod
+    def build_metadata_probe_argv(cls) -> tuple[str, ...]:
+        executable, *argv = cls.build_argv()
+        return (executable, "-B", *argv, "--probe-copilot-byok-sdk")
 
 
 _WINDOWS_ARGV_PROFILES = _WINDOWS_ARGV_PROFILES | frozenset(
@@ -1691,27 +1698,30 @@ class WindowsArgvAdmissionOwnerV1:
     def _probe_request(
         self,
         lifecycle: RunLifecycleV1,
-        request: ProcessRequestV1,
+        cwd: str,
+        environment: tuple[EnvironmentRowV1, ...],
+        deadline_monotonic: float,
         executable: Path,
         profile_id: str,
         purpose: str,
         argv: tuple[str, ...],
         executable_identity_sha256: str,
+        cancellation_probe: CancellationProbeV1 | None = None,
     ) -> tuple[ProcessRequestV1, WindowsInternalProbeAdmissionV1]:
-        if lifecycle.cancelled or request.deadline_monotonic <= time.monotonic():
+        if lifecycle.cancelled or deadline_monotonic <= time.monotonic():
             raise ProcessSupervisionError("PSV1-DEADLINE", "deadline")
         sink = CaptureSinkBindingV1(
             "bounded-memory-v1", BoundedMemoryCaptureSinkV1(), _SINK_BINDING_SEAL
         )
-        remaining = max(0.001, request.deadline_monotonic - time.monotonic())
+        remaining = max(0.001, deadline_monotonic - time.monotonic())
         probe_request = ProcessRequestV1(
             schema_version=1,
             argv=argv,
             resolved_executable=executable,
-            cwd=request.cwd,
-            environment=_probe_environment_rows(request.environment),
+            cwd=cwd,
+            environment=_probe_environment_rows(environment),
             stdin_bytes=None,
-            deadline_monotonic=request.deadline_monotonic,
+            deadline_monotonic=deadline_monotonic,
             capture_policy=CapturePolicyV1(
                 "windows-internal-argv-probe-v1",
                 _WINDOWS_INTERNAL_PROBE_CAPTURE_BYTES,
@@ -1721,6 +1731,7 @@ class WindowsArgvAdmissionOwnerV1:
             ),
             capture_sink_binding=sink,
             settle_policy=SettlePolicyV1(min(5.0, remaining)),
+            cancellation_probe=cancellation_probe,
             windows_argv_profile_id=None,
         )
         admission = WindowsInternalProbeAdmissionV1(
@@ -1735,7 +1746,7 @@ class WindowsArgvAdmissionOwnerV1:
                 executable_identity_sha256,
             ),
             executable_identity_sha256,
-            request.deadline_monotonic,
+            deadline_monotonic,
             _WINDOWS_INTERNAL_PROBE_ADMISSION_SEAL,
         )
         return probe_request, admission
@@ -1788,7 +1799,9 @@ class WindowsArgvAdmissionOwnerV1:
                 "PSV1-ARGV-ATTESTATION", "request-validation"
             )
         probe_request, admission = self._probe_request(
-            request=request,
+            cwd=request.cwd,
+            environment=request.environment,
+            deadline_monotonic=request.deadline_monotonic,
             lifecycle=lifecycle,
             executable=executable,
             profile_id="python-validator-json-echo-v1",
@@ -1848,7 +1861,9 @@ class WindowsArgvAdmissionOwnerV1:
                 "PSV1-ARGV-ATTESTATION", "request-validation"
             )
         probe_request, admission = self._probe_request(
-            request=request,
+            cwd=request.cwd,
+            environment=request.environment,
+            deadline_monotonic=request.deadline_monotonic,
             lifecycle=lifecycle,
             executable=executable,
             profile_id="git-rev-parse-sq-quote-v1",
@@ -2129,6 +2144,7 @@ class WindowsArgvAdmissionOwnerV1:
         valid_profiles = {
             "python-validator-json-echo-v1": "python-json-argv-echo-v1",
             "git-rev-parse-sq-quote-v1": "git-rev-parse-sq-quote-v1",
+            SdkWorkerWindowsProfileV1.metadata_probe_id: SdkWorkerWindowsProfileV1.metadata_probe_id,
         }
         valid = (
             type(admission) is WindowsInternalProbeAdmissionV1
@@ -2136,6 +2152,10 @@ class WindowsArgvAdmissionOwnerV1:
             and admission.schema_version == 1
             and admission.run_token_sha256 == lifecycle.token.sha256
             and valid_profiles.get(admission.profile_id) == admission.purpose
+            and (
+                admission.profile_id != SdkWorkerWindowsProfileV1.metadata_probe_id
+                or request.argv == SdkWorkerWindowsProfileV1.build_metadata_probe_argv()
+            )
             and admission.request_sha256
             == _internal_probe_request_sha256(
                 request,
@@ -3335,6 +3355,7 @@ class _WindowsBackendV1:
         self.coordinator = coordinator
         self.admission_owner = admission_owner
         self.api = api if api is not None else _WindowsKernelV1()
+        self.grace_diagnostic: dict[str, object] | None = None
 
     def run(
         self,
@@ -3353,6 +3374,15 @@ class _WindowsBackendV1:
                 "PSV1-ARGV-CODEC-UNSUPPORTED", "request-validation"
             )
         internal_probe = internal_probe_admission is not None
+        job_helper = _WINDOWS_JOB
+        quiet_probe = (
+            internal_probe_admission is not None
+            and internal_probe_admission.profile_id == SdkWorkerWindowsProfileV1.metadata_probe_id
+        )
+        if quiet_probe and getattr(job_helper.WindowsJobOwnerV1, "supports_no_console_v1", None) is not True:
+            raise ProcessSupervisionError(
+                "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE", "request-validation"
+            )
         handle_prefix = "windows-probe-handle:" if internal_probe else "windows-handle:"
         backend_resource_name = (
             "windows-probe-backend" if internal_probe else "windows-backend"
@@ -3571,7 +3601,8 @@ class _WindowsBackendV1:
         try:
             if self.coordinator.poisoned:
                 raise ProcessSupervisionError("PSV1-INHERITANCE-POISONED", "handle-preparation")
-            helper = _WINDOWS_JOB
+            helper = job_helper
+
             def admitted_create(create_once: Callable[[], bool]) -> bool:
                 create_owner = WindowsCreateOwnerV1(
                     self.admission_owner, request, create_once, executable_launch_owner
@@ -3610,6 +3641,7 @@ class _WindowsBackendV1:
                     request.job_memory_limit_bytes
                     if type(request) is SdkWorkerProcessRequestV1 else None
                 ),
+                **({"no_console": True} if quiet_probe else {}),
             )
             handles = job_process._handles
             ownership_confirmed = True
@@ -3760,13 +3792,33 @@ class _WindowsBackendV1:
                 thread.join(max(0.0, deadline - time.monotonic()))
             if writer_thread is not None:
                 writer_thread.join(max(0.0, deadline - time.monotonic()))
-            if any(thread.is_alive() for thread in reader_threads) or (writer_thread and writer_thread.is_alive()):
+            readers_finished = not any(thread.is_alive() for thread in reader_threads)
+            if not readers_finished or (writer_thread and writer_thread.is_alive()):
                 issues.append("PSV1-RESOURCE-CLOSE")
             if job_process is not None:
+                entered = None
+                if request.diagnostic_port is not None and not internal_probe:
+                    # The loaded helper may predate this optional diagnostic.
+                    enable_grace = getattr(job_process, "enable_grace_observation", None)
+                    if callable(enable_grace):
+                        enable_grace()
+                        entered = time.monotonic()
+                exit_observed = direct_reaped
                 record_job_closure(job_process.settle(
                     deadline,
                     stop_requested=lambda: observe_execution_stop(time.monotonic()),
                 ))
+                if entered is not None and job_process.grace_observation is not None:
+                    observed, active = job_process.grace_observation
+                    self.grace_diagnostic = {
+                        "runTokenSha256": lifecycle.token.sha256,
+                        "activeProcesses": active,
+                        "directExitObservedAtEntry": exit_observed,
+                        "readersFinishedAtEntry": readers_finished,
+                        "cleanupAtEntryMs": max(0.0, deadline - entered) * 1000,
+                        "cleanupRemainingMs": max(0.0, deadline - observed) * 1000,
+                        "executionRemainingMs": max(0.0, request.deadline_monotonic - observed) * 1000,
+                    }
         except ProcessSupervisionError as exc:
             if failure_id is None:
                 failure_id, stage = exc.failure_id, exc.terminal_stage
@@ -4025,6 +4077,31 @@ class ProcessRunnerV1:
             binding, _hook_health_capability=capability
         )
         return dataclasses.replace(request, capture_sink_binding=binding)
+
+    def _probe_sdk_worker_import_metadata(
+        self, *, environment: tuple[EnvironmentRowV1, ...], deadline_monotonic: float,
+        cancellation_probe: CancellationProbeV1,
+    ) -> bytes:
+        """Run only the fixed metadata probe with the existing noncredential child environment."""
+        argv = SdkWorkerWindowsProfileV1.build_metadata_probe_argv()
+        executable = Path(argv[0])
+        profile = SdkWorkerWindowsProfileV1.metadata_probe_id
+        lifecycle = self._begin_lifecycle()
+        try:
+            request, admission = self.windows_argv_admission_owner._probe_request(
+                lifecycle=lifecycle, cwd=str(Path(argv[-2]).parent), environment=environment,
+                deadline_monotonic=deadline_monotonic, executable=executable,
+                profile_id=profile, purpose=profile, argv=argv,
+                executable_identity_sha256=resolve_executable_identity(executable),
+                cancellation_probe=cancellation_probe,
+            )
+            observed = self.windows_argv_admission_owner._execute_probe(lifecycle, request, admission)
+        finally:
+            settled = lifecycle.finalize_once(time.monotonic() + RUNNER_CLOSE_TIMEOUT_SECONDS)
+            self._release_lifecycle(lifecycle)
+        if not settled.resources_closed:
+            raise ProcessSupervisionError("PSV1-RESOURCE-CLOSE", "resource-cleanup")
+        return observed
 
     def _run_internal_windows_probe(
         self,
@@ -4423,6 +4500,7 @@ class ProcessRunnerV1:
             )
         except ProcessSupervisionError:
             pass
+        windows_backend = None
         try:
             if (
                 bind_cwd_identity(validated_cwd.canonical_absolute)
@@ -4445,11 +4523,12 @@ class ProcessRunnerV1:
             else:
                 assert admission is not None
                 assert executable_launch_owner is not None
-                result = _WindowsBackendV1(
+                windows_backend = _WindowsBackendV1(
                     self.windows_inheritance_coordinator,
                     self.windows_argv_admission_owner,
                     executable_launch_owner.windows_api,
-                ).run(
+                )
+                result = windows_backend.run(
                     request,
                     owned_lifecycle,
                     validated_cwd,
@@ -4503,6 +4582,15 @@ class ProcessRunnerV1:
             ),
         )
         self._release_lifecycle(owned_lifecycle)
+        if (windows_backend is not None and windows_backend.grace_diagnostic is not None
+                and request.diagnostic_port is not None):
+            # Cleanup has already run; ignore ordinary observer errors, not interruptions.
+            try:
+                request.diagnostic_port.emit(
+                    "process.supervision.windows.job-grace.v1", windows_backend.grace_diagnostic,
+                )
+            except Exception:
+                pass
         return result
 
 
