@@ -14,7 +14,7 @@
     },
     "process_supervision/process_runner.py": {
       "source": "scripts/process_supervision/process_runner.py",
-      "sha256": "8af4ba192baf1c672be687715b10e770ed8cfc50c6d6e42bce6ce4d2283031b0",
+      "sha256": "15a7f7f2ac6444cdc19c79dd12ee7c4b89bffeec57a96cd22a7cdd3e90c2a1be",
       "destination": "scripts/process_supervision/process_runner.py"
     },
     "invoke-codex-prompt.py": {
@@ -29,7 +29,7 @@
     },
     "invoke-copilot-prompt.py": {
       "source": "scripts/invoke-copilot-prompt.py",
-      "sha256": "e5b1a0251210733664592d9aa6049b41c6e4da15ef80933fc260214c03929755",
+      "sha256": "475dc450b7a4ebc3a78b339d43edd3a5f11ad64bc97a37a47e04b1efa1a0b958",
       "destination": "scripts/invoke-copilot-prompt.py"
     },
     "invoke-kimi-prompt.py": {
@@ -80,7 +80,7 @@
     "sdk_execution/copilot.py": {
       "source": "scripts/sdk_execution/copilot.py",
       "destination": "scripts/sdk_execution/copilot.py",
-      "sha256": "245ce4849dbc021f0d29207edcb5b00c3108cdcb80d2c54d6f8cd050e44483d2"
+      "sha256": "0094526ba1e23092f83d4ea82069ebcfdd259ee734cb73906bd8fc9fa46d71a5"
     },
     "sdk_execution/codex.py": {
       "source": "scripts/sdk_execution/codex.py",
@@ -95,7 +95,7 @@
     "sdk_execution/dispatch.py": {
       "source": "scripts/sdk_execution/dispatch.py",
       "destination": "scripts/sdk_execution/dispatch.py",
-      "sha256": "9782964bfa71525fc52201773bda18faae2dc678b3046d2d68036459611029cb"
+      "sha256": "ecc4e784e8712b57bb3a68766e167b41e1a492bf7404575f9b2a39e029786a66"
     },
     "sdk_execution/contracts.py": {
       "source": "scripts/sdk_execution/contracts.py",
@@ -104,7 +104,7 @@
     },
     "sdk_execution/coordinator.py": {
       "source": "scripts/sdk_execution/coordinator.py",
-      "sha256": "c17d7dfb6593634cd6421f26cebbef3f869b854b943430127f750fb7a83c4d66",
+      "sha256": "5179d39aea998ef6839fe3a58c599270841d0ac16d974740815f27c89516346e",
       "destination": "scripts/sdk_execution/coordinator.py"
     },
     "sdk_execution/coordination.py": {
@@ -155,11 +155,11 @@
     "sdk_execution/runtime.py": {
       "source": "scripts/sdk_execution/runtime.py",
       "destination": "scripts/sdk_execution/runtime.py",
-      "sha256": "40ccb0e936ec715a2e69ac1b25356cc86a6eea6f1e329499aaf06453d7227278"
+      "sha256": "e1afad8df6589a1c5cecfdea730feffde6e55e42550aa92dc3daffd5addf44d7"
     },
     "sdk_execution/worker.py": {
       "source": "scripts/sdk_execution/worker.py",
-      "sha256": "099bad8b69011d42dbe8b7fa356b77fc2c1185e60b2fb3398bca5c5755e971da",
+      "sha256": "18d4cc247445977ecea37893176e4efdfd29104b263cb3f2594959937ae60d89",
       "destination": "scripts/sdk_execution/worker.py"
     },
     "sdk_execution/native_binding.py": {
