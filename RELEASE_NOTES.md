@@ -9,15 +9,45 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Installed Python callers can now select native and skill-only roles with the host's exact model and effort pairs. They use the same project or global role files, including supported linked global directories, as the command-line selector. Incorrect or changed inputs still prevent dispatch, including if the required skill, its profession directory or its skills root no longer matches the selected layout. A required profession name identifies one directory directly under the selected skills root; a same-named file in a different skills tree is not a substitute.
 
+- The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
+
+- A Host can retrieve a completed prompt-only SDK task from its original live executor without calling the model again. Changed receipts and cancelled requests do not qualify for this read. Conflicting IDs for the selected launch or receipt, including case-only aliases, are refused before reading the artifact. The journal alone cannot restore a reply after restart or connect an editor chat.
+
+- Restoring a Windows directory junction during installer rollback no longer opens a console window. Linking failures still report the captured command output.
+
+- A programmatic Copilot task using your own API key checks for a compatible SDK in the isolated Python worker before asking the coordinator model or recording a launch. An SDK that is only visible to the calling application no longer spends a model turn or creates a launch record. Earlier receipts remain readable without starting a new task. The coordinator stays responsive during this local check, refuses a stale session or denied model call before starting it, and reports an older Windows process helper that cannot run it quietly instead of opening a console.
+
+- Copilot's SDK launcher explains Host-bound task and review selection before loading the launch engine. Codex Lead points to the explicit route; missing bindings still refuse rather than falling back to the CLI. Separately authorized CLI work keeps its true origin and remains available without an SDK binding.
+
+- A [selected Codex Lead update](INSTALL.md#update-only-an-existing-codex-lead) can now repair an independently verified Lead when the Codex installation receipt is missing. It leaves that file absent rather than claiming unrelated settings or skills. Existing receipts must still agree, and a new receipt detected before commit stops the transaction without overwriting it. Writer locks coordinate only cooperating local processes, not different replicas.
+
+- Antigravity uninstall preserves a mixed or unreadable roles plugin as one bundle, including its discovery manifest. It does not copy the mixed bundle into its rollback snapshot or prevent removal of the independent Lead install.
+
+- Standard Antigravity setup places the owned Orche Roles plugin alongside the existing Lead. It respects the selected scope and preserves a pre-existing foreign or modified plugin without blocking Lead setup. Setup verifies files, not native activation or model use.
+
+- Antigravity setup snapshots the selected roles plugin files as leaf objects. A link at a selected file cannot add its target to the snapshot. Setup rechecks the same owned or newly created plugin directories before role writes and before recording ownership. A bundle held before role writes does not block Lead setup; a later refusal uses the existing rollback.
+
+- The Orche Roles plugin 0.2.0 upgrades an unchanged owned Planner bundle in place and adds six bounded design roles. It leaves the Planner and Lead unchanged; the new roles work from provided material and do not add shell, write or provider capabilities. This is not a migration of an unmanaged legacy catalog or proof of model dispatch. Install copies only verified, receipt-owned leaves into its rollback snapshot and leaves the complete bundle alone if its prior namespace or members cannot be verified. Uninstall preserves the whole role bundle on a pre-effect ownership refusal and can still remove independently owned Lead files. It drops bundle ownership only after verifying the exact retained bundle or confirmed absence; an unverified move fails closed.
+
+- A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A repeat of the same source and receipt ID is refused before writing a temporary copy of the entire run ledger. New entries still use the normal validation and atomic replacement; launch settlement and acceptance are unchanged.
+
 ## 2026-12-16
 
 - An opted-in Windows process diagnostic now reports the confirmed active Job count, direct exit and reader state at settlement entry, and remaining execution and cleanup time when the grace guard requests termination. It reports after cleanup, without changing timeouts, outcomes or public output. The stock package keeps its process runner projection in sync; managed Windows callers can opt in through their existing private receiving path. A previously loaded Job helper without this optional capability continues to settle normally without the new event.
 
+- When Copilot captures both assistant text and local tool records, it also checks the ordered assistant text on its own before streaming observations or returning a result. Separate observations are preserved even when their text repeats. The complete capture is still checked.
+
 - Explicit publication content scans now work outside a Git worktree. Their findings are diagnostic only; staged, range, and actual Git publication checks retain their repository and approval requirements.
+
+- A Host can now resolve one authorized Copilot provider and model from its existing private registry, even when multiple providers list the same model. No profile discovery or subscription fallback is enabled.
 
 - An invalid scratch evidence container or non-string proof kind now returns a regular work-item validation failure, including in JSON output. Scratch cleanup refuses malformed containers and non-empty claims without a valid owner identifier, and still replays older archives with empty ownership claims.
 
 - Work-item validation now distinguishes no observed terminal reference from a recorded terminal that did not qualify for settlement. Missing evidence still blocks strict acceptance, and unrelated review obligations remain open.
+
+- Copilot now reserves capture space for each scoped file tool's reply and completion observation before writing or editing, even when another operation has the same status text. If either budget is already too small, the tool refuses without modifying the file or creating directories.
+
+- The optional SDK coordinator now refuses a missing or changed selected worker executable before it requests a model turn. This avoids spending a model call on work that cannot start. The worker still performs its own runtime and provider checks.
 
 ## 2026-12-15
 
