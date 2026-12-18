@@ -29,7 +29,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A repeat of the same source and receipt ID is refused before writing a temporary copy of the entire run ledger. New entries still use the normal validation and atomic replacement; launch settlement and acceptance are unchanged.
 
-- An explicitly cancelled work item stays archived but no longer unblocks work that depends on it. Revise the dependency only when the original result is no longer needed or an accepted replacement is available.
+- An explicitly cancelled work item stays archived but no longer unblocks work that depends on it. Incomplete or contradictory cancellation evidence also cannot make the item appear completed or release its dependents. Revise the dependency only when the original result is no longer needed or an accepted replacement is available.
 
 ## 2026-12-16
 

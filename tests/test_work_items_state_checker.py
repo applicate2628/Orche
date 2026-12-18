@@ -2577,8 +2577,50 @@ class TestArchiveOnlyDependencyTerminality(unittest.TestCase):
                 b"Work-item-terminal: cancelled\nClosed: 2026-10-08T00:05:00Z\n"
                 b"Outcome: Scope withdrawn.\nEvidence: Explicit decision.\nResidual risk: None.\n"
             ))
-            self.assertIn("status: cancelled", (archive / "status.md").read_text(encoding="utf-8").splitlines())
-            self.assertEqual(lifecycle.work_item_dependency_state(roots["A"], "g"), "open")
+            root = roots["A"]
+            status = archive / "status.md"
+            closure = archive / "closure.md"
+            status_data, closure_data = status.read_bytes(), closure.read_bytes()
+            stamp = (lifecycle.WORK_ITEM_SCHEMA_MARKER + "\n").encode()
+            declaration = (lifecycle.WORK_ITEM_CANCELLED_DECLARATION + "\n").encode()
+            self.assertIn(b"status: cancelled", status_data.splitlines())
+            self.assertIn(stamp, status_data)
+            self.assertIn(stamp, closure_data)
+            self.assertIn(declaration, closure_data)
+
+            def board_entry():
+                return next(
+                    row for row in lifecycle.collect_readme_entries(root)
+                    if row.logical_reference == "work-item:g"
+                )
+
+            self.assertEqual(lifecycle.work_item_dependency_state(root, "g"), "open")
+            row = board_entry()
+            self.assertEqual((row.section, row.checked), ("Cancelled", False))
+
+            for name, status_input, closure_input in (
+                ("missing-status-stamp", status_data.replace(stamp, b""), closure_data),
+                ("missing-both-stamps", status_data.replace(stamp, b""), closure_data.replace(stamp, b"")),
+            ):
+                with self.subTest(name=name):
+                    status.write_bytes(status_input)
+                    closure.write_bytes(closure_input)
+                    self.assertEqual(lifecycle.work_item_dependency_state(root, "g"), "open")
+                    row = board_entry()
+                    self.assertEqual((row.section, row.checked), ("Archive metadata", False))
+
+            for name, status_input, closure_input in (
+                ("missing-cancellation-declaration", status_data, closure_data.replace(declaration, b"")),
+                ("mismatched-cancellation-status", status_data.replace(b"status: cancelled", b"status: completed"),
+                 closure_data),
+            ):
+                with self.subTest(name=name):
+                    status.write_bytes(status_input)
+                    closure.write_bytes(closure_input)
+                    for read in (lambda: lifecycle.work_item_dependency_state(root, "g"), board_entry):
+                        with self.assertRaises(lifecycle.LifecycleError) as error:
+                            read()
+                        self.assertEqual(error.exception.failure_id, "WI-CATEGORY-STATUS-INVALID")
 
 
 def test_decision_schema_failure_reaches_repository_state_checker(tmp_path: Path) -> None:

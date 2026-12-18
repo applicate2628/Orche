@@ -9949,23 +9949,17 @@ def _resolve_category_read_model(root: Path, reference: str, *, prepared_categor
 def work_item_dependency_state(root: Path, slug: str, *, ledger_resource_budget=None) -> str:
     """Resolve one dependency through the lifecycle owner.
 
-    A dated archive is done unless the ordinary archived closure proves
-    cancellation. Missing and duplicate identities retain the resolver's errors.
+    Only completion admitted by the archive reader satisfies a dependency.
+    Missing and duplicate identities retain the resolver's errors.
     """
     location = resolve_category(root, f"work-item:{slug}", ledger_resource_budget=ledger_resource_budget)
     archive = (_work_items_root(root, ledger_resource_budget=ledger_resource_budget) / "archive").resolve()
     if archive not in location.parents:
         return "open"
-    closure = location / "closure.md"
-    if _readme_input_is_file(closure):
-        # Keep the old location rule for archives that never declare cancellation.
-        data = _readme_input_bytes(closure, failure_id="WI-CATEGORY-TERMINAL-EVIDENCE-MISSING")
-        if data is not None and WORK_ITEM_CANCELLED_DECLARATION.encode("ascii") in data:
-            entry = _archived_work_item_entry(location, ledger_resource_budget=ledger_resource_budget,
-                                              input_role="historical-catalogue")
-            if entry.declared_terminal == "cancelled":
-                return "open"
-    return "done"
+    entry = _archived_work_item_entry(
+        location, ledger_resource_budget=ledger_resource_budget, input_role="historical-catalogue",
+    )
+    return "done" if entry.checked else "open"
 
 
 def resolve_legacy_path(root: Path, legacy_path: str, *, ledger_resource_budget=None) -> Path:
@@ -10482,12 +10476,25 @@ def _archived_work_item_entry(item: Path,
         raise LifecycleError("WI-README-STALE", f"{status_member} present member has no acquired bytes")
     closure_markers = _schema_marker_occurrences(closure_data, closure_member)
     status_markers = _schema_marker_occurrences(status_data, status_member)
-    fields = _parse_fields(closure_data.decode("utf-8"))
+    closure_text = closure_data.decode("utf-8")
+    fields = _parse_fields(closure_text)
+    closure_declaration_fields = (
+        _parse_fields(closure_text[1:]) if closure_text.startswith("\ufeff") else fields
+    )
+    status_text = status_data.decode("utf-8")
+    status_occurrences = []
+    status_value = _parse_fields(status_text, occurrences_out=status_occurrences).get("status", "")
+    if status_text.startswith("\ufeff"):
+        status_occurrences = _authoritative_field_occurrences(status_text[1:])
+    status_values = [value for _, name, value, _ in status_occurrences if name == "status"]
+    cancellation_status = any(value.casefold() == "cancelled" for value in status_values)
     sources = [closure]
     if status_present:
         sources.append(status)
 
-    if not closure_markers and not status_markers:
+    # A cancellation signal is modern evidence, even when both stamps are missing.
+    if not (closure_markers or status_markers or cancellation_status
+            or "work-item-terminal" in closure_declaration_fields):
         return ReadmeEntry(
             "Recently completed",
             f"work-item:{item.name}",
@@ -10522,8 +10529,6 @@ def _archived_work_item_entry(item: Path,
             "WI-CATEGORY-ARCHIVE-MONTH-MISMATCH",
             f"{item.name} belongs in archive/{expected_month}, not {item.parent.name}",
         )
-    status_fields = _parse_fields(status_data.decode("utf-8"))
-    status_value = status_fields.get("status", "")
     if status_value in CATEGORIES["work-item"].current_statuses:
         raise LifecycleError(
             "WI-CATEGORY-CURRENT-IN-ARCHIVE",
@@ -10534,8 +10539,8 @@ def _archived_work_item_entry(item: Path,
             "WI-CATEGORY-STATUS-INVALID",
             f"work-item:{item.name} has invalid archived V1 status {status_value!r}",
         )
-    if declared_terminal is not None:
-        if status_value != declared_terminal:
+    if declared_terminal is not None or cancellation_status:
+        if declared_terminal != "cancelled" or status_values != ["cancelled"]:
             raise LifecycleError("WI-CATEGORY-STATUS-INVALID", f"work-item:{item.name} status differs from closure")
         return ReadmeEntry("Cancelled", f"work-item:{item.name}", item.name, closure, False,
                            source_paths=sources, declared_terminal=declared_terminal)
