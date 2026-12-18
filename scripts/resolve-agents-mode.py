@@ -2156,10 +2156,16 @@ def describe_ordinary_native_role_options(
     """Use an explicit source root or select the imported resolver's own layout."""
     if repo_root is None:
         resolver = Path(os.path.abspath(__file__))
-        project_root, home = Path.cwd().resolve(), Path.home().resolve()
-        repo_root = _source_layout_root(
-            resolver, resolver.resolve().parents[1], project_root=project_root, home=home
-        )
+        try:
+            project_root, home = Path.cwd().resolve(), Path.home().resolve()
+            repo_root = _source_layout_root(
+                resolver, resolver.resolve().parents[1], project_root=project_root, home=home
+            )
+        except (OSError, RuntimeError):
+            return _ordinary_native_denied(
+                task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
+                diagnostic={"stage": "selected-root", "reason": "invalid-installed-layout"},
+            )
         if repo_root is None:
             description, _ = _describe_installed_native_role_options(
                 role, task_class, host_observation, resolver=resolver,
@@ -2686,7 +2692,8 @@ def _same_selected_file(left: Path, right: Path) -> bool:
         return True
     try:
         return _same_path(left.resolve(strict=True), right.resolve(strict=True))
-    except OSError:
+    except (OSError, RuntimeError):
+        # Python 3.11/3.12 report a symlink loop as RuntimeError.
         return False
 
 

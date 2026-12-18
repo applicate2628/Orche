@@ -523,6 +523,31 @@ class ExplicitSelectionTests(unittest.TestCase):
                     refused = resolve(describe("toolchain-engineer", "engineering", host), "gpt-6.2-sol")
                     self.assertEqual((refused["status"], refused["fallback"]), ("denied", "none"))
 
+    def test_implicit_layout_handles_unusable_discovery_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            project, home = base / "project", base / "home"
+            candidate = project.joinpath(*resolver._CODEX_ROLE_RESOLVER_SUBPATH)
+            original_resolve = Path.resolve
+
+            def resolve_path(path, strict=False):
+                if strict and path == candidate:
+                    raise RuntimeError("symlink loop")
+                return original_resolve(path, strict=strict)
+
+            with self.subTest(discovery="unrelated installed alias"), patch.object(Path, "resolve", resolve_path):
+                self.assertEqual(
+                    resolver._source_layout_root(
+                        ROOT / "scripts/resolve-agents-mode.py", ROOT, project_root=project, home=home
+                    ),
+                    ROOT,
+                )
+
+            with self.subTest(discovery="missing cwd"), patch.object(Path, "cwd", side_effect=FileNotFoundError):
+                description = resolver.describe_ordinary_native_role_options("analyst", "exploration", HOST)
+                self.assertEqual(description["status"], "denied")
+                self.assertEqual(description["configurationDiagnostic"]["reason"], "invalid-installed-layout")
+
     def test_installed_cli_foreign_home_and_cwd(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); home = base / "home"; project = base / "project"; foreign = base / "foreign"
