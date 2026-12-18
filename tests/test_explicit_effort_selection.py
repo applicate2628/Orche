@@ -439,7 +439,10 @@ class ExplicitSelectionTests(unittest.TestCase):
                     skills = scripts.parent.parent
                     skill_backing = skills.rename(home / "skills-target")
                     self._directory_alias(skills, skill_backing)
-                spec = importlib.util.spec_from_file_location("installed_resolver", scripts / "resolve-agents-mode.py")
+                resolver_file = scripts / "resolve-agents-mode.py"
+                if root == home:
+                    resolver_file = resolver_file.resolve(strict=True)
+                spec = importlib.util.spec_from_file_location("installed_resolver", resolver_file)
                 installed = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(installed)
                 metadata, snapshot, current = installed._profession_skill_metadata(
@@ -553,6 +556,12 @@ class ExplicitSelectionTests(unittest.TestCase):
             conflict = call(*args, "--requested-model", desc["defaultModel"], "--requested-effort", desc["defaultEffort"])
             self.assertEqual(conflict["configurationDiagnostic"]["stage"], "configured-carrier-conflict")
             self.assertEqual(conflict["fallback"], "none")
+            skills = scripts.parent.parent
+            backing = skills.rename(home / "skills-target")
+            self._directory_alias(skills, backing)
+            common[2] = str((scripts / "resolve-agents-mode.py").resolve(strict=True))
+            physical = call("--ordinary-native-action", "describe")
+            self.assertEqual((physical["defaultModel"], physical["defaultEffort"]), ("gpt-6.1-terra", "xhigh"))
 
 
 if __name__ == "__main__":

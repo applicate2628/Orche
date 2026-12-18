@@ -2156,10 +2156,14 @@ def describe_ordinary_native_role_options(
     """Use an explicit source root or select the imported resolver's own layout."""
     if repo_root is None:
         resolver = Path(os.path.abspath(__file__))
-        repo_root = _source_layout_root(resolver, resolver.resolve().parents[1])
+        project_root, home = Path.cwd().resolve(), Path.home().resolve()
+        repo_root = _source_layout_root(
+            resolver, resolver.resolve().parents[1], project_root=project_root, home=home
+        )
         if repo_root is None:
             description, _ = _describe_installed_native_role_options(
-                role, task_class, host_observation, resolver=resolver, model_version=model_version
+                role, task_class, host_observation, resolver=resolver,
+                project_root=project_root, home=home, model_version=model_version,
             )
             return description
     repo_root = Path(repo_root).resolve()
@@ -2710,11 +2714,18 @@ def _linked_runtime_subroots_module(package: _SelectedCodePackage):
 _CODEX_ROLE_RESOLVER_SUBPATH = (".agents", "skills", "lead", "scripts", "resolve-agents-mode.py")
 
 
-def _source_layout_root(resolver: Path, repo_root: Path) -> Path | None:
-    # An installed resolver must pass installed authority checks even if
-    # source-shaped directories have been left inside its Lead directory.
+def _source_layout_root(
+    resolver: Path, repo_root: Path, *, project_root: Path, home: Path,
+) -> Path | None:
+    # Route both the installed spelling and a physical path to a registered
+    # installed resolver through installed authority checks. Recognition is
+    # not admission: the installed selector still resolves scope and refuses
+    # missing, ambiguous, or invalid authority.
     tail = resolver.parts[-len(_CODEX_ROLE_RESOLVER_SUBPATH):]
-    if tuple(map(os.path.normcase, tail)) == _CODEX_ROLE_RESOLVER_SUBPATH:
+    if tuple(map(os.path.normcase, tail)) == _CODEX_ROLE_RESOLVER_SUBPATH or any(
+        _same_selected_file(resolver, root.joinpath(*_CODEX_ROLE_RESOLVER_SUBPATH))
+        for root in (project_root, home)
+    ):
         return None
     expected = repo_root / "scripts" / "resolve-agents-mode.py"
     source_agents = repo_root / "src.codex" / "agents"
@@ -3252,7 +3263,9 @@ def main() -> int:
     repo_root = Path(args.repo_root).resolve()
     project_root = Path(args.project_root).resolve()
     home = Path(os.path.expanduser(args.home)).resolve()
-    source_root = _source_layout_root(resolver_path, repo_root)
+    source_root = _source_layout_root(
+        resolver_path, repo_root, project_root=project_root, home=home
+    )
     dispatch_modes = sum(
         bool(value)
         for value in (
