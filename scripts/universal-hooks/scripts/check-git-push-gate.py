@@ -4632,7 +4632,19 @@ def _target_local_push_main(arguments: list[str]) -> int:
 
 def main(preflight: PreflightResult | None = None) -> int:
     if preflight is None and len(sys.argv) > 1 and sys.argv[1] == "--target-local-push":
-        return _target_local_push_main(sys.argv[2:])
+        arguments = sys.argv[2:]
+        try:
+            return _target_local_push_main(arguments)
+        except KeyboardInterrupt as exc:
+            # Preserve cancellation and any process-custody details. A client-side
+            # interrupt is not evidence of either a completed or a rejected transfer.
+            exc.add_note(
+                "Preview interrupted; no ref update was requested."
+                if arguments[:1] == ["--dry-run"] else
+                "Publication interrupted; the destination ref outcome is unconfirmed. "
+                "Verify it before retrying."
+            )
+            raise
     if preflight is None and len(sys.argv) > 1 and sys.argv[1] == "--git-pre-push":
         return _native_pre_push_main(sys.argv[2:])
     try:

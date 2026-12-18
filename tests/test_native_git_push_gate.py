@@ -210,6 +210,25 @@ def test_qualified_native_receipt_keeps_final_used_authority_gate():
     assert owner.parse_publication_safety_observation(json.dumps(malformed)).kind == "malformed"
 
 
+@pytest.mark.parametrize("flags, detail", [
+    (["--dry-run"], "Preview interrupted; no ref update was requested."),
+    ([], "Publication interrupted; the destination ref outcome is unconfirmed. Verify it before retrying."),
+])
+def test_target_local_interrupt_is_not_a_transfer_receipt(monkeypatch, flags, detail):
+    owner = module()
+    args = [*flags, "/synthetic", "origin", "a" * 40, "refs/heads/test"]
+    interrupted = KeyboardInterrupt()
+    interrupted.add_note("earlier custody detail")
+    dispatch = mock.Mock(side_effect=interrupted)
+    monkeypatch.setattr(owner, "_target_local_push_main", dispatch)
+    monkeypatch.setattr(owner.sys, "argv", ["gate", "--target-local-push", *args])
+    with pytest.raises(KeyboardInterrupt) as error:
+        owner.main()
+    assert error.value is interrupted
+    assert error.value.__notes__ == ["earlier custody detail", detail]
+    dispatch.assert_called_once_with(args)
+
+
 def test_native_main_redacts_failure_and_does_not_invent_callback_success():
     owner = module()
     stdout, stderr = io.StringIO(), io.StringIO()

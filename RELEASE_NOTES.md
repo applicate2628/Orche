@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-18
+
+- Interrupting the target-local publication command no longer leaves its outcome implicit: a preview requested no ref update; after an interrupted send, verify the destination ref before retrying. Cancellation, permission checks, and Git's publication rules are unchanged.
+
 ## 2026-12-17
 
 - The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
