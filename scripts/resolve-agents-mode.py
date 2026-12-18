@@ -2131,7 +2131,7 @@ def _describe_installed_native_role_options(
         lead, manifest, roles, authority, package = _installed_role_dispatch_layout(
             resolver, project_root or Path.cwd().resolve(), home or Path.home().resolve()
         )
-    except (OSError, ValueError):
+    except (OSError, RuntimeError, ValueError):
         return _ordinary_native_denied(
             task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
             diagnostic={"stage": "selected-root", "reason": "invalid-installed-layout"},
@@ -2153,25 +2153,13 @@ def describe_ordinary_native_role_options(
     repo_root: Path | None = None,
     model_version: str | None = None,
 ) -> dict[str, Any]:
-    """Use an explicit source root or select the imported resolver's own layout."""
+    """Use an explicitly selected source root, otherwise require an installed layout."""
     if repo_root is None:
-        resolver = Path(os.path.abspath(__file__))
-        try:
-            project_root, home = Path.cwd().resolve(), Path.home().resolve()
-            repo_root = _source_layout_root(
-                resolver, resolver.resolve().parents[1], project_root=project_root, home=home
-            )
-        except (OSError, RuntimeError):
-            return _ordinary_native_denied(
-                task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
-                diagnostic={"stage": "selected-root", "reason": "invalid-installed-layout"},
-            )
-        if repo_root is None:
-            description, _ = _describe_installed_native_role_options(
-                role, task_class, host_observation, resolver=resolver,
-                project_root=project_root, home=home, model_version=model_version,
-            )
-            return description
+        description, _ = _describe_installed_native_role_options(
+            role, task_class, host_observation, resolver=Path(os.path.abspath(__file__)),
+            model_version=model_version,
+        )
+        return description
     repo_root = Path(repo_root).resolve()
     return _describe_ordinary_native_role_options_in_layout(
         role, task_class, host_observation, repo_root=repo_root,
@@ -2721,9 +2709,33 @@ def _linked_runtime_subroots_module(package: _SelectedCodePackage):
 _CODEX_ROLE_RESOLVER_SUBPATH = (".agents", "skills", "lead", "scripts", "resolve-agents-mode.py")
 
 
+def _cli_source_checkout(resolver: Path) -> Path | None:
+    """Recognize a stock CLI launched from its caller-selected Git checkout root."""
+    try:
+        root = Path.cwd().resolve(strict=True)
+        if not _same_path(resolver, root / "scripts" / "resolve-agents-mode.py"):
+            return None
+        git_dir = root / ".git"
+        if _ordinary_file(git_dir):
+            # The ordinary gitfile used by linked worktrees names their Git directory.
+            lines = git_dir.read_text(encoding="utf-8").splitlines()
+            prefix = "gitdir: "
+            if len(lines) != 1 or not lines[0].startswith(prefix) or not lines[0][len(prefix):]:
+                return None
+            git_dir = (root / lines[0][len(prefix):]).resolve(strict=True)
+        if _ordinary_directory(git_dir) and _ordinary_file(git_dir / "HEAD"):
+            return root
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
 def _source_layout_root(
-    resolver: Path, repo_root: Path, *, project_root: Path, home: Path,
+    resolver: Path, repo_root: Path | None, *, project_root: Path, home: Path,
 ) -> Path | None:
+    # A caller-selected source context must exist independently of the resolver's path.
+    if repo_root is None:
+        return None
     # Route both the installed spelling and a physical path to a registered
     # installed resolver through installed authority checks. Recognition is
     # not admission: the installed selector still resolves scope and refuses
@@ -3184,7 +3196,7 @@ def main() -> int:
     parser.add_argument("--provider", help="Required except for metadata-only skill search")
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--home", default=str(Path.home()))
-    parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
+    parser.add_argument("--repo-root", type=Path, help="Explicit source root outside a direct checkout invocation")
     parser.add_argument("--resolve-role-dispatch", action="store_true")
     parser.add_argument("--resolve-external-dispatch", action="store_true")
     parser.add_argument("--ordinary-native-action", choices=("describe", "resolve"))
@@ -3267,7 +3279,7 @@ def main() -> int:
         parser.error(f"{flag} requires ordinary native resolve without --task-action")
 
     resolver_path = Path(os.path.abspath(__file__))
-    repo_root = Path(args.repo_root).resolve()
+    repo_root = args.repo_root.resolve() if args.repo_root is not None else _cli_source_checkout(resolver_path)
     project_root = Path(args.project_root).resolve()
     home = Path(os.path.expanduser(args.home)).resolve()
     source_root = _source_layout_root(
