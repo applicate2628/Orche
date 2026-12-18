@@ -347,6 +347,27 @@ def test_file_only_native_and_target_previews_scan_same_update_without_sending(t
     if flags.flags & WSF_VISIBLE:
         pytest.skip("NOT_RUN_INTERACTIVE_DESKTOP: stock children may create a visible console")
 
+    _assert_file_only_native_and_target_previews(tmp_path, monkeypatch)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NOT_RUN_UNSUPPORTED: requires a Windows creator-owned Job")
+def test_file_only_preview_pair_visible_owner_opt_in(tmp_path, monkeypatch, request):
+    """A separately approved local QA run; this is not quiet/remote/installed acceptance."""
+    selector = "tests/test_native_git_push_gate.py::test_file_only_preview_pair_visible_owner_opt_in"
+    if (
+        request.config.args != [selector]
+        or selector not in request.config.invocation_params.args
+        or os.environ.pop("ORCHE_QA_VISIBLE_FILE_PREVIEW_ONCE", None) != "1"
+    ):
+        pytest.skip("NOT_RUN_VISIBLE_OWNER_OPT_IN_REQUIRED: select only this test and supply its one-off opt-in")
+    # The opt-in is consumed by this test process, not passed to child processes.
+    # It neither grants production admission nor changes how the CLI qualifies Git.
+    print("ORCHE_QA_SCOPE=VISIBLE_OWNER_LOCAL_NO_SEND_ONLY; quiet, carrier and installed acceptance unverified",
+          flush=True)
+    _assert_file_only_native_and_target_previews(tmp_path, monkeypatch)
+
+
+def _assert_file_only_native_and_target_previews(tmp_path, monkeypatch):
     owner = module()
     sender = tmp_path / "sender"
     receiver = tmp_path / "preview-receiver.git"
