@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-18
 
+- The publication controller now recognizes target-local publisher requests as publication candidates. An unbound remote request is refused even when it asks for a preview. The narrow literal Git diagnostic and the normal checked local publisher retain their existing behavior.
+
 - Interrupting the target-local publication command no longer leaves its outcome implicit: a preview requested no ref update; after an interrupted send, verify the destination ref before retrying. Cancellation, permission checks, and Git's publication rules are unchanged.
 
 - The [target-local publication guide](docs/target-local-publication.md#transport-boundary) now distinguishes a controller refusal from a failed scan on the target and explains how to check an interrupted send without repeating it. Neither remote read access nor a successful preview grants permission to publish.

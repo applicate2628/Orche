@@ -41,7 +41,11 @@ is not required; a connection alone does not authorize an execution context.
 If that context cannot be verified, stop. Do not retry through the refused
 carrier or retry automatically.
 
-The controller's supported literal Git dry-run is a no-send diagnostic, not
+The controller recognizes the fixed publisher's entry request, including
+when it requests a preview, but refuses it on an unbound remote carrier.
+Recognizing a local invocation leaves qualification to the existing native
+entry and its callback; it does not certify the session or a result. The
+controller's supported literal Git dry-run is a no-send diagnostic, not
 a scan receipt. Even the installed publisher preview cannot authorize a later
 send. [Human review and consent](../shared/references/repository-publication-safety.md#human-publication-consent)
 must cover that exact transfer; the sending Git callback must obtain its own
