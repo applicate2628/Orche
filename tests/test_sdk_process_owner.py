@@ -302,15 +302,17 @@ def test_worker_rejects_oversized_frame_before_json_parse(monkeypatch):
 def test_worker_entrypoint_rejects_missing_selection_before_provider_initialization():
     # Windows runtime initialization needs SystemRoot, not the caller's full env.
     environment = {"SYSTEMROOT": os.environ["SYSTEMROOT"]} if os.name == "nt" else {}
+    value = request()
     completed = subprocess.run(
         runner.SdkWorkerWindowsProfileV1.build_argv(),
-        input=worker.encode_frame({"kind": "execute", "request": request().to_dict()}),
+        input=worker.encode_frame({"kind": "execute", "request": value.to_dict()}),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10, env=environment, cwd=ROOT,
     )
     assert completed.returncode == 2
     assert completed.stderr == b""
     assert worker.decode_frame(completed.stdout) == {
         "kind": "unavailable", "reason": "runtime_selection_required",
+        "pre_effect_request_sha256": worker.request_binding(value),
     }
 
 
@@ -715,15 +717,27 @@ def test_runtime_factory_rejects_before_provider_construction(monkeypatch, fault
 ])
 def test_main_uses_only_fixed_factory_and_content_free_failure_codes(monkeypatch, failure, reason):
     output = io.BytesIO()
+    value, sink, selection = request(), object(), runtime_selection()
+    adapter = object()
+    factory_calls, served = [], []
+
+    def fixed_factory(*args):
+        factory_calls.append(args)
+        return adapter
 
     async def serve(factory):
-        assert factory is worker._create_runtime_adapter
+        served.append(factory(value, sink, selection))
         if failure is not None:
             raise failure
 
+    monkeypatch.setattr(worker, "_create_runtime_adapter", fixed_factory)
     monkeypatch.setattr(worker, "serve_stdio", serve)
     monkeypatch.setattr(worker.sys, "stdout", SimpleNamespace(buffer=output))
-    assert worker.main() == (0 if failure is None else 2)
+    exit_code = worker.main()
+    # A generic execution error alone does not prove the injected failure ran.
+    assert factory_calls == [(value, sink, selection)]
+    assert served == [adapter]
+    assert exit_code == (0 if failure is None else 2)
     if failure is None:
         assert output.getvalue() == b""
     else:

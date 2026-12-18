@@ -6,9 +6,14 @@ Scoped child Lead coordination is an explicit Python Host integration over exist
 ## Update only an existing Codex Lead
 
 Preview with `python install.py --global --clients codex --update-owned-lead --dry-run`. To apply that scope, repeat without `--dry-run`.
-This updates the composed canonical Lead tree (including its runtime helpers) and its two ownership receipts. It does not install missing skills,
-rewrite instructions, roles or hooks, or grant client trust. An existing alternate Codex skill path must identify the same canonical tree;
-the installer does not replace that link. Missing, ambiguous, or locally modified ownership requires separate resolution.
+This updates only the canonical Lead tree (including its runtime helpers) and its existing ownership records.
+The canonical version 2 receipt must match the complete managed tree. If the Codex installation receipt exists,
+it must agree and is updated too. If only that file is absent from an existing ordinary Codex directory,
+the installer leaves it absent. This repair requires the stock role policy and manifest, even if the
+package has no role projection. A malformed, unreadable, linked or conflicting receipt is not a missing file.
+An alternate Codex skill path must identify the same canonical tree; the installer preserves that link.
+The update does not install missing skills, rewrite instructions, roles or hooks, or grant client trust.
+Checks for other clients sharing storage still apply.
 A POSIX apply requires descriptor-bound mode and xattr verification for surviving ordinary entries; without that backend
 it refuses with E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED. A read-only preview does not certify that capability.
 The ordinary selected non-Lead update remains `--update-owned-skill NAME`. Do not run concurrent writers on different replicas of a synchronized profile.
@@ -165,6 +170,59 @@ installed/live behavior remain separate qualification work.
 Official contracts: [discovery](https://antigravity.google/docs/customization-discovery/)
 and [hooks](https://antigravity.google/docs/hooks/). The vendor discovery paths
 are distinct from Orche's chosen managed subtree and ownership identifiers.
+
+### Orche Roles plugin (bounded design preview)
+
+When you select Antigravity, the normal Orche installer adds the
+`orchestrarium-roles` plugin alongside the existing Lead in that scope:
+
+| Selected scope | Plugin directory |
+| --- | --- |
+| Project | `.agents/plugins/orchestrarium-roles/` |
+| Global | `~/.gemini/config/plugins/orchestrarium-roles/` |
+
+These are Google's [manual plugin discovery locations](https://antigravity.google/docs/plugins/#manual-plugin-installation).
+The installer writes the versioned plugin manifest and its bundled roles, not
+the application's settings or a separate direct agent registration. Preview
+does not write anything. An unowned, modified, or unexpected same-name bundle
+is preserved and reported separately; Lead setup continues. Uninstall checks
+bundle ownership before taking a rollback snapshot. If it finds an unowned,
+modified, or unreadable member, it keeps the whole plugin, including its
+discovery manifest, and reports a partial uninstall. The independent Lead
+components can still be removed. An unchanged owned bundle is removed normally.
+
+Version `0.2.0` adds six design advisory roles to the existing Planner.
+It upgrades an unchanged installer-owned `0.1.0` bundle without changing
+Planner's bytes. The compatibility map below lists each canonical Orche role
+(the unprefixed name in the unmanaged legacy catalog) and its owned native
+identifier. The prefixes avoid claiming generic user agent names. Other
+legacy roles and external worker or reviewer routes are not included.
+
+| Canonical role | Owned native ID | Assignment mode |
+| --- | --- | --- |
+| `planner` | `orche-planner` | Plan from the supplied design and constraints |
+| `algorithm-scientist` | `orche-algorithm-scientist` | Algorithm design |
+| `computational-scientist` | `orche-computational-scientist` | Modeling design, not conformance review |
+| `product-analyst` | `orche-product-analyst` | Product brief |
+| `ux-designer` | `orche-ux-designer` | Static design, not live behavior review |
+| `security-engineer` | `orche-security-engineer` | Defensive design from redacted evidence |
+| `reliability-engineer` | `orche-reliability-engineer` | Reliability design, not a recovery exercise |
+
+Each role works from the assigning Lead's supplied packet. The package declares
+only `send_message`, disables shell execution and inheritance of external tools
+or additional customizations, and does not expose any primary agent. Returning
+only to the assigning Lead is an instruction, not an enforced restriction on
+which known conversation can receive messages. Orche setup does not call a
+model. Antigravity may select enabled subagents for background delegation;
+model use and spending still follow the host and the user's authorization.
+
+To confirm availability without starting a model, reopen Antigravity App's
+`Customizations → Installed`, open Orche Roles, and compare its Agents tab
+with the exact identifiers above. Confirm the selected project's customizations still
+include the separate `orchestrarium-lead` skill. Do not enable a disabled
+plugin or change workspace trust to make the check pass. The installer tests
+validate file placement and ownership, not application discovery, the VS Code
+extension, native dispatch, or the Copilot software development kit (SDK).
 
 ## Explicit AGY native-child association
 

@@ -3743,7 +3743,7 @@ def test_global_claude_reviewed_transport_uses_normal_installer(
 def _native_transport_directory_link(path: Path, target: Path) -> None:
     if os.name == "nt":
         subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(path), str(target)],
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     else:
         path.symlink_to(target, target_is_directory=True)
 
