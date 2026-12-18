@@ -219,6 +219,17 @@ def test_synced_global_refusal_identifies_only_the_binding_phase(tmp_path, monke
     authority = runtime.LinkedRuntimeSubrootAuthority
     real_bind, real_lstat, real_readlink = authority.bind, Path.lstat, os.readlink
     collision = "E_PROVIDER_PROJECTION_MIGRATION_COLLISION"
+    binding_hints = {
+        "context=migration-source-root": (
+            "Check the shared skill root and its parent chain for unsupported links or reparse points"
+        ),
+        "context=migration-target-root": (
+            "Check the selected client skill root and its parent chain for unsupported links or reparse points"
+        ),
+        "context=migration-backing-roots": (
+            "Check that both links share the expected backing layout and the shared skills directory exists"
+        ),
+    }
     link_reads = []
 
     def lstat(path, *args, **kwargs):
@@ -255,6 +266,10 @@ def test_synced_global_refusal_identifies_only_the_binding_phase(tmp_path, monke
         assert str(tmp_path) not in err and "private detail" not in err
         assert expected in err, err
         assert (collision in err) == (case in ("source", "target", "layout"))
+        for phase, hint in binding_hints.items():
+            expected_phase = expected == phase
+            assert (phase in err) == expected_phase, err
+            assert (hint in err) == expected_phase, err
         if case in ("denied", "wrapped-denied"):
             assert f"primary-cause=kind:filesystem-error;id:unavailable;context:unavailable;errno:{EACCES};" in err
     if case == "wrapped-denied":
