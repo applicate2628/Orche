@@ -16,10 +16,18 @@ The universal source is `scripts/universal-hooks/scripts/`. Run the existing `sc
 
 This is not admission for Remote Desktop Commander or another remote carrier. `PGG-REMOTE-EXECUTION-UNBOUND` remains in force. A wrapper command name, device/account field or caller-supplied token is not proof that an external evaluator is bound to the target host. Do not disguise a denied remote push as this entry. A supported target-local execution boundary or separately reviewed explicit transport admission remains necessary.
 
-This invocation did not send a push or approve another route. First enter an
-authorized execution context on the target machine and verify the actual host,
-session, and repository there. Only then use that installation's interpreter
-and gate to preview the exact transfer:
+A working remote shell or read-only repository query proves access, not the
+publisher's authority. A [package seal](../scripts/distribution/README.md#detached-payload-seal)
+checked against an independently trusted digest proves matching bytes, not
+who built them or may activate them. Identify the trusted owner that admitted
+the current target session and fixed publisher for this checkout, source
+object, configured endpoint and destination ref. A prior push or a successful
+preview cannot supply a missing link.
+
+If the controller returned the refusal above, it did not dispatch that push.
+In an authorized execution context on the target machine, verify the actual
+host, session and repository. Then use that installation's interpreter and
+gate to preview the exact transfer:
 
     python -B "PATH_TO_INSTALLED_GATE" --target-local-push --dry-run "ABSOLUTE_REPOSITORY" NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH
 
@@ -32,6 +40,27 @@ update its refs. A successful preview is not authorization. A physical console
 is not required; a connection alone does not authorize an execution context.
 If that context cannot be verified, stop. Do not retry through the refused
 carrier or retry automatically.
+
+The controller's supported literal Git dry-run is a no-send diagnostic, not
+a scan receipt. Even the installed publisher preview cannot authorize a later
+send. [Human review and consent](../shared/references/repository-publication-safety.md#human-publication-consent)
+must cover that exact transfer; the sending Git callback must obtain its own
+fresh V3 and V4 results. The receiver still enforces its branch protections.
+
+### Where did this attempt stop?
+
+- A controller refusal before dispatch is not a local scanner failure. Record
+  the code actually returned for this invocation; do not copy an earlier one.
+- If the target publisher ran, record the first failing step and its actual
+  diagnostic (for example, the native hook inventory query or a callback
+  finding). A later cleanup error does not change the first failure.
+- If a send may have started and its result is lost, do not repeat it. Read
+  the exact ref at the configured receiver, not the local tracking ref. If
+  it points to the requested object, no further send is needed; that read
+  alone does not identify who updated it. If it is absent, different or
+  unreadable, record that result. Compare it with the pre-send observation
+  if available. Do not infer a rollback or retry until the first operation
+  is settled and the intended update is still authorized.
 
 ## Verification evidence
 
