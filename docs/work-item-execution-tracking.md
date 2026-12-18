@@ -731,9 +731,9 @@ obligations. The owner reads each leaf through its existing raw or
 acquired-history carrier and verifies its current identity and bytes before
 skipping interpretation. A failed read of the retained ledger is not proof that
 no claim exists; unrelated malformed legacy rows still do not become a global veto.
-Known Portable Network Graphics (PNG), bitmap, and Portable Document
-Format (PDF) attachments and Word Office Open XML packages retain the existing
-narrow content/package recognition; they are preserved without extracting
+Known Portable Network Graphics (PNG), bitmap, JPEG images, Portable Document
+Format (PDF) attachments, and Word Office Open XML packages use narrow
+content/package recognition; they are preserved without extracting
 metadata or native navigation. Names alone do not exclude ordinary text outside
 the owned input-data role. Unknown or unreadable current consumers retain each
 caller's strict or tolerant acquisition policy. Attachment identity asserts

@@ -26,6 +26,8 @@ Team templates in `.claude/agents/team-templates/` define the team composition a
 
 ## Routing principles
 
+For caller-selectable profiles, apply the shared breadth-sensitive model choice rule to work that needs linked evidence or constraints. The Claude host still selects models for its internal Agent tool; invocation and approval requirements do not change.
+
 Before routing a resumed plan with materially changed architectural assumptions, apply the bounded revalidation in shared Reuse before hand-rolling; retain the existing owner/review route rather than treating prior acceptance as current structural evidence.
 
 When the main conversation (holding the Lead role) needs to decide between roles within a template:

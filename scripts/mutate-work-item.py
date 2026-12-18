@@ -80,6 +80,7 @@ README_SECTIONS = (
     "Recently completed",
 )
 README_OPTIONAL_SECTIONS = ("Cancelled", "Archive metadata")
+WORK_ITEM_CANCELLED_DECLARATION = "Work-item-terminal: cancelled"
 UTC_INSTANT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*$")
 OPTIONAL_RELATION_ABSENCE_MARKERS = frozenset({"none"})
@@ -2680,6 +2681,7 @@ class ReadmeEntry:
     source_paths: list[Path] = field(default_factory=list)
     classification: str | None = None
     status_metadata_unreadable: bool = False
+    declared_terminal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -9947,13 +9949,17 @@ def _resolve_category_read_model(root: Path, reference: str, *, prepared_categor
 def work_item_dependency_state(root: Path, slug: str, *, ledger_resource_budget=None) -> str:
     """Resolve one dependency through the lifecycle owner.
 
-    Physical location owns the state: backlog and active records are open,
-    while only a dated archive record is done. Missing and duplicate identities
-    retain ``resolve_category``'s stable fail-closed errors.
+    Only completion admitted by the archive reader satisfies a dependency.
+    Missing and duplicate identities retain the resolver's errors.
     """
     location = resolve_category(root, f"work-item:{slug}", ledger_resource_budget=ledger_resource_budget)
     archive = (_work_items_root(root, ledger_resource_budget=ledger_resource_budget) / "archive").resolve()
-    return "done" if archive in location.parents else "open"
+    if archive not in location.parents:
+        return "open"
+    entry = _archived_work_item_entry(
+        location, ledger_resource_budget=ledger_resource_budget, input_role="historical-catalogue",
+    )
+    return "done" if entry.checked else "open"
 
 
 def resolve_legacy_path(root: Path, legacy_path: str, *, ledger_resource_budget=None) -> Path:
@@ -10470,12 +10476,25 @@ def _archived_work_item_entry(item: Path,
         raise LifecycleError("WI-README-STALE", f"{status_member} present member has no acquired bytes")
     closure_markers = _schema_marker_occurrences(closure_data, closure_member)
     status_markers = _schema_marker_occurrences(status_data, status_member)
-    fields = _parse_fields(closure_data.decode("utf-8"))
+    closure_text = closure_data.decode("utf-8")
+    fields = _parse_fields(closure_text)
+    closure_declaration_fields = (
+        _parse_fields(closure_text[1:]) if closure_text.startswith("\ufeff") else fields
+    )
+    status_text = status_data.decode("utf-8")
+    status_occurrences = []
+    status_value = _parse_fields(status_text, occurrences_out=status_occurrences).get("status", "")
+    if status_text.startswith("\ufeff"):
+        status_occurrences = _authoritative_field_occurrences(status_text[1:])
+    status_values = [value for _, name, value, _ in status_occurrences if name == "status"]
+    cancellation_status = any(value.casefold() == "cancelled" for value in status_values)
     sources = [closure]
     if status_present:
         sources.append(status)
 
-    if not closure_markers and not status_markers:
+    # A cancellation signal is modern evidence, even when both stamps are missing.
+    if not (closure_markers or status_markers or cancellation_status
+            or "work-item-terminal" in closure_declaration_fields):
         return ReadmeEntry(
             "Recently completed",
             f"work-item:{item.name}",
@@ -10510,8 +10529,6 @@ def _archived_work_item_entry(item: Path,
             "WI-CATEGORY-ARCHIVE-MONTH-MISMATCH",
             f"{item.name} belongs in archive/{expected_month}, not {item.parent.name}",
         )
-    status_fields = _parse_fields(status_data.decode("utf-8"))
-    status_value = status_fields.get("status", "")
     if status_value in CATEGORIES["work-item"].current_statuses:
         raise LifecycleError(
             "WI-CATEGORY-CURRENT-IN-ARCHIVE",
@@ -10522,10 +10539,11 @@ def _archived_work_item_entry(item: Path,
             "WI-CATEGORY-STATUS-INVALID",
             f"work-item:{item.name} has invalid archived V1 status {status_value!r}",
         )
-    if declared_terminal is not None:
-        if status_value != declared_terminal:
+    if declared_terminal is not None or cancellation_status:
+        if declared_terminal != "cancelled" or status_values != ["cancelled"]:
             raise LifecycleError("WI-CATEGORY-STATUS-INVALID", f"work-item:{item.name} status differs from closure")
-        return ReadmeEntry("Cancelled", f"work-item:{item.name}", item.name, closure, False, source_paths=sources)
+        return ReadmeEntry("Cancelled", f"work-item:{item.name}", item.name, closure, False,
+                           source_paths=sources, declared_terminal=declared_terminal)
     return ReadmeEntry(
         "Recently completed",
         f"work-item:{item.name}",
@@ -12345,7 +12363,7 @@ def _validate_closure(data: bytes, terminal_instant: str, *, allow_cancellation:
     declarations = [line for _, name, _, line in marker_fields if name == "work-item-terminal"]
     if not declarations:
         return None
-    if not allow_cancellation or declarations != ["Work-item-terminal: cancelled"]:
+    if not allow_cancellation or declarations != [WORK_ITEM_CANCELLED_DECLARATION]:
         raise LifecycleError("WI-CATEGORY-STATUS-INVALID",
                              "only ordinary close supports a single 'Work-item-terminal: cancelled' declaration")
     return "cancelled"
@@ -12461,6 +12479,19 @@ def _release_receipt_path(item: Path, run_id: str, entry_id: str) -> Path:
     return item / "retained-scratch-releases" / f"{identity}.json"
 
 
+def _selected_scratch_entries(event: dict, *, failure_id: str, validator: ModuleType) -> list[dict]:
+    if "scratchEvidence" not in event:
+        return []
+    entries = event["scratchEvidence"]
+    if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+        raise LifecycleError(failure_id, f"{event.get('runId')}: scratchEvidence must be a list of objects")
+    # An empty legacy array makes no ownership claim and does not qualify an event.
+    run_id = event.get("runId")
+    if entries and (not isinstance(run_id, str) or not validator.SCRATCH_IDENTIFIER_RE.fullmatch(run_id)):
+        raise LifecycleError(failure_id, "scratchEvidence owner runId is not namespace-safe")
+    return entries
+
+
 def _release_event_binding(
     item: Path, run_id: str, entry_id: str, *, event_out: list[dict] | None = None, ledger_resource_budget=None,
 ) -> tuple[str, dict]:
@@ -12487,8 +12518,8 @@ def _release_event_binding(
             matches.append((str(raw["sha256"]), event))
     if len(matches) != 1 or matches[0][1].get("eventKind") != "terminal":
         raise LifecycleError("WI-SCRATCH-RELEASE-IDENTITY", "one exact terminal event is required")
-    entries = matches[0][1].get("scratchEvidence", [])
-    selected = [entry for entry in entries if isinstance(entry, dict) and entry.get("entryId") == entry_id]
+    entries = _selected_scratch_entries(matches[0][1], failure_id="WI-SCRATCH-RELEASE-IDENTITY", validator=validator)
+    selected = [entry for entry in entries if entry.get("entryId") == entry_id]
     if len(selected) != 1 or selected[0].get("disposition") != "retain":
         raise LifecycleError("WI-SCRATCH-RELEASE-IDENTITY", "one exact retained entry is required")
     if event_out is not None:
@@ -12924,17 +12955,16 @@ def _release_rows_match(actual: tuple[dict, ...], expected: tuple[dict, ...], *,
 
 def _scratch_entries_from_events(item: Path, events: list[dict]) -> list[tuple[str, dict]]:
     validator = _validator_module()
+    selected = [
+        (event["runId"], entry)
+        for event in events
+        for entry in _selected_scratch_entries(event, failure_id="WI-LEDGER-UNSETTLED", validator=validator)
+    ]
     errors: list[str] = []
-    for event in events:
-        entries = event.get("scratchEvidence")
-        if entries is not None and (
-            not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries)
-        ):
-            errors.append(f"{event.get('runId')}: scratchEvidence must be a list of objects")
     validator.validate_scratch_ownership(events, item, errors)
     if errors:
         raise LifecycleError("WI-LEDGER-UNSETTLED", "; ".join(errors))
-    return [(event["runId"], entry) for event in events for entry in event.get("scratchEvidence", [])]
+    return selected
 
 
 def _scratch_receipt_entries(item: Path, selection: object) -> list[tuple[str, dict]]:
@@ -21718,6 +21748,14 @@ def _incoming_attachment_kind(data: bytes) -> _IncomingFormat:
     """Observe format identity separately from the existing opaque admission."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return _IncomingFormat("png", "png")
+    # SOI, a length-bearing first marker and EOI establish container identity.
+    # Do not decode image data or infer that it has no native references.
+    jpeg = re.match(rb"\xff\xd8\xff+[\xc0-\xcf\xdb-\xef\xfe]", data)
+    if jpeg is not None and data.endswith(b"\xff\xd9"):
+        offset = jpeg.end()
+        segment_length = int.from_bytes(data[offset:offset + 2], "big")
+        if 2 <= segment_length <= len(data) - offset - 2:
+            return _IncomingFormat("jpeg", "jpeg")
     if (
         data.startswith(b"BM") and len(data) >= 18
         and int.from_bytes(data[14:18], "little") in {12, 40, 52, 56, 64, 108, 124}

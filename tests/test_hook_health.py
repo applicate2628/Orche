@@ -1081,6 +1081,52 @@ def test_generated_inventory_is_read_only_and_detects_registration_drift(
         )
 
 
+def test_linked_inventory_mismatch_reports_logical_package_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registered = tmp_path / "shared" / "hooks.json"
+    registered.parent.mkdir()
+    rows, records = _host_trust_fixture(registered)
+    logical = tmp_path / "profile" / ".codex" / "hooks.json"
+    _make_file_symlink(logical, registered)
+    inventory = registered.with_name(CHECKER.INVENTORY_NAME)
+    specs = [(stem, Path(argv[-1]), event, matcher) for event, stem, argv, matcher in rows]
+    CHECKER.write_codex_inventory(
+        target=logical, specs=specs, inventory_path=inventory, host_os="posix", portable=True
+    )
+    before = registered.read_bytes(), inventory.read_bytes()
+    source = tmp_path / "installation" / "app"
+    source.mkdir(parents=True)
+    manifest = CHECKER._hook_manifest(ROOT)
+    monkeypatch.setattr(CHECKER, "_hook_manifest", lambda _root: manifest)
+    queries = []
+
+    def list_hooks(**kwargs):
+        queries.append(kwargs)
+        return records
+
+    monkeypatch.setattr(CHECKER, "_codex_hooks_list", list_hooks)
+    kwargs = dict(
+        target=logical, platform="codex", host_os="posix", repo_root=source,
+        verify_fires=False, inventory_path=inventory, codex_trust_mode="require",
+        codex_command=[str(Path(sys.executable).resolve())],
+        codex_home=logical.parent, query_cwd=tmp_path,
+    )
+    with pytest.raises(CHECKER._HookHealthFailure) as failure:
+        CHECKER.verify_config(**kwargs)
+    assert failure.value.stable_id == "E_HOOK_INVENTORY_TARGET_INVALID"
+    assert failure.value.context == "inventory"
+    assert failure.value.cause == (
+        "Codex hook registration differs from generated inventory under the implicit "
+        "logical package; adjacent retained bundle marker unavailable"
+    )
+    assert not queries
+
+    CHECKER.verify_config(**kwargs, installed_root=ROOT / "src.codex/skills/lead")
+    assert len(queries) == 1
+    assert (registered.read_bytes(), inventory.read_bytes()) == before
+
+
 def test_portable_inventory_can_validate_staged_config_before_publication(tmp_path: Path) -> None:
     target = tmp_path / "hooks.json"
     rows, _ = _host_trust_fixture(target)
@@ -1818,9 +1864,11 @@ def test_implicit_linked_managed_root_uses_retained_owner(tmp_path: Path, monkey
     linked = SimpleNamespace(link_chain=(object(),))
     ordinary = SimpleNamespace(link_chain=())
 
-    assert CHECKER._implicit_installed_root(target, "codex", source, linked) == retained
+    assert CHECKER._implicit_installed_root(target, "codex", source, linked) == (retained, False)
     assert calls == [(source, target)]
-    assert CHECKER._implicit_installed_root(target, "codex", source, ordinary) == tmp_path / "profile/.agents/skills/lead"
+    assert CHECKER._implicit_installed_root(target, "codex", source, ordinary) == (
+        tmp_path / "profile/.agents/skills/lead", False
+    )
     assert len(calls) == 1
 
     def refuse(*_):

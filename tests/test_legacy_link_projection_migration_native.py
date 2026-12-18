@@ -28,6 +28,24 @@ class LegacyLinkTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    @unittest.skipUnless(os.name == "nt", "Windows junction launch flags")
+    def test_rollback_junction_child_has_no_console(self):
+        source = self.root / "source path"
+        target = self.root / "restored junction"
+        for code in (0, 1):
+            result = SimpleNamespace(returncode=code, stdout="link stdout", stderr="link stderr")
+            with self.subTest(code=code), patch.object(self.i.subprocess, "run", return_value=result) as run:
+                if code:
+                    with self.assertRaisesRegex(OSError, "link stdoutlink stderr"):
+                        self.i._create_directory_projection(source, target, prefer_junction=True)
+                else:
+                    self.i._create_directory_projection(source, target, prefer_junction=True)
+                run.assert_called_once_with(
+                    ["cmd.exe", "/d", "/c", "mklink", "/J", str(target), str(source)],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    creationflags=self.i.subprocess.CREATE_NO_WINDOW,
+                )
+
     def fixture(self, *, linked=False, relative=False, junction=False):
         home = self.root / "home"
         canonical = home / ".agents" / "skills"
