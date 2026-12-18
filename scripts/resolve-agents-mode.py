@@ -2707,7 +2707,15 @@ def _linked_runtime_subroots_module(package: _SelectedCodePackage):
     return module
 
 
+_CODEX_ROLE_RESOLVER_SUBPATH = (".agents", "skills", "lead", "scripts", "resolve-agents-mode.py")
+
+
 def _source_layout_root(resolver: Path, repo_root: Path) -> Path | None:
+    # An installed resolver must pass installed authority checks even if
+    # source-shaped directories have been left inside its Lead directory.
+    tail = resolver.parts[-len(_CODEX_ROLE_RESOLVER_SUBPATH):]
+    if tuple(map(os.path.normcase, tail)) == _CODEX_ROLE_RESOLVER_SUBPATH:
+        return None
     expected = repo_root / "scripts" / "resolve-agents-mode.py"
     source_agents = repo_root / "src.codex" / "agents"
     return (
@@ -2722,22 +2730,8 @@ def _installed_role_dispatch_layout(
     project_root: Path,
     home: Path,
 ) -> tuple[Path, Path, Path, Any | None, _SelectedCodePackage]:
-    project_resolver = (
-        project_root
-        / ".agents"
-        / "skills"
-        / "lead"
-        / "scripts"
-        / "resolve-agents-mode.py"
-    )
-    global_resolver = (
-        home
-        / ".agents"
-        / "skills"
-        / "lead"
-        / "scripts"
-        / "resolve-agents-mode.py"
-    )
+    project_resolver = project_root.joinpath(*_CODEX_ROLE_RESOLVER_SUBPATH)
+    global_resolver = home.joinpath(*_CODEX_ROLE_RESOLVER_SUBPATH)
     matches = [
         ("project", project_resolver, project_root / ".codex" / "agents"),
         ("global", global_resolver, home / ".codex" / "agents"),

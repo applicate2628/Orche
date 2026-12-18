@@ -401,6 +401,7 @@ class ExplicitSelectionTests(unittest.TestCase):
         shutil.copy2(ROOT / "shared/role-routing-policy.v1.json", shared)
         shutil.copy2(ROOT / "src.codex/agents/orchestrarium-role-manifest.json", shared)
         shutil.copytree(ROOT / "src.codex/agents", root / ".codex/agents")
+        (scripts.parent / "src.codex" / "agents").mkdir(parents=True)
         return scripts
 
     @staticmethod
