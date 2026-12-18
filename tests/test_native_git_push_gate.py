@@ -309,6 +309,129 @@ def test_target_local_entry_sends_clean_and_preserves_receiver_on_finding(native
     assert git("rev-parse", dst, repo=receiver) == clean_oid
 
 
+@pytest.mark.skipif(os.name != "nt", reason="NOT_RUN_UNSUPPORTED: requires a Windows creator-owned Job")
+def test_file_only_native_and_target_previews_scan_same_update_without_sending(tmp_path, monkeypatch):
+    """Compare local entry points; never treat a second local subprocess as a carrier.
+
+    Installed pairing must use this same frozen sender, receiver and scanner inputs
+    from two independently admitted sessions. Without an admitted second session:
+    NOT_RUN_NO_BOUND_SESSION; without compatible native hooks: NOT_RUN_UNSUPPORTED.
+    A controller refusal is DENIED_AT_PHASE with the actual phase/code, not a
+    scanner finding. No process verdict here is authority to send or to retry.
+    """
+    # An outer CREATE_NO_WINDOW is not inherited by arbitrary descendants of
+    # the stock gate or Git. Require an OS-observed non-visible window station
+    # before any child process, including fixture setup.
+    import ctypes
+    from ctypes import wintypes
+
+    class WindowStationFlags(ctypes.Structure):
+        _fields_ = [("inherit", wintypes.BOOL), ("reserved", wintypes.BOOL), ("flags", wintypes.DWORD)]
+
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        get_station, get_station_flags = user32.GetProcessWindowStation, user32.GetUserObjectInformationW
+    except (OSError, AttributeError):
+        pytest.skip("NOT_RUN_DESKTOP_UNVERIFIED: Windows window station API unavailable")
+    get_station.argtypes, get_station.restype = (), wintypes.HANDLE
+    get_station_flags.argtypes = (
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+    get_station_flags.restype = wintypes.BOOL
+    station = get_station()
+    flags, needed = WindowStationFlags(), wintypes.DWORD()
+    UOI_FLAGS, WSF_VISIBLE = 1, 1
+    if not station or not get_station_flags(
+        station, UOI_FLAGS, ctypes.byref(flags), ctypes.sizeof(flags), ctypes.byref(needed),
+    ):
+        pytest.skip("NOT_RUN_DESKTOP_UNVERIFIED: Windows window station could not be checked")
+    if flags.flags & WSF_VISIBLE:
+        pytest.skip("NOT_RUN_INTERACTIVE_DESKTOP: stock children may create a visible console")
+
+    owner = module()
+    sender = tmp_path / "sender"
+    receiver = tmp_path / "preview-receiver.git"
+    home = tmp_path / "synthetic-user"
+    sender.mkdir()
+    home.mkdir()
+    for key in tuple(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "2020-01-01T00:00:00+00:00")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00+00:00")
+    endpoint = receiver.as_uri()
+    dst = "refs/heads/preview"
+    executable = owner._resolve_executable("git", str(sender))
+    if executable is None:
+        pytest.skip("NOT_RUN_UNSUPPORTED: no qualified Git executable for the fixture")
+    interpreter = str(pathlib.Path(sys.executable).resolve(strict=True))
+
+    def git(*args, repo=sender):
+        code, stdout, stderr, settlement = _run_owned_git_job(
+            (executable, "-C", str(repo), *args), repo, timeout=20, no_console=True,
+        )
+        assert settlement.complete and code == 0, stderr.decode("utf-8", "replace")
+        return stdout.strip()
+
+    git("init", "-q", "--template=", "--object-format=sha1")
+    git("init", "-q", "--bare", "--template=", "--object-format=sha1", str(receiver))
+    git("config", "protocol.allow", "never")
+    git("config", "protocol.file.allow", "always")
+    git("config", "core.autocrlf", "false")
+    git("remote", "add", "origin", endpoint)
+    assert git("remote", "get-url", "--push", "--all", "origin") == endpoint.encode("utf-8")
+    payload = b"Synthetic preview payload.\n"
+    (sender / "sample.txt").write_bytes(payload)
+    git("add", "--", "sample.txt")
+    git("-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid",
+        "commit", "-qm", "Add the preview payload")
+    oid = git("rev-parse", "HEAD^{commit}").decode("ascii")
+    expected_wire = f"{oid} {oid} {dst} {'0' * len(oid)}\n".encode("ascii")
+
+    def receiver_state():
+        # Read the actual bare receiver; sender tracking refs cannot prove no send.
+        return (git("for-each-ref", "--format=%(refname) %(objectname)", repo=receiver),
+                git("cat-file", "--batch-all-objects", "--batch-check=%(objectname)", repo=receiver))
+
+    layout, source_root = owner._layout_for_gate(CANONICAL_HOOK)
+    identity_files = tuple((role, source_root / name) for role, name in layout.role_paths) + (
+        ("git", pathlib.Path(executable)), ("interpreter", pathlib.Path(interpreter)))
+
+    def input_hashes():
+        return tuple((role, hashlib.sha256(path.read_bytes()).hexdigest())
+                     for role, path in identity_files)
+
+    before = input_hashes()
+    native = (executable, "-C", str(sender), *owner.native_git_config_arguments(),
+              "push", "--verify", "--dry-run", "--", "origin", oid + ":" + dst)
+    target = (interpreter, "-B", str(CANONICAL_HOOK), "--target-local-push", "--dry-run",
+              str(sender), "origin", oid, dst)
+    shots = []
+    for argv in (native, target):
+        assert receiver_state() == (b"", b"")
+        code, stdout, stderr, settlement = _run_owned_git_job(argv, sender, no_console=True)
+        assert settlement.complete
+        assert receiver_state() == (b"", b"")
+        assert input_hashes() == before
+        assert code == 0, (stdout + stderr).decode("utf-8", "replace")
+        lines = [line for line in stdout.decode("utf-8").splitlines()
+                 if line.startswith(("publication-safety:", "{"))]
+        observed = [owner.parse_publication_safety_observation(line) for line in lines]
+        assert [part.kind for part in observed] == ["valid-v3", "valid-v4"], "Native callback receipts unverified"
+        v3, v4 = (part.receipt for part in observed)
+        assert (v3.remote, v3.destination, v3.source, v3.tip) == ("origin", dst, oid, oid)
+        assert (v3.commits, v3.blobs, v3.blob_bytes) == (1, 1, len(payload))
+        assert (v4.object_format, v4.updates, v4.commits, v4.blobs, v4.blob_bytes) == ("sha1", 1, 1, 1, len(payload))
+        assert (v4.endpoint_identity, v4.input_sha256) == (
+            owner._native_endpoint_identity(endpoint), hashlib.sha256(expected_wire).hexdigest())
+        shots.append((v3, v4))
+    # Clean V3/V4 have no invocation timestamp or nonce. Keep the full V4
+    # repository/selection bindings: both calls use the same physical sender.
+    assert shots[0] == shots[1]
+
+
 def native_preflight(owner, root, *, trailing=(), push_options=(), native=True, refspecs=None):
     options = owner.native_git_config_arguments() if native else ()
     oid = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True, timeout=20).strip()
@@ -597,7 +720,7 @@ def test_native_mode_captures_repository_even_without_exception_records():
         capture.assert_called_once()
 
 
-def _run_owned_git_job(argv, cwd, *, timeout=60):
+def _run_owned_git_job(argv, cwd, *, timeout=60, no_console=False):
     """Exercise the real transfer inside the existing creator-owned Job."""
     helper_path = CANONICAL_HOOK.parents[2] / "process_supervision" / "windows_job.py"
     specification = importlib.util.spec_from_file_location("_native_gate_test_job", helper_path)
@@ -611,9 +734,11 @@ def _run_owned_git_job(argv, cwd, *, timeout=60):
     failures = []
     closure = None
     try:
-        process = helper.WindowsJobOwnerV1.launch(
+        job_owner = helper.WindowsJobOwnerV1
+        assert not no_console or getattr(job_owner, "supports_no_console_v1", None) is True
+        process = job_owner.launch(
             executable=argv[0], argv=argv, cwd=str(cwd), environment=dict(os.environ),
-            stdin="null", stdout="pipe", stderr="pipe",
+            stdin="null", stdout="pipe", stderr="pipe", no_console=no_console,
         )
 
         def drain(stream, key):
