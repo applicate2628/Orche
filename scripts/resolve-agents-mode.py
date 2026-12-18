@@ -2482,6 +2482,26 @@ def _external_dispatch_decision(
     }
 
 
+def _external_dispatch_denied(
+    provider: str, task_class: str, role: str
+) -> dict[str, Any]:
+    provider_tag = provider.upper() if provider in EXTERNAL_DISPATCH_PROVIDERS else "EXTERNAL"
+    return _external_dispatch_decision(
+        status="denied",
+        stable_id=f"E_{provider_tag}_DISPATCH_DENIED",
+        provider=provider,
+        task_class=task_class,
+        role=role,
+        required_model_tier=None,
+        required_effort=None,
+        mutation_class=None,
+        native_effort=None,
+        effort_mapping_loss=None,
+        final_authorizing_role=False,
+        independent_verification=False,
+    )
+
+
 def _external_role_mapping(policy_root: Path) -> dict[str, str]:
     """Load the paired external role taxonomy without retyping its membership."""
 
@@ -2553,20 +2573,7 @@ def resolve_external_dispatch(
     task_name = task_class if isinstance(task_class, str) else ""
     role_name = role if isinstance(role, str) else ""
     if provider_name not in EXTERNAL_DISPATCH_PROVIDERS:
-        return _external_dispatch_decision(
-            status="denied",
-            stable_id="E_EXTERNAL_DISPATCH_DENIED",
-            provider=provider_name,
-            task_class=task_name,
-            role=role_name,
-            required_model_tier=None,
-            required_effort=None,
-            mutation_class=None,
-            native_effort=None,
-            effort_mapping_loss=None,
-            final_authorizing_role=False,
-            independent_verification=False,
-        )
+        return _external_dispatch_denied(provider_name, task_name, role_name)
 
     stable_id = f"E_{provider_name.upper()}_DISPATCH_DENIED"
     source_root = (
@@ -2624,14 +2631,7 @@ def resolve_external_dispatch(
             and realization["availability"] == "unavailable"
         )
     except (KeyError, OSError, TypeError, ValueError):
-        realization = {}
-        task = None
-        admitted = False
-        base_admitted = False
-        final_authorizing_role = False
-        route_eligible = False
-        independent_verification = False
-        unavailable = False
+        return _external_dispatch_denied(provider_name, task_name, role_name)
 
     return _external_dispatch_decision(
         status=(
@@ -3478,23 +3478,21 @@ def main() -> int:
                 "--resolve-external-dispatch requires provider kimi or grok, "
                 "task class, role, no feature state, and --json"
             )
-        if source_root is not None:
-            external_root = source_root
+        try:
+            external_root = (
+                source_root
+                if source_root is not None
+                else _installed_external_policy_root(resolver_path, project_root, home)
+            )
+        except (OSError, RuntimeError, ValueError):
+            decision = _external_dispatch_denied(args.provider, args.task_class, args.role)
         else:
-            try:
-                external_root = _installed_external_policy_root(
-                    resolver_path,
-                    project_root,
-                    home,
-                )
-            except (OSError, ValueError):
-                external_root = repo_root / "__invalid_external_layout__"
-        decision = resolve_external_dispatch(
-            args.provider,
-            args.task_class,
-            args.role,
-            repo_root=external_root,
-        )
+            decision = resolve_external_dispatch(
+                args.provider,
+                args.task_class,
+                args.role,
+                repo_root=external_root,
+            )
         json.dump(decision, sys.stdout, sort_keys=True, separators=(",", ":"))
         sys.stdout.write("\n")
         return 0
