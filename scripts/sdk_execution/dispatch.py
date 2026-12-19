@@ -77,14 +77,27 @@ def _selected_copilot_cli_is_absent(selected: str | None) -> bool:
             ) for part in path.parts[1:]
         ):
             return False
+    is_reparse = _owner()._metadata_is_reparse
     try:
-        _owner().validate_no_reparse_components(path)
-        if not stat.S_ISDIR(path.parent.lstat().st_mode):
+        previous_parent = None
+        for ancestor in reversed(path.parents):
+            previous_parent = ancestor.lstat()
+            if not stat.S_ISDIR(previous_parent.st_mode) or is_reparse(previous_parent):
+                return False
+        if previous_parent is None:
             return False
         try:
             path.lstat()
         except FileNotFoundError:
-            return selected == os.environ.get("COPILOT_CLI_PATH")
+            # A missing ancestor can also yield FileNotFoundError for the leaf.
+            # Recheck the immediate parent; this is diagnostic, not atomic custody.
+            parent = path.parent.lstat()
+            return (
+                stat.S_ISDIR(parent.st_mode) and not is_reparse(parent)
+                and parent.st_ino != 0
+                and (parent.st_dev, parent.st_ino) == (previous_parent.st_dev, previous_parent.st_ino)
+                and selected == os.environ.get("COPILOT_CLI_PATH")
+            )
     except (OSError, ValueError):
         pass  # Missing parent, denied access and unsafe paths aren't a missing executable.
     return False
@@ -781,12 +794,9 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
             _require_disjoint(cwd, path)
         capture_root = owner._capture_output_path(provider)
         _require_disjoint(cwd, capture_root, directory=True)
-    try:
-        command, _expected = owner._resolve_launch_provider_command(provider, cwd)
-    except ValueError:
-        if provider == "copilot" and _selected_copilot_cli_is_absent(source_environment.get("COPILOT_CLI_PATH")):
-            raise CopilotCliInstallRequired() from None
-        raise
+    if provider == "copilot" and _selected_copilot_cli_is_absent(source_environment.get("COPILOT_CLI_PATH")):
+        raise CopilotCliInstallRequired()
+    command, _expected = owner._resolve_launch_provider_command(provider, cwd)
     if len(command) != 1 or not Path(command[0]).is_absolute():
         raise DispatchError("E_CODEX_SDK_NATIVE_EXECUTABLE_REQUIRED")
     executable = Path(command[0])

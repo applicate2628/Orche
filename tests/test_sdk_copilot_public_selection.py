@@ -132,7 +132,9 @@ def test_public_prompt_path_named_like_help_passes_to_launch_unchanged(monkeypat
 
 
 
-@pytest.mark.parametrize("selection", ["missing", "unset", "relative", "wrapper", "directory"])
+@pytest.mark.parametrize("selection", [
+    "missing", "unset", "relative", "wrapper", "directory", "ancestor-denied", "owner-refused",
+])
 def test_public_wrapper_asks_operator_only_for_missing_selected_copilot_cli(
     tmp_path, monkeypatch, capsysbinary, selection,
 ):
@@ -154,6 +156,40 @@ def test_public_wrapper_asks_operator_only_for_missing_selected_copilot_cli(
     selected.write_text(json.dumps(binding()), encoding="utf-8")
     prompt.write_text("Summarize the synthetic input only.", encoding="utf-8")
     missing = base / "selected-private-copilot.exe"
+    inspected_after_refusal = []
+    if selection == "ancestor-denied":
+        denied = base / "metadata-denied"
+        missing = denied / "ordinary-parent" / missing.name
+        missing.parent.mkdir(parents=True)
+        real_lstat, real_lexists = Path.lstat, os.path.lexists
+
+        def lstat(path):
+            if path == denied:
+                raise PermissionError("fixture ancestor metadata denied")
+            return real_lstat(path)
+
+        # Existence helpers may hide an access failure although the child
+        # namespace can still be traversed. Absence needs a direct observation.
+        monkeypatch.setattr(os.path, "lexists", lambda path: False if Path(path) == denied else real_lexists(path))
+        monkeypatch.setattr(Path, "lstat", lstat)
+    elif selection == "owner-refused":
+        missing.write_bytes(b"Selection present before the resolver reports an unrelated refusal.")
+        real_lstat = Path.lstat
+        refused = False
+
+        def lstat(path):
+            if refused and path == missing:
+                inspected_after_refusal.append(path)
+            return real_lstat(path)
+
+        def already_refused(*args):
+            nonlocal refused
+            missing.unlink()
+            refused = True
+            raise ValueError("fixture existing owner custody refusal")
+
+        monkeypatch.setattr(Path, "lstat", lstat)
+        monkeypatch.setattr(owner, "_resolve_launch_provider_command", already_refused)
     ambient = base / "ambient"
     ambient.mkdir()
     (ambient / "copilot.exe").write_bytes(b"Never invoke a PATH-discovered runtime.")
@@ -204,6 +240,8 @@ def test_public_wrapper_asks_operator_only_for_missing_selected_copilot_cli(
     else:
         assert b"E_CODEX_SDK_PREPARATION_FAILED" in output.err, output.err
         assert official_install not in output.err
+    assert not inspected_after_refusal
+
 
 def test_public_wrapper_delivers_one_prompt_only_byok_consultant_result(
     tmp_path, monkeypatch, capsysbinary,
