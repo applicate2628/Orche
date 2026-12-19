@@ -4254,14 +4254,13 @@ def compose_gate_result(preflight: PreflightResult) -> int:
         "PGG-OPTION-ARITY": "Use complete documented push options.",
         "PGG-PARSE-UNCERTAIN": "Provide an unambiguous command in the actual tool dialect.",
         "PGG-REMOTE-EXECUTION-UNBOUND": (
-            "This invocation did not send a push. Keep the original tool "
-            "identity and do not retry through this unbound carrier. First "
-            "enter an authorized execution context on the target machine and "
-            "verify the actual host, session, and repository there. Only then "
-            "use that installation's interpreter and gate to preview the exact "
-            "transfer: --target-local-push --dry-run \"ABSOLUTE_REPOSITORY\" "
-            "NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH. "
-            "A successful dry-run is not permission to push."
+            "Publication preflight stopped this invocation before Git; this "
+            "invocation did not send a push. That is not a connection test or "
+            "a Git error. Keep the original tool identity; do not retry the "
+            "unchanged request through an unbound carrier. Use the fixed "
+            "publisher only in an already admitted session on the selected "
+            "target. Target reads and previews neither authorize a send nor "
+            "supply the fresh V3/V4 receipts required for that send."
         ),
         "PGG-REPOSITORY-REDIRECT": "Use the selected repository without unsupported command-local redirection.",
         "PGG-ENV-PREFIX": "Run the push without an environment-assignment prefix.",
