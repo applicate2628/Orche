@@ -1,6 +1,7 @@
 """Isolated shared hooks-only registration transaction. No native trust mutation."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,7 +17,8 @@ from test_hook_runtime_installers import HELPER, PRODUCTION_INSTALLER as PI, ROO
 
 @pytest.fixture
 def shared_prior(tmp_path, monkeypatch, request):
-    if getattr(request, "param", False):
+    prior_retained = getattr(request, "param", None) == "legacy-retained"
+    if getattr(request, "param", False) is True:
         original_specs = PI._hook_specs
 
         def specs_with_tool_pair(provider, lead):
@@ -58,8 +60,8 @@ def shared_prior(tmp_path, monkeypatch, request):
         replacement = retained / script.relative_to(owned_lead)
         replacement.parent.mkdir(parents=True, exist_ok=True)
         replacement.write_text("pass\n", encoding="utf-8")
-        old_target = HELPER.resolve_hook_target(str(script), host, "codex",
-                                                python_executable=missing_python)
+        old_target = (HELPER.resolve_hook_target(str(replacement), host, "codex") if prior_retained else
+                      HELPER.resolve_hook_target(str(script), host, "codex", python_executable=missing_python))
         data["hooks"].setdefault(current_event, []).append(
             HELPER.build_codex_entry(old_target, host, current_event, matcher,
                                      PI._CODEX_HOOK_STATUS_MESSAGES[stem])
@@ -72,7 +74,8 @@ def shared_prior(tmp_path, monkeypatch, request):
     settings = profile / "config.toml"
     settings.write_text("# User settings and native trust are out of scope.\n", encoding="utf-8")
     sidecar = sync / health.INVENTORY_NAME
-    health.write_codex_inventory(target=alias, specs=specs, inventory_path=sidecar, host_os=host)
+    health.write_codex_inventory(target=alias, specs=PI._hook_specs("codex", retained) if prior_retained else specs,
+                                 inventory_path=sidecar, host_os=host, portable=prior_retained)
     calls = []
     monkeypatch.setattr(PI, "_retained_codex_hook_root", lambda *args: retained)
     monkeypatch.setattr(PI, "_resolve_global_home", lambda: home)
@@ -89,20 +92,150 @@ def shared_prior(tmp_path, monkeypatch, request):
     return SimpleNamespace(**locals())
 
 
-def test_scoped_preview_and_apply_preserve_foreign_profile_and_link(shared_prior):
+@pytest.mark.parametrize("shared_prior", [False, "legacy-retained"], indirect=True)
+def test_scoped_preview_and_apply_preserve_foreign_profile_and_link(shared_prior, monkeypatch):
     s = shared_prior
+
+    # A full shared migration admits either stock predecessor before any placement.
+    def stop_at_plan(*_):
+        raise LookupError("reached full plan")
+
+    with monkeypatch.context() as check:
+        check.setattr(PI, "_source_codex_role_manifest", stop_at_plan)
+        full = ["--global", "--shared-hook-runtime", "--dry-run"]
+        with pytest.raises(LookupError, match="reached full plan"):
+            PI.install("codex", full)
+        # An absent inventory permits a first install, not takeover of existing commands.
+        s.sidecar.unlink()
+        assert PI.install("codex", full) == 1
+        assert s.common.read_bytes() == s.before[s.common] and not s.sidecar.exists()
+        clean = HELPER.encode_hook_config({"hooks": {s.event: [s.foreign]}})
+        s.common.write_bytes(clean)
+        with pytest.raises(LookupError, match="reached full plan"):
+            PI.install("codex", full)
+        assert s.common.read_bytes() == clean and not s.sidecar.exists()
+        s.common.write_bytes(s.before[s.common])
+        s.sidecar.write_bytes(s.before[s.sidecar])
     args = ["--global", "--shared-hook-runtime", "--hooks-only"]
     assert PI.install("codex", [*args, "--dry-run"]) == 0
     assert not s.calls and all(p.read_bytes() == value for p, value in s.before.items())
     assert PI.install("codex", args) == 0
     assert len(s.calls) == 2
     assert json.loads(s.sidecar.read_bytes())["schemaVersion"] == 2
+    # A fresh client does not inherit the installer's no-bytecode environment.
+    scripts = {stem: s.retained / path.relative_to(s.owned_lead) for stem, path, *_ in s.specs}
+    targets = {stem: {str(path)} for stem, path in scripts.items()}
+    rows = list(s.health._iter_owned_hooks(json.loads(s.common.read_bytes()), set(scripts),
+                                           "codex", s.host, targets))
+    assert len(rows) == len(scripts)
+    for _, stem, argv, _ in rows:
+        assert argv[1:-1] == ["-B"] and Path(argv[-1]) == scripts[stem]
     assert json.loads(s.common.read_bytes())["hooks"][s.event][0] == s.foreign
     assert s.alias.is_symlink() and s.alias.resolve() == s.common
     assert all(p.read_bytes() == s.before[p] for p in (s.settings, s.owner_receipt))
     published = {p: (p.read_bytes(), p.stat().st_ino) for p in (s.common, s.sidecar)}
     assert PI.install("codex", args) == 0
     assert all((p.read_bytes(), p.stat().st_ino) == before for p, before in published.items())
+
+
+def test_full_shared_hook_preimage_must_match_admitted_transaction(tmp_path, monkeypatch):
+    registration = tmp_path / "hooks.json"
+    inventory = tmp_path / "inventory.json"
+    original = PI._PhysicalNode("file", (1, 2, 0, 0), "approved-config")
+    authority = SimpleNamespace(resolved_target=registration, target_identity=original.python_identity,
+                                inventory=inventory, inventory_identity=None)
+    health = PI._hook_health_module(ROOT)
+    monkeypatch.setattr(health, "_recheck_inventory_authority", lambda *_args, **_kwargs: authority)
+    monkeypatch.setattr(PI._InstallTransaction, "_capture_node", staticmethod({registration: original}.__getitem__))
+
+    def read_bound(path, node):
+        assert (path, node) == (registration, original)
+        return b'{"hooks": {}}'
+
+    monkeypatch.setattr(PI._InstallTransaction, "_image_file_bytes", staticmethod(read_bound))
+    monkeypatch.setattr(PI._InstallTransaction, "_point_matches",
+                        staticmethod(lambda path, node, *, check_file_content: (
+                            path == registration and node == original and check_file_content)))
+    monkeypatch.setattr(PI._InstallTransaction, "_node_metadata_matches",
+                        staticmethod(lambda path, node: path == inventory and node is None))
+
+    require_preimage, read_bytes = PI._shared_hook_preimage_check(health, authority)
+    assert health._load(registration, read_bytes=read_bytes) == {"hooks": {}}
+    transaction = PI._InstallTransaction([registration, inventory], enabled=True)
+    approved = {registration: {registration: original}, inventory: {}}
+    transaction._expected = approved.copy()
+    require_preimage(transaction)
+
+    for path, node in (
+        (registration, PI._PhysicalNode("file", original.python_identity, "different-config")),
+        (inventory, PI._PhysicalNode("file", (1, 3, 0, 0), "unapproved-inventory")),
+    ):
+        transaction._expected = approved | {path: {path: node}}
+        with pytest.raises(PI._InstallFailure, match="E_SHARED_HOOK_RUNTIME"):
+            require_preimage(transaction)
+
+
+@pytest.mark.parametrize("shared_prior", [False, "legacy-retained"], indirect=True)
+def test_full_shared_preview_refuses_unreceipted_custom_legacy_command(
+    shared_prior, monkeypatch, capsys,
+):
+    s = shared_prior
+    args = ["--global", "--shared-hook-runtime", "--dry-run"]
+
+    def stop_at_plan(*_):
+        raise LookupError("reached verified full plan")
+
+    monkeypatch.setattr(PI, "_source_codex_role_manifest", stop_at_plan)
+    with pytest.raises(LookupError, match="reached verified full plan"):
+        PI.install("codex", args)
+
+    _, script, event, matcher = s.specs[0]
+    relative = Path("skills/lead") / script.relative_to(s.owned_lead).with_suffix(".ps1")
+    legacy = s.profile / relative
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    stock = b"# synthetic previous package file\n"
+    legacy.write_bytes(stock)
+    monkeypatch.setitem(PI._CODEX_RETIRED_PS1, relative.as_posix(), hashlib.sha256(stock).hexdigest())
+    s.sidecar.unlink()
+
+    def registration(selected_script):
+        invocation = HELPER.HookTarget("pwsh", ("-File", str(selected_script), "-UserOption"))
+        entry = HELPER.build_codex_entry(invocation, s.host, event, matcher)
+        return HELPER.encode_hook_config({"hooks": {event: [s.foreign, entry]}})
+
+    foreign = registration(s.tmp_path / "unrelated" / legacy.name)
+    s.common.write_bytes(foreign)
+    with pytest.raises(LookupError, match="reached verified full plan"):
+        PI.install("codex", args)
+    assert s.common.read_bytes() == foreign and not s.sidecar.exists()
+
+    custom = registration(legacy)
+    s.common.write_bytes(custom)
+    assert PI.install("codex", args) == 1
+    assert "E_SHARED_HOOK_RUNTIME" in capsys.readouterr().err
+    assert s.common.read_bytes() == custom and legacy.read_bytes() == stock
+    assert not s.sidecar.exists() and not s.calls
+    assert all(p.read_bytes() == s.before[p] for p in (s.settings, s.owner_receipt))
+
+
+@pytest.mark.parametrize("shared_prior", ["legacy-retained"], indirect=True)
+def test_full_shared_preview_requires_complete_portable_inventory(shared_prior, monkeypatch, capsys):
+    s = shared_prior
+    specs = PI._hook_specs("codex", s.retained)
+    assert len(specs) > 1
+    s.health.write_codex_inventory(
+        target=s.alias, specs=specs[:-1], inventory_path=s.sidecar, host_os=s.host, portable=True,
+    )
+    before = {path: path.read_bytes() for path in s.before}
+
+    def stop_at_plan(*_):
+        pytest.fail("a scoped inventory does not authorize a full hook upgrade")
+
+    monkeypatch.setattr(PI, "_source_codex_role_manifest", stop_at_plan)
+    assert PI.install("codex", ["--global", "--shared-hook-runtime", "--dry-run"]) == 1
+    assert "E_SHARED_HOOK_RUNTIME | context=inventory" in capsys.readouterr().err
+    assert not s.calls and all(path.read_bytes() == value for path, value in before.items())
+    assert s.alias.is_symlink() and s.alias.resolve() == s.common
 
 
 def test_registered_shared_route_refusal_names_supported_full_preview(shared_prior, monkeypatch, capsys):
@@ -130,11 +263,16 @@ def test_registered_shared_route_refusal_names_supported_full_preview(shared_pri
     assert advertised is not None
     flags = advertised.group().split()
     launcher = load_module(ROOT / "scripts/distribution/launch.py", "supplier_route_preview_launch")
+    # Use the real classifier from source; app/install.py exists only in bundles.
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    installer = load_module(ROOT / "install.py", "supplier_route_preview_installer")
+    monkeypatch.setattr(launcher, "_distribution_module", lambda *_args: installer)
     python, install = Path("python"), Path("install.py")
     monkeypatch.setattr(launcher, "resolve_launch", lambda *_args: (python, install))
     dispatch = []
     monkeypatch.setattr(launcher, "_exec_child", lambda *args: dispatch.append(args) or 0)
     assert launcher.main(flags[1:]) == 2  # Installer-only flags are insufficient at launch.
+    assert "--shared-hook-runtime requires a pack installation" in capsys.readouterr().err
     assert not dispatch
     assert launcher.main(flags) == 0
     assert dispatch[0][1] == [str(python), "-I", "-B", str(install), *flags[1:]]
@@ -187,22 +325,47 @@ def test_foreign_link_retarget_is_not_adopted(shared_prior, monkeypatch):
     assert not s.calls
 
 
-def test_refuses_custom_predecessor_arguments_even_when_inventory_matches(shared_prior, capsys):
+@pytest.mark.parametrize("argument, retained", [
+    ("--operator-defined", False), ("-B", False), ("-u", True), (None, False),
+])
+def test_refuses_custom_predecessor_invocations(
+    shared_prior, capsys, monkeypatch, argument, retained,
+):
     s = shared_prior
+    args = ["--global", "--shared-hook-runtime", "--hooks-only"]
+    specs = s.specs
+    if retained:
+        assert PI.install("codex", args) == 0
+        s.calls.clear()
+        specs = PI._hook_specs("codex", s.retained)
     payload = json.loads(s.common.read_bytes())
     first_owned = payload["hooks"][s.specs[0][2]][1]["hooks"][0]
-    first_owned["command"] += " --operator-defined"
+    executable, *flags, script = s.health._command_argv(first_owned, "codex", s.host)
+    # Even -B is not stock for this ordinary, pre-retention registration.
+    if argument is None:
+        executable = str(s.tmp_path / "other" / Path(executable).name)
+        custom = (script,)
+    else:
+        custom = (script, argument) if argument == "--operator-defined" else (*flags, argument, script)
+    first_owned["command"] = HELPER.build_codex_entry(
+        HELPER.HookTarget(executable, custom), s.host,
+    )["hooks"][0]["command"]
     s.common.write_bytes(HELPER.encode_hook_config(payload))
-    s.health.write_codex_inventory(
-        target=s.alias, specs=s.specs, inventory_path=s.sidecar, host_os=s.host,
-    )
-    before = (s.common.read_bytes(), s.sidecar.read_bytes())
-    args = ["--global", "--shared-hook-runtime", "--hooks-only"]
+    if argument is not None:  # An inventory match cannot authorize custom flags.
+        s.health.write_codex_inventory(
+            target=s.alias, specs=specs, inventory_path=s.sidecar, host_os=s.host, portable=retained,
+        )
+    before = {p: (p.read_bytes(), p.stat().st_ino) for p in (s.common, s.sidecar)}
+    monkeypatch.setattr(PI, "_source_codex_role_manifest", lambda *_: pytest.fail("full plan admitted"))
+    assert PI.install("codex", ["--global", "--shared-hook-runtime", "--dry-run"]) == 1
+    assert "E_SHARED_HOOK_RUNTIME" in capsys.readouterr().err
     assert PI.install("codex", [*args, "--dry-run"]) == 1
     assert PI.install("codex", args) == 1
-    assert "E_SHARED_HOOK_RUNTIME" in capsys.readouterr().err
-    assert (s.common.read_bytes(), s.sidecar.read_bytes()) == before
+    if argument is not None:  # Custom-flag rejection is distinct from inventory drift.
+        assert "E_SHARED_HOOK_RUNTIME" in capsys.readouterr().err
+    assert all((p.read_bytes(), p.stat().st_ino) == value for p, value in before.items())
     assert not s.calls
+
 
 def test_update_between_retained_releases_is_idempotent_and_never_adopts_wrong_owner(shared_prior, monkeypatch):
     s = shared_prior

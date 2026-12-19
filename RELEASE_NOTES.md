@@ -13,6 +13,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - The Codex installer no longer labels every project instruction budget warning as standalone. It reports the rendered size in bytes without claiming the effective client budget. It also identifies a regular project override that takes precedence over the rendered file, without modifying that override.
 
+- When upgrading shared Codex hooks, Orche replaces only stock commands that match their verified registration inventory. It leaves user-defined handlers in place, and changed stock commands still require normal client trust review. A missing inventory cannot be replaced by a legacy script fingerprint as evidence of command ownership. A portable inventory valid for a scoped health check must still account for every proposed replacement before a full upgrade can proceed. Retained Python hooks no longer write bytecode into their release, and Windows verifies the interpreter flag exactly. A same-release plan to replace the native Codex reminder now preserves the other hook commands and their existing event names.
+
+- A full shared Codex hook upgrade now stops if its admitted hook registration, inventory, or linked location has changed before installation. Ownership and format checks read those same verified bytes, so a different snapshot cannot authorize replacing the user's inputs.
+
 - Legacy skill conversion now identifies which linked root or backing layout needs inspection instead of reporting only a validation failure. Preview and apply still stop before changing files when these checks fail, without printing private paths.
 
 - The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
