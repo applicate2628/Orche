@@ -2570,6 +2570,17 @@ class TestArchiveOnlyDependencyTerminality(unittest.TestCase):
             )
 
 
+    def test_native_lead_close_instructions_produce_cancelled_marker_for_both_providers(self) -> None:
+        for path in ("src.codex/skills/lead/SKILL.md", "adapters/claude/skills/lead/SKILL.md"):
+            with self.subTest(path=path):
+                instructions = (ROOT / path).read_text(encoding="utf-8").splitlines()
+                self.assertTrue(any(
+                    "Work-item-terminal: cancelled" in line
+                    and "explicitly authorized cancellation" in line
+                    and "ordinary directory" in line
+                    for line in instructions
+                ))
+
     def test_archived_cancelled_predecessor_remains_an_open_dependency(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             _, lifecycle, roots, _, _, close_member = _goal_fixture(Path(directory), preservation=True)
