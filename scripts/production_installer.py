@@ -940,6 +940,7 @@ def _git_root() -> Path:
         text=True,
         encoding="utf-8",
         errors="replace",
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
     return Path(proc.stdout.strip()).resolve() if proc.returncode == 0 else Path.cwd().resolve()
 
@@ -2068,7 +2069,12 @@ def _installer_failure_text(error: BaseException) -> str:
         attributes = _passive_owner_storage(BaseException, error)
         def stable(value):
             return value if type(value) is str and value in SLICE_A_FAILURE_IDS else "unavailable"
-        contexts = {"rollback", "backup", "migration", "transaction", "direct", "health", "health-client-resolution", "inventory", "verify",
+        root_checks = {
+            "migration-source-root": "Check the shared skill root and its parent chain for unsupported links or reparse points",
+            "migration-target-root": "Check the selected client skill root and its parent chain for unsupported links or reparse points",
+            "migration-backing-roots": "Check that both links share the expected backing layout and the shared skills directory exists",
+        }
+        contexts = {*root_checks, "rollback", "backup", "migration", "transaction", "direct", "health", "health-client-resolution", "inventory", "verify",
                     "route-selection", "native-acquisition", "native-security-release", "native-close", "creator-capture", "borrowed-content",
                     "copy-close", "scalar-parent-close", "descriptor-read-reset", "scalar-close", "scalar-acquisition",
                     "file-copy", "file-acquisition", "file-close", "construction", "disposal-close", "snapshot-acquisition",
@@ -2197,6 +2203,8 @@ def _installer_failure_text(error: BaseException) -> str:
                     details.append("stderr-close-failed")
                 if details:
                     additions.append("hook-health-cleanup=" + ",".join(details))
+        if typed and attributes is not None and identity == "E_PROVIDER_PROJECTION_MIGRATION_COLLISION" and context in root_checks:
+            additions.append(root_checks[context])
         if typed and attributes is not None and identity == "E_ATOMIC_DIRECTORY_PUBLISH_UNSUPPORTED":
             additions.append("filesystem cannot safely publish a directory without replacing an existing target")
         if typed and identity == "E_HOOK_HEALTH_FAILED" and context == "health-client-resolution":
@@ -12782,8 +12790,18 @@ def _prepare_codex_agents(root: Path, source: Path, target: Path, *,
     return result
 
 
-def _warn_codex_project_budget(content: str) -> None:
-    print(f"  WARNING: standalone project instruction budget may be exceeded "
+def _warn_codex_project_budget(content: str, *, target: Path) -> None:
+    # Inspect just the ordinary higher-priority sibling, never its content.
+    try:
+        override = target.with_name("AGENTS.override.md").lstat()
+    except OSError:
+        pass  # Missing or unverified metadata leaves the budget advisory unchanged.
+    else:
+        if stat.S_ISREG(override.st_mode) and not _is_reparse_metadata(override):
+            print("  WARNING: project AGENTS.override.md takes precedence over AGENTS.md "
+                  "even when empty. Codex will not load the rendered file from this "
+                  "directory while this override is selected.")
+    print(f"  WARNING: project instruction budget may be exceeded "
           f"(rendered document: {len(content.encode('utf-8'))} UTF-8 bytes). "
           "The effective client budget and other project instructions are not verified; "
           "some rules may not be loaded.")
@@ -12809,7 +12827,7 @@ def _merge_codex_agents(root: Path, source: Path, target: Path, dry_run: bool, *
             root, source, target, mutable_owner=mutable_owner, project_scope=project_scope,
             prefer_global=prefer_global)
     if project_scope:
-        _warn_codex_project_budget(proposed.after.decode("utf-8"))
+        _warn_codex_project_budget(proposed.after.decode("utf-8"), target=target)
     _write_document_outcomes(((target, proposed),), dry_run, mutable_owner)
 
 
@@ -18365,7 +18383,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 if document_grant is not None:
                     key = "AGENTS.md" if mode != "global" else ".codex/AGENTS.md"
                     if mode != "global":
-                        _warn_codex_project_budget(selected_updates.items[key].after.decode("utf-8"))
+                        _warn_codex_project_budget(selected_updates.items[key].after.decode("utf-8"), target=docs_target)
                     _apply_selected_replacement(
                         selected_updates, key,
                         (root / "shared" / "AGENTS.shared.md", source / "AGENTS.codex.md"),

@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-19
+
+- On Windows, the installer now finds the project Git root without requesting a console window. It preserves Git output capture and the existing fallback when Git cannot find a repository.
+
 ## 2026-12-18
 
 - SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
@@ -12,6 +16,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 ## 2026-12-17
 
 - Installed Python callers can now select native and skill-only roles with the host's exact model and effort pairs. They use the same project or global role files, including supported linked global directories, as the command-line selector. Incorrect or changed inputs still prevent dispatch, including if the required skill, its profession directory or its skills root no longer matches the selected layout. A required profession name identifies one directory directly under the selected skills root; a same-named file in a different skills tree is not a substitute. Source-shaped leftovers inside an installed Lead do not change that selection, including when the caller uses its registered linked installation's physical path. An unavailable installation cannot be treated as source mode without a separately selected source context.
+
+- The Codex installer no longer labels every project instruction budget warning as standalone. It reports the rendered size in bytes without claiming the effective client budget. It also identifies a regular project override that takes precedence over the rendered file, without modifying that override.
+
+- Legacy skill conversion now identifies which linked root or backing layout needs inspection instead of reporting only a validation failure. Preview and apply still stop before changing files when these checks fail, without printing private paths.
 
 - The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
 
@@ -37,6 +45,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A repeat of the same source and receipt ID is refused before writing a temporary copy of the entire run ledger. New entries still use the normal validation and atomic replacement; launch settlement and acceptance are unchanged.
 
+- An explicitly cancelled work item stays archived but no longer unblocks work that depends on it. Incomplete or contradictory cancellation evidence also cannot make the item appear completed or release its dependents. Revise the dependency only when the original result is no longer needed or an accepted replacement is available.
+
 ## 2026-12-16
 
 - An existing Lead that lacks a historical role-contract file now reaches the normal ownership and explicit adoption checks instead of failing the stock-predecessor probe. A missing member grants no ownership, and other read failures still stop installation.
@@ -59,6 +69,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-15
 
+- Orche now distinguishes opening or updating a pull request from completing delivery. The Lead stays accountable through acceptance and verified integration into the single designated default branch. Draft, open-only and handoff-only work stops at its verified result only when that is the complete requested scope.
 - The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. This combined call requires current permission to receive status before looking up a receipt or starting a worker. A cancelled caller cannot read or receive the receipt, but the producer's evidence is preserved. This does not register an editor tool or grant provider access.
 
 - An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
@@ -66,6 +77,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - A Host can bind an already authorized Copilot profile revision to an admitted task without a second coordinator model. Profiles at the same endpoint and model remain separate, and the executor refuses an independent credential source or stale profile binding before launch. The optional coordinator uses the exact executor-bound profile, checks the Host grant before private preparation, and rechecks the current profile and permission after preparation before each model call. This does not add editor registration or discover accounts.
 
 ## 2026-12-14
+
+- Terminal validation of a converged V2 review now rechecks the frozen artifacts before handoff. If a snapshot changed after closure, the history remains readable but no longer confirms the reviewed result.
+
+- Source and provider-export validation again checks four required Codex governance headings. Both source validators distinguish exact headings from longer lookalikes. Installed validation scope is unchanged.
+
+- The distribution guide lists the target-specific macOS x64 notices alongside Linux and Windows. Notice coverage alone does not qualify a runtime or an installation.
 
 - Task closure and related archive operations recognize JPEG attachments by their container bytes, not their name. An unrelated screenshot no longer blocks archival, and the shared incoming-link scan still checks real text records and rejects unclassified inputs where required.
 
@@ -82,6 +99,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Codex model discovery shows current comparable coding benchmark evidence for the exact available profile. The comparison's cost reference is catalog data, not hard-coded to a model generation. Terminal diagnosis and repository comprehension can be compared separately; the catalog does not spend allowance, change defaults or bypass approvals.
 
 - For work that needs broad evidence or reasoning, Lead guidance now asks operators to compare eligible profiles by verified quality, time, and comparable cost per accepted result. This gives operators a consistent reason to prefer Astra without changing defaults or crossing model, effort, and approval boundaries.
+
+- An explicitly cancelled work item can now close without being counted as delivered. Its archive records the cancellation and the status board lists it separately from completed work.
+
+- Terminal review validation now checks the same convergence conditions as closing a round, even without later review evidence. A state marked `converged` fails `--require-terminal` if the last round is incomplete, either effective verdict is not PASS, or a scout finding remains unresolved. Ordinary structural reads of older records are unchanged.
+
+- A Version 2 review cannot pass with an unresolved blocker just because the reviewer sent it as text or an object instead of a list. Recording, receiving and explicit Version 1 migration now reject the same contradictory PASS. Version 1 remains readable; a rejected migration leaves the source and backup untouched.
+
+- When an incoming-link check blocks a work item move, the diagnostic now distinguishes a failed read from a decoding failure without printing file contents or system error text. Unclassified files still block the move.
+
+- Codex hook guidance now identifies the passive-polling guard as the only Orche handler for `Stop`. Hook authors can check the correct registration without looking for a second one. Hook behavior is unchanged.
+
+- Codex and Claude validators now recognize the approved English user interface (UI) continuity contract in source and installed packs. This avoids false drift reports during upgrades while retaining the same content check.
 
 ## 2026-12-13
 

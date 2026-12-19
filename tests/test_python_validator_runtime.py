@@ -1591,13 +1591,20 @@ def test_initializer_read_contract_accepts_in_memory_and_rejects_boundary_loss(
 
 
 @pytest.mark.parametrize("provider,validator", zip(("codex", "claude"), VALIDATORS))
-@pytest.mark.parametrize("surface", ("gui-body", "post-spawn-cleanup-body", "provider-addendum"))
+@pytest.mark.parametrize("surface", (
+    "gui-body", "post-spawn-cleanup-body", "provider-addendum", "ui-source", "ui-installed",
+))
 def test_current_provider_currency_pins_accept_source_and_reject_protected_drift(
     tmp_path: Path, provider: str, validator: Path, surface: str,
 ) -> None:
+    ui_contract = surface in {"ui-source", "ui-installed"}
+    root = ROOT
+    if surface == "ui-installed":
+        root, validator = _materialize_installed_pack(tmp_path, provider)
     adapter = _load(validator, f"currency_pin_{provider}_{surface}")
     runtime = adapter._ENGINE
-    layout = runtime.detect_layout(validator, provider, ROOT)
+    layout = runtime.detect_layout(validator, provider, root)
+    assert layout.dev_repo is (surface != "ui-installed")
     actions = tuple(
         action for action in runtime._applicable_actions(adapter.ACTIONS, layout)
         if (surface == "gui-body" and action[0] == "check_common_skill_body_pin"
@@ -1606,6 +1613,8 @@ def test_current_provider_currency_pins_accept_source_and_reject_protected_drift
             and action[1] == "post-spawn-cleanup")
         or (surface == "provider-addendum" and action[0] == "check_normalized_sha256"
             and action[1].endswith("/subagent-operating-model.md"))
+        or (ui_contract and action[0] == "check_normalized_sha256"
+            and action[1].endswith("/ui-transition-continuity.md"))
     )
     assert len(actions) == 1
     action = actions[0]
@@ -1627,12 +1636,16 @@ def test_current_provider_currency_pins_accept_source_and_reject_protected_drift
         result = runtime.validate_pack(
             script=validator, provider=provider, actions=(tuple(redirected),),
             maintainer_only_shared_reference_names=frozenset(),
-            utility_skills=frozenset(), curated_role_skills=frozenset(), root=ROOT,
+            utility_skills=frozenset(), curated_role_skills=frozenset(), root=root,
         )
         assert result.checks == 1
         return result
 
     assert check(data).errors == 0
+    if ui_contract:
+        assert data == (ROOT / "shared/references/ui-transition-continuity.md").read_bytes()
+        assert check(b"!" + data[1:]).errors == 1
+        return
     clause = (b"found-by: windows-gui-manual-testing" if surface == "gui-body"
               else b"Apply shared recovery rules; do not bypass an active host denial."
               if surface == "post-spawn-cleanup-body"
@@ -2685,6 +2698,26 @@ def test_behavioral_source_gate_applicability_uses_detected_layout(
     ):
         matches = tuple(action for action in selected if action[0] == operation)
         assert len(matches) == int(expected)
+
+    headings = tuple(a for a in selected if a[:2] == ("direct", "agents_heading"))
+    assert len(headings) == len(set(headings)) == (
+        4 if layout.dev_repo or provider == "claude" else 0
+    )
+    if layout.dev_repo:
+        shared = root / "shared/AGENTS.shared.md"
+        policy = "## Role index\n## Engineering hygiene\n## Core delegation principles\n"
+        if provider == "codex":
+            (root / "src.codex/AGENTS.codex.md").write_text(
+                "## Publication safety scan\n", encoding="utf-8",
+            )
+        for suffix, errors in (("", 0), (" scan", 1)):
+            shared.write_text(policy + f"## Publication safety{suffix}\n", encoding="utf-8")
+            result = module._ENGINE.validate_pack(
+                script=script, provider=provider, root=root, actions=headings,
+                maintainer_only_shared_reference_names=frozenset(),
+                utility_skills=frozenset(), curated_role_skills=frozenset(),
+            )
+            assert (result.checks, result.errors) == (4, errors)
 
 
 @pytest.mark.parametrize("validator", VALIDATORS)
