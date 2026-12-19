@@ -4583,23 +4583,62 @@ def _run_target_local_git(
             del sys.modules[module_name]
 
 
+def _valid_target_hostname(value: str) -> bool:
+    return type(value) is str and len(value) <= 253 and all(
+        re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label) is not None
+        for label in value.split(".")
+    )
+
+
+def _require_expected_target(platform: str, hostname: str) -> None:
+    """Assert the current process target without granting execution admission."""
+    if platform not in ("win32", "linux", "darwin") or not _valid_target_hostname(hostname):
+        raise PrRouteDenied("PGG-NATIVE-INPUT")
+    if platform != sys.platform:
+        raise PrRouteDenied("PGG-NATIVE-TARGET-MISMATCH")
+    try:
+        # An unguarded local invocation does not need the hostname provider.
+        from socket import gethostname
+
+        actual = gethostname()
+    except (ImportError, OSError):
+        raise PrRouteDenied("PGG-NATIVE-TARGET-UNAVAILABLE") from None
+    if not _valid_target_hostname(actual):
+        raise PrRouteDenied("PGG-NATIVE-TARGET-UNAVAILABLE")
+    if platform == "win32":
+        hostname, actual = hostname.lower(), actual.lower()
+    if hostname != actual:
+        raise PrRouteDenied("PGG-NATIVE-TARGET-MISMATCH")
+
+
 def _target_local_push_main(arguments: list[str]) -> int:
     """Own one literal push locally; this is not remote-carrier admission.
 
     Positional inputs: absolute repository, named remote, full source OID,
-    full branch ref. No caller configuration, shell, executable or receipt.
+    full branch ref. Optional target assertion follows the optional dry-run.
+    No caller configuration, shell, executable or receipt.
     """
     try:
         dry_run = bool(arguments and arguments[0] == "--dry-run")
         if dry_run:
             arguments = arguments[1:]
-        if len(arguments) != 4 or any(type(value) is not str or "\0" in value for value in arguments):
+        if any(type(value) is not str or "\0" in value for value in arguments):
+            raise PrRouteDenied("PGG-NATIVE-INPUT")
+        expected_target = None
+        if arguments[:1] == ["--expect-target"]:
+            if len(arguments) != 7:
+                raise PrRouteDenied("PGG-NATIVE-INPUT")
+            expected_target = (arguments[1], arguments[2])
+            arguments = arguments[3:]
+        if len(arguments) != 4:
             raise PrRouteDenied("PGG-NATIVE-INPUT")
         repository, remote, source, destination = arguments
         if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", remote)
             or not re.fullmatch(_LOWERCASE_OID_PATTERN, source)
             or not destination.startswith("refs/heads/")):
             raise PrRouteDenied("PGG-NATIVE-INPUT")
+        if expected_target is not None:
+            _require_expected_target(*expected_target)
         selected = _normalize_repository_workdir(repository, source="native-git")
         git_exe = _resolve_executable("git", selected)
         if git_exe is None:
@@ -4621,7 +4660,11 @@ def _target_local_push_main(arguments: list[str]) -> int:
         # mandatory proofs. No output capture or healthy execution cap here.
         return _run_target_local_git(argv, root, identity)
     except PrRouteDenied as exc:
+        target_refusal = exc.failure_id in (
+            "PGG-NATIVE-TARGET-MISMATCH", "PGG-NATIVE-TARGET-UNAVAILABLE",
+        )
         print(f"{exc.failure_id}: Target-local publication did not qualify."
+              + (" Git was not started." if target_refusal else "")
               + _format_scanner_refusal(exc), file=sys.stderr)
         return 2
     except Exception:

@@ -13,6 +13,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Codex Lead guidance now distinguishes a new child's no-inheritance setting from the Lead's choice to hand off bounded approved context or continue with an admitted same-scope child. This keeps relevant context available without importing the parent conversation by default. An unverified full-history request is reported unavailable, not silently rerouted.
 
+- The target-local publisher can check the intended platform and hostname before starting Git. Operators can stop a command sent to the wrong machine without changing existing session admission, publication checks, or the default local invocation.
+
 ## 2026-12-18
 
 - SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.

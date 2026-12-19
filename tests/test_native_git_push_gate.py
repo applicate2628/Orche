@@ -12,6 +12,7 @@ import os
 import pathlib
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -280,6 +281,50 @@ def native_repository(request):
         yield root
 
 
+@pytest.mark.parametrize(
+    "preview,platform,observed_name,failure_id",
+    (
+        (False, "win32", "another-host", "PGG-NATIVE-TARGET-MISMATCH"),
+        (True, "linux", "expected-host", "PGG-NATIVE-TARGET-MISMATCH"),
+        (False, "win32", None, "PGG-NATIVE-TARGET-UNAVAILABLE"),
+    ),
+    ids=("wrong-host", "wrong-platform", "hostname-unavailable"),
+)
+def test_target_local_expected_target_refuses_before_git(
+    monkeypatch, capsys, preview, platform, observed_name, failure_id,
+):
+    owner = module()
+    monkeypatch.setattr(owner, "sys", SimpleNamespace(platform=platform, stderr=sys.stderr))
+    monkeypatch.setenv("COMPUTERNAME", "expected-host")
+
+    def unexpected_git_or_repository(*args, **kwargs):
+        pytest.fail("Target refusal reached repository validation or Git resolution")
+
+    def hostname():
+        if platform != "win32":
+            pytest.fail("Wrong platform reached hostname lookup")
+        if observed_name is None:
+            raise OSError("synthetic hostname failure")
+        return observed_name
+
+    monkeypatch.setattr(owner, "_normalize_repository_workdir", unexpected_git_or_repository)
+    monkeypatch.setattr(owner, "_resolve_executable", unexpected_git_or_repository)
+    monkeypatch.setattr(socket, "gethostname", hostname)
+    options = ["--dry-run"] if preview else []
+    result = owner._target_local_push_main([
+        *options, "--expect-target", "win32", "expected-host",
+        "/fixture/repo", "origin", "a" * 40, "refs/heads/test",
+    ])
+
+    assert result == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(f"{failure_id}:")
+    assert "Git was not started." in captured.err
+    assert "synthetic hostname failure" not in captured.err
+    assert "another-host" not in captured.err
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows target-local acceptance")
 def test_target_local_entry_sends_clean_and_preserves_receiver_on_finding(native_repository, monkeypatch):
     root = native_repository
@@ -297,14 +342,14 @@ def test_target_local_entry_sends_clean_and_preserves_receiver_on_finding(native
     git("config", "protocol.file.allow", "always")
     git("remote", "add", "origin", str(receiver))
 
-    def launch(oid):
+    def launch(oid, *options):
         return subprocess.run([
             sys.executable, "-B", str(CANONICAL_HOOK), "--target-local-push",
-            str(root), "origin", oid, dst,
+            *options, str(root), "origin", oid, dst,
         ], cwd=root, capture_output=True, text=True, timeout=150)
 
     clean_oid = git("rev-parse", "HEAD")
-    clean = launch(clean_oid)
+    clean = launch(clean_oid, "--expect-target", sys.platform, socket.gethostname().swapcase())
     assert clean.returncode == 0, clean.stderr
     assert git("rev-parse", dst, repo=receiver) == clean_oid
 

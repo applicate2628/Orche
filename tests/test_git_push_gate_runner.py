@@ -111,8 +111,12 @@ def test_remote_publication_accepts_only_literal_no_send_preview(shell, command,
                    " --target-local-push C:/ExampleRepository origin " + "a" * 40 + " refs/heads/test", True),
     ("bash", "python3.15 -I -B /fixture/check-git-push-gate.py --target-local-push --dry-run"
              " /fixture/repo origin " + "b" * 40 + " refs/heads/test", True),
+    ("powershell", r"& 'C:\Example Tools\python.exe' -B 'C:\Example Tools\check-git-push-gate.py'"
+                   " --target-local-push --dry-run --expect-target win32 fixture-host"
+                   " C:/ExampleRepository origin " + "a" * 40 + " refs/heads/test", True),
     ("bash", "sh -c 'python -B /fixture/check-git-push-gate.py --target-local-push"
-             " /fixture/repo origin " + "c" * 40 + " refs/heads/test'", True),
+             " --expect-target linux fixture-host /fixture/repo origin "
+             + "c" * 40 + " refs/heads/test'", True),
     ("powershell", "Write-Output 'python check-git-push-gate.py --target-local-push'", False),
     ("bash", "python -c 'print(1)' check-git-push-gate.py --target-local-push", False),
     ("bash", "python /fixture/unrelated.py check-git-push-gate.py --target-local-push", False),
@@ -142,7 +146,8 @@ def test_target_local_publisher_observation_preserves_owner_boundary(shell, comm
 
 def test_target_local_publisher_does_not_inherit_generic_dry_run_credit() -> None:
     command = ("python -B /fixture/check-git-push-gate.py --target-local-push --dry-run"
-               " /fixture/repo origin " + "a" * 40 + " refs/heads/test; git push --dry-run origin main")
+               " --expect-target linux fixture-host /fixture/repo origin "
+               + "a" * 40 + " refs/heads/test; git push --dry-run origin main")
     for target in TARGETS:
         owner = _load(target.preflight_path, f"mixed_target_local_entry_{target.label}")
         local = owner.build_preflight({
