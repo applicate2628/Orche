@@ -30,6 +30,7 @@ class CopilotError(ValueError):
     """Closed diagnostic vocabulary; never export raw SDK exceptions."""
 
 
+COPILOT_START_EFFECT = "copilot_start"
 _BYOK_PROVIDER = "orche-byok"
 _BYOK_SDK_VERSION = "2.0.1"
 
@@ -651,7 +652,7 @@ class CopilotExecutor:
                 raise CopilotError("copilot_worker_authority_required")
             self._workspace_identity = validate_worker_custody(request,self._worker_selection)
         self._request = request
-        await self._current(request,"copilot_start")
+        await self._current(request,COPILOT_START_EFFECT)
         sdk_logger = logging.getLogger("copilot.client") if self._byok_endpoint is not None else None
         prior_disabled = sdk_logger.disabled if sdk_logger is not None else None
         if sdk_logger is not None:

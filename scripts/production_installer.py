@@ -80,7 +80,9 @@ except ModuleNotFoundError as error:
         fresh_control_paths as _fresh_control_paths)
 
 try:
-    from installation.configuration import render_selected_document as _render_selected_document
+    from installation.configuration import (
+        render_selected_document as _render_selected_document,
+        unique_json_object as _unique_json_object)
     from installation.instruction_selection import (
         parse_claude_instruction_grants as _parse_claude_instruction_grants,
         parse_codex_document_grant as _parse_codex_document_grant,
@@ -92,7 +94,9 @@ try:
 except ModuleNotFoundError as error:
     if error.name not in {"installation", "installation.configuration", "installation.instruction_selection", "installation.receipt_plan"}:
         raise
-    from scripts.installation.configuration import render_selected_document as _render_selected_document
+    from scripts.installation.configuration import (
+        render_selected_document as _render_selected_document,
+        unique_json_object as _unique_json_object)
     from scripts.installation.instruction_selection import (
         parse_claude_instruction_grants as _parse_claude_instruction_grants,
         parse_codex_document_grant as _parse_codex_document_grant,
@@ -3067,16 +3071,40 @@ class _InstallTransaction:
         self.assert_readonly_path(dependency)
         return dependency
 
-    def _capture_readonly_parents(self, path: Path, covered: tuple[Path, ...]):
+    def _bind_readonly_file(self, owner: "_CreateOnlyMutablePath",
+                            path: Path) -> tuple[_ReadOnlyPathDependency, bytes | None]:
+        """Acquire one ordinary input without putting it in the mutation snapshot."""
+        path = owner.destination(path.relative_to(owner.anchor))
+        if owner.transaction is not self or any(self._paths_overlap(path, root) for root in self.paths):
+            raise ValueError("E_READ_ONLY_DEPENDENCY_UNBOUND: file owner or mutation overlap")
+        dependency = _ReadOnlyPathDependency(
+            owner, path, (), self._capture_readonly_parents(path, (), ordinary_only=True))
+        self._assert_readonly_bindings(dependency)
+        try:
+            node = self._capture_node(path, metadata_only=True)
+        except FileNotFoundError:
+            payload = None
+        else:
+            if node.kind != "file":
+                raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: expected ordinary file")
+            with self._copy_reference(path, node) as (descriptor, _bound):
+                payload = self._descriptor_bytes(descriptor, path=path)
+            dependency = replace(dependency, image=((path, replace(node, data=hashlib.sha256(payload).hexdigest())),))
+        self.assert_readonly_path(dependency)
+        return dependency, payload
+
+    def _capture_readonly_parents(self, path: Path, covered: tuple[Path, ...], *, ordinary_only=False):
         parents = []
+        kinds = {"directory"} if ordinary_only else {"directory", "link", "reparse"}
         for parent in reversed(path.parents):
             if any(parent == root or root in parent.parents for root in covered):
                 continue  # These original nodes already belong to the snapshot.
             try:
-                node = self._capture_node(parent)
+                node = (self._capture_node(parent, metadata_only=True)
+                        if ordinary_only else self._capture_node(parent))
             except FileNotFoundError:
                 node = None
-            if node is not None and node.kind not in {"directory", "link", "reparse"}:
+            if node is not None and node.kind not in kinds:
                 raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: parent type")
             parents.append((parent, node))
         return tuple(parents)
@@ -9263,6 +9291,11 @@ def _assert_canonical_lead_postwrite_free(
             raise ValueError("E_CANONICAL_LEAD_POSTWRITE: runtime census mismatch")
 
 
+def _claude_instruction_member(relative: Path, scope: str | None) -> bool:
+    return (scope is not None and relative.suffix.casefold() == ".md"
+            and (scope == "commands" or len(relative.parts) == 1))
+
+
 def _sync_tree(
     source: Path,
     target: Path,
@@ -9272,6 +9305,7 @@ def _sync_tree(
     mutable_owner: _CreateOnlyMutablePath | None = None,
     instruction_scope: str | None = None,
     instruction_updates: "_SelectedProviderUpdates | None" = None,
+    retained_payloads: frozenset[Path] | None = None,
 ) -> None:
     if instruction_scope not in (None, "agents", "commands"):
         raise ValueError("invalid Claude instruction scope")
@@ -9283,9 +9317,7 @@ def _sync_tree(
             continue
         destination = target / relative
         if item.is_file():
-            instruction = (instruction_scope is not None
-                           and relative.suffix.casefold() == ".md"
-                           and (instruction_scope == "commands" or len(relative.parts) == 1))
+            instruction = _claude_instruction_member(relative, instruction_scope)
             if instruction:
                 key = instruction_scope + "/" + relative.as_posix()
                 if instruction_updates is not None and key in instruction_updates.items:
@@ -9307,7 +9339,10 @@ def _sync_tree(
                             or _file_sha256(destination) != _file_sha256(item)):
                         print(f"  Preserved custom instruction; not updated: {destination}")
                     continue
-            _copy_file(item, destination, dry_run, mutable_owner=mutable_owner)
+            generic = not instruction and retained_payloads is not None
+            if generic and destination in retained_payloads:
+                continue
+            _copy_file(item, destination, dry_run, mutable_owner=mutable_owner, single_link=generic)
 
 
 def _sync_file_destinations(source: Path, target: Path, *,
@@ -9323,6 +9358,30 @@ def _sync_file_destinations(source: Path, target: Path, *,
         ):
             destinations.append(target / relative)
     return destinations
+
+
+def _plan_claude_payload_sync(source, storage, owner, scope, prefix, receipt_files, excluded_files):
+    # Bind generic leaves before any install effect, including hook registration.
+    held, retained = [], []
+    for path in _sync_file_destinations(source, storage, excluded_files=excluded_files):
+        relative = path.relative_to(storage)
+        if _claude_instruction_member(relative, scope):
+            continue
+        path = owner.destination(path.relative_to(owner.anchor))
+        node = _admitted_mutation_image(owner.transaction, path).get(path)
+        if node is None:
+            continue
+        key = prefix + "/" + relative.as_posix()
+        previous = receipt_files.get(key)
+        if node.kind != "file" or (previous is not None and node.data != previous):
+            raise _InstallFailure("E_PROVIDER_PAYLOAD_MODIFIED", "file-copy", key)
+        if previous is None:
+            if node.data != _file_sha256(source / relative):
+                held.append(relative)
+            retained.append((path, node, False))
+        else:
+            _assert_single_link_runtime_file(owner.transaction, path, node)
+    return tuple(held), tuple(retained)
 
 
 def _canonical_skill_snapshot_paths(
@@ -11045,15 +11104,17 @@ def _exact_stock_native_role_contract_prior_pair(
 ) -> tuple[tuple[Path, str], ...]:
     """Admit only the stock policy+manifest pair with every other leaf current."""
 
-    prior_pair = next(
-        (pair for pair in _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS
-         if all(_file_sha256(installed / relative) == expected_digest
-                and (stage.path / relative).is_file()
-                and not (stage.path / relative).is_symlink()
-                for relative, expected_digest in pair)),
-        (),
-    )
-    if not prior_pair:
+    for prior_pair in _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS:
+        try:
+            if all(_file_sha256(installed / relative) == expected_digest
+                   and (stage.path / relative).is_file()
+                   and not (stage.path / relative).is_symlink()
+                   for relative, expected_digest in prior_pair):
+                break
+        except FileNotFoundError:
+            # A missing member rules out this prior, not ordinary adoption.
+            continue
+    else:
         return ()
     temporary = tempfile.TemporaryDirectory(prefix="orchestrarium-native-role-contract-prior-")
     candidate = Path(temporary.name) / "candidate"
@@ -12929,13 +12990,25 @@ def _load_claude_settings(settings_path: Path, *,
     """Load the user-owned Claude settings object without repairing its shape."""
     try:
         text = _read_owned_text(settings_path, mutable_owner)
-        if text is None:
-            return {}
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"Claude settings are not valid JSON: {exc}") from exc
     except OSError as exc:
         raise ValueError(f"cannot read Claude settings {settings_path}: {exc}") from exc
+    return _parse_claude_settings(text)
+
+
+def _parse_claude_settings(text: str | None, *, require_strict_json: bool = False) -> dict[str, Any]:
+    if text is None:
+        return {}
+    try:
+        if require_strict_json:
+            def reject_nonstandard_constant(_value: str) -> None:
+                raise ValueError("Nonstandard JSON numeric constant")
+
+            data = json.loads(text, object_pairs_hook=_unique_json_object,
+                              parse_constant=reject_nonstandard_constant)
+        else:
+            data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Claude settings are not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError("Claude settings must be a JSON object")
     if "agent" in data and isinstance(data["agent"], (dict, list)):
@@ -16994,7 +17067,7 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
     return 0
 
 def _finish_install_result(provider, target, dry_run, applied, primary, cleanup_error, *,
-                           held_documents=()) -> int:
+                           held_documents=(), held_payloads=()) -> int:
     """Receive terminal status after cleanup; no storage or rollback operation."""
     # Unhandled/interrupt outcomes retain their type, original explicit cause,
     # and private secondary references. Never chain a handled sensitive error.
@@ -17035,12 +17108,17 @@ def _finish_install_result(provider, target, dry_run, applied, primary, cleanup_
         if cleanup_error is not None:
             print(f"FAIL: staging cleanup: {_installer_failure_text(cleanup_error)}", file=sys.stderr)
         return 1
+    holds = []
     if held_documents:
-        paths = ", ".join(held_documents)
+        holds.append("instruction documents held: " + ", ".join(held_documents))
+    if held_payloads:
+        holds.append("unowned payload files held: " + ", ".join(held_payloads))
+    if holds:
+        details = "; ".join(holds)
         if dry_run:
-            print(f"RESULT: DRY-RUN complete (no files modified); instruction documents held: {paths}")
+            print(f"RESULT: DRY-RUN complete (no files modified); {details}")
         else:
-            print(f"RESULT: PARTIAL - independent installation completed; instruction documents held: {paths}")
+            print(f"RESULT: PARTIAL - independent installation completed; {details}")
             return INSTALL_PARTIAL_EXIT
     elif dry_run:
         print("RESULT: DRY-RUN complete (no files modified).")
@@ -17515,6 +17593,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
     primary = cleanup_error = None
     applied = False
     held_documents = ()
+    held_payloads = ()
     transaction = None
     target = None
     source = root / get_client(provider)["source_root"]
@@ -17624,9 +17703,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
         if args.dry_run:
             print("Mode: dry-run")
 
-        if provider == "claude":
-            # Invalid JSON or an invalid agent shape is a user-settings error,
-            # not something a pack sync is allowed to repair after mutation.
+        if provider == "claude" and register_hooks:
+            # Validate user settings before admitting the registration writer.
             _load_claude_settings(registration)
 
         hooks_enabled = register_hooks and not args.dry_run
@@ -17849,6 +17927,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             agents_root / UI_CONTINUITY_CONTRACT_TARGET,
         }
         claude_runtime_destinations: tuple[tuple[Path, Path], ...] = ()
+        claude_deferred_copies: set[Path] = set()
         claude_sync_excluded = frozenset(Path("scripts") / name for name in TRANSPORT_PROJECTION_FILES)
         if provider == "codex":
             copy_paths.update(destination for _source, destination in codex_post_tree_runtime)
@@ -17859,10 +17938,17 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 if not _is_transport_runtime_source(root, source_path)
                 and source_path.name != TRANSPORT_PROJECTION_MANIFEST
             )
-            copy_paths.update(_sync_file_destinations(
-                source / "agents", target_tree, excluded_files=claude_sync_excluded))
-            copy_paths.update(_sync_file_destinations(source / "commands", claude_commands_target))
-            copy_paths.update(destination for _source, destination in claude_runtime_destinations)
+            for scope, storage, excluded in (
+                ("agents", target_tree, claude_sync_excluded),
+                ("commands", claude_commands_target, frozenset()),
+            ):
+                files = _sync_file_destinations(source / scope, storage, excluded_files=excluded)
+                copy_paths.update(files)
+                claude_deferred_copies.update(
+                    path for path in files if not _claude_instruction_member(path.relative_to(storage), scope)
+                )
+            claude_deferred_copies.update(destination for _source, destination in claude_runtime_destinations)
+            copy_paths.update(claude_deferred_copies)
         # Unchanged authenticated transport leaves are not migration writes, but
         # the new ownership receipt must bind them to the original transaction
         # image rather than adopt a later pathname observation.
@@ -17895,7 +17981,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             transaction_paths,
             enabled=not args.dry_run,
             copy_paths=tuple(sorted(copy_paths)),
-            deferred_copy_paths=tuple(path for _, path in claude_runtime_destinations),
+            deferred_copy_paths=tuple(sorted(claude_deferred_copies)),
             link_object_paths=byte_pointer_objects,
             readonly_paths=readonly_transport_paths,
             track_fresh_files=fresh_receipt is not None or selected_requested,
@@ -18012,6 +18098,50 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             payload_owners = _provider_payload_bindings(root, provider, mode, target, transaction,
                 tuple(bound for bound in payload_candidates if bound is not None))
             retained_runtime = ()
+            retained_agent_payloads = ()
+            retained_command_payloads = ()
+            hook_settings_dependency = None
+            if provider == "claude":
+                receipt_files = previous_record.get("files", {})
+                agents_prefix = (target / "agents").relative_to(mutable_anchor).as_posix()
+                commands_prefix = (target / "commands").relative_to(mutable_anchor).as_posix()
+                held_agents, retained_agent_payloads = _plan_claude_payload_sync(
+                    source / "agents", target_tree, claude_agents_owner, "agents",
+                    agents_prefix, receipt_files, claude_sync_excluded,
+                )
+                held_commands, retained_command_payloads = _plan_claude_payload_sync(
+                    source / "commands", claude_commands_target, claude_commands_owner, "commands",
+                    commands_prefix, receipt_files, frozenset(),
+                )
+                held_payloads = tuple(
+                    prefix + "/" + relative.as_posix()
+                    for prefix, members in ((agents_prefix, held_agents), (commands_prefix, held_commands))
+                    for relative in members
+                )
+                hook_holds = [member for member in held_agents if member.parts[0] in {"hooks", "scripts"}]
+                if hook_holds:
+                    settings_allow_partial = False
+                    if not register_hooks and not _contains_reparse(registration):
+                        hook_settings_dependency, raw_settings = transaction._bind_readonly_file(
+                            create_only, registration)
+                        try:
+                            settings = _parse_claude_settings(
+                                None if raw_settings is None else raw_settings.decode("utf-8"),
+                                require_strict_json=True)
+                            if "hooks" not in settings:
+                                settings_allow_partial = True
+                            else:
+                                health = _hook_health_module(root)
+                                host = "windows" if os.name == "nt" else "posix"
+                                settings_allow_partial = not any(
+                                    health._iter_owned_hooks(settings, None, "claude", host))
+                        except ValueError:
+                            # Ambiguous or unknown settings do not prove zero handlers.
+                            pass
+                    if not settings_allow_partial:
+                        print("  Held unowned Claude hook payloads; installation was not applied: "
+                              + ", ".join(agents_prefix + "/" + path.as_posix() for path in hook_holds))
+                        raise _InstallFailure("E_PROVIDER_PAYLOAD_MODIFIED", "verify")
             if claude_runtime_destinations:
                 claude_runtime_destinations, retained_runtime = _admit_runtime_file_copies(
                     claude_runtime_destinations, claude_agents_owner, mutable_anchor,
@@ -18099,6 +18229,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                             move_legacy=move_legacy, transaction=transaction, mutable_owner=create_only,
                         )
 
+            if hook_settings_dependency is not None:
+                transaction.assert_readonly_path(hook_settings_dependency, check_content=True)
             # Canonical roles resolve the neutral contract through .agents.
             # Publish that leaf before the canonical skills tree, while the
             # transaction still owns both canonical and provider destinations.
@@ -18131,12 +18263,16 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                     mutable_owner=claude_agents_owner,
                     instruction_scope="agents",
                     instruction_updates=instruction_updates,
+                    retained_payloads=frozenset(path for path, _, _ in retained_agent_payloads),
                 )
                 for authority in claude_link_authorities:
                     _assert_global_claude_linked_subroot_authority(root, authority)
-                _sync_tree(source / "commands", claude_commands_target, args.dry_run,
-                           mutable_owner=claude_commands_owner, instruction_scope="commands",
-                           instruction_updates=instruction_updates)
+                _sync_tree(
+                    source / "commands", claude_commands_target, args.dry_run,
+                    mutable_owner=claude_commands_owner, instruction_scope="commands",
+                    instruction_updates=instruction_updates,
+                    retained_payloads=frozenset(path for path, _, _ in retained_command_payloads),
+                )
                 for authority in claude_link_authorities:
                     _assert_global_claude_linked_subroot_authority(root, authority)
                 _reclaim_claude_namespace(
@@ -18247,6 +18383,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
 
             if hooks_enabled and provider != "codex":
                 _verify_retained_runtime_files(retained_runtime, claude_agents_owner)
+                _verify_retained_runtime_files(retained_agent_payloads, claude_agents_owner)
                 _install_hooks(
                     root, provider, registration, installed_hook_root, mode,
                     transaction=transaction, mutable_owner=create_only,
@@ -18368,6 +18505,12 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                                      ordinary_documents=ordinary_documents)
             if retained_runtime:
                 _verify_retained_runtime_files(retained_runtime, claude_agents_owner)
+            if retained_agent_payloads:
+                _verify_retained_runtime_files(retained_agent_payloads, claude_agents_owner)
+            if retained_command_payloads:
+                _verify_retained_runtime_files(retained_command_payloads, claude_commands_owner)
+            if hook_settings_dependency is not None:
+                transaction.assert_readonly_path(hook_settings_dependency, check_content=True)
             writer_check()
             transaction.commit()
         applied = not args.dry_run
@@ -18398,5 +18541,9 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 print(f"  [dry-run] transport change: {action} {relative}")
             print("  Other planned installer changes still apply.")
             print("  Reviewed candidate only, not approval: --replace-current-claude-transport " + selected.token)
-    return _finish_install_result(provider, target, args.dry_run, applied, primary, cleanup_error,
-                                  held_documents=held_documents)
+    held = {}
+    if held_documents:
+        held["held_documents"] = held_documents
+    if held_payloads:
+        held["held_payloads"] = held_payloads
+    return _finish_install_result(provider, target, args.dry_run, applied, primary, cleanup_error, **held)

@@ -40,15 +40,21 @@ class ExplicitSelectionTests(unittest.TestCase):
         fixture = ROOT / "tests/fixtures/native-luna-policy-priors/ordinary-escalation-previous"
         with tempfile.TemporaryDirectory() as directory:
             installed, current = (Path(directory) / name for name in ("installed", "current"))
-            for root in (installed, current):
-                (root / "shared").mkdir(parents=True)
-                (root / "retained").write_bytes(b"same unrelated content")
+            installed.mkdir()
+            (current / "shared").mkdir(parents=True)
+            (current / "retained").write_bytes(b"same unrelated content")
             names = ("role-routing-policy.v1.json", "orchestrarium-role-manifest.json")
-            for name in names:
-                (installed / "shared" / name).write_bytes((fixture / name).read_bytes())
             (current / "shared" / names[0]).write_bytes((ROOT / "shared" / names[0]).read_bytes())
             (current / "shared" / names[1]).write_bytes((ROOT / "src.codex/agents" / names[1]).read_bytes())
             stage = SimpleNamespace(path=current, digest=installer._tree_sha256(current, ignore_runtime_cache=True))
+            with self.subTest(installed="empty"):
+                self.assertEqual(installer._exact_stock_native_role_contract_prior_pair(installed, stage), ())
+            (installed / "shared").mkdir()
+            (installed / "retained").write_bytes(b"same unrelated content")
+            (installed / "shared" / names[0]).write_bytes((fixture / names[0]).read_bytes())
+            with self.subTest(installed="incomplete pair"):
+                self.assertEqual(installer._exact_stock_native_role_contract_prior_pair(installed, stage), ())
+            (installed / "shared" / names[1]).write_bytes((fixture / names[1]).read_bytes())
             expected = installer._STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS[-2]
             self.assertEqual(installer._exact_stock_native_role_contract_prior_pair(installed, stage), expected)
             (installed / "shared" / names[0]).write_bytes((fixture / names[0]).read_bytes() + b" ")

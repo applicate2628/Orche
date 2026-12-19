@@ -619,6 +619,26 @@ class ProducerIntegrationTests(unittest.TestCase):
                 self.assertEqual(original, custom.read_bytes())
         self.assert_clean()
 
+    def test_receipted_generic_payload_does_not_write_through_hardlink(self):
+        source = self.source / "agents"
+        target = self.target / "agents"
+        source.mkdir()
+        target.mkdir()
+        replacement = source / "tool.py"
+        installed = target / "tool.py"
+        alias = self.root / "user-tool.py"
+        original = b"old receipted payload"
+        replacement.write_bytes(b"new payload")
+        installed.write_bytes(original)
+        os.link(installed, alias)
+        with self.assertRaises(PI._InstallFailure):
+            with self.transaction([installed], [installed]) as transaction:
+                PI._sync_tree(source, target, False, mutable_owner=self.owner(transaction),
+                              instruction_scope="agents", retained_payloads=frozenset())
+                transaction.commit()
+        self.assertTrue(installed.samefile(alias))
+        self.assertEqual(alias.read_bytes(), original)
+
     def test_unowned_stale_file_tree_and_link_are_preserved(self):
         commands = self.target / "commands"
         skills = self.target / "skills"
