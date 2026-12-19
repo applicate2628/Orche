@@ -489,10 +489,10 @@ def verdict_result_errors_v2(result: Any, *, label: str = "result", require_all_
     verdict = result.get("verdict")
     if not isinstance(verdict, str) or verdict not in {"PASS", "REVISE"}:
         errors.append(f"{label}.verdict: required")
-    has_blockers = isinstance(result.get("blockers"), list) and bool(result["blockers"])
-    if verdict == "PASS" and has_blockers:
+    blockers = result.get("blockers")
+    if verdict == "PASS" and blockers:
         errors.append(f"{label}: PASS cannot include blockers")
-    if not has_blockers and not _nonempty(result.get("rationale")):
+    if not (isinstance(blockers, list) and blockers) and not _nonempty(result.get("rationale")):
         errors.append(f"{label}: bare verdict")
     for key in ("root_proven", "scope_unchanged", "verification_adequate"):
         if not _nonempty(result.get(key)):
@@ -821,7 +821,9 @@ def validate_v2(data: Any, cap: int = REVIEW_LOOP_ROUND_CAP, require_terminal: b
     if not errors:
         errors.extend(_unstarted_close_errors(data))
         receiving_extension = bool(verdict_heads) or any(head.get("version") == 2 for head in scout_heads.values())
-        if data.get("status") == "converged" and receiving_extension:
+        if status == "converged" and (require_terminal or receiving_extension):
+            if require_terminal and rounds[-1]["phase"] != "complete":
+                errors.append("converged state requires a complete round")
             if any(effective_verdict(data, len(rounds) - 1, lane, heads=verdict_heads) != "PASS" for lane in VERDICT_LANES):
                 errors.append("converged state lacks effective PASS verdicts")
             if not _scout_reconciled(effective_scout_reconciliation(data, len(rounds) - 1, heads=scout_heads)):
@@ -2036,10 +2038,13 @@ def command_validate(args: argparse.Namespace) -> dict[str, Any]:
     if not is_v2:
         print("RLSTATE_V1_READ_ONLY", file=sys.stderr)
     receipt = {"event": RECEIPT_EVENT if is_v2 else "RLSTATE_V1_READ_ONLY", "command": "validate", "valid": True, "schema_version": 2 if is_v2 else 1}
+    verify_convergence = is_v2 and args.require_terminal and data["status"] == "converged"
     if is_v2 and any("verdict_closures" in rnd for rnd in data["rounds"]):
-        if args.require_terminal and data["status"] == "converged":
+        if verify_convergence:
             _verify_current_verdict_closures(data, root, len(data["rounds"]) - 1)
         receipt["effective_verdicts"] = {lane: effective_verdict(data, len(data["rounds"]) - 1, lane) for lane in VERDICT_LANES}
+    if verify_convergence:
+        _verify_artifacts(data, root)
     return receipt
 
 
@@ -2140,8 +2145,9 @@ def command_migrate_v1(args: argparse.Namespace) -> dict[str, Any]:
                     migrated_block["verdict"] = old_block["verdict"].upper()
                     if _nonempty(old_block.get("rationale")):
                         migrated_block["rationale"] = old_block["rationale"]
-                    if isinstance(old_block.get("blockers"), list):
-                        migrated_block["blockers"] = old_block["blockers"]
+                    blockers = old_block.get("blockers")
+                    if isinstance(blockers, list) or (migrated_block["verdict"] == "PASS" and blockers):
+                        migrated_block["blockers"] = blockers
                     for key in (
                         "root_proven",
                         "scope_unchanged",

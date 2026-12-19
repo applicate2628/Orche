@@ -1437,15 +1437,16 @@ def test_v1_migration_is_explicit_and_byte_exact_rollback_is_available(tmp_path:
     args = ("migrate-v1", "--state", state, "--operation-id", "migration-1",
             "--round-revision", f"1=git:{revision}")
     legacy = json.loads(original)
-    legacy["rounds"][0]["deep"]["blockers"] = ["Unresolved finding."]
-    contradictory = json.dumps(legacy).encode()
-    state.write_bytes(contradictory)
-    assert _run(repo, "validate", "--state", state).returncode == 0
-    denied = _run(repo, *args)
-    assert denied.returncode == 1 and "RLSTATE_INVALID" in denied.stderr
-    assert state.read_bytes() == contradictory
-    assert not state.with_name(state.name + ".v1-backup").exists()
-    assert "migrate-v1" in denied.stderr and "PASS cannot include blockers" in denied.stderr
+    for blockers in (["Unresolved finding."], "Unresolved finding.", {"finding": "Unresolved finding."}):
+        legacy["rounds"][0]["deep"]["blockers"] = blockers
+        contradictory = json.dumps(legacy).encode()
+        state.write_bytes(contradictory)
+        assert _run(repo, "validate", "--state", state).returncode == 0
+        denied = _run(repo, *args)
+        assert denied.returncode == 1 and "RLSTATE_INVALID" in denied.stderr
+        assert state.read_bytes() == contradictory
+        assert not state.with_name(state.name + ".v1-backup").exists()
+        assert "migrate-v1" in denied.stderr and "PASS cannot include blockers" in denied.stderr
 
     state.write_bytes(original)
     migrated = _run(repo, *args)
@@ -1831,6 +1832,15 @@ def test_terminal_state_rejects_new_operations_but_replays_close(tmp_path: Path)
     second = _run(repo, "close", "--state", state, "--operation-id", "close-2", "--outcome", "converged")
     assert second.returncode != 0
     assert "RLSTATE_INVALID" in second.stderr
+    assert state.read_bytes() == before
+
+    validate = ("validate", "--state", state, "--require-v2")
+    assert _run(repo, *validate, "--require-terminal").returncode == 0
+    snapshot = repo / json.loads(before)["rounds"][-1]["artifact"]["snapshot"]
+    snapshot.write_text("changed after closure\n", encoding="utf-8")
+    assert _run(repo, *validate).returncode == 0  # Structural history remains readable.
+    stale = _run(repo, *validate, "--require-terminal")
+    assert stale.returncode == 1 and "RLSTATE_ARTIFACT_MUTATED" in stale.stderr
     assert state.read_bytes() == before
 
 

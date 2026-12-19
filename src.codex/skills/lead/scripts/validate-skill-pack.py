@@ -440,7 +440,7 @@ _DECLARED_ACTIONS = (('direct', 'file', '@AGENTS'),
   'Codex addendum stays bounded instead of regrowing into a full blueprint copy'),
  ('check_normalized_sha256',
   '@ROOT/references-codex/subagent-operating-model.md',
-   'd58a78ab2437bcf5627ae5e19870f0f01786f161428465961ae0094693d4b870',
+   '60d2c2bb080f1bfe641e81d9d87f1ba384b6e65ec30d344efa1c6dfdf1a1a651',
   'Codex addendum matches the current canonical normalized fingerprint'),
  ('direct', 'role_index_codex', 'role_index_codex'),
  ('check_openai_yaml_interface',
@@ -1398,7 +1398,7 @@ _INSTALLED_ACTIONS = (
     (
         "check_normalized_sha256",
         "@PACK/contracts/ui-transition-continuity.md",
-        "92af857398c6c56ff681fa91360673d7a9c2365f48734f6d83fa74d98e12cf62",
+        "c9e9056d94ab78fb47077a6991a270903841042e665f9680644a7f6c3f07b259",
         "UI-CONTINUITY-CONTRACT-DRIFT: installed neutral contract leaf matches the canonical English fingerprint",
     ),
     ("check_file", "@SCRIPTS/agent-run-ledger.py", "installed agent-run-ledger.py"),
@@ -1486,7 +1486,7 @@ _UI_CONTINUITY_DEV_ACTIONS = (
     (
         "check_normalized_sha256",
         "@ROOT/shared/references/ui-transition-continuity.md",
-        "92af857398c6c56ff681fa91360673d7a9c2365f48734f6d83fa74d98e12cf62",
+        "c9e9056d94ab78fb47077a6991a270903841042e665f9680644a7f6c3f07b259",
         "UI-CONTINUITY-CONTRACT-DRIFT: canonical English contract matches its declared fingerprint",
     ),
     (
@@ -1608,6 +1608,8 @@ ACTIONS = (
         + _SOURCE_STATE_CONTRACT_ACTIONS
         + tuple(action for action in _DECLARED_ACTIONS
                 if action[0] == "check_arch_layering_slices")
+        + tuple(action for action in _DECLARED_ACTIONS
+                if action[:2] == ("direct", "agents_heading"))
         + _APAT_DEV_ACTIONS
         + _UI_CONTINUITY_DEV_ACTIONS
         + (

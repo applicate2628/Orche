@@ -590,6 +590,20 @@ Ordinary directory `close` is the positive operation and omits `--apply`. That
 flag belongs only to the separate `--legacy-evidence-file` close route, not an
 extra confirmation for ordinary close.
 
+For an explicitly authorized cancellation, include the exact line
+`Work-item-terminal: cancelled` once in the ordinary closure file, outside
+code fences. A UTF-8 BOM before this first-line marker is preserved.
+Keep the decision and its evidence in the required fields.
+The archived status is `cancelled`; the generated `work-items/README.md`
+links it under `Cancelled`, not as a completed delivery. An enrolled Goal
+cannot count that cancellation as delivery. For replay, supply the
+original closure bytes. A duplicate or unsupported declaration is invalid;
+the legacy and successor routes do not accept this marker.
+
+Omitting the field keeps the existing `completed` status. No wording in
+`Outcome` selects cancellation. Parking, reprioritization and handoff do
+not imply cancellation or grant authority to cancel.
+
 The close decision requires evidence of the substantive outcome and actual current
 acceptance, safety, publication and owned-resource obligations. Closure prose alone
 does not establish that a feature works. Historical ledger diagnostics or an old
