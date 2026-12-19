@@ -304,7 +304,8 @@ class SelectedCodexDocumentWiringTests(unittest.TestCase):
         self.require(final, "selected_updates")
         scope = next(node for node in ast.walk(install) if isinstance(node, ast.With)
                      and any(contains(item.context_expr, "transaction") for item in node.items))
-        self.assertIs(scope.body[-2].value, final)
+        self.assertIn(final, [item.value for item in scope.body[:-1] if isinstance(item, ast.Expr)])
+        self.assertEqual(ast.unparse(scope.body[-2]), "writer_check()")
         self.assertEqual(ast.unparse(scope.body[-1]), "transaction.commit()")
 
 
