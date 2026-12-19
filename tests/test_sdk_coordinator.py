@@ -553,6 +553,10 @@ def composed_harness(monkeypatch, tmp_path, *, provider="codex", alter_process=N
                     "request_sha256": request_binding(effective), "sequence": index, "effect": effect,
                     **({"context": context} if context is not None else {})})
                   for index, (effect, context) in enumerate(effects)]
+        refusal = getattr(h, "worker_refusal", None)
+        if refusal is not None and h.worker_before_effect:
+            frames.clear()
+
         class Channel:
             def write_line(self, value):
                 frame = decode_frame(value)
@@ -569,6 +573,8 @@ def composed_harness(monkeypatch, tmp_path, *, provider="codex", alter_process=N
                     self.sent_result = True
                     if before_result:
                         before_result(h)
+                    if refusal is not None:
+                        return refusal
                     return encode_frame({"kind": "result", "result": h.result.to_dict()})
                 raise EOFError()
         error = None
@@ -580,6 +586,8 @@ def composed_harness(monkeypatch, tmp_path, *, provider="codex", alter_process=N
         clean = replace(failed, outcome="success", terminal_stage="completed", failure_id=None,
                         target_exit_code=0, resources_closed=True, policy_id="sdk-worker-v1",
                         tree=processes.TreeObservationV1("synthetic", True, "EMPTY", True, True, True, True))
+        if refusal is not None:
+            clean = replace(clean, outcome="child-failure", target_exit_code=2)
         if error is not None:
             clean = replace(clean, outcome="supervisor-failure", terminal_stage=error.terminal_stage,
                             failure_id=error.failure_id)
@@ -712,19 +720,100 @@ def test_concrete_chain_failed_receive_preserves_exact_acquired_run(monkeypatch,
         h.owner.__exit__(None, None, None)
 
 
-def test_concrete_chain_known_preworker_failure_is_not_clean_completion(monkeypatch, tmp_path):
+@pytest.mark.parametrize("case", [
+    "parent-preworker", "worker-pre-effect", "worker-unverified", "worker-pre-effect-unsettled",
+    "worker-pre-effect-drift-before-artifact", "worker-pre-effect-drift-after-artifact",
+])
+def test_concrete_chain_refusal_preserves_execution_boundary(monkeypatch, tmp_path, case):
+    import io
     import provider_prompt
-    h = composed_harness(monkeypatch, tmp_path)
-    monkeypatch.setattr(provider_prompt, "require_codex_hook_trust", lambda *args, **kwargs: 1)
+    from sdk_execution import worker
+    from sdk_execution.runtime import RuntimeBindingError
+
+    unsettled = case == "worker-pre-effect-unsettled"
+    h = composed_harness(monkeypatch, tmp_path, alter_process=(
+        (lambda result: replace(result, resources_closed=False)) if unsettled else None
+    ))
+    reason = "fixture_runtime_refused"
+    if case == "parent-preworker":
+        monkeypatch.setattr(provider_prompt, "require_codex_hook_trust", lambda *args, **kwargs: 1)
+    else:
+        h.worker_before_effect = case != "worker-unverified"
+        def prepare(*_args):
+            if h.worker_before_effect:
+                raise RuntimeBindingError(reason)
+            return object()
+
+        async def simulate_stdio(create_adapter):
+            create_adapter(h.request, None, {})
+            raise RuntimeBindingError(reason)
+
+        stdout = io.BytesIO()
+        monkeypatch.setattr(worker, "sys", SimpleNamespace(stdout=SimpleNamespace(buffer=stdout)))
+        monkeypatch.setattr(worker, "_create_runtime_adapter", prepare)
+        monkeypatch.setattr(worker, "serve_stdio", simulate_stdio)
+        assert worker.main() == 2
+        h.worker_refusal = stdout.getvalue()
+        assert worker.decode_frame(h.worker_refusal)["reason"] == reason
+
+    target = Path(h.selection.work_item) / "reviews/sdk-result.json"
+    export = {"workerInvoked": True, "sdkOperationStarted": False,
+              "refusalReason": reason, "replayAuthorized": False}
+    drift = case in {"worker-pre-effect-drift-before-artifact", "worker-pre-effect-drift-after-artifact"}
+    original_pins = []
+    if drift:
+        writer = provider_prompt._ledger_owner()
+        launch_digest = writer.launch_event_sha256
+
+        def observe_changed_launch_digest(event, validator=None):
+            original = launch_digest(event, validator)
+            if (h.received and event["runId"] == h.request.external_dispatch_id and
+                    (case == "worker-pre-effect-drift-before-artifact" or target.exists())):
+                # Same selected controls, but the received canonical launch pin
+                # changed at this boundary. Do not mutate the fixture's ledger.
+                original_pins.append(original)
+                return "f" * 64 if original != "f" * 64 else "e" * 64
+            return original
+
+        monkeypatch.setattr(writer, "launch_event_sha256", observe_changed_launch_digest)
     try:
+        if drift or case in {"worker-unverified", "worker-pre-effect-unsettled"}:
+            with pytest.raises(ValueError, match="SDK pre-effect refusal admitted launch changed" if drift else None):
+                asyncio.run(h.coordinator.run("fixture-request"))
+            assert h.process_calls == len(h.received) == 1
+            assert h.executor.runtime_run is h.received[0]
+            observation = h.executor.runtime_run.observation
+            assert observation.result is None
+            assert h.executor.terminal is None and h.executor.execution_result is None
+            assert [event["eventKind"] for event in composed_events(h)] == ["launch"]
+            assert bool(h.replies) == (case == "worker-unverified")
+            if case == "worker-pre-effect-drift-after-artifact":
+                assert json.loads(target.read_text()) == export
+            else:
+                assert not target.exists()
+            if drift:
+                assert observation.pre_effect_refusal is True
+                assert original_pins == [json.loads(observation.runtime_selection_json)["expected_launch_sha256"]]
+            with pytest.raises(ValueError, match="operation_already_consumed"):
+                asyncio.run(h.executor.execute(h.request))
+            assert h.process_calls == 1
+            return
+
         output = json.loads(asyncio.run(h.coordinator.run("fixture-request")).final_output)
-        assert h.process_calls == len(h.received) == 0
-        assert h.executor.runtime_run.observation is None
         assert h.executor.terminal["status"] == "blocked"
-        assert output["status"] == "incomplete"
+        assert h.executor.terminal["authorizing"] is False
+        assert output["status"] == "incomplete" and output["authoritative"] is False
         assert h.executor.execution_result.sdk_execution_json is None
         assert h.executor.execution_result.protocol_closed is False
         assert len(composed_events(h)) == 2
+        if case == "parent-preworker":
+            assert h.process_calls == len(h.received) == 0
+            assert h.executor.runtime_run.observation is None and not target.exists()
+        else:
+            assert h.process_calls == len(h.received) == 1 and not h.replies
+            assert h.executor.runtime_run.observation.result is None
+            assert output["execution_error"] == reason
+            assert json.loads(target.read_text()) == export
     finally:
         h.owner.__exit__(None, None, None)
 
@@ -755,15 +844,40 @@ def test_concrete_chain_artifact_preflight_precedes_model_and_provider(monkeypat
         h.owner.__exit__(None, None, None)
 
 
-def test_concrete_chain_rechecks_artifact_immediately_before_model(monkeypatch, tmp_path):
+@pytest.mark.parametrize("drift, reason", [
+    ("artifact", "RECEIPT_EXISTS"),
+    ("runtime-missing", "^selected_runtime_unavailable$"),
+    ("runtime-replaced", "^selected_runtime_changed$"),
+])
+def test_concrete_chain_rechecks_launch_readiness_immediately_before_model(monkeypatch, tmp_path, drift, reason):
     h = composed_harness(monkeypatch, tmp_path)
-    target = Path(h.selection.work_item) / "reviews/sdk-result.json"
-    h.sdk.before_model = lambda: target.write_text("other owner's artifact")
+    item = Path(h.selection.work_item)
+    target = item / "reviews/sdk-result.json"
+    executable = Path(h.selection.executable)
+
+    def introduce_drift():
+        if drift == "artifact":
+            target.write_text("other owner's artifact", encoding="utf-8")
+        elif drift == "runtime-missing":
+            executable.unlink()
+        else:
+            replacement = executable.with_name("replacement.exe")
+            replacement.write_bytes(b"replacement synthetic runtime")
+            replacement.replace(executable)
+
+    h.sdk.before_model = introduce_drift
+    h.sdk.before_tool = lambda: pytest.fail("known invalid launch reached the execution tool")
     try:
-        with pytest.raises(ValueError, match="RECEIPT_EXISTS"):
+        with pytest.raises(ValueError, match=reason):
             asyncio.run(h.coordinator.run("fixture-request"))
+        assert len(h.sdk.calls) == 1
         assert h.sdk.model_calls == h.process_calls == 0
-        assert target.read_text() == "other owner's artifact"
+        assert h.executor.runtime_run is None and not h.received
+        assert not (item / "agent-runs.jsonl").exists()
+        if drift == "artifact":
+            assert target.read_text(encoding="utf-8") == "other owner's artifact"
+        else:
+            assert not target.exists()
     finally:
         h.owner.__exit__(None, None, None)
 
@@ -809,38 +923,65 @@ def test_concrete_claude_exact_owner_denial_cannot_settle_success(monkeypatch, t
         h.owner.__exit__(None, None, None)
 
 
-@pytest.mark.parametrize("cancel_method", ["task", "explicit"])
+@pytest.mark.parametrize("cancel_method", ["task", "explicit", "late-task"])
 def test_concrete_chain_cancellation_drains_owned_worker_and_retains_evidence(monkeypatch, tmp_path, cancel_method):
     import threading
+    from sdk_execution import receiving
+
     arrived, release = threading.Event(), threading.Event()
+    late = cancel_method == "late-task"
     def paused(h):
         arrived.set()
         assert release.wait(5), "test failed to release synthetic worker"
         assert h.process_request.cancellation_probe() is True
-    h = composed_harness(monkeypatch, tmp_path, before_result=paused,
-                         alter_process=lambda process: replace(process, cancelled=True))
+    h = composed_harness(monkeypatch, tmp_path, before_result=None if late else paused,
+                         alter_process=None if late else lambda process: replace(process, cancelled=True))
+    item = Path(h.selection.work_item)
+    ledger, artifact = item / "agent-runs.jsonl", item / "reviews/sdk-result.json"
+    received_bytes = []
+    if late:
+        receive = receiving.receive_runtime_run
+        def pause_after_commit(run, **kwargs):
+            terminal = receive(run, **kwargs)
+            assert terminal["status"] == "completed" and terminal["gate"] == "PASS"
+            received_bytes.extend((ledger.read_bytes(), artifact.read_bytes()))
+            arrived.set()
+            assert release.wait(5), "test failed to release completed receiver"
+            return terminal
+        monkeypatch.setattr(receiving, "receive_runtime_run", pause_after_commit)
+
     async def run():
         task = asyncio.create_task(h.coordinator.run("fixture-request"))
         while not arrived.is_set():
             if task.done():
                 return await task
             await asyncio.sleep(0.001)
-        if cancel_method == "task":
+        if cancel_method == "explicit":
+            receipt = await h.executor.cancel(h.request.run_id)
+            assert receipt.requested and not receipt.acknowledged
+        else:
             task.cancel()
             await asyncio.sleep(0)
             task.cancel()  # Repeated cancellation must not abandon the owned thread.
-        else:
-            receipt = await h.executor.cancel(h.request.run_id)
-            assert receipt.requested and not receipt.acknowledged
         release.set()
         return await task
+
     try:
-        output = json.loads(asyncio.run(run()).final_output)
-        assert output["status"] == "incomplete"
-        assert h.executor.runtime_run.observation.process.cancelled
-        assert h.executor.terminal["status"] == "blocked"
+        if cancel_method == "explicit":
+            output = json.loads(asyncio.run(run()).final_output)
+            assert output["status"] == "incomplete"
+        else:
+            with pytest.raises(asyncio.CancelledError):
+                asyncio.run(run())
+        assert h.executor.runtime_run.observation.process.cancelled is not late
+        assert h.executor.terminal["status"] == ("completed" if late else "blocked")
         assert h.process_calls == len(h.received) == 1
         assert len(composed_events(h)) == 2
+        if late:
+            assert [ledger.read_bytes(), artifact.read_bytes()] == received_bytes
+            with pytest.raises(ValueError, match="operation_already_consumed"):
+                asyncio.run(h.executor.execute(h.request))
+            assert h.process_calls == 1
     finally:
         release.set()
         h.owner.__exit__(None, None, None)
@@ -1087,14 +1228,26 @@ def test_final_root_currentness_withholds_result_without_reexecuting(harness,dri
     assert harness.sdk.model_calls==1
 
 
-def test_final_root_check_does_not_repeat_consumed_launch_preflight(harness):
-    preflights=[]
+@pytest.mark.parametrize("with_model_preflight", [False, True])
+def test_final_root_check_does_not_repeat_consumed_launch_preflight(harness, monkeypatch, with_model_preflight):
+    monkeypatch.setattr(asyncio, "to_thread", lambda *_: pytest.fail("generic preflight must not start a thread"))
+    preflights = []
+    model_preflights = []
+
     def validate_request():
         assert not harness.executor.calls, "completed artifact is not a new launch"
         preflights.append(True)
         return harness.authority.current
-    harness.executor.validate_request=validate_request
-    result=asyncio.run(harness.instance.run("fixture-request"))
-    assert len(preflights)==3
-    assert harness.authority.effects[-1]=="executor_result"
+
+    def validate_before_coordinator_model(request):
+        assert harness.sdk.model_calls == 0 and not harness.executor.calls
+        model_preflights.append(request)
+
+    harness.executor.validate_request = validate_request
+    if with_model_preflight:
+        harness.executor.validate_before_coordinator_model = validate_before_coordinator_model
+    result = asyncio.run(harness.instance.run("fixture-request"))
+    assert len(preflights) == 3
+    assert model_preflights == ([harness.authority.current] if with_model_preflight else [])
+    assert harness.authority.effects[-1] == "executor_result"
     assert json.loads(result.final_output)["authoritative"] is False

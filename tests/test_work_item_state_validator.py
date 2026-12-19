@@ -901,21 +901,57 @@ def test_ledger_closure_archive_fixture(tmp_path: Path) -> None:
 
 
 def test_stale_active_path_with_no_matching_archive_still_fails(tmp_path: Path) -> None:
-    """Regression guard: the archive-fallback must not swallow a genuinely missing
-    artifact. If no archive/*/<slug>/ directory contains the recorded tail, the
-    PASS gate still fails exactly as before."""
+    """A missing report must not be mistaken for a missing terminal record."""
     item = tmp_path / "work-items" / "active" / "missing-artifact-item"
     write(item / "status.md", valid_status())
-    write(
-        item / "agent-runs.jsonl",
-        json.dumps(ledger_event(artifact="work-items/active/missing-artifact-item/design.md")) + "\n",
+    write(item / "reviews" / "qa.md", "# Existing review\n")
+    common = {"schemaVersion": 2, "workItem": item.name}
+    launch = ledger_event(
+        **common, runId="missing-artifact-launch", eventKind="launch",
+        status="running", gate="none", artifact="", evidence=[],
     )
-    # No design.md is ever written, and no archive/ directory exists.
+    no_terminal = {**launch, "runId": "missing-terminal-launch"}
+    terminal = ledger_event(
+        **common, runId="missing-artifact-terminal", eventKind="terminal", launchRunId=launch["runId"],
+        artifact=f"work-items/active/{item.name}/design.md",
+    )
+    revise = ledger_event(
+        **common, runId="separate-revise-run", eventKind="standalone",
+        status="revise", gate="REVISE", findingClass="correctness",
+    )
+    ledger = item / "agent-runs.jsonl"
+    write(ledger, "".join(json.dumps(row) + "\n" for row in (launch, terminal, no_terminal, revise)))
+    before = ledger.read_bytes()
 
-    result = run_validator(item)
+    def observe(open_launch_ids: list[str]) -> list[str]:
+        result = run_validator(item, "--transition-read-admission", "selected-native", "--obligations-json")
+        assert result.returncode == 1, result.stdout
+        payload = json.loads(result.stdout)
+        assert payload["result"] == "FAIL"
+        assert payload["ledgerSha256"] == hashlib.sha256(before).hexdigest()
+        assert ledger.read_bytes() == before
+        obligations = payload["obligations"]
+        assert [row["runId"] for row in obligations["openLaunches"]] == open_launch_ids
+        assert [row["runId"] for row in obligations["openRevises"]] == [revise["runId"]]
+        assert obligations["unresolvedHistory"] == []
+        return payload["diagnostics"]
 
-    assert result.returncode == 1
-    assert "artifact does not exist" in result.stdout
+    missing = observe([launch["runId"], no_terminal["runId"]])
+    assert any(f"{terminal['runId']}: artifact does not exist" in message for message in missing)
+    report_launch_error = next(
+        message for message in missing if message.startswith(f"unsettled launch: {launch['runId']} ")
+    )
+    missing_terminal_error = next(
+        message for message in missing if message.startswith(f"unsettled launch: {no_terminal['runId']} ")
+    )
+    assert f"recorded terminal {terminal['runId']!r} (line 2)" in report_launch_error
+    assert "restore the original bytes" in report_launch_error
+    assert "no active terminal reference" not in report_launch_error
+    assert "no active terminal reference" in missing_terminal_error
+
+    (item / "design.md").write_bytes(b"# Retained original report\n")
+    restored = observe([no_terminal["runId"]])
+    assert not any(terminal["runId"] in message for message in restored)
 
 
 def test_archive_fallback_does_not_match_wrong_slug(tmp_path: Path) -> None:

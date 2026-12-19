@@ -12,6 +12,11 @@ from sdk_execution.contracts import json_text
 from sdk_execution.worker import ObservationSink, read_execute_envelope, serve_operation
 
 
+def simulate_byok_metadata_probe(_owner, **_options):
+    copilot.require_supported_byok_sdk()
+    return b"ready\n"
+
+
 def payload(**changes):
     values=dict(run_id='evidence',artifact_id='advice.json',role='consultant',content='Bounded advice.')
     values.update(changes)

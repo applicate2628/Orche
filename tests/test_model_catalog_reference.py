@@ -37,6 +37,8 @@ class ModelCatalogueTests(unittest.TestCase):
         self.assertEqual(description["defaultProfile"], "astra-high")
         self.assertIn("fallback, not a priority", description["decisionGuidance"])
         self.assertIn("justify", description["decisionGuidance"])
+        self.assertIn("breadth that affects acceptance", description["decisionGuidance"])
+        self.assertIn("cost per accepted result", description["decisionGuidance"])
         rows = description["modelCatalog"]
         self.assertEqual([row["model"] for row in rows],
                          list(dict.fromkeys(row["model"] for row in description["options"])))

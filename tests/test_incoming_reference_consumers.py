@@ -81,7 +81,15 @@ def package(*, word=True):
 
 
 PDF = b"%PDF-1.7\n% native navigation " + REFERENCE.encode() + b"\n%%EOF\n"
+def jpeg(metadata, marker=b"\xe0"):
+    """Reproduce container framing without adding a media decoder."""
+    return (b"\xff\xd8\xff" + marker
+            + struct.pack(">H", len(metadata) + 2) + metadata + b"\xff\xd9")
+
+
 ATTACHMENTS = (
+    ("jpeg-jfif", jpeg(b"JFIF\0" + REFERENCE.encode())),
+    ("jpeg-exif", jpeg(b"Exif\0\0" + REFERENCE.encode(), b"\xe1")),
     ("png", png(metadata=REFERENCE.encode())),
     ("bitmap", bitmap(pixel_text=REFERENCE.encode())),
     ("pdf", PDF),
@@ -192,6 +200,9 @@ def test_active_document_bytes_follow_public_close_and_rollback(module, tmp_path
     href = b"../closing/evidence.md?rev=1#proof"
     before = b"\xef\xbb\xbf\xc3\xa9\x97\r\n[one](" + href + b") [two](" + href + b")\r\n\x81"
     consumer.write_bytes(before)
+    attachment = consumer.with_name("snapshot.asset")
+    attachment_bytes = jpeg(b"[image metadata](" + href + b")")
+    attachment.write_bytes(attachment_bytes)
     write_empty_bug_dispositions(root, "closing", instant)
     module.refresh_readme(root)
     canonical = tree_file_bytes(root / "work-items")
@@ -207,6 +218,7 @@ def test_active_document_bytes_follow_public_close_and_rollback(module, tmp_path
         archive = module.close_item(root, "closing", closure(instant).encode(), instant)
         expected = before.replace(href, b"../../archive/2026-10/closing/evidence.md?rev=1#proof")
         assert consumer.read_bytes() == expected
+        assert attachment.read_bytes() == attachment_bytes
         assert module.resolve_category(root, "work-item:closing") == archive
         assert module.close_item(root, "closing", closure(instant).encode(), instant) == archive
         assert len(module._close_link_uri_changes(before, expected)) == 2
@@ -459,7 +471,7 @@ def test_native_attachment_channels_are_opaque(module, tmp_path, name, options, 
 
 
 @pytest.mark.parametrize("name,options", ALL_CONFIGURATIONS)
-@pytest.mark.parametrize("suffix", (".bin", ".png", ".bmp", ".pdf", ".docx"))
+@pytest.mark.parametrize("suffix", (".bin", ".png", ".bmp", ".pdf", ".docx", ".jpg"))
 def test_attachment_looking_names_do_not_hide_utf8_records(module, tmp_path, name, options, suffix):
     """Break caught: filename dispatch drops ordinary text or changes extraction/order."""
     payload = (b"BM ordinary text " + REFERENCE.encode()
@@ -505,7 +517,7 @@ def test_exclusions_precede_acquisition_and_archive_filter_remains(module, tmp_p
 
 
 @pytest.mark.parametrize("name,options", ALL_CONFIGURATIONS)
-@pytest.mark.parametrize("payload", (REFERENCE.encode("utf-16"), b"\xffunknown", package(word=False)))
+@pytest.mark.parametrize("payload", (REFERENCE.encode("utf-16"), b"\xffunknown", b"\xff\xd8\xff\xe0\0\x10\xff\xd9", package(word=False)))
 def test_unclassified_inputs_keep_strict_and_tolerant_policy(module, tmp_path, name, options, payload):
     """Break caught: unknown encoding/generic ZIP becomes an attachment by name or decode failure."""
     source, consumer = seed(tmp_path, "active/other/unknown.doc", payload)
@@ -546,7 +558,7 @@ def test_read_errors_preserve_failure_cause_and_tolerant_policy(module, tmp_path
 
 
 @pytest.mark.parametrize("suffix", (".md", ".MD", ".json", ".jsonl"))
-@pytest.mark.parametrize("payload", (png(metadata=REFERENCE.encode()), package(), b"\xff" + REFERENCE.encode()))
+@pytest.mark.parametrize("payload", (png(metadata=REFERENCE.encode()), jpeg(REFERENCE.encode()), package(), b"\xff" + REFERENCE.encode()))
 def test_mandatory_record_codec_beats_native_signature(module, tmp_path, suffix, payload):
     """Break caught: native signature suppresses a mandatory record's codec failure."""
     source, consumer = seed(tmp_path, "active/other/record" + suffix, payload)
