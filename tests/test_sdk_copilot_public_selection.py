@@ -131,6 +131,118 @@ def test_public_prompt_path_named_like_help_passes_to_launch_unchanged(monkeypat
     assert calls == [("copilot", arguments, script.parent)]
 
 
+
+@pytest.mark.parametrize("selection", [
+    "missing", "unset", "relative", "wrapper", "directory", "ancestor-denied", "owner-refused",
+])
+def test_public_wrapper_asks_operator_only_for_missing_selected_copilot_cli(
+    tmp_path, monkeypatch, capsysbinary, selection,
+):
+    import json
+    import os
+    import runpy
+    import socket
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from sdk_execution import dispatch
+    from test_agent_run_ledger import prepare_valid_work_item
+    from test_sdk_dispatch import binding
+
+    base = tmp_path.resolve()
+    item = prepare_valid_work_item(base)
+    selected, prompt, receipt = (base / name for name in ("task.json", "prompt.txt", "receipt.json"))
+    selected.write_text(json.dumps(binding()), encoding="utf-8")
+    prompt.write_text("Summarize the synthetic input only.", encoding="utf-8")
+    missing = base / "selected-private-copilot.exe"
+    inspected_after_refusal = []
+    if selection == "ancestor-denied":
+        denied = base / "metadata-denied"
+        missing = denied / "ordinary-parent" / missing.name
+        missing.parent.mkdir(parents=True)
+        real_lstat, real_lexists = Path.lstat, os.path.lexists
+
+        def lstat(path):
+            if path == denied:
+                raise PermissionError("fixture ancestor metadata denied")
+            return real_lstat(path)
+
+        # Existence helpers may hide an access failure although the child
+        # namespace can still be traversed. Absence needs a direct observation.
+        monkeypatch.setattr(os.path, "lexists", lambda path: False if Path(path) == denied else real_lexists(path))
+        monkeypatch.setattr(Path, "lstat", lstat)
+    elif selection == "owner-refused":
+        missing.write_bytes(b"Selection present before the resolver reports an unrelated refusal.")
+        real_lstat = Path.lstat
+        refused = False
+
+        def lstat(path):
+            if refused and path == missing:
+                inspected_after_refusal.append(path)
+            return real_lstat(path)
+
+        def already_refused(*args):
+            nonlocal refused
+            missing.unlink()
+            refused = True
+            raise ValueError("fixture existing owner custody refusal")
+
+        monkeypatch.setattr(Path, "lstat", lstat)
+        monkeypatch.setattr(owner, "_resolve_launch_provider_command", already_refused)
+    ambient = base / "ambient"
+    ambient.mkdir()
+    (ambient / "copilot.exe").write_bytes(b"Never invoke a PATH-discovered runtime.")
+    credential = "fixture-" + "private-credential"
+    environment = {
+        "COPILOT_GITHUB_TOKEN": credential, "COPILOT_BASE_DIRECTORY": str(base),
+        "COPILOT_PROMPTS_DIR": str(base), "PATH": str(ambient),
+    }
+    if selection == "directory":
+        missing.mkdir()
+    if selection != "unset":
+        environment["COPILOT_CLI_PATH"] = {
+            "relative": missing.name, "wrapper": str(missing.with_suffix(".cmd")),
+        }.get(selection, str(missing))
+    monkeypatch.setattr(os, "environ", environment)
+    monkeypatch.chdir(base)
+    monkeypatch.setattr(dispatch, "_require_supported_platform", lambda: None)
+
+    def forbid_effect(*args, **kwargs):
+        pytest.fail("CLI preparation must refuse before reserving, launching, or contacting a service")
+
+    for obj, name in (
+        (owner.TerminalReceiptV1, "reserve"), (owner, "ProcessRunnerV1"),
+        (subprocess, "Popen"), (socket, "create_connection"), (socket, "getaddrinfo"),
+    ):
+        monkeypatch.setattr(obj, name, forbid_effect)
+
+    script = Path(__file__).resolve().parents[1] / "scripts/invoke-copilot-prompt.py"
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "argv", [
+        str(script), "fixture", "--prompt-file", str(prompt), "--terminal-receipt", str(receipt),
+        "--sdk-task-binding", str(selected), "--ledger", str(item), "--ledger-role", "consultant",
+        "--ledger-artifact", "advice.json", "--ledger-max-events", "100", "--ledger-max-bytes", "1048576",
+        "--timeout-secs", "30", "--", "--model", "selected-model", "--effort", "high",
+    ])
+    with pytest.raises(SystemExit) as outcome:
+        runpy.run_path(str(script), run_name="__main__")
+
+    output = capsysbinary.readouterr()
+    assert outcome.value.code == 1 and output.out == b""
+    assert missing.name.encode() not in output.err and credential.encode() not in output.err
+    assert not receipt.exists() and not (item / "agent-runs.jsonl").exists()
+    official_install = b"https://github.com/github/copilot-cli#installation"
+    if selection == "missing":
+        assert b"E_COPILOT_CLI_INSTALL_REQUIRED" in output.err, output.err
+        assert b"download and install" in output.err.lower()
+        assert b"COPILOT_CLI_PATH" in output.err and official_install in output.err
+    else:
+        assert b"E_CODEX_SDK_PREPARATION_FAILED" in output.err, output.err
+        assert official_install not in output.err
+    assert not inspected_after_refusal
+
+
 def test_public_wrapper_delivers_one_prompt_only_byok_consultant_result(
     tmp_path, monkeypatch, capsysbinary,
 ):

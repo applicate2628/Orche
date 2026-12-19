@@ -26,6 +26,19 @@ class DispatchError(ValueError):
     """Closed diagnostics deliberately omit binding/auth/provider contents."""
 
 
+class CopilotCliInstallRequired(DispatchError):
+    """The exact selected executable is absent; only the operator can provision it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "E_COPILOT_CLI_INSTALL_REQUIRED: No executable was found at the selected "
+            "COPILOT_CLI_PATH. On the target computer, use an existing compatible "
+            "GitHub Copilot CLI or download and install the official CLI. Then set "
+            "COPILOT_CLI_PATH to that executable's absolute path. Orche did not install "
+            "or launch Copilot. Official instructions: https://github.com/github/copilot-cli#installation"
+        )
+
+
 _BINDING_KEYS = frozenset({
     "schemaVersion", "accountBinding", "expectedAccountEmail", "coordinatorBinding",
     "scope", "artifactIdentity", "maxEvents", "jobMemoryLimitBytes",
@@ -43,6 +56,51 @@ _STAGES = ("sdk_prepare", "sdk_launch_admission", "sdk_launch_commit", "sdk_hook
 def _owner():
     import provider_prompt
     return provider_prompt
+
+
+def _selected_copilot_cli_is_absent(selected: str | None) -> bool:
+    """Recognize a missing native executable, not an unusable or changed selection."""
+    if not selected or selected != os.environ.get("COPILOT_CLI_PATH") or any(ord(c) < 32 for c in selected):
+        return False
+    path = Path(selected)
+    if not path.is_absolute() or path.suffix.lower() != ".exe" or ".." in path.parts:
+        return False
+    if os.name == "nt":
+        import ntpath
+        from pathlib import PureWindowsPath
+
+        reserved = getattr(ntpath, "isreserved", None)
+        if len(path.drive) != 2 or any(
+            reserved(part) if reserved is not None else (
+                PureWindowsPath(part).is_reserved() or any(c in part for c in ':*?"<>|')
+                or part.endswith((".", " "))
+            ) for part in path.parts[1:]
+        ):
+            return False
+    is_reparse = _owner()._metadata_is_reparse
+    try:
+        previous_parent = None
+        for ancestor in reversed(path.parents):
+            previous_parent = ancestor.lstat()
+            if not stat.S_ISDIR(previous_parent.st_mode) or is_reparse(previous_parent):
+                return False
+        if previous_parent is None:
+            return False
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            # A missing ancestor can also yield FileNotFoundError for the leaf.
+            # Recheck the immediate parent; this is diagnostic, not atomic custody.
+            parent = path.parent.lstat()
+            return (
+                stat.S_ISDIR(parent.st_mode) and not is_reparse(parent)
+                and parent.st_ino != 0
+                and (parent.st_dev, parent.st_ino) == (previous_parent.st_dev, previous_parent.st_ino)
+                and selected == os.environ.get("COPILOT_CLI_PATH")
+            )
+    except (OSError, ValueError):
+        pass  # Missing parent, denied access and unsafe paths aren't a missing executable.
+    return False
 
 
 def _auth_context_snapshot(auth):
@@ -736,6 +794,8 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
             _require_disjoint(cwd, path)
         capture_root = owner._capture_output_path(provider)
         _require_disjoint(cwd, capture_root, directory=True)
+    if provider == "copilot" and _selected_copilot_cli_is_absent(source_environment.get("COPILOT_CLI_PATH")):
+        raise CopilotCliInstallRequired()
     command, _expected = owner._resolve_launch_provider_command(provider, cwd)
     if len(command) != 1 or not Path(command[0]).is_absolute():
         raise DispatchError("E_CODEX_SDK_NATIVE_EXECUTABLE_REQUIRED")
