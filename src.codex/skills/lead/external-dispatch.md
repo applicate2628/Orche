@@ -54,7 +54,10 @@ account context, scope, artifact identity and limits. The same Host owns approva
 for the launch, data disclosure and billing; the file and provider profile grant
 none of those. If the binding, approved data scope or qualified runtime is missing,
 report that dependency. Do not guess a binding or automatically fall back from
-SDK to CLI or another provider.
+SDK to CLI or another provider. On `E_COPILOT_CLI_INSTALL_REQUIRED`, ask the user
+to select a compatible CLI already on that computer, or download and install
+the official GitHub Copilot CLI there and select its absolute `COPILOT_CLI_PATH`.
+Do not provision it from the SDK task, ask for secrets or retry automatically.
 
 Separately authorized Copilot CLI work can proceed as CLI. Preserve the actual
 source and received result; record an unverified receipt as a journal observation

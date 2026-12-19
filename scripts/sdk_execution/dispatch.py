@@ -26,6 +26,39 @@ class DispatchError(ValueError):
     """Closed diagnostics deliberately omit binding/auth/provider contents."""
 
 
+class CopilotCliInstallRequired(DispatchError):
+    """The exact selected executable is absent; only the operator can provision it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "E_COPILOT_CLI_INSTALL_REQUIRED: No executable was found at the selected "
+            "COPILOT_CLI_PATH. On the target computer, use an existing compatible "
+            "GitHub Copilot CLI or download and install the official CLI. Then set "
+            "COPILOT_CLI_PATH to that executable's absolute path. Orche did not install "
+            "or launch Copilot. Official instructions: https://github.com/github/copilot-cli#installation"
+        )
+
+
+class CopilotSdkInstallRequired(DispatchError):
+    """Only an exact missing-package observation can request operator setup."""
+
+    def __init__(self, *, byok: bool) -> None:
+        from .copilot import _BYOK_SDK_VERSION, _COPILOT_SDK_DISTRIBUTION
+
+        package = _COPILOT_SDK_DISTRIBUTION
+        source = f"https://pypi.org/project/{package}/"
+        if byok:
+            package = f"{package}=={_BYOK_SDK_VERSION}"
+            source += f"{_BYOK_SDK_VERSION}/"
+        super().__init__(
+            "E_COPILOT_SDK_INSTALL_REQUIRED: NOT_RUN. The Copilot Python SDK is "
+            "absent from the selected worker Python environment on the target computer. "
+            f"A separate setup confirmation is required before Orche can download and install {package}. "
+            f"Official package: {source} "
+            "The diagnostic did not download or install anything."
+        )
+
+
 _BINDING_KEYS = frozenset({
     "schemaVersion", "accountBinding", "expectedAccountEmail", "coordinatorBinding",
     "scope", "artifactIdentity", "maxEvents", "jobMemoryLimitBytes",
@@ -43,6 +76,51 @@ _STAGES = ("sdk_prepare", "sdk_launch_admission", "sdk_launch_commit", "sdk_hook
 def _owner():
     import provider_prompt
     return provider_prompt
+
+
+def _selected_copilot_cli_is_absent(selected: str | None) -> bool:
+    """Recognize a missing native executable, not an unusable or changed selection."""
+    if not selected or selected != os.environ.get("COPILOT_CLI_PATH") or any(ord(c) < 32 for c in selected):
+        return False
+    path = Path(selected)
+    if not path.is_absolute() or path.suffix.lower() != ".exe" or ".." in path.parts:
+        return False
+    if os.name == "nt":
+        import ntpath
+        from pathlib import PureWindowsPath
+
+        reserved = getattr(ntpath, "isreserved", None)
+        if len(path.drive) != 2 or any(
+            reserved(part) if reserved is not None else (
+                PureWindowsPath(part).is_reserved() or any(c in part for c in ':*?"<>|')
+                or part.endswith((".", " "))
+            ) for part in path.parts[1:]
+        ):
+            return False
+    is_reparse = _owner()._metadata_is_reparse
+    try:
+        previous_parent = None
+        for ancestor in reversed(path.parents):
+            previous_parent = ancestor.lstat()
+            if not stat.S_ISDIR(previous_parent.st_mode) or is_reparse(previous_parent):
+                return False
+        if previous_parent is None:
+            return False
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            # A missing ancestor can also yield FileNotFoundError for the leaf.
+            # Recheck the immediate parent; this is diagnostic, not atomic custody.
+            parent = path.parent.lstat()
+            return (
+                stat.S_ISDIR(parent.st_mode) and not is_reparse(parent)
+                and parent.st_ino != 0
+                and (parent.st_dev, parent.st_ino) == (previous_parent.st_dev, previous_parent.st_ino)
+                and selected == os.environ.get("COPILOT_CLI_PATH")
+            )
+    except (OSError, ValueError):
+        pass  # Missing parent, denied access and unsafe paths aren't a missing executable.
+    return False
 
 
 def _auth_context_snapshot(auth):
@@ -261,6 +339,38 @@ class CodexReviewDispatch:
         self._capture_root = capture_root
         self._capture_identity = None
         self._workspace_identity = runtime.validate_worker_custody(request, selection)
+
+    def probe_copilot_sdk_install_requirement(self, process_owner) -> CopilotSdkInstallRequired | None:
+        """Read metadata for the prepared worker only; grant no launch authority."""
+        from process_supervision.process_runner import EnvironmentRowV1, ProcessSupervisionError
+
+        if self.request.provider != "copilot" or self._consumed or self._finished:
+            raise DispatchError("E_COPILOT_SDK_SETUP_PROBE_NOT_CURRENT")
+        if self._cancelled() or time.monotonic() >= self.deadline:
+            return None
+        # Metadata alone does not qualify package compatibility for launch.
+        # The existing process owner strips nonprobe rows and keeps the probe quiet.
+        baseline = _owner()._child_environment_baseline(self._environment)
+        try:
+            status = process_owner._probe_sdk_worker_import_metadata(
+                environment=tuple(EnvironmentRowV1(key, value) for key, value in baseline.items()),
+                deadline_monotonic=min(float(self.deadline), time.monotonic() + 5.0),
+                cancellation_probe=self._cancelled,
+            )
+        except ProcessSupervisionError as error:
+            # The Windows owner raises this exact refusal before creating a
+            # quiet probe child. A failed probe is not an unsupported helper.
+            if (type(error) is ProcessSupervisionError
+                    and error.failure_id == "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE"
+                    and error.terminal_stage == "request-validation"):
+                return None
+            raise
+        if status == b"copilot_sdk_missing\n":
+            return CopilotSdkInstallRequired(byok=self.selection.byok_base_url is not None)
+        if status in (b"ready\n", b"copilot_byok_sdk_version_unqualified\n",
+                      b"copilot_byok_sdk_import_owner_unqualified\n"):
+            return None
+        raise DispatchError("E_COPILOT_SDK_SETUP_PROBE_RESPONSE_UNQUALIFIED")
 
     def _check_auth_context(self):
         if self.request.provider == "copilot":
@@ -736,6 +846,8 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
             _require_disjoint(cwd, path)
         capture_root = owner._capture_output_path(provider)
         _require_disjoint(cwd, capture_root, directory=True)
+    if provider == "copilot" and _selected_copilot_cli_is_absent(source_environment.get("COPILOT_CLI_PATH")):
+        raise CopilotCliInstallRequired()
     command, _expected = owner._resolve_launch_provider_command(provider, cwd)
     if len(command) != 1 or not Path(command[0]).is_absolute():
         raise DispatchError("E_CODEX_SDK_NATIVE_EXECUTABLE_REQUIRED")
