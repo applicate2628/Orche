@@ -37,6 +37,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A repeat of the same source and receipt ID is refused before writing a temporary copy of the entire run ledger. New entries still use the normal validation and atomic replacement; launch settlement and acceptance are unchanged.
 
+- An explicitly cancelled work item stays archived but no longer unblocks work that depends on it. Incomplete or contradictory cancellation evidence also cannot make the item appear completed or release its dependents. Revise the dependency only when the original result is no longer needed or an accepted replacement is available.
+
 ## 2026-12-16
 
 - An existing Lead that lacks a historical role-contract file now reaches the normal ownership and explicit adoption checks instead of failing the stock-predecessor probe. A missing member grants no ownership, and other read failures still stop installation.
@@ -68,6 +70,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-14
 
+- Terminal validation of a converged V2 review now rechecks the frozen artifacts before handoff. If a snapshot changed after closure, the history remains readable but no longer confirms the reviewed result.
+
+- Source and provider-export validation again checks four required Codex governance headings. Both source validators distinguish exact headings from longer lookalikes. Installed validation scope is unchanged.
+
+- The distribution guide lists the target-specific macOS x64 notices alongside Linux and Windows. Notice coverage alone does not qualify a runtime or an installation.
+
 - Task closure and related archive operations recognize JPEG attachments by their container bytes, not their name. An unrelated screenshot no longer blocks archival, and the shared incoming-link scan still checks real text records and rejects unclassified inputs where required.
 
 - Global installs now recognize a provider preference file linked through a directory alias. The installer checks the same physical file before and after migration, keeping the link and user-owned settings intact.
@@ -83,6 +91,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Codex model discovery shows current comparable coding benchmark evidence for the exact available profile. The comparison's cost reference is catalog data, not hard-coded to a model generation. Terminal diagnosis and repository comprehension can be compared separately; the catalog does not spend allowance, change defaults or bypass approvals.
 
 - For work that needs broad evidence or reasoning, Lead guidance now asks operators to compare eligible profiles by verified quality, time, and comparable cost per accepted result. This gives operators a consistent reason to prefer Astra without changing defaults or crossing model, effort, and approval boundaries.
+
+- An explicitly cancelled work item can now close without being counted as delivered. Its archive records the cancellation and the status board lists it separately from completed work.
+
+- Terminal review validation now checks the same convergence conditions as closing a round, even without later review evidence. A state marked `converged` fails `--require-terminal` if the last round is incomplete, either effective verdict is not PASS, or a scout finding remains unresolved. Ordinary structural reads of older records are unchanged.
+
+- A Version 2 review cannot pass with an unresolved blocker just because the reviewer sent it as text or an object instead of a list. Recording, receiving and explicit Version 1 migration now reject the same contradictory PASS. Version 1 remains readable; a rejected migration leaves the source and backup untouched.
+
+- When an incoming-link check blocks a work item move, the diagnostic now distinguishes a failed read from a decoding failure without printing file contents or system error text. Unclassified files still block the move.
+
+- Codex hook guidance now identifies the passive-polling guard as the only Orche handler for `Stop`. Hook authors can check the correct registration without looking for a second one. Hook behavior is unchanged.
+
+- Codex and Claude validators now recognize the approved English user interface (UI) continuity contract in source and installed packs. This avoids false drift reports during upgrades while retaining the same content check.
 
 ## 2026-12-13
 

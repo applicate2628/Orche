@@ -125,13 +125,16 @@ class ReviewLoopEnumDiagnosticTests(unittest.TestCase):
             self.assertIn('status: invalid value',errors)
             self.assertEqual(data,before)
 
-        data = self.fixture(phase='complete', status='converged')
-        data['rounds'][0]['deep']['blockers'] = ['Unresolved correctness finding.']
-        before = copy.deepcopy(data)
-        errors, is_v2 = self.record(data, require_v2=True, require_terminal=True)
-        self.assertTrue(is_v2)
-        self.assertIn('rounds[0].deep: PASS cannot include blockers', errors)
-        self.assertEqual(data, before)
+        finding = 'Unresolved correctness finding.'
+        for blockers in ([finding], finding, {'finding': finding}):
+            with self.subTest(blockers=blockers):
+                data = self.fixture(phase='complete', status='converged')
+                data['rounds'][0]['deep']['blockers'] = blockers
+                before = copy.deepcopy(data)
+                errors, is_v2 = self.record(data, require_v2=True, require_terminal=True)
+                self.assertTrue(is_v2)
+                self.assertIn('rounds[0].deep: PASS cannot include blockers', errors)
+                self.assertEqual(data, before)
 
     def test_malformed_receipt_commands_are_diagnostics_not_type_errors(self):
         for command in ([], {}, ['begin'], {'command': 'begin'}, None, True, 0):
@@ -191,6 +194,21 @@ class ReviewLoopEnumDiagnosticTests(unittest.TestCase):
         self.assertIn('status: terminal state required',
                       self.validate(self.fixture(),require_terminal=True))
         self.assertEqual(self.validate(self.fixture(status='drift'),require_terminal=True),[])
+        converged = self.fixture(phase='complete', status='converged')
+        self.assertEqual(self.validate(converged, require_terminal=True), [])
+        for lane, change, diagnostic in (
+            (None, {'phase': 'collecting'}, 'converged state requires a complete round'),
+            ('deep', {'verdict': 'REVISE'}, 'converged state lacks effective PASS verdicts'),
+            ('scout', {'findings': ['Open finding.']}, 'converged state has unreconciled scout findings'),
+        ):
+            with self.subTest(lane=lane):
+                data = copy.deepcopy(converged)
+                rnd = data['rounds'][0]
+                (rnd[lane] if lane else rnd).update(change)
+                before = copy.deepcopy(data)
+                self.assertEqual(self.validate(data), [])  # Historical structural read.
+                self.assertIn(diagnostic, self.validate(data, require_terminal=True))
+                self.assertEqual(data, before)
 
 
 if __name__ == '__main__':

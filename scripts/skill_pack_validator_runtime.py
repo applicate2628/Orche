@@ -1703,7 +1703,8 @@ def _direct(
         name = heading.group(1) if heading else ""
         _verdict(
             validator,
-            f"## {name}" in layout.agents_text,
+            bool(heading and validator._h2(layout.agents_text, f"## {name}"))
+            if layout.dev_repo else f"## {name}" in layout.agents_text,
             label,
             label.replace("present", "missing"),
         )
