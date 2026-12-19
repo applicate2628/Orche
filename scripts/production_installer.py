@@ -2068,7 +2068,12 @@ def _installer_failure_text(error: BaseException) -> str:
         attributes = _passive_owner_storage(BaseException, error)
         def stable(value):
             return value if type(value) is str and value in SLICE_A_FAILURE_IDS else "unavailable"
-        contexts = {"rollback", "backup", "migration", "transaction", "direct", "health", "health-client-resolution", "inventory", "verify",
+        root_checks = {
+            "migration-source-root": "Check the shared skill root and its parent chain for unsupported links or reparse points",
+            "migration-target-root": "Check the selected client skill root and its parent chain for unsupported links or reparse points",
+            "migration-backing-roots": "Check that both links share the expected backing layout and the shared skills directory exists",
+        }
+        contexts = {*root_checks, "rollback", "backup", "migration", "transaction", "direct", "health", "health-client-resolution", "inventory", "verify",
                     "route-selection", "native-acquisition", "native-security-release", "native-close", "creator-capture", "borrowed-content",
                     "copy-close", "scalar-parent-close", "descriptor-read-reset", "scalar-close", "scalar-acquisition",
                     "file-copy", "file-acquisition", "file-close", "construction", "disposal-close", "snapshot-acquisition",
@@ -2197,6 +2202,8 @@ def _installer_failure_text(error: BaseException) -> str:
                     details.append("stderr-close-failed")
                 if details:
                     additions.append("hook-health-cleanup=" + ",".join(details))
+        if typed and attributes is not None and identity == "E_PROVIDER_PROJECTION_MIGRATION_COLLISION" and context in root_checks:
+            additions.append(root_checks[context])
         if typed and attributes is not None and identity == "E_ATOMIC_DIRECTORY_PUBLISH_UNSUPPORTED":
             additions.append("filesystem cannot safely publish a directory without replacing an existing target")
         if typed and identity == "E_HOOK_HEALTH_FAILED" and context == "health-client-resolution":

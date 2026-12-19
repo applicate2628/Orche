@@ -11,6 +11,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
+- Legacy skill conversion now identifies which linked root or backing layout needs inspection instead of reporting only a validation failure. Preview and apply still stop before changing files when these checks fail, without printing private paths.
+
 - The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
 
 - A Host can retrieve a completed prompt-only SDK task from its original live executor without calling the model again. Changed receipts and cancelled requests do not qualify for this read. Conflicting IDs for the selected launch or receipt, including case-only aliases, are refused before reading the artifact. The journal alone cannot restore a reply after restart or connect an editor chat.
