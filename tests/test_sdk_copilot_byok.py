@@ -259,27 +259,38 @@ def test_byok_continuation_is_held_before_worker(tmp_path):
 
 
 @pytest.mark.parametrize("selected_version,layout", [
-    (None, "ordinary"), ("1.0.0", "ordinary"), ("2.0.2", "ordinary"),
+    (None, "ordinary"), (None, "absent"), (None, "legacy"),
+    (None, "module-error"), (None, "legacy-error"),
+    (None, "unreadable-worker-root"), (None, "unreadable-selected-site"), (None, "visible-candidate"),
+    ("1.0.0", "ordinary"), ("2.0.2", "ordinary"),
     ("2.0.1", "ordinary"), ("2.0.1", "shadow"), ("2.0.1", "legacy"), ("2.0.1", "missing-record"),
 ])
 def test_byok_sdk_gate_qualifies_exact_package_and_import_origin_without_sdk_import(
-    tmp_path, monkeypatch, selected_version, layout,
+    tmp_path, monkeypatch, capsysbinary, selected_version, layout,
 ):
     import importlib.metadata
     import importlib.util
+    import sys
+    import sysconfig
+    from contextlib import contextmanager
     from pathlib import Path
     from types import SimpleNamespace
 
+    from sdk_execution.worker import _probe_copilot_byok_sdk_import
+
     package = tmp_path / "copilot"
-    package.mkdir()
     origin = package / "__init__.py"
-    origin.write_text("raise AssertionError('must not import vendor')", encoding="utf-8")
+    if selected_version is not None or layout == "ordinary":
+        package.mkdir()
+        origin.write_text("raise AssertionError('must not import vendor')", encoding="utf-8")
 
     def distribution(name):
         assert name in {"microsoft-copilot-sdk", "github-copilot-sdk"}
         if name == "github-copilot-sdk":
             if layout == "legacy":
                 return object()
+            if layout == "legacy-error":
+                raise OSError("private fixture path")
             raise importlib.metadata.PackageNotFoundError(name)
         if selected_version is None:
             raise importlib.metadata.PackageNotFoundError(name)
@@ -289,6 +300,10 @@ def test_byok_sdk_gate_qualifies_exact_package_and_import_origin_without_sdk_imp
 
     def find_spec(name):
         assert name == "copilot"
+        if layout == "module-error":
+            raise ImportError("private fixture path")
+        if selected_version is None and layout != "ordinary":
+            return None
         return SimpleNamespace(
             origin=str(origin if layout != "shadow" else tmp_path / "foreign/copilot/__init__.py"),
             submodule_search_locations=[str(package)],
@@ -298,11 +313,43 @@ def test_byok_sdk_gate_qualifies_exact_package_and_import_origin_without_sdk_imp
     monkeypatch.setattr(importlib.util, "find_spec", find_spec)
     if selected_version == "2.0.1" and layout == "ordinary":
         copilot.require_supported_byok_sdk()
+        reason = "ready"
     else:
         reason = ("copilot_byok_sdk_version_unqualified" if selected_version != "2.0.1"
                   else "copilot_byok_sdk_import_owner_unqualified")
-        with pytest.raises(ValueError, match=reason):
+        with pytest.raises(copilot.CopilotError, match=f"^{reason}$"):
             copilot.require_supported_byok_sdk()
+
+    worker_root = tmp_path / "worker-root"
+    worker_site = worker_root / "Lib" / "site-packages"
+    worker_site.mkdir(parents=True)
+    standard_zip = worker_root / f"python{sys.version_info.major}{sys.version_info.minor}.zip"
+    denied = {"unreadable-worker-root": worker_root, "unreadable-selected-site": worker_site}.get(layout)
+    real_scandir = os.scandir
+
+    @contextmanager
+    def scandir(path):
+        if denied is not None and Path(path) == denied:
+            raise PermissionError("private worker path")
+        if layout == "visible-candidate" and Path(path) == worker_site:
+            # A visible import candidate can still be inaccessible to FileFinder.
+            yield iter((SimpleNamespace(name="CoPiLoT"),))
+            return
+        with real_scandir(path) as entries:
+            yield entries
+
+    def selected_site(name):
+        assert name in {"purelib", "platlib"}
+        return str(worker_site)
+
+    with monkeypatch.context() as scope:
+        scope.setattr(sys, "path", [str(worker_root), str(standard_zip), str(worker_site)])
+        scope.setattr(sys, "base_prefix", str(worker_root))
+        scope.setattr(sysconfig, "get_path", selected_site)
+        scope.setattr(os, "scandir", scandir)
+        _probe_copilot_byok_sdk_import()
+    status = "copilot_sdk_missing" if layout == "absent" else reason
+    assert capsysbinary.readouterr() == (status.encode("ascii") + b"\n", b"")
 
 
 def test_public_dispatch_to_receiving_retains_only_nonsecret_byok_binding(tmp_path, monkeypatch):
