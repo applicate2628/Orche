@@ -3743,7 +3743,7 @@ def test_global_claude_reviewed_transport_uses_normal_installer(
 def _native_transport_directory_link(path: Path, target: Path) -> None:
     if os.name == "nt":
         subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(path), str(target)],
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     else:
         path.symlink_to(target, target_is_directory=True)
 
@@ -3788,3 +3788,125 @@ def test_copy_layout_admission_does_not_require_removal_claim_for_witnessed_tran
     else:
         with pytest.raises(installer._InstallFailure, match="E_SHARED_LAYOUT_MIGRATION_REQUIRED"):
             installer._require_provider_copy_isolation(ROOT, "codex", "global", tmp_path / ".codex", None)
+
+
+@pytest.mark.parametrize("case", ["ordinary", "linked", "receipted-hardlink"])
+def test_generic_claude_payload_collision_disposition(tmp_path, monkeypatch, capsys, case):
+    installer = _load_installer()
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
+    flags = ["--global", "--no-hypothesis-hook"]
+    codec = installer._provider_ownership_module(ROOT)
+    receipt = home / ".claude" / codec.RECEIPT_NAME
+    key = ".claude/agents/scripts/invoke-claude-api.py"
+    leaf = home / key
+
+    def unexpected_write(*_args, **_kwargs):
+        pytest.fail("payload collision must stop before the first installer producer")
+
+    if case == "receipted-hardlink":
+        leaf.parent.mkdir(parents=True)
+        before = b"# synthetic earlier managed payload\n"
+        leaf.write_bytes(before)
+        factory = ROOT / "adapters" / "claude" / "agents" / "scripts" / leaf.name
+        assert before != factory.read_bytes()
+        receipt_before = codec.encode_record({key: _sha(before)}, "claude", "global")
+        receipt.write_bytes(receipt_before)
+        alias = tmp_path / "local-alias.py"
+        os.link(leaf, alias)
+
+        monkeypatch.setattr(installer, "_install_ui_continuity_contract", unexpected_write)
+        assert installer.install("claude", flags) == 1
+        assert "E_PROVIDER_PAYLOAD_MODIFIED" in capsys.readouterr().err
+        assert leaf.samefile(alias) and alias.read_bytes() == before
+        assert receipt.read_bytes() == receipt_before
+        return
+
+    linked = case == "linked"
+    registration = home / ".claude" / "settings.json"
+    if linked:
+        assert installer.install("claude", flags) == 0
+    else:
+        registration.parent.mkdir()
+        unrelated = b"not JSON: this is not the no-hook install's input\n"
+        registration.write_bytes(unrelated)
+        observe = installer._InstallTransaction._observe
+
+        def observe_without_settings(path, **kwargs):
+            assert path != registration and path not in registration.parents
+            return observe(path, **kwargs)
+
+        with monkeypatch.context() as clean:
+            clean.setattr(installer._InstallTransaction, "_observe", staticmethod(observe_without_settings))
+            assert installer.install("claude", flags) == 0
+        assert registration.read_bytes() == unrelated
+        registration.unlink()
+    capsys.readouterr()
+    if linked:
+        root = home / ".claude" / "agents"
+        backing = tmp_path / "linked-agents"
+        root.rename(backing)
+        _native_transport_directory_link(root, backing)
+        link_before = root.lstat().st_ino, os.readlink(root)
+
+    record = codec.decode_record(receipt.read_bytes(), "claude", "global")
+    sibling = leaf.with_suffix(".sh")
+    sibling_before = sibling.read_bytes()
+    assert record["files"].pop(key) == _sha(leaf.read_bytes())
+    receipt.write_bytes(codec.serialize_record(record, "claude", "global"))
+    receipt_before = receipt.read_bytes()
+    authored = b"# user-owned fixture; not a known factory predecessor\n"
+    leaf.write_bytes(authored)
+    sibling.unlink()
+
+    if not linked:
+        # A normal install must not begin writing a hook cohort that includes a held leaf.
+        with monkeypatch.context() as hooks:
+            hooks.setattr(installer, "_install_ui_continuity_contract", unexpected_write)
+            hooks.setattr(installer, "_install_hooks", unexpected_write)
+            assert installer.install("claude", ["--global"]) == 1
+            output = capsys.readouterr()
+            assert key in output.out and "E_PROVIDER_PAYLOAD_MODIFIED" in output.err
+            assert leaf.read_bytes() == authored and not sibling.exists()
+            assert receipt.read_bytes() == receipt_before
+            assert not registration.exists()
+            # Skipping registration neither disables configured hooks nor proves
+            # that an unknown registration shape has no handlers.
+            for settings in (
+                b'{"hooks":[]}',
+                b'{"hooks":{"PreToolUse":[{}]}}',
+                b'{"hooks":{"PreToolUse":[{"hooks":[{"type":"command",'
+                b'"command":"synthetic-handler","args":[]}]}]}}',
+            ):
+                registration.write_bytes(settings)
+                assert installer.install("claude", flags) == 1
+                output = capsys.readouterr()
+                assert key in output.out and "E_PROVIDER_PAYLOAD_MODIFIED" in output.err
+                assert registration.read_bytes() == settings
+                assert leaf.read_bytes() == authored and not sibling.exists()
+                assert receipt.read_bytes() == receipt_before
+        settings = b'{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[]}],"SessionStart":[]}}'
+        registration.write_bytes(settings)
+
+    assert installer.install("claude", [*flags, "--dry-run"]) == 0
+    preview = capsys.readouterr().out
+    assert leaf.read_bytes() == authored and not sibling.exists()
+    assert receipt.read_bytes() == receipt_before
+    if not linked:
+        assert registration.read_bytes() == settings
+
+    result = installer.install("claude", flags)
+    applied = capsys.readouterr().out
+    if not linked:
+        assert registration.read_bytes() == settings
+    assert leaf.read_bytes() == authored, "an unmatched provider leaf is not write authority"
+    assert sibling.read_bytes() == sibling_before
+    assert result == installer.INSTALL_PARTIAL_EXIT
+    assert key in preview and key in applied
+    assert key not in codec.decode_record(receipt.read_bytes(), "claude", "global")["files"]
+    if linked:
+        assert root.samefile(backing)
+        assert (root.lstat().st_ino, os.readlink(root)) == link_before
