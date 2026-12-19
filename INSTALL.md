@@ -35,6 +35,25 @@ To print a proposal without installing anything:
 python install.py --sdk-setup codex --sdk-python .venv-codex/bin/python
 ```
 
+To see exactly which SDK wheel and native runtime an Orche-managed first use would
+need on Windows x64, run the read-only proposal **on that target**. Set
+`$INSTALLER_PYTHON` to a verified Python 3.11 or newer executable on that
+computer; `-B` prevents Python from writing bytecode during the preview.
+
+```powershell
+& $INSTALLER_PYTHON -I -B install.py --sdk-setup copilot --sdk-venv $SDK_VENV --first-use-plan
+```
+
+The JSON reports the host name, proposed interpreter and cache, and the published
+artifact hashes. A drive-letter path in the preview is only a proposed address;
+it does not prove the drive or directory is local or free of reparse points. A
+future installer must verify the same host and an ordinary path on fixed local
+storage before making changes. This preview neither inspects the venv nor
+downloads or installs packages, and it authorizes nothing. A separately selected
+`COPILOT_CLI_PATH` is never replaced. The proposal does not accept `--apply`;
+authenticated host confirmation is not yet connected. Generic SDK setup below
+is a different operator action.
+
 To use or create a selected provider environment through the installer:
 
 ```sh
