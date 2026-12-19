@@ -11,6 +11,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Background source archive builds on Windows now launch Git helpers without requesting a console window. This prevents those helpers from interrupting a quiet packaging session with a console. Git arguments, archive bytes, and exit-code handling are unchanged.
 
+- Codex Lead guidance now distinguishes a new child's no-inheritance setting from the Lead's choice to hand off bounded approved context or continue with an admitted same-scope child. This keeps relevant context available without importing the parent conversation by default. An unverified full-history request is reported unavailable, not silently rerouted.
+
 ## 2026-12-18
 
 - SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
