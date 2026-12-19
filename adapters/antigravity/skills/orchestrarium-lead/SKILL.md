@@ -16,6 +16,16 @@ Use existing project lifecycle owners for task state and publication. This
 startup pack does not claim native tool enforcement, subagent receipt integration,
 or automatic work-item completion. Never simulate those missing capabilities.
 
+## Copilot SDK in the originating chat
+
+If the task must run through Copilot SDK and reply here, use the originating
+host's Copilot call only when it is bound to this request. Use the project
+rules and tools admitted for that request, and return the result through the
+same call. If the host has no such path and nothing started, report `NOT_RUN`.
+Do not substitute the Codex entry below, a separate CLI session or a direct
+MCP call. If the SDK started but the reply is missing, report those outcomes
+separately; verify the original result before considering a retry.
+
 ## Explicit external Codex SDK review
 
 Use the entrypoint in this same managed package, `scripts/invoke-codex-prompt.py`,
