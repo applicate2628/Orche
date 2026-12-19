@@ -3,8 +3,12 @@
 One lifecycle owner serves all entries. Adding a model-provider adapter does not
 qualify its host installation, configuration editing or hook transport.
 """
+from pathlib import PurePosixPath
+
+
 # Independent apply effects settled, but at least one instruction document was held.
 INSTALL_PARTIAL_EXIT = 10
+ANTIGRAVITY_ROLE_PLUGIN = "orchestrarium-roles"
 
 
 CLIENTS = {
@@ -55,6 +59,11 @@ CLIENTS = {
         "legacy_shared_roots": (),
     },
 }
+
+
+def antigravity_role_plugin_root(scope: str) -> PurePosixPath:
+    base = PurePosixPath(CLIENTS["antigravity"]["scope_prefixes"][scope]).parent
+    return base / "plugins" / ANTIGRAVITY_ROLE_PLUGIN
 
 
 def get_client(name: str) -> dict:

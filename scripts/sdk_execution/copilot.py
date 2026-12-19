@@ -18,6 +18,7 @@ from dataclasses import InitVar, asdict, dataclass, field
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, Callable, Mapping
+from uuid import UUID
 
 from ._async import drain_owned
 from .contracts import CancelReceipt, ExecutionRequest, ExecutionResult, Observation, json_text, strict_json, task_schema, validate_task, review_schema, validate_review
@@ -156,11 +157,13 @@ class CopilotHostProfileRecord:
     revision: str
     selection: CopilotRuntimeSelection
     source_environment: InitVar[dict[str, str]]
+    request_sha256: str | None = field(default=None, kw_only=True)
     _source: Mapping[str, str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self, source_environment):
         if (type(self.account_binding) is not str or not self.account_binding.strip()
                 or not _profile_revision(self.revision)
+                or (self.request_sha256 is not None and type(self.request_sha256) is not str)
                 or type(self.selection) is not CopilotRuntimeSelection
                 or type(source_environment) is not dict
                 or any(type(k) is not str or type(v) is not str for k, v in source_environment.items())):
@@ -169,7 +172,7 @@ class CopilotHostProfileRecord:
 
 
 def _selected_profile_environment(request, selection, expected_revision, resolve_profile):
-    from .runtime import prepare_environment
+    from .runtime import prepare_environment, request_sha256
 
     try:
         record = resolve_profile(request.account_binding)
@@ -178,7 +181,8 @@ def _selected_profile_environment(request, selection, expected_revision, resolve
     if inspect.iscoroutine(record):
         record.close()
     if (type(record) is not CopilotHostProfileRecord or record.account_binding != request.account_binding
-            or record.revision != expected_revision or record.selection != selection):
+            or record.revision != expected_revision or record.selection != selection
+            or (record.request_sha256 is not None and record.request_sha256 != request_sha256(request, selection))):
         raise CopilotError("copilot_host_profile_binding_mismatch")
     try:
         environment, _ = prepare_environment(selection, dict(record._source))
@@ -348,6 +352,7 @@ class CopilotExecutor:
         self._event_count = self._output_bytes = 0
         self._event_error = None
         self._observations = []
+        self._assistant_message_deliveries: set[tuple[UUID | str, str | None, str]] = set()
         self._published_observations = 0
         self._capture_error = None
 
@@ -404,12 +409,22 @@ class CopilotExecutor:
     def _scan_observations(self, observations):
         """Scan the bounded transport and its ordered text, including prior batches."""
         import provider_prompt as owner
-        content = "".join(strict_json(value.payload_json,
-            max_bytes=self._request.max_output_bytes)["content"] for value in observations)
-        return owner.provider_output_safety_scan_terminal(
+        ordered = []
+        assistant = []
+        for value in observations:
+            content = strict_json(value.payload_json, max_bytes=self._request.max_output_bytes)["content"]
+            ordered.append(content)
+            if value.kind == "copilot.assistant.message":
+                assistant.append(content)
+        failure = owner.provider_output_safety_scan_terminal(
             "copilot", self._output.needles,
             stdout=json_text({"observations": [value.to_dict() for value in observations]}).encode("utf-8"),
-            stderr=content.encode("utf-8"))
+            stderr="".join(ordered).encode("utf-8"))
+        if failure is not None or not assistant or len(assistant) == len(ordered):
+            return failure
+        # Host status observations are not part of the assistant text stream.
+        return owner.provider_output_safety_scan_terminal(
+            "copilot", self._output.needles, stdout=b"", stderr="".join(assistant).encode("utf-8"))
 
     async def _publish_observations(self):
         """Retain an acquired batch before cleanup, preserving whole-output scanning.
@@ -441,16 +456,35 @@ class CopilotExecutor:
             if self._capture_error:
                 self._event_error = self._event_error or "copilot_evidence_persistence_failed"
 
-    def _retain_content(self, content, kind):
-        if not isinstance(content,str) or not content: return
-        payload = json_text({"content":content})
-        if any(item.payload_json == payload for item in self._observations): return
+    def _prepare_observation(self, payload, kind):
         used = sum(len(item.payload_json.encode()) for item in self._observations)
         if len(self._observations) < self._request.max_events and used + len(payload.encode()) <= self._request.max_output_bytes:
-            self._observations.append(Observation(len(self._observations),kind,payload))
-        else:
-            self._event_error = "copilot_capture_limit"
-            self._request_abort()
+            return Observation(len(self._observations),kind,payload)
+        self._event_error = self._event_error or "copilot_capture_limit"
+        self._request_abort()
+        return None
+
+    def _retain_content(self, content, kind):
+        if not isinstance(content, str) or not content:
+            return False
+        observation = self._prepare_observation(json_text({"content": content}), kind)
+        if observation is None:
+            return False
+        self._observations.append(observation)
+        return True
+
+    @staticmethod
+    def _assistant_message_delivery_key(event, content):
+        """Match an already captured top-level message on a second delivery."""
+        data = getattr(event, "data", None)
+        if getattr(event, "agent_id", None) or getattr(data, "parent_tool_call_id", None):
+            return None
+        event_id, turn_id = getattr(event, "id", None), getattr(data, "turn_id", None)
+        if not isinstance(event_id, (UUID, str)) or not 0 < len(str(event_id)) <= 4096:
+            return None
+        if turn_id is not None and (not isinstance(turn_id, str) or len(turn_id) > 4096):
+            return None
+        return event_id, turn_id, content
 
     def _event(self, event):
         self._event_count += 1
@@ -469,7 +503,11 @@ class CopilotExecutor:
             if self._request.write_workspace is None or (getattr(data,"tool_name",None) is not None and data.tool_name not in FILE_TOOLS):
                 self._event_error = "copilot_unexpected_tool"
         if not self._event_error and kind in {"assistant.message","assistant.message_delta"}:
-            self._retain_content(content or delta,"copilot.assistant.message")
+            text = content or delta
+            if self._retain_content(text, "copilot.assistant.message") and kind == "assistant.message":
+                delivery = self._assistant_message_delivery_key(event, text)
+                if delivery is not None:
+                    self._assistant_message_deliveries.add(delivery)
         if self._event_error: self._request_abort()
 
     async def _profile(self, request, effect):
@@ -563,6 +601,23 @@ class CopilotExecutor:
                     content=text.replace(old,arguments["new_string"],1)
                 encoded=content.encode("utf-8")
                 if len(encoded)>limit: raise CopilotError("copilot_capture_limit")
+                result_text="File effect completed."
+
+            # Check both capture budgets before effects; commit the reply and
+            # observation only on success. There is no await before the append.
+            output_bytes = self._output_bytes + len(result_text.encode("utf-8"))
+            if output_bytes > limit:
+                self._event_error="copilot_capture_limit"
+                self._request_abort()
+                raise CopilotError("copilot_capture_limit")
+            # The invocation ID, not the status text, distinguishes an admitted effect.
+            completion = json_text({"tool":name,"status":"completed"})
+            observation = self._prepare_observation(json_text({"content":completion}),"copilot.host_tool")
+            if self._event_error or observation is None:
+                raise CopilotError(self._event_error or "copilot_capture_limit")
+            result = sdk.ToolResult(text_result_for_llm=result_text,result_type="success")
+
+            if operation != "Read":
                 # Recheck current scope immediately before I/O, not OS-atomic confinement.
                 from .runtime import authorize_workspace_file_tool
                 authorize_workspace_file_tool(self._request,self._worker_selection,operation,arguments,
@@ -573,14 +628,9 @@ class CopilotExecutor:
                 authorize_workspace_file_tool(self._request,self._worker_selection,operation,arguments,
                     expected_identity=self._workspace_identity)
                 with target.open("wb") as stream: stream.write(encoded)
-                result_text="File effect completed."
-            self._output_bytes += len(result_text.encode("utf-8"))
-            if self._output_bytes > limit:
-                self._event_error="copilot_capture_limit"
-                self._request_abort()
-                raise CopilotError("copilot_capture_limit")
-            self._retain_content(json_text({"tool":name,"status":"completed"}),"copilot.host_tool")
-            return sdk.ToolResult(text_result_for_llm=result_text,result_type="success")
+            self._output_bytes = output_bytes
+            self._observations.append(observation)
+            return result
         except Exception:
             if effect_started:
                 self._event_error="copilot_file_effect_may_be_partial"
@@ -772,8 +822,10 @@ class CopilotExecutor:
                 content = getattr(getattr(event,"data",None),"content",None)
                 if not isinstance(content,str) or not content.strip(): raise CopilotError("copilot_terminal_unavailable")
                 if len(content.encode()) > request.max_output_bytes: raise CopilotError("copilot_capture_limit")
-                # Preserve bounded acquired text even when the result codec rejects it.
-                self._retain_content(content,"copilot.assistant.message")
+                # The wait can return a decoded copy of an already delivered event.
+                # Keep any other bounded final text before validating the result.
+                if self._assistant_message_delivery_key(event, content) not in self._assistant_message_deliveries:
+                    self._retain_content(content, "copilot.assistant.message")
                 if coordination:
                     evidence_result = validate_intent(content, request)
                 else:
