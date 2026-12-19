@@ -51,8 +51,20 @@ def _worker_import_scope_has_no_copilot_candidates(owner) -> bool:
     if any(type(entry) is not str for entry in snapshot):
         return False
     roots = tuple(Path(entry) for entry in dict.fromkeys(snapshot))
-    if any(Path(sysconfig.get_path(name)) not in roots for name in ("purelib", "platlib")):
+    if (any(not root.is_absolute() or ".." in root.parts for root in roots)
+            or any(Path(sysconfig.get_path(name)) not in roots for name in ("purelib", "platlib"))):
         return False
+    if os.name == "nt":
+        import ctypes
+
+        drives = tuple(dict.fromkeys(root.drive.upper() for root in roots))
+        if any(re.fullmatch(r"[A-Z]:", drive) is None for drive in drives):
+            return False
+        drive_type = ctypes.WinDLL("kernel32", use_last_error=True).GetDriveTypeW
+        drive_type.argtypes, drive_type.restype = [ctypes.c_wchar_p], ctypes.c_uint
+        # A mapped drive may hide names even in an otherwise readable listing.
+        if any(drive_type(drive + "\\") != 3 for drive in drives):  # DRIVE_FIXED
+            return False
     standard_zip = Path(sys.base_prefix) / f"python{sys.version_info.major}{sys.version_info.minor}.zip"
     module_names = {"copilot", *(f"copilot{suffix.casefold()}" for suffix in all_suffixes())}
     distributions = (_COPILOT_SDK_DISTRIBUTION, _COPILOT_LEGACY_DISTRIBUTION)
@@ -74,9 +86,6 @@ def _worker_import_scope_has_no_copilot_candidates(owner) -> bool:
     scanned = set()
     remaining_entries = 4_096
     for root in roots:
-        if (not root.is_absolute() or ".." in root.parts
-                or (os.name == "nt" and len(root.drive) != 2)):
-            return False
         # Unlike lexists and the stock finders, direct lstat cannot turn a
         # denied ancestor into an empty lookup.
         if not all(ordinary_directory(parent) for parent in reversed(root.parents)):

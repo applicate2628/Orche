@@ -262,12 +262,14 @@ def test_byok_continuation_is_held_before_worker(tmp_path):
     (None, "ordinary"), (None, "absent"), (None, "legacy"),
     (None, "module-error"), (None, "legacy-error"),
     (None, "unreadable-worker-root"), (None, "unreadable-selected-site"), (None, "visible-candidate"),
+    pytest.param(None, "mapped-drive", marks=pytest.mark.skipif(os.name != "nt", reason="Windows drive types")),
     ("1.0.0", "ordinary"), ("2.0.2", "ordinary"),
     ("2.0.1", "ordinary"), ("2.0.1", "shadow"), ("2.0.1", "legacy"), ("2.0.1", "missing-record"),
 ])
 def test_byok_sdk_gate_qualifies_exact_package_and_import_origin_without_sdk_import(
     tmp_path, monkeypatch, capsysbinary, selected_version, layout,
 ):
+    import ctypes
     import importlib.metadata
     import importlib.util
     import sys
@@ -326,9 +328,15 @@ def test_byok_sdk_gate_qualifies_exact_package_and_import_origin_without_sdk_imp
     standard_zip = worker_root / f"python{sys.version_info.major}{sys.version_info.minor}.zip"
     denied = {"unreadable-worker-root": worker_root, "unreadable-selected-site": worker_site}.get(layout)
     real_scandir = os.scandir
+    scanned, drive_queries = [], []
+
+    def drive_type(anchor):
+        drive_queries.append(anchor)
+        return 4 if layout == "mapped-drive" else 3
 
     @contextmanager
     def scandir(path):
+        scanned.append(path)
         if denied is not None and Path(path) == denied:
             raise PermissionError("private worker path")
         if layout == "visible-candidate" and Path(path) == worker_site:
@@ -347,9 +355,15 @@ def test_byok_sdk_gate_qualifies_exact_package_and_import_origin_without_sdk_imp
         scope.setattr(sys, "base_prefix", str(worker_root))
         scope.setattr(sysconfig, "get_path", selected_site)
         scope.setattr(os, "scandir", scandir)
+        if os.name == "nt":
+            scope.setattr(ctypes, "WinDLL", lambda *_args, **_kwargs: SimpleNamespace(GetDriveTypeW=drive_type))
         _probe_copilot_byok_sdk_import()
     status = "copilot_sdk_missing" if layout == "absent" else reason
     assert capsysbinary.readouterr() == (status.encode("ascii") + b"\n", b"")
+    if os.name == "nt" and layout in {"absent", "mapped-drive"}:
+        assert drive_queries == [worker_root.drive.upper() + "\\"]
+    if layout == "mapped-drive":
+        assert not scanned
 
 
 def test_public_dispatch_to_receiving_retains_only_nonsecret_byok_binding(tmp_path, monkeypatch):
