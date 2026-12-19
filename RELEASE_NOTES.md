@@ -15,6 +15,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - If the selected GitHub Copilot CLI executable is missing, the Copilot SDK command asks the operator to select an existing compatible installation or download and install the CLI on the target computer. It stops before launching a task, without changing authentication or interpreting an invalid path as a missing installation.
 
+- The explicit Copilot SDK command now reports `NOT_RUN` before reserving the task receipt when the Python SDK is confirmed absent from the selected worker environment. An inconclusive check or an incompatible package does not trigger installation advice. The message explains that setup needs separate confirmation; the diagnostic itself does not download or install anything or start Copilot.
+
 ## 2026-12-18
 
 - SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
