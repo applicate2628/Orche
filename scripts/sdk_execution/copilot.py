@@ -35,23 +35,35 @@ _BYOK_PROVIDER = "orche-byok"
 _BYOK_SDK_VERSION = "2.0.1"
 
 
-def require_supported_byok_sdk() -> None:
+def require_supported_byok_sdk(*, report_missing: bool = False) -> None:
     """Qualify the exact distribution and import owner without importing the SDK."""
     from importlib.metadata import PackageNotFoundError, distribution
     from importlib.util import find_spec
     import provider_prompt as owner
 
+    def has_legacy_distribution() -> bool:
+        try:
+            distribution("github-copilot-sdk")
+        except PackageNotFoundError:
+            return False
+        return True
+
     try:
         selected = distribution("microsoft-copilot-sdk")
     except PackageNotFoundError:
-        raise CopilotError("copilot_byok_sdk_version_unqualified") from None
+        missing = False
+        if report_missing:
+            try:
+                missing = not has_legacy_distribution() and find_spec("copilot") is None
+            except Exception:
+                # A discovery error cannot establish absence.
+                pass
+        raise CopilotError(
+            "copilot_sdk_missing" if missing else "copilot_byok_sdk_version_unqualified"
+        ) from None
     if selected.version != _BYOK_SDK_VERSION:
         raise CopilotError("copilot_byok_sdk_version_unqualified")
-    try:
-        distribution("github-copilot-sdk")
-    except PackageNotFoundError:
-        pass
-    else:
+    if has_legacy_distribution():
         raise CopilotError("copilot_byok_sdk_import_owner_unqualified")
     try:
         entries = [path for path in (selected.files or ())
