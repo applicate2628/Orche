@@ -547,6 +547,9 @@ def verify_payload_seal_file(root: Path, path: Path, expected_sha256: str) -> by
     return expected
 
 
+_ARCHIVE_GIT_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+
+
 def _archive_repository_info(repo: Path):
     repo = repo.absolute()
     _ordinary_directory_path(repo)
@@ -557,7 +560,8 @@ def _archive_repository_info(repo: Path):
                GIT_NO_LAZY_FETCH='1')
     def info(*args: str) -> str:
         return os.fsdecode(subprocess.check_output(
-            ['git', '-C', str(repo), 'rev-parse', *args], env=env)).rstrip('\r\n')
+            ['git', '-C', str(repo), 'rev-parse', *args], env=env,
+            creationflags=_ARCHIVE_GIT_FLAGS)).rstrip('\r\n')
     return env, info
 
 
@@ -580,7 +584,7 @@ def archive_committed_source(repo: Path, commit: str, output: Path) -> None:
         git_dir = staging / 'repository'
         subprocess.run(['git', 'init', '--quiet', '--bare', '--template=',
                         '--object-format=' + object_format, str(git_dir)],
-                       env=env, check=True)
+                       env=env, check=True, creationflags=_ARCHIVE_GIT_FLAGS)
         isolated = dict(env, GIT_OBJECT_DIRECTORY=str(objects))
         attributes_file = staging / 'empty-attributes'
         with attributes_file.open('xb'):
@@ -588,15 +592,17 @@ def archive_committed_source(repo: Path, commit: str, output: Path) -> None:
         command = ['git', '--git-dir=' + str(git_dir), '-c', 'core.autocrlf=false',
                    '-c', 'core.eol=lf', '-c', 'tar.umask=0002',
                    '-c', 'core.attributesFile=' + str(attributes_file)]
-        admit = subprocess.check_output(command + ['cat-file', '-t', commit], env=isolated)
+        admit = subprocess.check_output(command + ['cat-file', '-t', commit], env=isolated,
+                                        creationflags=_ARCHIVE_GIT_FLAGS)
         resolved = subprocess.check_output(
-            command + ['rev-parse', '--verify', commit], env=isolated).strip()
+            command + ['rev-parse', '--verify', commit], env=isolated,
+            creationflags=_ARCHIVE_GIT_FLAGS).strip()
         if admit.strip() != b'commit' or resolved != commit.encode('ascii'):
             raise ValueError('Source object is not a commit')
         archive = staging / 'source.tar'
         with archive.open('xb') as stream:
             subprocess.run(command + ['archive', '--format=tar', commit], env=isolated,
-                           stdout=stream, check=True)
+                           stdout=stream, check=True, creationflags=_ARCHIVE_GIT_FLAGS)
         # Only exported regular files participate; an export-ignored path
         # cannot affect the admitted source bytes.
         with tarfile.open(archive, 'r:') as exported:
@@ -604,7 +610,7 @@ def archive_committed_source(repo: Path, commit: str, output: Path) -> None:
                              if member.isfile())
         attributes = subprocess.check_output(
             command + ['check-attr', '--source=' + commit, '-z', '--stdin', 'export-subst'],
-            env=isolated, input=paths).split(b'\0')[:-1]
+            env=isolated, input=paths, creationflags=_ARCHIVE_GIT_FLAGS).split(b'\0')[:-1]
         if len(attributes) % 3 or any(
             value not in (b'unset', b'unspecified') for value in attributes[2::3]
         ):
