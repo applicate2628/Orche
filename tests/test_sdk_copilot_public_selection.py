@@ -308,6 +308,7 @@ def _prepare_public_copilot_invocation(tmp_path, monkeypatch, auth):
     ("github", b"copilot_sdk_missing\n", "closed", "ask"),
     ("github", b"copilot_byok_sdk_import_owner_unqualified\n", "closed", "reserve"),
     ("github", "quiet_unavailable", "closed", "reserve"),
+    ("github", "probe_nonzero", "closed", "probe_failed"),
     ("github", b"copilot_sdk_missing\n", "failed-unsettled", "unsettled"),
     ("github", "cancel", "closed", "cancelled"),
 ])
@@ -317,7 +318,9 @@ def test_public_copilot_install_ask_requires_settled_exact_absence(
     import runpy
     import sys
     from dataclasses import replace
+    from types import SimpleNamespace
 
+    from process_supervision.process_runner import _WindowsArgvProbeFailure
     from sdk_execution import copilot, dispatch
     from test_sdk_copilot_byok import ENDPOINT, KEY, byok_source
 
@@ -347,6 +350,13 @@ def test_public_copilot_install_ask_requires_settled_exact_absence(
         if probe_result == "quiet_unavailable":
             raise owner.ProcessSupervisionError("PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE",
                                                 "request-validation")
+        if probe_result == "probe_nonzero":
+            # The native owner uses this error for a started probe with a
+            # nonzero exit, even if the process tree was successfully closed.
+            raise _WindowsArgvProbeFailure(SimpleNamespace(
+                failure_id=None, terminal_stage="execution", target_exit_code=7,
+                resources_closed=True, cleanup_uncertain=False,
+            ))
         if probe_result == "cancel":
             raise KeyboardInterrupt()
         return probe_result
@@ -395,6 +405,8 @@ def test_public_copilot_install_ask_requires_settled_exact_absence(
         assert "--apply" not in text
     else:
         assert "download and install" not in text and "E_COPILOT_SDK_INSTALL_REQUIRED" not in output.err
+        if expected == "probe_failed":
+            assert "E_COPILOT_SDK_SETUP_PROBE_FAILED" in output.err
     assert not fixture.receipt.exists() and not list(fixture.capture.iterdir())
     assert not (fixture.item / "advice.json").exists()
     assert (ledger.read_bytes() if ledger.exists() else None) == before

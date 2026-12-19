@@ -348,8 +348,8 @@ class CodexReviewDispatch:
             raise DispatchError("E_COPILOT_SDK_SETUP_PROBE_NOT_CURRENT")
         if self._cancelled() or time.monotonic() >= self.deadline:
             return None
-        # A short advisory probe is not a new runtime qualification gate. The
-        # existing process owner strips nonprobe rows and keeps this probe quiet.
+        # Metadata alone does not qualify package compatibility for launch.
+        # The existing process owner strips nonprobe rows and keeps the probe quiet.
         baseline = _owner()._child_environment_baseline(self._environment)
         try:
             status = process_owner._probe_sdk_worker_import_metadata(
@@ -358,14 +358,19 @@ class CodexReviewDispatch:
                 cancellation_probe=self._cancelled,
             )
         except ProcessSupervisionError as error:
-            if error.failure_id == "PSV1-RESOURCE-CLOSE":
-                raise DispatchError("E_COPILOT_SDK_SETUP_PROBE_CLOSE_INCOMPLETE") from None
-            return None
-        except OSError:
-            return None
+            # The Windows owner raises this exact refusal before creating a
+            # quiet probe child. A failed probe is not an unsupported helper.
+            if (type(error) is ProcessSupervisionError
+                    and error.failure_id == "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE"
+                    and error.terminal_stage == "request-validation"):
+                return None
+            raise
         if status == b"copilot_sdk_missing\n":
             return CopilotSdkInstallRequired(byok=self.selection.byok_base_url is not None)
-        return None
+        if status in (b"ready\n", b"copilot_byok_sdk_version_unqualified\n",
+                      b"copilot_byok_sdk_import_owner_unqualified\n"):
+            return None
+        raise DispatchError("E_COPILOT_SDK_SETUP_PROBE_RESPONSE_UNQUALIFIED")
 
     def _check_auth_context(self):
         if self.request.provider == "copilot":
