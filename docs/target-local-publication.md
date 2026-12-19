@@ -2,7 +2,26 @@
 
 ## Scope
 
-Orche provides `check-git-push-gate.py --target-local-push REPOSITORY REMOTE SOURCE_OID DESTINATION_REF` for an already admitted local execution context. REPOSITORY must be an absolute repository root; REMOTE is a configured named remote; SOURCE_OID is a full immutable object ID; DESTINATION_REF is a full `refs/heads/` reference. Arbitrary Git flags, shell commands, executables, callback configuration and scan receipts are not accepted.
+Orche provides the following entry for an already admitted local execution
+context:
+
+    check-git-push-gate.py --target-local-push [--dry-run] [--expect-target PLATFORM HOSTNAME] REPOSITORY REMOTE SOURCE_OID DESTINATION_REF
+
+REPOSITORY must be an absolute repository root; REMOTE is a configured named
+remote; SOURCE_OID is a full immutable object ID; DESTINATION_REF is a full
+`refs/heads/` reference. Arbitrary Git flags, shell commands, executables,
+callback configuration and scan receipts are not accepted.
+
+For a named target, supply the intended platform and hostname before dispatch.
+`PLATFORM` is `win32`, `linux` or `darwin`; `HOSTNAME` uses ASCII hostname
+labels without a trailing dot. The publisher compares the platform and
+operating system hostname from its own process before it inspects the
+repository or resolves Git. Windows hostname case is ignored; other platforms
+use exact case. There is no alias expansion or environment fallback. For
+example, an expectation of `win32` rejects a Linux process in Windows
+Subsystem for Linux before Git. Omitting the option keeps the existing local
+interface. The assertion catches accidental routing errors. A match does not
+authenticate a device or admit a session.
 
 The entry constructs one argument vector, registers the existing command-scoped native Git pre-push callback, qualifies it locally, and executes that same vector with `shell=False`. Git remains the owner of the actual transfer and callback input. The callback still requires fresh Version 3 range and Version 4 native-object scans, current target identity and fail-closed findings. A callback failure produces a nonzero command exit. No force push or verification bypass is added.
 
@@ -16,22 +35,59 @@ The universal source is `scripts/universal-hooks/scripts/`. Run the existing `sc
 
 This is not admission for Remote Desktop Commander or another remote carrier. `PGG-REMOTE-EXECUTION-UNBOUND` remains in force. A wrapper command name, device/account field or caller-supplied token is not proof that an external evaluator is bound to the target host. Do not disguise a denied remote push as this entry. A supported target-local execution boundary or separately reviewed explicit transport admission remains necessary.
 
-This invocation did not send a push or approve another route. First enter an
-authorized execution context on the target machine and verify the actual host,
-session, and repository there. Only then use that installation's interpreter
-and gate to preview the exact transfer:
+A working remote shell or read-only repository query proves access, not the
+publisher's authority. A [package seal](../scripts/distribution/README.md#detached-payload-seal)
+checked against an independently trusted digest proves matching bytes, not
+who built them or may activate them. Identify the trusted owner that admitted
+the current target session and fixed publisher for this checkout, source
+object, configured endpoint and destination ref. A prior push or a successful
+preview cannot supply a missing link.
 
-    python -B "PATH_TO_INSTALLED_GATE" --target-local-push --dry-run "ABSOLUTE_REPOSITORY" NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH
+If the controller returned the refusal above, it did not dispatch that push.
+In an authorized execution context on the target machine, verify the actual
+host, session and repository. Then use that installation's interpreter and
+gate to preview the exact transfer:
+
+    python -B "PATH_TO_INSTALLED_GATE" --target-local-push --dry-run --expect-target win32 TARGET-HOST "ABSOLUTE_REPOSITORY" NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH
 
 Use the verified interpreter for that installation in place of `python` if
 needed. Use `-B` before the script for both preview and transfer. This prevents
 Python from creating bytecode caches while another check is reading the same
-installation. Substitute the exact repository, configured remote, full source object
-ID, and destination. Preview contacts the configured receiver but does not
-update its refs. A successful preview is not authorization. A physical console
-is not required; a connection alone does not authorize an execution context.
+installation. Substitute the expected target's platform and hostname, exact
+repository, configured remote, full source object ID, and destination. Preview
+contacts the configured receiver but does not update its refs. A successful
+preview is not authorization. A physical console is not required; a connection
+alone does not authorize an execution context.
 If that context cannot be verified, stop. Do not retry through the refused
 carrier or retry automatically.
+
+The controller recognizes the fixed publisher's entry request, including
+when it requests a preview, but refuses it on an unbound remote carrier.
+Recognizing a local invocation leaves qualification to the existing native
+entry and its callback; it does not certify the session or a result. The
+controller's supported literal Git dry-run is a no-send diagnostic, not
+a scan receipt. Even the installed publisher preview cannot authorize a later
+send. [Human review and consent](../shared/references/repository-publication-safety.md#human-publication-consent)
+must cover that exact transfer; the sending Git callback must obtain its own
+fresh V3 and V4 results. The receiver still enforces its branch protections.
+
+### Where did this attempt stop?
+
+- A controller refusal before dispatch is not a local scanner failure. Record
+  the code actually returned for this invocation; do not copy an earlier one.
+- `PGG-NATIVE-TARGET-MISMATCH` or `PGG-NATIVE-TARGET-UNAVAILABLE` means the
+  publisher stopped locally before inspecting the repository or starting Git.
+  Verify the selected target and session; do not infer a transfer or admission.
+- If the target publisher ran, record the first failing step and its actual
+  diagnostic (for example, the native hook inventory query or a callback
+  finding). A later cleanup error does not change the first failure.
+- If a send may have started and its result is lost, do not repeat it. Read
+  the exact ref at the configured receiver, not the local tracking ref. If
+  it points to the requested object, no further send is needed; that read
+  alone does not identify who updated it. If it is absent, different or
+  unreadable, record that result. Compare it with the pre-send observation
+  if available. Do not infer a rollback or retry until the first operation
+  is settled and the intended update is still authorized.
 
 ## Verification evidence
 

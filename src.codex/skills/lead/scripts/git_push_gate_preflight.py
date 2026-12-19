@@ -2693,6 +2693,35 @@ def _recover_mislabeled_command_dialect(
     dialect, candidate = candidates[0]
     return CommandDialectResolution(dialect, True), candidate
 
+_TARGET_LOCAL_PUBLISHER = "check-git-push-gate.py"
+_TARGET_LOCAL_PYTHON_FLAGS = frozenset(("-B", "-E", "-I", "-P", "-S", "-s", "-u"))
+
+
+def _observes_target_local_publisher(parsed: ShellParseResult) -> bool:
+    """Observe the fixed publisher's entry request, never its authority or result."""
+    for record in parsed.commands:
+        executable = _basename(record.executable).lower()
+        arguments = record.arguments
+        if executable != _TARGET_LOCAL_PUBLISHER:
+            interpreter = _normalized_command_word(record.executable)
+            if (interpreter not in _PYTHON_INTERPRETERS
+                    and re.fullmatch(r"python3\.[0-9]+", interpreter) is None):
+                continue
+            # Recognize direct script mode with the usual isolation flags.
+            # Do not treat a later data operand, -c, or -m as the script.
+            index = 0
+            while index < len(arguments) and arguments[index] in _TARGET_LOCAL_PYTHON_FLAGS:
+                index += 1
+            if arguments[index:index + 1] == ("--",):
+                index += 1
+            if index == len(arguments) or _basename(arguments[index]).lower() != _TARGET_LOCAL_PUBLISHER:
+                continue
+            arguments = arguments[index + 1:]
+        if arguments[:1] == ("--target-local-push",):
+            return True
+    return any(_observes_target_local_publisher(child) for child in parsed.children)
+
+
 def _has_solitary_direct_dry_credit(parsed: ShellParseResult) -> bool:
     """Return true only for one exact root-level positive long-form dry push."""
     effective = parsed.effective_publications
@@ -2782,6 +2811,7 @@ _PREFLIGHT_BRANCHES = {
     "PFP-ALLOW-NO-COMMAND": ("ALLOW_FINAL", "NONE", frozenset(), None),
     "PFP-ALLOW-NON-PUSH": ("ALLOW_FINAL", "NONE", frozenset(("command", "dialect", "parsed")), None),
     "PFP-ABSTAIN-NO-PUBLICATION-EVIDENCE": ("ABSTAIN", "NONE", frozenset(("command", "dialect", "parsed")), None),
+    "PFP-ABSTAIN-TARGET-LOCAL-OWNER": ("ABSTAIN", "NONE", frozenset(("command", "dialect", "parsed")), None),
     "PFP-ALLOW-DRY-RUN": ("ALLOW_FINAL", "NONE", frozenset(("command", "dialect", "parsed")), None),
     "PFP-ALLOW-MALFORMED": ("ALLOW_FINAL", "NONE", frozenset(), None),
     "PFP-DENY-PARSE": ("DEFER", "RENDER_DENY", frozenset(("command", "dialect", "parsed", "failure_id")), "PGG-PARSE-UNCERTAIN"),
@@ -2946,8 +2976,11 @@ def _build_preflight(envelope: dict) -> PreflightResult:
             )
         pushes = find_git_push_records(parsed)
         minus_c_candidate = _has_malformed_minus_c_push_candidate(parsed)
-        if remote and (pushes or minus_c_candidate or parsed.effective_publications.records):
-            if resolution.exact and _has_remote_no_send_preview(parsed):
+        target_local = _observes_target_local_publisher(parsed)
+        if remote and (
+            pushes or minus_c_candidate or parsed.effective_publications.records or target_local
+        ):
+            if not target_local and resolution.exact and _has_remote_no_send_preview(parsed):
                 return _result(
                     "ALLOW_FINAL", "PFP-ALLOW-DRY-RUN", "NONE",
                     command=command, dialect=resolution.dialect, parsed=parsed,
@@ -2955,6 +2988,17 @@ def _build_preflight(envelope: dict) -> PreflightResult:
             # Do not mistake controller-local workdir or Git identity for the
             # target's authoritative preflight on a send-capable request.
             raise PrRouteDenied("PGG-REMOTE-EXECUTION-UNBOUND")
+        if (
+            target_local and not pushes and not minus_c_candidate
+            and not parsed.effective_publications.records
+        ):
+            # The local entry owns its own argument, runtime and Git checks.
+            # The observation alone is neither an allowance to publish nor
+            # proof that an expected dry-run flag was honored on the target.
+            return _result(
+                "ABSTAIN", "PFP-ABSTAIN-TARGET-LOCAL-OWNER", "NONE",
+                command=command, dialect=resolution.dialect, parsed=parsed,
+            )
         if (
             not pushes
             and not minus_c_candidate
