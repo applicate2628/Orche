@@ -13,9 +13,11 @@ import time
 import pytest
 
 from _sdk_copilot_support import simulate_byok_metadata_probe, simulate_worker_process
+from process_supervision import sdk_worker
 from process_supervision.process_runner import ProcessRunnerV1
 from sdk_execution import coordinator, copilot, receiving, runtime
 from sdk_execution.contracts import json_text
+from sdk_execution.worker import encode_frame, request_binding
 from test_sdk_copilot_byok import ENDPOINT, _profile, byok_source
 from test_sdk_coordinator import FakeModel, FakeSdk, FakeTool
 from test_sdk_copilot_dispatch import prepare as prepare_consultant
@@ -86,6 +88,21 @@ def _case(tmp_path, monkeypatch, *, denied=False, profile=None, fixture_credenti
         )
 
     return executor, calls, sdk, Path(prepared.selection.work_item), current
+
+
+def _initial_copilot_stdin_size(request, selection, *, allowed=False):
+    wire_selection = selection.to_dict()
+    assert wire_selection["expected_launch_sha256"] is None
+    wire_selection["expected_launch_sha256"] = "a" * 64
+    execute = encode_frame({"kind": "execute", "request": request.to_dict(),
+                            "runtime_selection": wire_selection})
+    cancel = encode_frame({"kind": "cancel", "run_id": request.run_id})
+    first = encode_frame({
+        "kind": "authority_response", "run_id": request.run_id,
+        "request_sha256": request_binding(request), "sequence": 0,
+        "effect": "copilot_start", "allowed": allowed,
+    })
+    return len(execute) + len(first) + len(cancel)
 
 
 def _unqualified_byok_sdk():
@@ -385,7 +402,7 @@ def test_copilot_byok_preflight_uses_only_the_fixed_worker_import_scope(tmp_path
 
 
 
-@pytest.mark.parametrize("denial", ["effect", "session"])
+@pytest.mark.parametrize("denial", ["effect", "session", "worker input limit"])
 def test_copilot_refuses_stale_or_denied_model_before_any_metadata_probe(tmp_path, monkeypatch, denial):
     from test_sdk_coordinator import FakeSession
 
@@ -424,27 +441,36 @@ def test_copilot_refuses_stale_or_denied_model_before_any_metadata_probe(tmp_pat
             max_turns=1, copilot_profile=profile, session=session, **options,
         )
 
-    build, calls, native_sdk, item, _ = _case(
+    build, calls, native_sdk, item, current = _case(
         tmp_path, monkeypatch, profile=name, executor_factory=compose,
     )
     ledger = item / "agent-runs.jsonl"
     before = ledger.read_bytes() if ledger.exists() else None
-    error, reason = (
-        (PermissionError, "fixture model effect not granted") if denial == "effect"
-        else (coordinator.CoordinatorBindingError, "selected session identity changed")
-    )
+    error, reason = {
+        "effect": (PermissionError, "fixture model effect not granted"),
+        "session": (coordinator.CoordinatorBindingError, "selected session identity changed"),
+        "worker input limit": (runtime.RuntimeBindingError, "^sdk_worker_input_too_large$"),
+    }[denial]
+    if denial == "worker input limit":
+        current[0] = replace(current[0], prompt=current[0].prompt + "\nCafé")
 
     def probe(**_):
         probes.append(True)
+        if denial == "worker input limit":
+            pytest.fail("oversized worker input reached the metadata probe")
         return b"ready\n"
 
     with ProcessRunnerV1() as process:
-        instance, _ = build(process)
+        instance, executor = build(process)
+        if denial == "worker input limit":
+            # Refuse before the probe when even an allowed first reply cannot fit.
+            limit = _initial_copilot_stdin_size(current[0], executor._selection, allowed=True) - 1
+            monkeypatch.setattr(sdk_worker, "MAX_STDIN_BYTES", limit)
         monkeypatch.setattr(process, "_probe_sdk_worker_import_metadata", probe)
         with pytest.raises(error, match=reason):
             asyncio.run(instance.run("approved-task"))
 
-    assert not probes, "denied or stale model call reached the local metadata process boundary"
+    assert not probes, "refused model call reached the local metadata process boundary"
     assert agents.model_calls == 0 and not calls and "send" not in native_sdk.calls
     assert (ledger.read_bytes() if ledger.exists() else None) == before
 
@@ -897,22 +923,41 @@ def test_explicit_launch_digest_must_match_before_admitted_readback(tmp_path, mo
 
 @pytest.mark.parametrize("refusal", [
     "unbound identity", "missing admission", "revoked", "ungranted profile", "missing SDK",
+    "worker input limit",
 ])
 def test_admitted_task_refusal_never_reaches_runner(tmp_path, monkeypatch, refusal):
+    check_input = refusal in {"missing SDK", "worker input limit"}
     build, calls, sdk, item, current = _case(
         tmp_path, monkeypatch, denied=refusal == "revoked",
-        profile=_PROFILES[0] if refusal in {"ungranted profile", "missing SDK"} else None,
+        profile=_PROFILES[0] if check_input or refusal == "ungranted profile" else None,
     )
     reason = "unbound|not admitted|revoked"
+    if check_input:
+        current[0] = replace(current[0], prompt=current[0].prompt + "\nCafé")
     if refusal == "missing SDK":
+        # The initial transport minimum fits; the existing missing-SDK guard still refuses.
         monkeypatch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
         reason = "^copilot_byok_sdk_version_unqualified$"
+    if refusal == "worker input limit":
+        reason = "^sdk_worker_input_too_large$"
+
+        def unexpected_probe(**_):
+            pytest.fail("oversized worker input reached the metadata probe")
     if refusal == "missing admission":
         current[0] = None
     if refusal == "ungranted profile":
         current[0] = replace(current[0], account_binding=_PROFILES[1])
     requested = "other-task" if refusal == "unbound identity" else "approved-task"
-    with ProcessRunnerV1() as process, pytest.raises(ValueError, match=reason):
-        asyncio.run(build(process).dispatch_admitted_task(requested))
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        if check_input:
+            exact = _initial_copilot_stdin_size(current[0], executor._selection)
+            limit = exact - int(refusal == "worker input limit")
+            monkeypatch.setattr(sdk_worker, "MAX_STDIN_BYTES", limit)
+        if refusal == "worker input limit":
+            monkeypatch.setattr(process, "_probe_sdk_worker_import_metadata", unexpected_probe)
+        with pytest.raises(ValueError, match=reason):
+            asyncio.run(executor.dispatch_admitted_task(requested))
     assert not calls and "send" not in sdk.calls
     assert not (item / "agent-runs.jsonl").exists()
+    assert not (item / "ingress-result.json").exists()
