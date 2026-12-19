@@ -249,7 +249,11 @@ def test_direct_exit_still_reaps_job_descendant(tmp_path: Path) -> None:
         process.close()
 
 
-@pytest.mark.parametrize("mode", ["pre", "complete", "incomplete", "raises", "restore_pre", "restore_post", "cleanup_interrupt"])
+@pytest.mark.parametrize("mode", [
+    "pre", "complete", "incomplete", "raises", "restore_pre", "restore_post",
+    "cleanup_interrupt", "enable_interrupt_pre", "restore_interrupt_pre", "restore_interrupt_post",
+    "restore_interrupt_close_pre",
+])
 def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     from types import SimpleNamespace
     from unittest.mock import patch
@@ -258,15 +262,20 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     primary = j.WindowsJobError("WJOB-TEST-PRIMARY", "process-resume")
     cleanup = KeyboardInterrupt("synthetic cleanup interruption") if mode == "cleanup_interrupt" else RuntimeError("synthetic cleanup")
     first_cause = OSError("earlier preparation error")
-    custody = j.WindowsJobLaunchCustodyV1() if mode == "cleanup_interrupt" else None
+    combined = mode == "restore_interrupt_close_pre"
+    custody = j.WindowsJobLaunchCustodyV1() if combined or mode == "cleanup_interrupt" else None
     if custody is not None:
         primary.__cause__ = first_cause
     coordinator = j.WindowsInheritanceCoordinatorV1()
     fails_restore = mode.startswith("restore_")
+    pre = mode == "pre" or mode.endswith("_pre")
+    interrupt = KeyboardInterrupt("inheritance call interrupted")
+    handles = iter((11, 12, 13))
+    enabled, cleared = [], []
     seen = SimpleNamespace(created=False, close_called=False, owner=None, resume_called=False)
     class Fake:
         def CreateFileW(self, *_):
-            return 11
+            return next(handles)
         def CreateJobObjectW(self, *_):
             return 18
         def InitializeProcThreadAttributeList(self, a, _, __, size):
@@ -275,9 +284,18 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
         def UpdateProcThreadAttribute(self, *_):
             return True
         def SetHandleInformation(self, _handle, _mask, value):
-            return bool(value) or not fails_restore
+            assert coordinator.lock.locked()
+            if value:
+                enabled.append(_handle)
+                if mode == "enable_interrupt_pre":
+                    raise interrupt
+                return True
+            cleared.append(_handle)
+            if mode.startswith("restore_interrupt") and len(cleared) == 1:
+                raise interrupt
+            return mode not in {"restore_pre", "restore_post"}
         def CreateProcessW(self, *args):
-            assert mode not in {"pre", "restore_pre"}
+            assert not pre
             seen.created = True
             info = args[-1]._obj
             info.hProcess, info.hThread, info.dwProcessId = 21, 22, 777
@@ -299,7 +317,7 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     def close(owner):
         assert not seen.close_called, "uncertain settlement must not be retried"
         seen.close_called, seen.owner = True, owner
-        if mode in {"raises", "cleanup_interrupt"}:
+        if combined or mode in {"raises", "cleanup_interrupt"}:
             raise cleanup
         ok = mode != "incomplete"
         return j.WindowsJobClosureV1(None, ok, ok, False, ok, tuple(owner._issues))
@@ -308,21 +326,32 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
             j.WindowsJobOwnerV1.launch(executable=sys.executable, argv=(sys.executable,),
                 cwd=None, environment=None, stdin="null", stdout="null", stderr="null",
                 api=api, coordinator=coordinator,
-                create_gate=stop if mode in {"pre", "restore_pre"} else None,
+                create_gate=stop if pre else None,
                 before_resume=stop, custody=custody)
         except (j.WindowsJobError, RuntimeError, KeyboardInterrupt) as error:
             closure = getattr(error, "windows_job_closure", None)
             if mode == "restore_post":
                 assert error.failure_id == "WJOB-INHERITANCE-POISONED"
+            elif mode in {"enable_interrupt_pre", "restore_interrupt_post"}:
+                assert error is interrupt
             else:
                 assert error is primary
             assert seen.close_called and not seen.resume_called
-            assert seen.created == (mode not in {"pre", "restore_pre"})
+            assert seen.created == (not pre)
+            assert sorted(cleared) == sorted(enabled)
+            assert coordinator.poisoned == fails_restore
+            if mode == "restore_interrupt_pre":
+                assert error.windows_job_cleanup_error is interrupt
             pending = getattr(error, "windows_job_pending_owner", None)
             if fails_restore:
-                assert coordinator.poisoned
-                assert closure is not None and "WJOB-INHERITANCE-POISONED" in closure.issues
                 assert pending is seen.owner
+                if combined:
+                    assert closure is None and custody.owner is None
+                    assert error.__cause__ is first_cause
+                    assert error.windows_job_cleanup_error is cleanup
+                    assert error.windows_job_restore_error is interrupt
+                else:
+                    assert closure is not None and "WJOB-INHERITANCE-POISONED" in closure.issues
                 with pytest.raises(j.WindowsJobError, match="WJOB-INHERITANCE-POISONED"):
                     j.WindowsJobOwnerV1.launch(executable=sys.executable, argv=(sys.executable,),
                         cwd=None, environment=None, coordinator=coordinator, api=api)
@@ -367,7 +396,8 @@ def test_interrupted_close_acknowledgment_does_not_reissue_native_handle():
     assert not settled and not owner.handle_closed("thread")
 
 
-def test_inherited_windows_job_preserves_native_streams_and_exit(tmp_path: Path) -> None:
+@pytest.mark.parametrize("presentation", ["default", "hidden"])
+def test_inherited_windows_job_preserves_native_streams_and_exit(presentation: str) -> None:
     """A native terminal client must not substitute pipes, text, or NUL."""
     driver = (
         "import sys\n"
@@ -377,7 +407,7 @@ def test_inherited_windows_job_preserves_native_streams_and_exit(tmp_path: Path)
         "sys.stderr.buffer.write(b\\x27err\\\\x01\\x27); sys.exit(9)'\n"
         "p=WindowsJobOwnerV1.launch(executable=sys.executable, "
         "argv=(sys.executable, '-B', '-c', child), cwd=None, "
-        "environment=None, stdin='inherit',stdout='inherit',stderr='inherit')\n"
+        "environment=None, stdin='inherit',stdout='inherit',stderr='inherit',presentation=sys.argv[1])\n"
         "try:\n"
         " assert p.take_stdin_fd() is p.take_stdout_fd() is p.take_stderr_fd() is None\n"
         " receipt=p.finish()\n"
@@ -387,7 +417,7 @@ def test_inherited_windows_job_preserves_native_streams_and_exit(tmp_path: Path)
         " p.close()\n"
     )
     proc = subprocess.run(
-        [sys.executable, "-B", "-c", driver], cwd=Path(__file__).resolve().parents[1],
+        [sys.executable, "-B", "-c", driver, presentation], cwd=Path(__file__).resolve().parents[1],
         input=b"stdin\r\n", capture_output=True, timeout=25,
     )
     assert proc.returncode == 9, proc.stderr

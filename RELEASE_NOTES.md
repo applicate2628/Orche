@@ -94,6 +94,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - For work that needs broad evidence or reasoning, Lead guidance now asks operators to compare eligible profiles by verified quality, time, and comparable cost per accepted result. This gives operators a consistent reason to prefer Astra without changing defaults or crossing model, effort, and approval boundaries.
 
+- Windows Job callers can [request a hidden initial window](shared/references/windows-job-presentation.md) for their own child process. This avoids changing process creation in a callback. Existing callers keep their startup behavior, including inherited terminal streams.
+
+- If a Windows launch is interrupted while setting handle inheritance, Orche now attempts to restore each affected handle before releasing the lock. An unconfirmed reset blocks reuse of that coordinator without hiding an earlier launch error.
+
 - An explicitly cancelled work item can now close without being counted as delivered. Its archive records the cancellation and the status board lists it separately from completed work.
 
 - Terminal review validation now checks the same convergence conditions as closing a round, even without later review evidence. A state marked `converged` fails `--require-terminal` if the last round is incomplete, either effective verdict is not PASS, or a scout finding remains unresolved. Ordinary structural reads of older records are unchanged.

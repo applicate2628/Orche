@@ -161,6 +161,8 @@ class WindowsKernelV1:
     INFINITE = 0xFFFFFFFF
     HANDLE_FLAG_INHERIT = 1
     STARTF_USESTDHANDLES = 0x100
+    STARTF_USESHOWWINDOW = 0x1
+    SW_HIDE = 0
     CREATE_SUSPENDED = 0x4
     CREATE_UNICODE_ENVIRONMENT = 0x400
     EXTENDED_STARTUPINFO_PRESENT = 0x80000
@@ -517,6 +519,7 @@ class WindowsJobOwnerV1:
         stdin: Literal["pipe", "null", "inherit"] = "pipe",
         stdout: Literal["pipe", "null", "inherit"] = "pipe",
         stderr: Literal["pipe", "null", "inherit"] = "pipe",
+        presentation: Literal["default", "hidden"] = "default",
         create_gate: Callable[[Callable[[], bool]], bool] | None = None,
         before_resume: Callable[[], None] | None = None,
         custody: WindowsJobLaunchCustodyV1 | None = None,
@@ -529,6 +532,8 @@ class WindowsJobOwnerV1:
             raise WindowsJobError("WJOB-UNAVAILABLE", "launch")
         import msvcrt
         if not os.path.isabs(executable) or not argv or argv[0] != executable:
+            raise WindowsJobError("WJOB-REQUEST", "launch")
+        if presentation not in ("default", "hidden"):
             raise WindowsJobError("WJOB-REQUEST", "launch")
         modes = (stdin, stdout, stderr)
         inherit_stdio = modes == ("inherit", "inherit", "inherit")
@@ -547,6 +552,7 @@ class WindowsJobOwnerV1:
         sa = SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), None, False)
         attr_pointer: ctypes.c_void_p | None = None
         pending_creation: PROCESS_INFORMATION | None = None
+        restore_error: BaseException | None = None
         try:
             for name, mode in (("stdin", stdin), ("stdout", stdout), ("stderr", stderr)):
                 if mode == "inherit":
@@ -606,6 +612,9 @@ class WindowsJobOwnerV1:
                 startup.StartupInfo.hStdInput = h["stdin_child"]
                 startup.StartupInfo.hStdOutput = h["stdout_child"]
                 startup.StartupInfo.hStdError = h["stderr_child"]
+            if presentation == "hidden":
+                startup.StartupInfo.dwFlags |= process._api.STARTF_USESHOWWINDOW
+                startup.StartupInfo.wShowWindow = process._api.SW_HIDE
             startup.lpAttributeList = attr_pointer
             command = ctypes.create_unicode_buffer(subprocess.list2cmdline(tuple(argv)))
             env_block = None
@@ -622,12 +631,14 @@ class WindowsJobOwnerV1:
                 launch_failed = False
                 try:
                     for name in child_names:
+                        # A native call may take effect before Python sees its return.
+                        enabled.append(name)
                         if not k.SetHandleInformation(
                             h[name], process._api.HANDLE_FLAG_INHERIT,
                             process._api.HANDLE_FLAG_INHERIT,
                         ):
+                            enabled.pop()  # A confirmed FALSE did not enable this handle.
                             raise WindowsJobError("WJOB-INHERITANCE", "handle-preparation")
-                        enabled.append(name)
                     created_once = False
 
                     def create_once() -> bool:
@@ -658,12 +669,18 @@ class WindowsJobOwnerV1:
                 finally:
                     restored = True
                     for name in enabled:
-                        if not k.SetHandleInformation(h[name], process._api.HANDLE_FLAG_INHERIT, 0):
-                            restored = False
-                    if not restored:
+                        try:
+                            if not k.SetHandleInformation(h[name], process._api.HANDLE_FLAG_INHERIT, 0):
+                                restored = False
+                        except BaseException as interrupted:
+                            if restore_error is None:
+                                restore_error = interrupted
+                    if not restored or restore_error is not None:
                         coordinator.poison()
                         process._issues.append("WJOB-INHERITANCE-POISONED")
                         if not launch_failed:
+                            if restore_error is not None:
+                                raise restore_error
                             raise WindowsJobError("WJOB-INHERITANCE-POISONED", "handle-preparation")
             for name in child_names:
                 process._close_handle(name)
@@ -711,6 +728,8 @@ class WindowsJobOwnerV1:
                 # when the first settlement attempt did not report its outcome.
                 try:
                     exc.windows_job_cleanup_error = cleanup
+                    if restore_error is not None and restore_error is not exc:
+                        exc.windows_job_restore_error = restore_error
                 except (AttributeError, TypeError):
                     pass
             try:
@@ -719,6 +738,8 @@ class WindowsJobOwnerV1:
                 if closure is None or not closure.complete:
                     # Transfer the original owner, never rediscover it from a PID.
                     exc.windows_job_pending_owner = process
+                if closure is not None and restore_error is not None and restore_error is not exc:
+                    exc.windows_job_cleanup_error = restore_error
             except (AttributeError, TypeError):
                 pass
             raise
