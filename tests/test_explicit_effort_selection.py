@@ -430,6 +430,9 @@ class ExplicitSelectionTests(unittest.TestCase):
                 skill = scripts.parent.parent / "toolchain-engineer"
                 skill.mkdir()
                 shutil.copy2(SOURCE_SKILLS / "toolchain-engineer" / "SKILL.md", skill)
+                qa_skill = scripts.parent.parent / "qa-engineer" / "SKILL.md"
+                qa_skill.parent.mkdir()
+                shutil.copy2(SOURCE_SKILLS / "qa-engineer" / "SKILL.md", qa_skill)
                 decoy = scripts.parent / "src.codex" / "skills" / skill.name / "SKILL.md"
                 decoy.parent.mkdir(parents=True)
                 decoy.write_bytes(b"# Unrelated layout fixture only\n")
@@ -515,6 +518,21 @@ class ExplicitSelectionTests(unittest.TestCase):
                                     missing = installed.describe_ordinary_native_role_options(role, task, host)
                                 self.assertEqual((missing["status"], missing["fallback"]), ("denied", "none"))
                     describe = installed.describe_ordinary_native_role_options
+                    with self.subTest(layout=root.name, failure="optional-native-skill-read"):
+                        original_read = Path.read_bytes
+
+                        def read_bytes(path):
+                            if path == qa_skill:
+                                raise FileNotFoundError("optional skill disappeared after discovery")
+                            return original_read(path)
+
+                        with patch.object(Path, "read_bytes", read_bytes):
+                            denied = describe("qa-engineer", "review", host)
+                        self.assertEqual((denied["status"], denied["fallback"]), ("denied", "none"))
+                        self.assertEqual(denied["configurationDiagnostic"],
+                                         {"stage": "profession-skill", "reason": "selected-skill-unavailable"})
+                        self.assertNotIn("defaultInvocation", denied)
+                        self.assertNotIn("invocation", denied)
                     if root == home:
                         shadow = Path(tmp) / "shadow"
                         shadow.mkdir()

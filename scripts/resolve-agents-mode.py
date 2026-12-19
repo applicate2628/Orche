@@ -1517,7 +1517,10 @@ def _profession_skill_metadata(
     else:
         present = _ordinary_file(skill_path)
         if present:
-            digest = _file_sha256(skill_path)
+            try:
+                digest = _file_sha256(skill_path)
+            except OSError:
+                raise NativeRoleContractError("profession-skill", "selected-skill-unavailable") from None
     return {
         "skill": f"${role}" if present else None,
         "skillSha256": digest,
