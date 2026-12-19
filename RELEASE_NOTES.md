@@ -9,6 +9,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - On Windows, the installer now finds the project Git root without requesting a console window. It preserves Git output capture and the existing fallback when Git cannot find a repository.
 
+- Background source archive builds on Windows now launch Git helpers without requesting a console window. This prevents those helpers from interrupting a quiet packaging session with a console. Git arguments, archive bytes, and exit-code handling are unchanged.
+
 ## 2026-12-18
 
 - SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
