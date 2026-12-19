@@ -59,6 +59,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-15
 
+- Orche now distinguishes opening or updating a pull request from completing delivery. The Lead stays accountable through acceptance and verified integration into the single designated default branch. Draft, open-only and handoff-only work stops at its verified result only when that is the complete requested scope.
 - The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. This combined call requires current permission to receive status before looking up a receipt or starting a worker. A cancelled caller cannot read or receive the receipt, but the producer's evidence is preserved. This does not register an editor tool or grant provider access.
 
 - An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
