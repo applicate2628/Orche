@@ -59,6 +59,10 @@ def _owner():
     return provider_prompt
 
 
+class WorkerInputLimitError(RuntimeBindingError):
+    """The admitted input cannot be sent with room for cancellation."""
+
+
 def _sha256(value: object) -> bool:
     return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
@@ -293,6 +297,21 @@ def validate_admitted_request(request: ExecutionRequest, selection: Any) -> None
         raise RuntimeBindingError("admitted_governance_frame_required")
     if request.provider == "claude" and request.model in {"opus", "sonnet", "haiku"}:
         raise RuntimeBindingError("concrete_claude_model_required")
+
+
+def validate_fresh_worker_input_budget(request: ExecutionRequest, selection: Any) -> None:
+    """Measure the post-claim wire shape without claiming or changing selection."""
+    from process_supervision.sdk_worker import validate_sdk_worker_input_budget
+    from .worker import WorkerFrameBudgetError
+
+    wire_selection = selection.to_dict()
+    # The existing ledger owner supplies a 64-byte hexadecimal digest at claim.
+    # This private serialization uses only its exact wire width.
+    wire_selection["expected_launch_sha256"] = "0" * 64
+    try:
+        validate_sdk_worker_input_budget(request, wire_selection, selection.job_memory_limit_bytes)
+    except WorkerFrameBudgetError:
+        raise WorkerInputLimitError("sdk_worker_input_too_large") from None
 
 
 def request_sha256(request: ExecutionRequest, selection: Any) -> str:
@@ -1034,6 +1053,7 @@ def run_admitted_review(
     require_live_request()
     effective = request
     _require_authority(authority, effective, "sdk_prepare")
+    validate_fresh_worker_input_budget(effective, selection)
     environment, output_context = prepare_environment(selection, source_environment)
     _verify_runtime(selection)
     _verify_copilot_byok_sdk(request, selection, owner, environment, deadline_monotonic, cancellation_probe)
@@ -1181,6 +1201,7 @@ class SdkReviewExecutor:
             raise RuntimeBindingError("deadline_before_worker")
         if self._selection.expected_launch_sha256 is not None:
             raise RuntimeBindingError("existing_launch_is_not_replay_authority")
+        validate_fresh_worker_input_budget(request, self._selection)
         review_artifact_target(self._selection.work_item, self._artifact, must_be_new=True)
         # Read-only replay preflight avoids spending a coordinator call on a
         # known occupied operation. The later atomic claim still owns exclusion.

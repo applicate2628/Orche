@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-18
+
+- SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
+
 ## 2026-12-17
 
 - The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
