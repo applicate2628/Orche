@@ -44,6 +44,7 @@ class FirstUseConsentTests(TestCase):
         self.assertEqual(plan["runtime"]["sha256"], "c0da836b0f7ea6a3baebead85e70092e5112dccc5c63f92398e536ba3ca8ca0a")
         self.assertFalse(plan["authorizesExecution"])
         self.assertNotIn("command", plan)
+        self.assertNotIn("inputs", plan)
 
     def test_installer_preview_shows_pins_and_offers_only_close(self):
         with patch.dict(os.environ, {}, clear=True), \
