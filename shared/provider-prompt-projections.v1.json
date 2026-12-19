@@ -54,7 +54,7 @@
     },
     "process_supervision/sdk_worker.py": {
       "source": "scripts/process_supervision/sdk_worker.py",
-      "sha256": "7fe4104163fe5ad081d483f281ecb6986bd0729ede83fb3b87e77674eb7f9a3d",
+      "sha256": "fc10fc87632a3f9b52d4bce1e91e2f96192665315907ed4f930be942f982a36b",
       "destination": "scripts/process_supervision/sdk_worker.py"
     },
     "sdk_execution/__init__.py": {
@@ -80,7 +80,7 @@
     "sdk_execution/copilot.py": {
       "source": "scripts/sdk_execution/copilot.py",
       "destination": "scripts/sdk_execution/copilot.py",
-      "sha256": "0094526ba1e23092f83d4ea82069ebcfdd259ee734cb73906bd8fc9fa46d71a5"
+      "sha256": "2cf0a539998bc87528b47770df1e0ccfbffccd5f985a62776a06fad353fbd206"
     },
     "sdk_execution/codex.py": {
       "source": "scripts/sdk_execution/codex.py",
@@ -95,7 +95,7 @@
     "sdk_execution/dispatch.py": {
       "source": "scripts/sdk_execution/dispatch.py",
       "destination": "scripts/sdk_execution/dispatch.py",
-      "sha256": "ecc4e784e8712b57bb3a68766e167b41e1a492bf7404575f9b2a39e029786a66"
+      "sha256": "1f83d64abc7dfdced96cc8cce06ac0caba598ae5c43751b8d285a939ae910237"
     },
     "sdk_execution/contracts.py": {
       "source": "scripts/sdk_execution/contracts.py",
@@ -155,11 +155,11 @@
     "sdk_execution/runtime.py": {
       "source": "scripts/sdk_execution/runtime.py",
       "destination": "scripts/sdk_execution/runtime.py",
-      "sha256": "e1afad8df6589a1c5cecfdea730feffde6e55e42550aa92dc3daffd5addf44d7"
+      "sha256": "f27549e811648bf316aac69243338ccfa4f92fa7d6c793ca538a83216157fa25"
     },
     "sdk_execution/worker.py": {
       "source": "scripts/sdk_execution/worker.py",
-      "sha256": "18d4cc247445977ecea37893176e4efdfd29104b263cb3f2594959937ae60d89",
+      "sha256": "6104c7ada2524d3597bf67e5648fe39d3e2a5d380681f6ff5d491f5d5f12f7fb",
       "destination": "scripts/sdk_execution/worker.py"
     },
     "sdk_execution/native_binding.py": {
