@@ -170,7 +170,8 @@ def test_named_copilot_host_profile_is_the_only_private_launch_source(tmp_path, 
             profile, options = build(process)
             # A known missing dependency must not consume the admitted task.
             with monkeypatch.context() as patch:
-                patch.setattr(copilot, "require_supported_byok_sdk", _unqualified_byok_sdk)
+                patch.setattr(ProcessRunnerV1, "_probe_sdk_worker_import_metadata",
+                              lambda *_args, **_kwargs: b"copilot_sdk_missing\n")
                 unavailable = runtime.SdkReviewExecutor(copilot_profile=profile, **options)
                 with pytest.raises(copilot.CopilotError, match="^copilot_byok_sdk_version_unqualified$"):
                     asyncio.run(unavailable.dispatch_admitted_task("approved-task"))
