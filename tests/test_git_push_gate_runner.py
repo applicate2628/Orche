@@ -106,6 +106,66 @@ def test_remote_publication_accepts_only_literal_no_send_preview(shell, command,
             assert result.failure_id == "PGG-REMOTE-EXECUTION-UNBOUND"
 
 
+@pytest.mark.parametrize("shell,command,observed", (
+    ("powershell", r"& 'C:\Example Tools\python.exe' -B 'C:\Example Tools\check-git-push-gate.py'"
+                   " --target-local-push C:/ExampleRepository origin " + "a" * 40 + " refs/heads/test", True),
+    ("bash", "python3.15 -I -B /fixture/check-git-push-gate.py --target-local-push --dry-run"
+             " /fixture/repo origin " + "b" * 40 + " refs/heads/test", True),
+    ("powershell", r"& 'C:\Example Tools\python.exe' -B 'C:\Example Tools\check-git-push-gate.py'"
+                   " --target-local-push --dry-run --expect-target win32 fixture-host"
+                   " C:/ExampleRepository origin " + "a" * 40 + " refs/heads/test", True),
+    ("bash", "sh -c 'python -B /fixture/check-git-push-gate.py --target-local-push"
+             " --expect-target linux fixture-host /fixture/repo origin "
+             + "c" * 40 + " refs/heads/test'", True),
+    ("powershell", "Write-Output 'python check-git-push-gate.py --target-local-push'", False),
+    ("bash", "python -c 'print(1)' check-git-push-gate.py --target-local-push", False),
+    ("bash", "python /fixture/unrelated.py check-git-push-gate.py --target-local-push", False),
+    ("bash", "python -B /fixture/check-git-push-gate.py --help", False),
+))
+def test_target_local_publisher_observation_preserves_owner_boundary(shell, command, observed) -> None:
+    for target in TARGETS:
+        owner = _load(target.preflight_path, f"target_local_entry_{target.label}")
+        with mock.patch.object(owner, "_repository_workdir",
+                               side_effect=AssertionError("observer attempted repository lookup")):
+            local = owner.build_preflight({"tool_name": shell, "tool_input": {"command": command}})
+            remote = owner.build_preflight({
+                "tool_name": "mcp__codex_apps__remote_desktop_commander_start_process",
+                "tool_input": {"shell": shell, "command": command},
+            })
+        assert owner.validate_preflight_result(local) is local
+        assert owner.validate_preflight_result(remote) is remote
+        if observed:
+            assert (local.outcome, local.reason_id, local.continuation) == (
+                "ABSTAIN", "PFP-ABSTAIN-TARGET-LOCAL-OWNER", "NONE")
+            assert local.failure_id is None and local.generic_decision is None
+            assert (remote.outcome, remote.continuation, remote.failure_id) == (
+                "DEFER", "RENDER_DENY", "PGG-REMOTE-EXECUTION-UNBOUND")
+        else:
+            assert (local.reason_id, remote.reason_id) == ("PFP-ALLOW-NON-PUSH", "PFP-ALLOW-NON-PUSH")
+
+
+def test_target_local_publisher_does_not_inherit_generic_dry_run_credit() -> None:
+    command = ("python -B /fixture/check-git-push-gate.py --target-local-push --dry-run"
+               " --expect-target linux fixture-host /fixture/repo origin "
+               + "a" * 40 + " refs/heads/test; git push --dry-run origin main")
+    for target in TARGETS:
+        owner = _load(target.preflight_path, f"mixed_target_local_entry_{target.label}")
+        local = owner.build_preflight({
+            "tool_name": "Bash", "tool_input": {"command": command, "workdir": str(ROOT)},
+        })
+        remote = owner.build_preflight({
+            "tool_name": "mcp__codex_apps__remote_desktop_commander_start_process",
+            "tool_input": {"shell": "bash", "command": command},
+        })
+        assert owner.validate_preflight_result(local) is local
+        assert owner.validate_preflight_result(remote) is remote
+        assert (local.outcome, local.reason_id, local.continuation) == (
+            "DEFER", "PFP-HEAVY", "EVALUATE_HEAVY")
+        assert local.generic_decision.status == "PGG-COMPOUND-CONTEXT"
+        assert (remote.outcome, remote.continuation, remote.failure_id) == (
+            "DEFER", "RENDER_DENY", "PGG-REMOTE-EXECUTION-UNBOUND")
+
+
 def test_shared_hook_input_unavailable_command_is_denied_by_the_public_runner() -> None:
     for target in TARGETS:
         for envelope, denied in (

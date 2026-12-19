@@ -6,6 +6,8 @@ rewrite their metadata, remove dependencies, or redistribute their binaries.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+import ntpath
 import os
 import shlex
 import shutil
@@ -57,6 +59,72 @@ SDK_PROVIDERS = {
         "source": "https://docs.x.ai/build/cli/headless-scripting",
     },
 }
+
+
+# First-use proposals are data, not shell commands or authority to provision.
+# References for the qualified release: PyPI microsoft-copilot-sdk/2.0.1;
+# microsoft/copilot-sdk tag v2.0.1 nodejs/package.json and
+# python/scripts/inject-cli-version.mjs; github/copilot-cli v1.0.114 assets.
+@dataclass(frozen=True)
+class FirstUseArtifact:
+    name: str
+    sha256: str
+    source: str
+
+
+@dataclass(frozen=True)
+class CopilotFirstUsePlan:
+    targetHost: str
+    venv: str
+    interpreter: str
+    cache: str
+    wheel: FirstUseArtifact
+    runtime: FirstUseArtifact
+    status: str = field(default="PREVIEW_ONLY", init=False)
+    authorizesExecution: bool = field(default=False, init=False)
+    scope: str = field(default=(
+        "Proposed only: the Copilot SDK and its Python dependencies in the selected "
+        "isolated venv, and the matching native runtime in its private cache. "
+        "No authentication, model, MCP, or change to an explicit CLI path. "
+        "Applying requires a separate trusted user action; this command cannot apply."
+    ), init=False)
+
+
+def copilot_first_use_plan(directory: str) -> CopilotFirstUsePlan:
+    """Print-ready proposal for the qualified Windows x64 setup, without probing or changes.
+
+    The caller is the target installer. These are proposed locations for an
+    x64 target environment, not evidence that the venv or any files exist.
+    The future provisioner must requalify that environment before any write.
+    """
+    import platform
+    import socket
+    from pathlib import PureWindowsPath
+
+    if "COPILOT_CLI_PATH" in os.environ:
+        raise ValueError("An explicit Copilot CLI selection cannot be replaced by managed setup.")
+    if platform.system() != "Windows" or platform.machine().lower() not in ("amd64", "x86_64"):
+        raise ValueError("Managed Copilot runtime proposal is qualified only for Windows x64.")
+    if not directory or not directory.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in directory):
+        raise ValueError("Select an absolute local venv directory.")
+    path = PureWindowsPath(directory)
+    if (not path.is_absolute() or len(path.drive) != 2 or not path.drive[0].isascii()
+            or not path.drive[0].isalpha() or len(path.parts) < 2
+            or any(part in (".", "..") or part != part.rstrip(". ")
+                   or any(c in '<>:"|?*' for c in part) or (ntpath.isreserved(part) if hasattr(ntpath, "isreserved")
+                                                          else PureWindowsPath(part).is_reserved())
+                   for part in path.parts[1:])):
+        raise ValueError("Select an unambiguous local venv directory, not a share or device path.")
+    return CopilotFirstUsePlan(
+        targetHost=socket.gethostname(), venv=str(path), interpreter=str(path / "Scripts" / "python.exe"),
+        cache=str(path / ".orche" / "runtime" / "1.0.114" / "prebuilds" / "win32-x64"),
+        wheel=FirstUseArtifact("microsoft_copilot_sdk-2.0.1-py3-none-any.whl",
+                              "beb3a37d64947700b39761187409cf2104e711328db517e3d070837da89e6a77",
+                              "https://pypi.org/project/microsoft-copilot-sdk/2.0.1/"),
+        runtime=FirstUseArtifact("github-copilot-1.0.114-win32-x64.tgz",
+                                "c0da836b0f7ea6a3baebead85e70092e5112dccc5c63f92398e536ba3ca8ca0a",
+                                "https://github.com/github/copilot-cli/releases/tag/v1.0.114"),
+    )
 
 
 def _command(arguments: list[str], *, windows: bool) -> str:

@@ -14,6 +14,8 @@ Use the [shared breadth evidence rule](../shared/references/subagent-operating-m
 
 Native role TOML files reference AGENTS and the selected role instead of embedding the full corpus; preserve that thin overlay and follow **Context handoff economy** in [Codex-specific runtime notes](#codex-specific-runtime-notes).
 
+For an ordinary Codex native child, follow the [Lead's native context choice](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route). That choice does not select the separate SDK review context mode.
+
 The review binding can explicitly select fresh context or a handoff of selected task evidence; neither mode imports the parent conversation. See the owning SDK binding contract for current supported modes and continuation limitations.
 
 ### Explicit Codex SDK review integration

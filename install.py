@@ -89,6 +89,8 @@ def _argument_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
     parser.add_argument("--list-clients", action="store_true")
     parser.add_argument("--sdk-setup", choices=tuple(SDK_PROVIDERS),
                         help="Preview official agent SDK setup; --sdk-venv PATH --apply installs the disclosed package/runtime, never runs models.")
+    parser.add_argument("--first-use-plan", action="store_true",
+                        help="Describe the qualified Copilot SDK/runtime for the selected venv; never applies.")
     parser.add_argument("--sdk-python", help="Python executable in the selected worker environment; used only in guidance.")
     parser.add_argument("--sdk-venv", help="Selected isolated SDK environment; preview by default, --apply installs normally through pip.")
     return parser
@@ -97,6 +99,15 @@ def _argument_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
 def _selection(argv: list[str], *, prog: str | None = None):
     parser = _argument_parser(prog=prog)
     options, forwarded = parser.parse_known_args(argv)
+    if options.first_use_plan:
+        if (options.sdk_setup != "copilot" or not options.sdk_venv or options.sdk_python is not None
+                or options.clients is not None or options.list_clients or forwarded):
+            parser.error("--first-use-plan requires only --sdk-setup copilot --sdk-venv PATH; it cannot apply.")
+        from installation.sdk_setup import copilot_first_use_plan
+        try:
+            return parser, options, forwarded, "sdk-plan", copilot_first_use_plan(options.sdk_venv)
+        except ValueError as exc:
+            parser.error(str(exc))
     if options.sdk_setup is not None:
         if options.clients is not None or options.list_clients or forwarded not in ([], ["--apply"]):
             parser.error("SDK setup cannot be combined with client installation/lifecycle options.")
@@ -159,7 +170,7 @@ def bundle_intent(argv: list[str]) -> BundleIntent:
                 except ValueError as exc:
                     parser.error(str(exc))
                 return BundleIntent("may-apply" if forwarded else "preview")
-            if mode == "list":
+            if mode in ("list", "sdk-plan"):
                 return BundleIntent("preview")
             from production_installer import classify_client_arguments
             intents = [classify_client_arguments(client, forwarded) for client in clients]
@@ -204,6 +215,11 @@ def bundle_selected_operation(argv: list[str]):
 
 def main(argv: list[str] | None = None) -> int:
     parser, options, forwarded, mode, selected = _selection(sys.argv[1:] if argv is None else argv)
+    if mode == "sdk-plan":
+        from dataclasses import asdict
+        import json
+        print(json.dumps(asdict(selected), ensure_ascii=True, indent=2))
+        return 0
     if mode == "sdk":
         try:
             if options.sdk_venv is not None:

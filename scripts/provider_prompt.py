@@ -8206,6 +8206,39 @@ def _qualify_managed_model_launch(provider: str, selected: PolicyBoundLaunch, *,
         raise ValueError("E_MODEL_LAUNCH_POLICY_DENIED: " + reason)
 
 
+def _copilot_sdk_setup_before_reserve(operation, cancellation: threading.Event) -> int | None:
+    """Deliver setup advice only after a clean, fixed metadata-only probe."""
+    runner = ProcessRunnerV1()
+    requirement = None
+    probe_failed = False
+    try:
+        requirement = operation.probe_copilot_sdk_install_requirement(runner)
+    except KeyboardInterrupt:
+        cancellation.set()
+    except Exception:
+        probe_failed = True
+    finally:
+        try:
+            closed = runner.close()
+        except KeyboardInterrupt:
+            cancellation.set()
+            closed = None
+        except Exception:
+            closed = None
+    if (closed is None or closed.outcome != "closed" or closed.failure_id is not None
+            or closed.unsettled_run_token_sha256):
+        return fail("E_COPILOT_SDK_SETUP_PROBE_CLOSE_INCOMPLETE")
+    if cancellation.is_set():
+        return fail("E_COPILOT_SDK_SETUP_PROBE_CANCELLED", 130)
+    if time.monotonic() >= operation.deadline:
+        return fail("E_COPILOT_SDK_SETUP_PROBE_DEADLINE", 124)
+    if probe_failed:
+        return fail("E_COPILOT_SDK_SETUP_PROBE_FAILED")
+    if requirement is not None:
+        return fail(str(requirement))
+    return None
+
+
 def launch(
     provider: str,
     argv: list[str],
@@ -8297,6 +8330,10 @@ def launch(
                 source_environment=dict(os.environ), cancellation_probe=cancellation.is_set,
                 runtime_namespace=runtime_namespace,
             )
+            if provider == "copilot":
+                setup_status = _copilot_sdk_setup_before_reserve(sdk_operation, cancellation)
+                if setup_status is not None:
+                    return setup_status
         receipt = TerminalReceiptV1.reserve(prevalidated.control.terminal_receipt)
     except (ValueError, ProcessSupervisionError) as exc:
         return fail(str(exc))

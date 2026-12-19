@@ -4254,14 +4254,13 @@ def compose_gate_result(preflight: PreflightResult) -> int:
         "PGG-OPTION-ARITY": "Use complete documented push options.",
         "PGG-PARSE-UNCERTAIN": "Provide an unambiguous command in the actual tool dialect.",
         "PGG-REMOTE-EXECUTION-UNBOUND": (
-            "This invocation did not send a push. Keep the original tool "
-            "identity and do not retry through this unbound carrier. First "
-            "enter an authorized execution context on the target machine and "
-            "verify the actual host, session, and repository there. Only then "
-            "use that installation's interpreter and gate to preview the exact "
-            "transfer: --target-local-push --dry-run \"ABSOLUTE_REPOSITORY\" "
-            "NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH. "
-            "A successful dry-run is not permission to push."
+            "Publication preflight stopped this invocation before Git; this "
+            "invocation did not send a push. That is not a connection test or "
+            "a Git error. Keep the original tool identity; do not retry the "
+            "unchanged request through an unbound carrier. Use the fixed "
+            "publisher only in an already admitted session on the selected "
+            "target. Target reads and previews neither authorize a send nor "
+            "supply the fresh V3/V4 receipts required for that send."
         ),
         "PGG-REPOSITORY-REDIRECT": "Use the selected repository without unsupported command-local redirection.",
         "PGG-ENV-PREFIX": "Run the push without an environment-assignment prefix.",
@@ -4583,23 +4582,62 @@ def _run_target_local_git(
             del sys.modules[module_name]
 
 
+def _valid_target_hostname(value: str) -> bool:
+    return type(value) is str and len(value) <= 253 and all(
+        re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label) is not None
+        for label in value.split(".")
+    )
+
+
+def _require_expected_target(platform: str, hostname: str) -> None:
+    """Assert the current process target without granting execution admission."""
+    if platform not in ("win32", "linux", "darwin") or not _valid_target_hostname(hostname):
+        raise PrRouteDenied("PGG-NATIVE-INPUT")
+    if platform != sys.platform:
+        raise PrRouteDenied("PGG-NATIVE-TARGET-MISMATCH")
+    try:
+        # An unguarded local invocation does not need the hostname provider.
+        from socket import gethostname
+
+        actual = gethostname()
+    except (ImportError, OSError):
+        raise PrRouteDenied("PGG-NATIVE-TARGET-UNAVAILABLE") from None
+    if not _valid_target_hostname(actual):
+        raise PrRouteDenied("PGG-NATIVE-TARGET-UNAVAILABLE")
+    if platform == "win32":
+        hostname, actual = hostname.lower(), actual.lower()
+    if hostname != actual:
+        raise PrRouteDenied("PGG-NATIVE-TARGET-MISMATCH")
+
+
 def _target_local_push_main(arguments: list[str]) -> int:
     """Own one literal push locally; this is not remote-carrier admission.
 
     Positional inputs: absolute repository, named remote, full source OID,
-    full branch ref. No caller configuration, shell, executable or receipt.
+    full branch ref. Optional target assertion follows the optional dry-run.
+    No caller configuration, shell, executable or receipt.
     """
     try:
         dry_run = bool(arguments and arguments[0] == "--dry-run")
         if dry_run:
             arguments = arguments[1:]
-        if len(arguments) != 4 or any(type(value) is not str or "\0" in value for value in arguments):
+        if any(type(value) is not str or "\0" in value for value in arguments):
+            raise PrRouteDenied("PGG-NATIVE-INPUT")
+        expected_target = None
+        if arguments[:1] == ["--expect-target"]:
+            if len(arguments) != 7:
+                raise PrRouteDenied("PGG-NATIVE-INPUT")
+            expected_target = (arguments[1], arguments[2])
+            arguments = arguments[3:]
+        if len(arguments) != 4:
             raise PrRouteDenied("PGG-NATIVE-INPUT")
         repository, remote, source, destination = arguments
         if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", remote)
             or not re.fullmatch(_LOWERCASE_OID_PATTERN, source)
             or not destination.startswith("refs/heads/")):
             raise PrRouteDenied("PGG-NATIVE-INPUT")
+        if expected_target is not None:
+            _require_expected_target(*expected_target)
         selected = _normalize_repository_workdir(repository, source="native-git")
         git_exe = _resolve_executable("git", selected)
         if git_exe is None:
@@ -4621,7 +4659,11 @@ def _target_local_push_main(arguments: list[str]) -> int:
         # mandatory proofs. No output capture or healthy execution cap here.
         return _run_target_local_git(argv, root, identity)
     except PrRouteDenied as exc:
+        target_refusal = exc.failure_id in (
+            "PGG-NATIVE-TARGET-MISMATCH", "PGG-NATIVE-TARGET-UNAVAILABLE",
+        )
         print(f"{exc.failure_id}: Target-local publication did not qualify."
+              + (" Git was not started." if target_refusal else "")
               + _format_scanner_refusal(exc), file=sys.stderr)
         return 2
     except Exception:
@@ -4632,7 +4674,19 @@ def _target_local_push_main(arguments: list[str]) -> int:
 
 def main(preflight: PreflightResult | None = None) -> int:
     if preflight is None and len(sys.argv) > 1 and sys.argv[1] == "--target-local-push":
-        return _target_local_push_main(sys.argv[2:])
+        arguments = sys.argv[2:]
+        try:
+            return _target_local_push_main(arguments)
+        except KeyboardInterrupt as exc:
+            # Preserve cancellation and any process-custody details. A client-side
+            # interrupt is not evidence of either a completed or a rejected transfer.
+            exc.add_note(
+                "Preview interrupted; no ref update was requested."
+                if arguments[:1] == ["--dry-run"] else
+                "Publication interrupted; the destination ref outcome is unconfirmed. "
+                "Verify it before retrying."
+            )
+            raise
     if preflight is None and len(sys.argv) > 1 and sys.argv[1] == "--git-pre-push":
         return _native_pre_push_main(sys.argv[2:])
     try:
