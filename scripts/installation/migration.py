@@ -30,12 +30,24 @@ def _bound_synced_layout(backend, root, anchor, provider, mode):
     if not (_is_link(target) and _is_link(shared.parent)):
         return None
     authority = backend._linked_runtime_subroots_module(root).LinkedRuntimeSubrootAuthority
-    source_owner = authority.bind(
-        shared.parent, scope=mode, trusted_global_roots=(shared.parent,),
-    )
-    target_owner = authority.bind(target, scope=mode, trusted_global_roots=(target,))
-    if source_owner is None or target_owner is None:
-        raise ValueError("E_PROVIDER_PROJECTION_MIGRATION_COLLISION: missing root binding")
+
+    def bind(path, context):
+        # Report the rejected binding, never infer its cause from exception text.
+        try:
+            owner = authority.bind(path, scope=mode, trusted_global_roots=(path,))
+        except ValueError as exc:
+            # The authority wraps link I/O errors once. Preserve the safe
+            # filesystem diagnostic without looking at exception text.
+            cause = BaseException.__cause__.__get__(exc)
+            if type(exc) is ValueError and issubclass(type(cause), OSError):
+                raise cause from None
+            raise backend._InstallFailure("E_PROVIDER_PROJECTION_MIGRATION_COLLISION", context) from exc
+        if owner is None:
+            raise backend._InstallFailure("E_PROVIDER_PROJECTION_MIGRATION_COLLISION", context)
+        return owner
+
+    source_owner = bind(shared.parent, "migration-source-root")
+    target_owner = bind(target, "migration-target-root")
     source_root = source_owner.resolved_root / shared.name
     backing = source_owner.resolved_root
     for _ in dependency.parent.parts:
@@ -44,7 +56,7 @@ def _bound_synced_layout(backend, root, anchor, provider, mode):
         or target_owner.resolved_root != backing / logical
         or backend._contains_reparse(source_root)
         or not source_root.is_dir()):
-        raise ValueError("E_PROVIDER_PROJECTION_MIGRATION_COLLISION: unexpected backing roots")
+        raise backend._InstallFailure("E_PROVIDER_PROJECTION_MIGRATION_COLLISION", "migration-backing-roots")
     return target_owner, source_owner, source_root
 
 

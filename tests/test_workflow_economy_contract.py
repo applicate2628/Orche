@@ -601,7 +601,19 @@ class TestWorkflowEconomyContract(unittest.TestCase):
             with self.subTest(owner=relative, duty="no-dependent-decision-stop-override"):
                 self.assertNotIn("genuine user-required decision overrides", text, relative)
 
-        route = selected_unit(self._read(LEAD_SKILL_PROJECTIONS[0]), "Bootstrap - first action",
+        lead = self._read(LEAD_SKILL_PROJECTIONS[0])
+        verification = selected_unit(lead, "Task-memory rule", "Verification on resume (binding):")
+        for duty, present in relationships(verification, {
+            "resume-alone": "A restart, compaction or a later continue alone is not a reason to run a check again",
+            "rerun-scope": (
+                "Run only uncovered or invalidated checks, or checks whose existing gate "
+                "or approved investigation requires a fresh result"
+            ),
+        }).items():
+            with self.subTest(owner=LEAD_SKILL_PROJECTIONS[0], duty=duty):
+                self.assertTrue(present, f"Lead verification: missing or inverted duty {duty}")
+
+        route = selected_unit(lead, "Bootstrap - first action",
                               "Route to the narrowest specialist role")
         for duty, present in relationships(route, {
             "resume-reconcile": "On resume, reconcile in-flight assignments and current gates before selecting work",

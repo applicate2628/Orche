@@ -5,7 +5,13 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-18
+
+- SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
+
 ## 2026-12-17
+
+- Legacy skill conversion now identifies which linked root or backing layout needs inspection instead of reporting only a validation failure. Preview and apply still stop before changing files when these checks fail, without printing private paths.
 
 - The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
 
@@ -23,6 +29,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Standard Antigravity setup places the owned Orche Roles plugin alongside the existing Lead. It respects the selected scope and preserves a pre-existing foreign or modified plugin without blocking Lead setup. Setup verifies files, not native activation or model use.
 
+- Claude installation preserves conflicting files in its agent and command payloads when the previous install receipt does not own them. It still installs independent files and reports a partial result instead of replacing the local bytes or claiming a complete update. If a conflicting file may support hooks, installation stops before profile writes when registration is requested or when existing settings do not prove that no handlers are configured. Empty events and empty matcher groups do not block an independent install. Duplicate JSON members, nonstandard numeric constants, and malformed or unreadable settings do not establish that hooks are absent. With hook registration disabled and no such conflict, unrelated Claude settings are neither read nor backed up. Previously managed files selected for copying are checked for hard links before profile writes and again before copying.
+
 - Antigravity setup snapshots the selected roles plugin files as leaf objects. A link at a selected file cannot add its target to the snapshot. Setup rechecks the same owned or newly created plugin directories before role writes and before recording ownership. A bundle held before role writes does not block Lead setup; a later refusal uses the existing rollback.
 
 - The Orche Roles plugin 0.2.0 upgrades an unchanged owned Planner bundle in place and adds six bounded design roles. It leaves the Planner and Lead unchanged; the new roles work from provided material and do not add shell, write or provider capabilities. This is not a migration of an unmanaged legacy catalog or proof of model dispatch. Install copies only verified, receipt-owned leaves into its rollback snapshot and leaves the complete bundle alone if its prior namespace or members cannot be verified. Uninstall preserves the whole role bundle on a pre-effect ownership refusal and can still remove independently owned Lead files. It drops bundle ownership only after verifying the exact retained bundle or confirmed absence; an unverified move fails closed.
@@ -32,6 +40,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - An explicitly cancelled work item stays archived but no longer unblocks work that depends on it. Incomplete or contradictory cancellation evidence also cannot make the item appear completed or release its dependents. Revise the dependency only when the original result is no longer needed or an accepted replacement is available.
 
 ## 2026-12-16
+
+- An existing Lead that lacks a historical role-contract file now reaches the normal ownership and explicit adoption checks instead of failing the stock-predecessor probe. A missing member grants no ownership, and other read failures still stop installation.
 
 - An opted-in Windows process diagnostic now reports the confirmed active Job count, direct exit and reader state at settlement entry, and remaining execution and cleanup time when the grace guard requests termination. It reports after cleanup, without changing timeouts, outcomes or public output. The stock package keeps its process runner projection in sync; managed Windows callers can opt in through their existing private receiving path. A previously loaded Job helper without this optional capability continues to settle normally without the new event.
 
@@ -51,6 +61,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-15
 
+- Orche now distinguishes opening or updating a pull request from completing delivery. The Lead stays accountable through acceptance and verified integration into the single designated default branch. Draft, open-only and handoff-only work stops at its verified result only when that is the complete requested scope.
 - The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. This combined call requires current permission to receive status before looking up a receipt or starting a worker. A cancelled caller cannot read or receive the receipt, but the producer's evidence is preserved. This does not register an editor tool or grant provider access.
 
 - An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
