@@ -261,7 +261,7 @@ def test_byok_continuation_is_held_before_worker(tmp_path):
 @pytest.mark.parametrize("selected_version,layout", [
     (None, "ordinary"), (None, "absent"), (None, "legacy"),
     (None, "module-error"), (None, "legacy-error"),
-    (None, "unreadable-worker-root"), (None, "unreadable-selected-site"),
+    (None, "unreadable-worker-root"), (None, "unreadable-selected-site"), (None, "visible-candidate"),
     ("1.0.0", "ordinary"), ("2.0.2", "ordinary"),
     ("2.0.1", "ordinary"), ("2.0.1", "shadow"), ("2.0.1", "legacy"), ("2.0.1", "missing-record"),
 ])
@@ -272,6 +272,7 @@ def test_byok_sdk_gate_qualifies_exact_package_and_import_origin_without_sdk_imp
     import importlib.util
     import sys
     import sysconfig
+    from contextlib import contextmanager
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -326,10 +327,16 @@ def test_byok_sdk_gate_qualifies_exact_package_and_import_origin_without_sdk_imp
     denied = {"unreadable-worker-root": worker_root, "unreadable-selected-site": worker_site}.get(layout)
     real_scandir = os.scandir
 
+    @contextmanager
     def scandir(path):
         if denied is not None and Path(path) == denied:
             raise PermissionError("private worker path")
-        return real_scandir(path)
+        if layout == "visible-candidate" and Path(path) == worker_site:
+            # A visible import candidate can still be inaccessible to FileFinder.
+            yield iter((SimpleNamespace(name="CoPiLoT"),))
+            return
+        with real_scandir(path) as entries:
+            yield entries
 
     def selected_site(name):
         assert name in {"purelib", "platlib"}

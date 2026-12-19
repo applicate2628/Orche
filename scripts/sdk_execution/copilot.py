@@ -33,28 +33,46 @@ class CopilotError(ValueError):
 COPILOT_START_EFFECT = "copilot_start"
 _BYOK_PROVIDER = "orche-byok"
 _BYOK_SDK_VERSION = "2.0.1"
+_COPILOT_SDK_DISTRIBUTION = "microsoft-copilot-sdk"
+_COPILOT_LEGACY_DISTRIBUTION = "github-copilot-sdk"
 
 
-def _worker_import_roots_readable(owner) -> bool:
-    """Do not mistake a search root hidden by discovery for an empty root."""
+def _worker_import_scope_has_no_copilot_candidates(owner) -> bool:
+    """A negative diagnosis requires a readable, bounded name inventory."""
     import os
     import stat
     import sys
     import sysconfig
+    from importlib.machinery import all_suffixes
 
+    if not 0 < len(sys.path) <= 64:
+        return False
     snapshot = tuple(sys.path)
-    if not snapshot or any(type(entry) is not str for entry in snapshot):
+    if any(type(entry) is not str for entry in snapshot):
         return False
     roots = tuple(Path(entry) for entry in dict.fromkeys(snapshot))
     if any(Path(sysconfig.get_path(name)) not in roots for name in ("purelib", "platlib")):
         return False
     standard_zip = Path(sys.base_prefix) / f"python{sys.version_info.major}{sys.version_info.minor}.zip"
+    module_names = {"copilot", *(f"copilot{suffix.casefold()}" for suffix in all_suffixes())}
+    distributions = (_COPILOT_SDK_DISTRIBUTION, _COPILOT_LEGACY_DISTRIBUTION)
+
+    def possibly_copilot(name: str) -> bool:
+        name = name.casefold()
+        if name in module_names:
+            return True
+        stem, _, suffix = name.rpartition(".")
+        if suffix not in {"dist-info", "egg-info"}:
+            return False
+        normalized = re.sub(r"[-_.]+", "-", stem)
+        return any(normalized == dist or normalized.startswith(f"{dist}-") for dist in distributions)
 
     def ordinary_directory(path: Path) -> bool:
         metadata = path.lstat()
         return stat.S_ISDIR(metadata.st_mode) and not owner._metadata_is_reparse(metadata)
 
     scanned = set()
+    remaining_entries = 4_096
     for root in roots:
         if (not root.is_absolute() or ".." in root.parts
                 or (os.name == "nt" and len(root.drive) != 2)):
@@ -74,7 +92,12 @@ def _worker_import_roots_readable(owner) -> bool:
             readable = root.parent
         if str(readable) not in scanned:
             with os.scandir(readable) as entries:
-                next(entries, None)
+                for entry in entries:
+                    # Neither an incomplete inventory nor a visible candidate
+                    # with unreadable metadata proves that the SDK is absent.
+                    remaining_entries -= 1
+                    if remaining_entries <= 0 or possibly_copilot(entry.name):
+                        return False
             scanned.add(str(readable))
     return tuple(sys.path) == snapshot
 
@@ -87,20 +110,20 @@ def require_supported_byok_sdk(*, report_missing: bool = False) -> None:
 
     def has_legacy_distribution() -> bool:
         try:
-            distribution("github-copilot-sdk")
+            distribution(_COPILOT_LEGACY_DISTRIBUTION)
         except PackageNotFoundError:
             return False
         return True
 
     try:
-        selected = distribution("microsoft-copilot-sdk")
+        selected = distribution(_COPILOT_SDK_DISTRIBUTION)
     except PackageNotFoundError:
         missing = False
         if report_missing:
             try:
                 missing = (
                     not has_legacy_distribution() and find_spec("copilot") is None
-                    and _worker_import_roots_readable(owner)
+                    and _worker_import_scope_has_no_copilot_candidates(owner)
                 )
             except Exception:
                 # A discovery error cannot establish absence.
