@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-19
 
+- An unbound-publication refusal now names the pre-Git phase and makes clear that it sent nothing. Target reads and previews do not supply permission or scan evidence for a separate send.
+
 - On Windows, the installer now finds the project Git root without requesting a console window. It preserves Git output capture and the existing fallback when Git cannot find a repository.
 
 - Background source archive builds on Windows now launch Git helpers without requesting a console window. This prevents those helpers from interrupting a quiet packaging session with a console. Git arguments, archive bytes, and exit-code handling are unchanged.
