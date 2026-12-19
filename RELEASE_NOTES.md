@@ -21,6 +21,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - On Windows x64, operators can preview the exact Python SDK and native runtime for a proposed Copilot environment as JSON before allowing any download. The preview makes no changes and does not treat a terminal response as permission to install or call a model.
 
+- The target-local publisher can check the intended platform and hostname before starting Git. Operators can stop a command sent to the wrong machine without changing existing session admission, publication checks, or the default local invocation.
+
 ## 2026-12-18
 
 - SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
