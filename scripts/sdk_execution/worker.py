@@ -5,6 +5,7 @@ any provider binding can be initialized. Protocol cleanup and process settlement
 are separate evidence. There is deliberately no CLI switch, environment flag or
 request field that asserts qualification. The fixed runtime factory checks the
 actual Job boundary and existing launch authority before provider construction.
+The separate metadata-only probe never enters that factory or grants authority.
 """
 
 from __future__ import annotations
@@ -82,13 +83,33 @@ def authority_context(request: ExecutionRequest, effect: str, context: object) -
     return encoded
 
 
+class WorkerFrameBudgetError(ValueError):
+    """The canonical frame or initial dialogue exceeds its byte budget."""
+
+
 def encode_frame(value: dict[str, Any]) -> bytes:
     payload = json.dumps(
         value, ensure_ascii=False, allow_nan=False, separators=(",", ":")
     ).encode("utf-8") + b"\n"
     if len(payload) > MAX_FRAME_BYTES:
-        raise ValueError("worker frame exceeds process-owner byte budget")
+        raise WorkerFrameBudgetError("worker frame exceeds process-owner byte budget")
     return payload
+
+
+def authority_request_frame(
+    run_id: str, binding: str, sequence: int, effect: str, context_json: str | None = None,
+) -> dict[str, Any]:
+    frame = {
+        "kind": "authority_request", "run_id": run_id, "request_sha256": binding,
+        "sequence": sequence, "effect": effect,
+    }
+    if context_json is not None:
+        frame["context"] = json.loads(context_json)
+    return frame
+
+
+def encode_authority_response(frame: dict[str, Any], *, allowed: bool) -> bytes:
+    return encode_frame({**frame, "kind": "authority_response", "allowed": allowed})
 
 
 def decode_frame(payload: bytes) -> dict[str, Any]:
@@ -286,13 +307,9 @@ class ObservationSink:
             decision: asyncio.Future[bool] = self._loop.create_future()
             self._authority_pending = (sequence, effect, decision, context_json)
             try:
-                frame = {
-                    "kind": "authority_request", "run_id": request.run_id,
-                    "request_sha256": self._request_binding,
-                    "sequence": sequence, "effect": effect,
-                }
-                if context_json is not None:
-                    frame["context"] = json.loads(context_json)
+                frame = authority_request_frame(
+                    request.run_id, self._request_binding, sequence, effect, context_json,
+                )
                 await self._frames.write(encode_frame(frame))
                 if not await decision or self._authority_closed:
                     raise RuntimeBindingError("parent_authority_denied")
@@ -434,5 +451,22 @@ def main() -> int:
     return 2
 
 
+def _probe_copilot_byok_sdk_import() -> None:
+    """Report only the fixed dependency guard result, without starting a worker operation."""
+    from sdk_execution.copilot import CopilotError, require_supported_byok_sdk
+
+    try:
+        require_supported_byok_sdk()
+    except CopilotError as error:
+        status = str(error)
+    else:
+        status = "ready"
+    sys.stdout.buffer.write(status.encode("ascii") + b"\n")
+    sys.stdout.buffer.flush()
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if sys.argv[1:] == ["--probe-copilot-byok-sdk"]:
+        _probe_copilot_byok_sdk_import()
+    else:
+        raise SystemExit(main())

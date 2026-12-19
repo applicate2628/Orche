@@ -331,12 +331,13 @@ def _goal_fixture(tmp_path: Path, *, criterion_ids=("alpha", "omega", "useful"),
             if (root / "work-items").is_dir():
                 owner.refresh_readme(root)
         return record
-    def close_member(rid, slug):
+    def close_member(rid, slug, *, closure=None):
         item = roots[rid] / "work-items" / "active" / slug
         instant = "2026-10-08T00:05:00Z"
         (item / "bug-dispositions.json").write_text(json.dumps({"schemaVersion": 1, "workItem": slug, "closedAt": instant, "bugs": []}), encoding="utf-8")
-        archived = owner.close_item(roots[rid], slug,
-            f"Closed: {instant}\nOutcome: Useful delivered fixture.\nEvidence: Accepted synthetic oracle.\nResidual risk: None.\n".encode(), instant)
+        if closure is None:
+            closure = f"Closed: {instant}\nOutcome: Useful delivered fixture.\nEvidence: Accepted synthetic oracle.\nResidual risk: None.\n".encode()
+        archived = owner.close_item(roots[rid], slug, closure, instant)
         next(row for row in goal["members"] if (row["rootId"], row["slug"]) == (rid, slug))["receipt"] = ref(rid, owner.BUG_DISPOSITIONS_RECEIPT, slug)
         return archived
     write_goal()
@@ -581,6 +582,28 @@ def test_goal_progress_preclose_and_owner_closed_final_are_distinct(tmp_path: Pa
     assert final["decision"] == "eligible", final
     assert [row["id"] for row in final["criteria"]] == ["alpha", "omega", "useful"]
     assert all(row["state"] == "delivered-closed" and row["proofProfile"] == "modern" for row in final["members"])
+
+    # Even accepted stage evidence and a matching receipt cannot turn cancellation into delivery.
+    other = tmp_path / "cancelled"
+    other.mkdir()
+    checker, owner, roots, _, write_goal, close_member = _goal_fixture(other, preservation=True)
+    close_member("A", "a")
+    instant = "2026-10-08T00:05:00Z"
+    marker = b"Work-item-terminal: cancelled\n"
+    closure = b"\xef\xbb\xbf" + marker + (
+        f"Closed: {instant}\nOutcome: Scope withdrawn.\nEvidence: Explicit decision.\nResidual risk: None.\n"
+    ).encode()
+    archive = close_member("A", "g", closure=closure)
+    assert owner.close_item(roots["A"], "g", closure, instant) == archive
+    assert "status: cancelled" in (archive / "status.md").read_text(encoding="utf-8").splitlines()
+    assert (archive / "closure.md").read_bytes().startswith(closure)
+    with unittest.TestCase().assertRaises(owner.LifecycleError) as duplicate:
+        owner.close_item(roots["A"], "g", closure + marker, instant)
+    assert duplicate.exception.failure_id == "WI-CATEGORY-STATUS-INVALID"
+    board = (roots["A"] / "work-items/README.md").read_text(encoding="utf-8")
+    assert "[g](" in board.split("## Cancelled\n", 1)[1] and "[x] [g](" not in board
+    result = checker.evaluate_goal_completion(roots["A"], write_goal(terminal=True), phase="final")
+    assert result["decision"] == "unverified" and any(c["code"] == "GC-OUTCOME" for c in result["causes"]), result
 
 
 def test_goal_equal_readme_with_unbound_archive_is_not_completion(tmp_path: Path):
@@ -2545,6 +2568,70 @@ class TestArchiveOnlyDependencyTerminality(unittest.TestCase):
                 lifecycle.work_item_dependency_state(root, "dependency"),
                 "done",
             )
+
+
+    def test_native_lead_close_instructions_produce_cancelled_marker_for_both_providers(self) -> None:
+        for path in ("src.codex/skills/lead/SKILL.md", "adapters/claude/skills/lead/SKILL.md"):
+            with self.subTest(path=path):
+                instructions = (ROOT / path).read_text(encoding="utf-8").splitlines()
+                self.assertTrue(any(
+                    "Work-item-terminal: cancelled" in line
+                    and "explicitly authorized cancellation" in line
+                    and "ordinary directory" in line
+                    for line in instructions
+                ))
+
+    def test_archived_cancelled_predecessor_remains_an_open_dependency(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _, lifecycle, roots, _, _, close_member = _goal_fixture(Path(directory), preservation=True)
+            archive = close_member("A", "g", closure=(
+                b"Work-item-terminal: cancelled\nClosed: 2026-10-08T00:05:00Z\n"
+                b"Outcome: Scope withdrawn.\nEvidence: Explicit decision.\nResidual risk: None.\n"
+            ))
+            root = roots["A"]
+            status = archive / "status.md"
+            closure = archive / "closure.md"
+            status_data, closure_data = status.read_bytes(), closure.read_bytes()
+            stamp = (lifecycle.WORK_ITEM_SCHEMA_MARKER + "\n").encode()
+            declaration = (lifecycle.WORK_ITEM_CANCELLED_DECLARATION + "\n").encode()
+            self.assertIn(b"status: cancelled", status_data.splitlines())
+            self.assertIn(stamp, status_data)
+            self.assertIn(stamp, closure_data)
+            self.assertIn(declaration, closure_data)
+
+            def board_entry():
+                return next(
+                    row for row in lifecycle.collect_readme_entries(root)
+                    if row.logical_reference == "work-item:g"
+                )
+
+            self.assertEqual(lifecycle.work_item_dependency_state(root, "g"), "open")
+            row = board_entry()
+            self.assertEqual((row.section, row.checked), ("Cancelled", False))
+
+            for name, status_input, closure_input in (
+                ("missing-status-stamp", status_data.replace(stamp, b""), closure_data),
+                ("missing-both-stamps", status_data.replace(stamp, b""), closure_data.replace(stamp, b"")),
+            ):
+                with self.subTest(name=name):
+                    status.write_bytes(status_input)
+                    closure.write_bytes(closure_input)
+                    self.assertEqual(lifecycle.work_item_dependency_state(root, "g"), "open")
+                    row = board_entry()
+                    self.assertEqual((row.section, row.checked), ("Archive metadata", False))
+
+            for name, status_input, closure_input in (
+                ("missing-cancellation-declaration", status_data, closure_data.replace(declaration, b"")),
+                ("mismatched-cancellation-status", status_data.replace(b"status: cancelled", b"status: completed"),
+                 closure_data),
+            ):
+                with self.subTest(name=name):
+                    status.write_bytes(status_input)
+                    closure.write_bytes(closure_input)
+                    for read in (lambda: lifecycle.work_item_dependency_state(root, "g"), board_entry):
+                        with self.assertRaises(lifecycle.LifecycleError) as error:
+                            read()
+                        self.assertEqual(error.exception.failure_id, "WI-CATEGORY-STATUS-INVALID")
 
 
 def test_decision_schema_failure_reaches_repository_state_checker(tmp_path: Path) -> None:

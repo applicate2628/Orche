@@ -21,7 +21,8 @@ Resume an interrupted agent chain from its saved state.
    - Check that referenced artifacts still exist
    - Check that the codebase hasn't diverged significantly (quick `git log` since `updated` timestamp)
    - If significant changes detected, warn the user and suggest re-running the analyst stage
-   - If the selected item has an open `Depends-on` target (blocked-by is non-empty), warn that it is `blocked` — resuming its implementation while a declared prerequisite work-item is still open ignores a standing dependency edge. Offer to resume the blocking item instead, or proceed only if the user confirms the dependency is no longer real.
+   - If the selected item has an open `Depends-on` target (blocked-by is non-empty), warn that it is `blocked` — resuming its implementation while a declared prerequisite work-item is still open ignores a standing dependency edge. For an active blocker, offer to resume it instead, or proceed only if the user confirms that dependency is no longer real.
+     - If any blocker is an archived cancelled predecessor, do not reopen it. Stop before step 4, even for a `requiresLead: false` template. Confirmation to resume is not a dependency change. Proceed only after the dependency owner has actually revised or removed the edge and a fresh check with the lifecycle owner has recomputed `blocked-by` and the `ready-set` and confirmed that no cancelled predecessor still blocks the selected item.
 
 4. **Resume execution.** Pick up from the next action in `status.md`:
    - For `requiresLead: false` templates — main conversation continues the chain from where it stopped

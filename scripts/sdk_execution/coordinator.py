@@ -232,10 +232,20 @@ class AgentsCoordinator:
         # The concrete executor has read-only preflight for its selected deadline,
         # cancellation and artifact. Repeat before effects, not just at composition
         # time; final artifact creation and runtime authority keep their own owners.
-        validate = getattr(self._executor, "validate_request", None)
-        if preflight and validate is not None:
-            if validate() != request:
+        if preflight:
+            validate = getattr(self._executor, "validate_request", None)
+            if validate is not None and validate() != request:
                 raise CoordinatorBindingError("executor preflight resolved another request")
+            if effect == "coordinator_model":
+                validate_model = getattr(self._executor, "validate_before_coordinator_model", None)
+                if validate_model is not None:
+                    if not callable(validate_model) or inspect.iscoroutinefunction(validate_model):
+                        raise CoordinatorUnavailable("executor model preflight must be synchronous")
+                    decision = validate_model(request)
+                    if decision is not None:
+                        if inspect.iscoroutine(decision):
+                            decision.close()
+                        raise CoordinatorBindingError("executor model preflight must raise on denial and return None on success")
             if self._copilot_profile is not None:
                 # Private preflight can observe state changes; recheck before the
                 # named effect rather than acting on the incoming snapshot alone.
@@ -285,6 +295,21 @@ class AgentsCoordinator:
 
         class CurrentAuthorityHooks(sdk.RunHooks):
             async def on_llm_start(self, context, agent, system_prompt, input_items):
+                from .runtime import SdkReviewExecutor
+
+                caller = asyncio.current_task()
+                if caller is not None and caller.cancelling():
+                    raise asyncio.CancelledError()
+                executor = coordinator._executor
+                if issubclass(type(executor), SdkReviewExecutor):
+                    await executor._prepare_worker_sdk_for_model(
+                        request,
+                        check_model_current=lambda: coordinator._current(
+                            bound_request_id, request, "coordinator_model", preflight=False,
+                        ),
+                    )
+                if caller is not None and caller.cancelling():
+                    raise asyncio.CancelledError()
                 coordinator._current(bound_request_id, request, "coordinator_model")
 
         agent = sdk.Agent(

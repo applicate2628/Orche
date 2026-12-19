@@ -84,34 +84,89 @@ def _text(value: object) -> bool:
             and not any(ord(char) < 32 for char in value))
 
 
+def _read_sdk_json(path: Path, limit: int) -> Any:
+    """Read a bounded, stable JSON snapshot without following reparse points."""
+    owner = _owner()
+    owner.validate_no_reparse_components(path)
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError()
+    with path.open("rb") as stream:
+        opened = os.fstat(stream.fileno())
+        raw = stream.read(limit + 1)
+        after = os.fstat(stream.fileno())
+    current = path.lstat()
+    owner.validate_no_reparse_components(path)
+    if not stat.S_ISREG(current.st_mode):
+        raise ValueError()
+    with path.open("rb") as stream:
+        reopened = os.fstat(stream.fileno())
+    # Python/Windows path stat and handle fstat expose different ctime
+    # semantics. Compare ctime only between handle observations, as the
+    # runtime executable owner does; retain independent path identity.
+    path_identity = lambda value: (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns)
+    handle_identity = lambda value: (*path_identity(value), value.st_ctime_ns)
+    if (len(raw) > limit
+        or len({path_identity(v) for v in (before, opened, after, current, reopened)}) != 1
+        or len({handle_identity(v) for v in (opened, after, reopened)}) != 1):
+        raise ValueError()
+    return strict_json(raw.decode("utf-8"), max_bytes=limit)
+
+
+def resolve_copilot_registry_profile(
+    binding: str, *, path: Path, request: ExecutionRequest, selection, revision: str,
+    source_environment: dict[str, str],
+):
+    """Host-only resolver for one authorized providers.json pair; not a grant.
+
+    Bind the current request and Host revision in prepare_copilot_host_profile's
+    resolver. Never discover profiles, execute provider commands or switch routes.
+    """
+    from .copilot import CopilotHostProfileRecord, CopilotRuntimeSelection
+
+    owner = _owner()
+    try:
+        if (type(request) is not ExecutionRequest or request.provider != "copilot"
+                or request.context_mode != "fresh" or binding != request.account_binding
+                or not _text(binding) or "/" in binding
+                or not path.is_absolute() or ".." in path.parts
+                or type(selection) is not CopilotRuntimeSelection
+                or selection.auth_mode != owner.COPILOT_BYOK_AUTH_MODE
+                or type(source_environment) is not dict
+                or source_environment.get("COPILOT_AUTH_MODE", "byok") != "byok"
+                or any(source_environment.get(key) for key in (
+                    "COPILOT_GITHUB_TOKEN", owner.COPILOT_BYOK_ENDPOINT_ENV, owner.COPILOT_BYOK_KEY_ENV))):
+            raise ValueError()
+        registry = _read_sdk_json(path, owner.SETTINGS_SNAPSHOT_MAX_BYTES)
+        if (type(registry) is not dict or type(registry.get("providers")) is not list
+                or type(registry.get("models")) is not list):
+            raise ValueError()
+        # A model ID is unique only within its provider. Require one exact
+        # match in each array, independent of order and unrelated profiles.
+        provider, = (p for p in registry["providers"] if type(p) is dict and p.get("name") == binding)
+        model, = (m for m in registry["models"] if type(m) is dict
+                  and m.get("provider") == binding and m.get("id") == request.model)
+        if (provider.get("type", "openai") != "openai" or provider.get("wireApi") != "responses"
+                or provider.get("transport", "http") != "http"
+                or provider.get("baseUrl") != selection.byok_base_url
+                or any(key in provider for key in ("apiKeyCommand", "bearerToken", "headers"))
+                or provider.get("hasBearerTokenProvider", False) is not False
+                or any(model.get(key, request.model) != request.model for key in ("modelId", "wireModel"))):
+            raise ValueError()
+        source = owner._child_environment_baseline(source_environment)
+        source.update({"COPILOT_AUTH_MODE": "byok", owner.COPILOT_BYOK_ENDPOINT_ENV: selection.byok_base_url,
+                       owner.COPILOT_BYOK_KEY_ENV: provider["apiKey"]})
+        return CopilotHostProfileRecord(
+            binding, revision, selection, source, request_sha256=runtime.request_sha256(request, selection),
+        )
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        raise DispatchError("E_COPILOT_SDK_REGISTRY_PROFILE_INVALID") from None
+
+
 def read_binding(path: Path) -> dict[str, Any]:
     """Bounded strict snapshot, not an authorization token or replay handle."""
     try:
-        owner = _owner()
-        owner.validate_no_reparse_components(path)
-        before = path.lstat()
-        if not stat.S_ISREG(before.st_mode):
-            raise ValueError()
-        with path.open("rb") as stream:
-            opened = os.fstat(stream.fileno())
-            raw = stream.read(_BINDING_LIMIT + 1)
-            after = os.fstat(stream.fileno())
-        current = path.lstat()
-        owner.validate_no_reparse_components(path)
-        if not stat.S_ISREG(current.st_mode):
-            raise ValueError()
-        with path.open("rb") as stream:
-            reopened = os.fstat(stream.fileno())
-        # Python/Windows path stat and handle fstat expose different ctime
-        # semantics. Compare ctime only between handle observations, as the
-        # runtime executable owner does; retain independent path identity.
-        path_identity = lambda value: (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns)
-        handle_identity = lambda value: (*path_identity(value), value.st_ctime_ns)
-        if (len(raw) > _BINDING_LIMIT
-            or len({path_identity(v) for v in (before, opened, after, current, reopened)}) != 1
-            or len({handle_identity(v) for v in (opened, after, reopened)}) != 1):
-            raise ValueError()
-        value = strict_json(raw.decode("utf-8"), max_bytes=_BINDING_LIMIT)
+        value = _read_sdk_json(path, _BINDING_LIMIT)
         if type(value) is not dict or type(value.get("schemaVersion")) is not int:
             raise ValueError()
         version = value["schemaVersion"]
@@ -715,7 +770,7 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
             installed_hook_root=binding.get("installedHookRoot"),
         )
     elif provider == "copilot":
-        from .copilot import CopilotRuntimeSelection, _copilot_auth_snapshot, require_supported_byok_sdk
+        from .copilot import CopilotRuntimeSelection, _copilot_auth_snapshot
         base = source_environment.get("COPILOT_BASE_DIRECTORY")
         if not base or not Path(base).is_absolute():
             raise DispatchError("E_COPILOT_SDK_BASE_DIRECTORY_REQUIRED")
@@ -723,10 +778,8 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
         if not Path(base).is_dir(): raise DispatchError("E_COPILOT_SDK_BASE_DIRECTORY_REQUIRED")
         auth_snapshot = _copilot_auth_snapshot(auth.mode, auth.child_environment)
         endpoint = auth.child_environment.get(owner.COPILOT_BYOK_ENDPOINT_ENV)
-        if endpoint is not None:
-            if continuation_mode:
-                raise DispatchError("E_COPILOT_BYOK_CONTINUATION_UNQUALIFIED")
-            require_supported_byok_sdk()
+        if endpoint is not None and continuation_mode:
+            raise DispatchError("E_COPILOT_BYOK_CONTINUATION_UNQUALIFIED")
         selection = CopilotRuntimeSelection(
             executable=str(executable), executable_sha256=digest.hexdigest(), base_directory=base,
             auth_mode=auth.mode, instructions=owner.assemble_external_prompt(b"").decode("utf-8"),
@@ -777,6 +830,7 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
         request = runtime.prepare_received_continuation_request(
             request, selection, predecessor_evidence_run_id=binding["predecessorEvidenceRunId"],
             **({"context_mode": "fork"} if binding["contextMode"] == "fork" else {}))
+    runtime.validate_fresh_worker_input_budget(request, selection)
     runtime.validate_worker_custody(request, selection)
     started = _utc_now()
     owner.prepare_ledger_admission(c, runtime.build_launch_arguments(request, selection, started_at=started))
@@ -800,5 +854,7 @@ def prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: di
                                  cancellation_probe=cancellation_probe, runtime_namespace=runtime_namespace, provider=provider)
     except DispatchError:
         raise
+    except runtime.WorkerInputLimitError:
+        raise DispatchError("E_SDK_WORKER_INPUT_TOO_LARGE") from None
     except (OSError, ValueError, TypeError, UnicodeError):
         raise DispatchError("E_CODEX_SDK_PREPARATION_FAILED") from None

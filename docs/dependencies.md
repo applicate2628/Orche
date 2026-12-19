@@ -39,10 +39,11 @@ Nothing is cached; the views are computed live — on the Claude line by the
 `/agents-status` + `/agents-resume` commands, and on the Codex line by the lead
 scanning the active set (Codex has no commands):
 
-- **blocked-by** of an item = its `Depends-on` targets that are NOT archived.
-  A status line or `closure.md` does not satisfy a dependency while the target
-  remains in an active location. An item with ≥1 open target is reported as
-  `blocked`.
+- **blocked-by** of an item = its `Depends-on` targets the lifecycle owner
+  does not admit as done. A status line or `closure.md` does not satisfy a
+  dependency while the target is active. A verified cancelled archive leaves
+  the edge blocked until it is explicitly revised or removed. The archived
+  item itself is not reopened.
 - **ready-set** = active items whose every `Depends-on` target is done (or which
   have none) — the items safe to start now.
 - **dangling** = a `Depends-on` slug that resolves in none of the three
@@ -106,8 +107,9 @@ dangling target, or a forgotten blocker is caught only if and when you look.
 `Depends-on` resolves bare work-item slugs through the physical lifecycle
 owner: `work-items/backlog/`, `work-items/active/`, and
 `work-items/archive/YYYY-MM/`. A target is complete only when it uniquely
-resolves as an archived identity with its required terminal evidence; an index
-entry, a guessed status word, or a missing record never grants readiness.
+resolves as an archived identity with its required terminal evidence and is
+not explicitly cancelled. An index entry, a guessed status word, or a missing
+record never grants readiness.
 
 ## Terms and Abbreviations
 

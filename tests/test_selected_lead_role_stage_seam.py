@@ -79,6 +79,10 @@ def test_stock_and_legacy_share_canonical_stage_but_only_exact_legacy_projects(i
         def choose(manifest, data=old_args):
             return impl._select_declared_lead_role_projection(bound, stock_manifest=manifest, **kwargs, **data)
         assert choose(stock.manifest, stock_args) is None
+        assert choose(stock.manifest, dict(stock_args, provider_receipt=None)) is None
+        with pytest.raises(impl._InstallFailure) as stopped:
+            choose(stock.manifest, dict(old_args, provider_receipt=None))
+        assert stopped.value.stable_id == "E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID"
         with pytest.raises(impl._InstallFailure):
             unknown = tree(old_pair, b"a different retired resolver, not admitted")
             choose(stock.manifest, observed(impl, codec, unknown, old_pair))

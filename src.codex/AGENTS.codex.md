@@ -78,7 +78,7 @@ In factual work, a decision, ADR or material alternatives adds `$architect`; add
 
 Apply shared **Primary-task continuity and side work**, including same-turn primary progress and all authority, capacity, resource and hold constraints. This is governance, not a new provider runtime guarantee.
 
-Hook authors must expect a `SubagentStart` / `SubagentStop` fire and an `agent_id`-bearing envelope exactly as on Claude Code's, and the `agent_id`-present skip this pack's `PreToolUse` blocking hooks implement (see the Codex hook procedure in the existing Lead operating-model) is load-bearing, not defensive — the two `Stop` guards register only on `Stop` (not `SubagentStop`), where the skip remains belt-and-suspenders. Independent external adapters may still run in parallel when the routing contract and provider runtimes allow it.
+Hook authors must expect a `SubagentStart` / `SubagentStop` fire and an `agent_id`-bearing envelope exactly as on Claude Code's, and the `agent_id`-present skip this pack's `PreToolUse` blocking hooks implement (see the Codex hook procedure in the existing Lead operating-model) is load-bearing, not defensive — the passive-polling guard registers only on `Stop` (not `SubagentStop`), where the skip remains belt-and-suspenders. Independent external adapters may still run in parallel when the routing contract and provider runtimes allow it.
 
 Use `$review-changes` for a direct full repository impact review of recent changes: current local diff or specified target plus wider affected surfaces, unchanged dependents and adjacent logic. A bugfix with a known file or function stays on `quick-fix` by default; log adjacent issues in the configured bug registry instead of widening the plan.
 
@@ -100,7 +100,7 @@ Use `$init-project` to initialize root `AGENTS.md` project policies and `.agents
 
 Global anchors are `$lead` for approved delivery coordination, routing, artifact acceptance and gates; `$product-manager` for roadmap ownership, prioritization and admission; and `$consultant` for optional non-blocking independent advice, with usage rules, toggle check and execution paths in `$HOME/.agents/skills/consultant/SKILL.md`.
 
-`$external-worker` and `$external-reviewer` are bidirectional adapters, not Consultant aliases. Both use `auto | codex | claude | kimi | grok`; production `auto` uses only Codex/Claude, Kimi is explicit-only through fixed `kimi-code/k3`, results stay independently verified and nonauthorizing, and Grok is unavailable in 1.x.
+`$external-worker` and `$external-reviewer` are bidirectional adapters, not Consultant aliases. Configuration-driven selection uses `auto | codex | claude | kimi | grok`; production `auto` uses only Codex/Claude, Kimi is explicit-only through fixed `kimi-code/k3`, results stay independently verified and nonauthorizing, and Grok is unavailable in 1.x. For separately selected SDK routes and required bindings, use `$lead`'s `external-dispatch.md`.
 - Worker: eligible non-owner, non-review roles. Kimi uses the canonical file-prompt wrapper; validated capability files may select scoped worker tools only for `engineering` and a taxonomy-mapped `external-worker` profession.
 - Reviewer: eligible review/QA roles. Explicit Kimi supports policy-admitted read-only exploration, research, planning or review. Omitted capability files leave tools, Model Context Protocol servers and subagents empty with permission `reject`; validated files may select read tools/servers.
 
