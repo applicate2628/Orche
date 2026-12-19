@@ -50,6 +50,66 @@ class CopilotFirstUseBoundPlanTests(TestCase):
                 for item in (pin.name, pin.sha256, str(pin.size), source):
                     self.assertIn(item, view.body)
 
+    def test_private_task_dialog_is_a_bound_preview_not_consent(self):
+        from installation import copilot_setup_dialog as dialog
+
+        plan = sdk_setup.bind_copilot_first_use_inputs(self.preview, self.inputs)
+        digest = sdk_setup.copilot_first_use_binding(plan)
+        show = dialog._show_proposed_plan
+        with patch.object(dialog, "_run_task_dialog", return_value=None) as native:
+            self.assertIs(show(self.preview, digest, 11, "ru"), dialog._Decision.UNAVAILABLE)
+            self.assertIs(show(plan, "0" * 64, 11, "ru"), dialog._Decision.UNAVAILABLE)
+            self.assertIs(show(plan, digest, 11, "other"), dialog._Decision.UNAVAILABLE)
+            native.assert_not_called()
+
+        def inspect_config(config):
+            self.assertEqual(config.hwndParent, 11)
+            self.assertEqual(config.nDefaultButton, dialog._CANCEL)
+            self.assertEqual(config.cButtons, 2)
+            self.assertEqual(config.pButtons[1].pszButtonText, "Отмена")
+            self.assertEqual(config.pButtons[0].pszButtonText, "Продолжить предпросмотр")
+            self.assertIsNone(config.pfCallback)
+            self.assertIn(digest, config.pszExpandedInformation)
+            self.assertIn("ничего не скачает и не установит", config.pszContent)
+            return dialog._CONTINUE
+
+        with patch.object(dialog, "_run_task_dialog", side_effect=inspect_config):
+            self.assertIs(show(plan, digest, 11, "ru"), dialog._Decision.REQUESTED)
+        for result, decision in ((dialog._CANCEL, dialog._Decision.CANCELLED),
+                                 (None, dialog._Decision.UNAVAILABLE),
+                                 (99, dialog._Decision.UNAVAILABLE)):
+            with patch.object(dialog, "_run_task_dialog", return_value=result):
+                self.assertIs(show(plan, digest, 11, "en"), decision)
+
+    def test_dialog_context_requires_its_own_foreground_thread_in_an_active_session(self):
+        from types import SimpleNamespace
+        from installation import copilot_setup_dialog as dialog
+
+        def owner(window, pid):
+            pid._obj.value = self.pid
+            return 7
+
+        def session(pid, session_id):
+            session_id._obj.value = self.session_id
+            return 1
+
+        self.pid, self.session_id = os.getpid(), 5
+        user32 = SimpleNamespace(GetForegroundWindow=lambda: 11, GetWindowThreadProcessId=owner,
+                                 IsWindowVisible=lambda _: 1, IsWindowEnabled=lambda _: 1)
+        kernel32 = SimpleNamespace(GetCurrentThreadId=lambda: 7, ProcessIdToSessionId=session)
+        check = dialog._is_owned_foreground_window
+        with patch.object(dialog, "_is_active_session", return_value=True):
+            self.assertTrue(check(user32, kernel32, object(), 11))
+            self.assertFalse(check(user32, kernel32, object(), 12))
+            self.pid += 1
+            self.assertFalse(check(user32, kernel32, object(), 11))
+            self.pid = os.getpid()
+            self.session_id = 0
+            self.assertFalse(check(user32, kernel32, object(), 11))
+        self.session_id = 5
+        with patch.object(dialog, "_is_active_session", return_value=False):
+            self.assertFalse(check(user32, kernel32, object(), 11))
+
     def test_digest_canonicalizes_asset_order_but_binds_every_parameter(self):
         bind = sdk_setup.bind_copilot_first_use_inputs
         digest = sdk_setup.copilot_first_use_binding

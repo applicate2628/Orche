@@ -41,6 +41,34 @@ class BundleIntentTests(unittest.TestCase):
     def lifetimes(self):
         return ((), ("--retain-to", str(ROOT / "never-created")), ("--permanent-runtime",))
 
+    def test_copilot_preview_pin_refusal_never_imports_candidate_code(self):
+        from types import SimpleNamespace
+
+        launcher = self.launcher
+        entry = ROOT / "install.py"
+        windows = SimpleNamespace(platform="win32", executable=sys.executable, dont_write_bytecode=True,
+                                  flags=SimpleNamespace(isolated=True))
+
+        def mismatched_pin(*_args):
+            raise ValueError("pin mismatch")
+
+        # Loading any executable module from the candidate is already an
+        # effect, even if that module's own verifier later refuses the pin.
+        with (patch.object(launcher, "sys", windows),
+              patch.object(launcher, "resolve_launch", return_value=(Path(sys.executable), entry)),
+              patch.object(launcher, "_member", return_value=entry),
+              patch.object(launcher, "_exec_child", side_effect=AssertionError("launched a child")),
+              patch.object(launcher, "retain_bundle", side_effect=AssertionError("retained a bundle")),
+              patch.object(launcher, "_distribution_module", return_value=SimpleNamespace(
+                  verify_payload_seal_file=mismatched_pin,
+              )) as load):
+            proposed = getattr(launcher, "_show_retained_copilot_setup_proposal", None)
+            if proposed is not None:
+                self.assertIsNone(proposed(object(), plan_sha256="a" * 64, detached_seal=ROOT / "README.md",
+                                           payload_sha256="b" * 64, parent_window=13, language="en"))
+            load.assert_not_called()
+        self.assertFalse(hasattr(self.installer, "_show_copilot_setup_proposal"))
+
     def test_preview_forms_share_lifetime_independence(self):
         for args in (["--clients", "codex", "--global", "--uninstall"],
                      ["--clients", "codex", "--global", "--materialize-legacy-skills"],
