@@ -218,7 +218,9 @@ def main(argv: list[str] | None = None) -> int:
     if mode == "sdk-plan":
         from dataclasses import asdict
         import json
-        print(json.dumps(asdict(selected), ensure_ascii=True, indent=2))
+        proposal = asdict(selected)
+        proposal.pop("inputs")  # The CLI is still the original unqualified preview.
+        print(json.dumps(proposal, ensure_ascii=True, indent=2))
         return 0
     if mode == "sdk":
         try:
