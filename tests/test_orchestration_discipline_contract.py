@@ -681,6 +681,23 @@ def native_route_duties(text: str) -> dict[str, bool]:
         "missing-actual": missing,
         "drift-refusal": missing + ", and treats host rejection or returned model/effort drift as nonauthorizing with no fallback",
     })
+    context = selected_unit(text, "Native Astra task-dependent route", "Native context choice:")
+    duties.update(relationships(context, {
+        "native-context-choice": (
+            "The Lead chooses the context within the admitted task scope: a fresh child with the required handoff alone, "
+            "a fresh child with bounded additional approved context in Approved inputs and Scope, or an admitted "
+            "same-scope follow-up with the already-bound child when the host supports it"
+        ),
+        "native-independent-context": "Preserve any required fresh independent review",
+        "native-no-automatic-history": (
+            'For a new ordinary native child, fork_turns="none" prevents automatic history transfer, not a bounded handoff'
+        ),
+        "native-full-history-unavailable": (
+            "If full parent-history inheritance is requested without live proof that it preserves the same admitted "
+            "default carrier and controls, report that mode unavailable"
+        ),
+        "native-no-context-reroute": "Do not omit or change fork_turns, add agent_type, or silently reroute the request",
+    }))
     duties["exact-route-identifiers"] = all(identifier_present(unit, atom) for atom in (
         "describe_ordinary_native_role_options", "resolve_ordinary_native_dispatch", "fork_turns", "agent_type", "unspecified by runtime",
     ))
@@ -1131,6 +1148,19 @@ class TestOrchestrationDisciplineContract(unittest.TestCase):
             with self.subTest(duty=duty):
                 self.assertEqual(unit.count(old), 1)
                 self.assertFalse(native_route_duties(text.replace(unit, unit.replace(old, new, 1), 1))[duty])
+
+        context = selected_unit(text, "Native Astra task-dependent route", "Native context choice:")
+        for duty, old, new in (
+            ("native-context-choice", "bounded additional approved context", "the entire parent conversation"),
+            ("native-context-choice", "admitted same-scope follow-up", "cross-scope follow-up"),
+            ("native-independent-context", "Preserve any required fresh independent review", "Reuse author context for independent review"),
+            ("native-no-automatic-history", "prevents automatic history transfer, not a bounded handoff", "prevents any bounded handoff"),
+            ("native-full-history-unavailable", "report that mode unavailable", "proceed with full inheritance"),
+            ("native-no-context-reroute", "or silently reroute the request", "or silently fall back to a new child"),
+        ):
+            with self.subTest(duty=duty):
+                self.assertEqual(context.count(old), 1)
+                self.assertFalse(native_route_duties(text.replace(context, context.replace(old, new, 1), 1))[duty])
 
     def test_native_consumer_checks_the_complete_referral_context(self) -> None:
         text = self._read("src.codex/skills/lead/SKILL.md")
