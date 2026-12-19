@@ -12789,8 +12789,18 @@ def _prepare_codex_agents(root: Path, source: Path, target: Path, *,
     return result
 
 
-def _warn_codex_project_budget(content: str) -> None:
-    print(f"  WARNING: standalone project instruction budget may be exceeded "
+def _warn_codex_project_budget(content: str, *, target: Path) -> None:
+    # Inspect just the ordinary higher-priority sibling, never its content.
+    try:
+        override = target.with_name("AGENTS.override.md").lstat()
+    except OSError:
+        pass  # Missing or unverified metadata leaves the budget advisory unchanged.
+    else:
+        if stat.S_ISREG(override.st_mode) and not _is_reparse_metadata(override):
+            print("  WARNING: project AGENTS.override.md takes precedence over AGENTS.md "
+                  "even when empty. Codex will not load the rendered file from this "
+                  "directory while this override is selected.")
+    print(f"  WARNING: project instruction budget may be exceeded "
           f"(rendered document: {len(content.encode('utf-8'))} UTF-8 bytes). "
           "The effective client budget and other project instructions are not verified; "
           "some rules may not be loaded.")
@@ -12816,7 +12826,7 @@ def _merge_codex_agents(root: Path, source: Path, target: Path, dry_run: bool, *
             root, source, target, mutable_owner=mutable_owner, project_scope=project_scope,
             prefer_global=prefer_global)
     if project_scope:
-        _warn_codex_project_budget(proposed.after.decode("utf-8"))
+        _warn_codex_project_budget(proposed.after.decode("utf-8"), target=target)
     _write_document_outcomes(((target, proposed),), dry_run, mutable_owner)
 
 
@@ -18490,7 +18500,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 if document_grant is not None:
                     key = "AGENTS.md" if mode != "global" else ".codex/AGENTS.md"
                     if mode != "global":
-                        _warn_codex_project_budget(selected_updates.items[key].after.decode("utf-8"))
+                        _warn_codex_project_budget(selected_updates.items[key].after.decode("utf-8"), target=docs_target)
                     _apply_selected_replacement(
                         selected_updates, key,
                         (root / "shared" / "AGENTS.shared.md", source / "AGENTS.codex.md"),
