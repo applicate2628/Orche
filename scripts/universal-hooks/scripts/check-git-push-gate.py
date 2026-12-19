@@ -4254,14 +4254,13 @@ def compose_gate_result(preflight: PreflightResult) -> int:
         "PGG-OPTION-ARITY": "Use complete documented push options.",
         "PGG-PARSE-UNCERTAIN": "Provide an unambiguous command in the actual tool dialect.",
         "PGG-REMOTE-EXECUTION-UNBOUND": (
-            "This invocation did not send a push. Keep the original tool "
-            "identity and do not retry through this unbound carrier. First "
-            "enter an authorized execution context on the target machine and "
-            "verify the actual host, session, and repository there. Only then "
-            "use that installation's interpreter and gate to preview the exact "
-            "transfer: --target-local-push --dry-run \"ABSOLUTE_REPOSITORY\" "
-            "NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH. "
-            "A successful dry-run is not permission to push."
+            "Publication preflight stopped this invocation before Git; this "
+            "invocation did not send a push. That is not a connection test or "
+            "a Git error. Keep the original tool identity; do not retry the "
+            "unchanged request through an unbound carrier. Use the fixed "
+            "publisher only in an already admitted session on the selected "
+            "target. Target reads and previews neither authorize a send nor "
+            "supply the fresh V3/V4 receipts required for that send."
         ),
         "PGG-REPOSITORY-REDIRECT": "Use the selected repository without unsupported command-local redirection.",
         "PGG-ENV-PREFIX": "Run the push without an environment-assignment prefix.",
@@ -4632,7 +4631,19 @@ def _target_local_push_main(arguments: list[str]) -> int:
 
 def main(preflight: PreflightResult | None = None) -> int:
     if preflight is None and len(sys.argv) > 1 and sys.argv[1] == "--target-local-push":
-        return _target_local_push_main(sys.argv[2:])
+        arguments = sys.argv[2:]
+        try:
+            return _target_local_push_main(arguments)
+        except KeyboardInterrupt as exc:
+            # Preserve cancellation and any process-custody details. A client-side
+            # interrupt is not evidence of either a completed or a rejected transfer.
+            exc.add_note(
+                "Preview interrupted; no ref update was requested."
+                if arguments[:1] == ["--dry-run"] else
+                "Publication interrupted; the destination ref outcome is unconfirmed. "
+                "Verify it before retrying."
+            )
+            raise
     if preflight is None and len(sys.argv) > 1 and sys.argv[1] == "--git-pre-push":
         return _native_pre_push_main(sys.argv[2:])
     try:

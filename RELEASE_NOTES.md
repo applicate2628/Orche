@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-19
 
+- An unbound-publication refusal now names the pre-Git phase and makes clear that it sent nothing. Target reads and previews do not supply permission or scan evidence for a separate send.
+
 - On Windows, the installer now finds the project Git root without requesting a console window. It preserves Git output capture and the existing fallback when Git cannot find a repository.
 
 - Background source archive builds on Windows now launch Git helpers without requesting a console window. This prevents those helpers from interrupting a quiet packaging session with a console. Git arguments, archive bytes, and exit-code handling are unchanged.
@@ -22,6 +24,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 ## 2026-12-18
 
 - SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
+
+- The publication controller now recognizes target-local publisher requests as publication candidates. An unbound remote request is refused even when it asks for a preview. The narrow literal Git diagnostic and the normal checked local publisher retain their existing behavior.
+
+- Interrupting the target-local publication command no longer leaves its outcome implicit: a preview requested no ref update; after an interrupted send, verify the destination ref before retrying. Cancellation, permission checks, and Git's publication rules are unchanged.
+
+- The [target-local publication guide](docs/target-local-publication.md#transport-boundary) now distinguishes a controller refusal from a failed scan on the target and explains how to check an interrupted send without repeating it. Neither remote read access nor a successful preview grants permission to publish.
 
 ## 2026-12-17
 
