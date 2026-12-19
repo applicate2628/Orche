@@ -35,6 +35,50 @@ _BYOK_PROVIDER = "orche-byok"
 _BYOK_SDK_VERSION = "2.0.1"
 
 
+def _worker_import_roots_readable(owner) -> bool:
+    """Do not mistake a search root hidden by discovery for an empty root."""
+    import os
+    import stat
+    import sys
+    import sysconfig
+
+    snapshot = tuple(sys.path)
+    if not snapshot or any(type(entry) is not str for entry in snapshot):
+        return False
+    roots = tuple(Path(entry) for entry in dict.fromkeys(snapshot))
+    if any(Path(sysconfig.get_path(name)) not in roots for name in ("purelib", "platlib")):
+        return False
+    standard_zip = Path(sys.base_prefix) / f"python{sys.version_info.major}{sys.version_info.minor}.zip"
+
+    def ordinary_directory(path: Path) -> bool:
+        metadata = path.lstat()
+        return stat.S_ISDIR(metadata.st_mode) and not owner._metadata_is_reparse(metadata)
+
+    scanned = set()
+    for root in roots:
+        if (not root.is_absolute() or ".." in root.parts
+                or (os.name == "nt" and len(root.drive) != 2)):
+            return False
+        # Unlike lexists and the stock finders, direct lstat cannot turn a
+        # denied ancestor into an empty lookup.
+        if not all(ordinary_directory(parent) for parent in reversed(root.parents)):
+            return False
+        try:
+            if not ordinary_directory(root):
+                return False
+            readable = root
+        except FileNotFoundError:
+            # CPython can advertise this one path even when no archive exists.
+            if root != standard_zip:
+                return False
+            readable = root.parent
+        if str(readable) not in scanned:
+            with os.scandir(readable) as entries:
+                next(entries, None)
+            scanned.add(str(readable))
+    return tuple(sys.path) == snapshot
+
+
 def require_supported_byok_sdk(*, report_missing: bool = False) -> None:
     """Qualify the exact distribution and import owner without importing the SDK."""
     from importlib.metadata import PackageNotFoundError, distribution
@@ -54,7 +98,10 @@ def require_supported_byok_sdk(*, report_missing: bool = False) -> None:
         missing = False
         if report_missing:
             try:
-                missing = not has_legacy_distribution() and find_spec("copilot") is None
+                missing = (
+                    not has_legacy_distribution() and find_spec("copilot") is None
+                    and _worker_import_roots_readable(owner)
+                )
             except Exception:
                 # A discovery error cannot establish absence.
                 pass
