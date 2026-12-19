@@ -830,6 +830,7 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
         request = runtime.prepare_received_continuation_request(
             request, selection, predecessor_evidence_run_id=binding["predecessorEvidenceRunId"],
             **({"context_mode": "fork"} if binding["contextMode"] == "fork" else {}))
+    runtime.validate_fresh_worker_input_budget(request, selection)
     runtime.validate_worker_custody(request, selection)
     started = _utc_now()
     owner.prepare_ledger_admission(c, runtime.build_launch_arguments(request, selection, started_at=started))
@@ -853,5 +854,7 @@ def prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: di
                                  cancellation_probe=cancellation_probe, runtime_namespace=runtime_namespace, provider=provider)
     except DispatchError:
         raise
+    except runtime.WorkerInputLimitError:
+        raise DispatchError("E_SDK_WORKER_INPUT_TOO_LARGE") from None
     except (OSError, ValueError, TypeError, UnicodeError):
         raise DispatchError("E_CODEX_SDK_PREPARATION_FAILED") from None
