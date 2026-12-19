@@ -984,6 +984,9 @@ def _verify_copilot_byok_sdk(request, selection, owner, environment, deadline, c
         raise CopilotError("copilot_byok_sdk_probe_unavailable") from None
     if status == b"ready\n":
         return
+    if status == b"copilot_sdk_missing\n":
+        # The existing BYOK caller retains its public qualification error.
+        raise CopilotError("copilot_byok_sdk_version_unqualified")
     if status in (b"copilot_byok_sdk_version_unqualified\n", b"copilot_byok_sdk_import_owner_unqualified\n"):
         raise CopilotError(status[:-1].decode("ascii"))
     raise CopilotError("copilot_byok_sdk_probe_unavailable")

@@ -456,7 +456,7 @@ def _probe_copilot_byok_sdk_import() -> None:
     from sdk_execution.copilot import CopilotError, require_supported_byok_sdk
 
     try:
-        require_supported_byok_sdk()
+        require_supported_byok_sdk(report_missing=True)
     except CopilotError as error:
         status = str(error)
     else:
