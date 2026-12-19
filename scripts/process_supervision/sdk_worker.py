@@ -22,7 +22,10 @@ from .process_runner import (
 )
 from sdk_execution.contracts import CancelReceipt, ExecutionRequest, ExecutionResult, Observation, json_text
 from sdk_execution.coordination import CoordinationInferenceRequest, CoordinationInferenceResult
-from sdk_execution.worker import AUTHORITY_EFFECTS, authority_context, decode_frame, encode_frame, request_binding
+from sdk_execution.worker import (
+    AUTHORITY_EFFECTS, WorkerFrameBudgetError, authority_context, authority_request_frame,
+    decode_frame, encode_authority_response, encode_frame, is_worker_refusal_reason, request_binding,
+)
 
 
 _OBSERVATION_SEAL = object()
@@ -56,6 +59,7 @@ class SdkWorkerObservation:
     stderr: bytes = field(repr=False)
     _seal: object = field(repr=False, compare=False)
     workspace_identity: tuple[str, int, int] | None = field(default=None, repr=False, kw_only=True)
+    pre_effect_refusal: bool = field(default=False, kw_only=True)
 
     def is_bound_to(self, request: ExecutionRequest) -> bool:
         """In-process composition binding, never persisted authority or OS proof."""
@@ -63,7 +67,7 @@ class SdkWorkerObservation:
             self.request, self.process, self.result, self.cancel,
             self.unavailable_reason, self.protocol_error, self.job_memory_limit_bytes,
             self.runtime_selection_json,
-            self.observations, self.stdout, self.stderr, self.workspace_identity,
+            self.observations, self.stdout, self.stderr, self.workspace_identity, self.pre_effect_refusal,
         )
         return (
             type(self._seal) is tuple and len(self._seal) == len(values) + 1
@@ -98,10 +102,7 @@ def build_sdk_worker_request(
         raise ValueError("explicit environment rows are required")
     if type(capture_limit_bytes) is not int or not 0 < capture_limit_bytes <= MAX_STDIN_BYTES:
         raise ValueError("invalid worker capture budget")
-    execute = _execute_payload(request, runtime_selection, job_memory_limit_bytes)
-    cancel = encode_frame({"kind": "cancel", "run_id": request.run_id})
-    if len(execute) + len(cancel) > MAX_STDIN_BYTES:
-        raise ValueError("worker request leaves no cancellation-frame budget")
+    validate_sdk_worker_input_budget(request, runtime_selection, job_memory_limit_bytes)
     argv = SdkWorkerWindowsProfileV1.build_argv()
     return SdkWorkerProcessRequestV1(
         1, argv, Path(argv[0]), request.cwd, environment, None,
@@ -113,6 +114,29 @@ def build_sdk_worker_request(
         policy_id="sdk-worker-v1",
         job_memory_limit_bytes=job_memory_limit_bytes,
     )
+
+
+def validate_sdk_worker_input_budget(
+    request: ExecutionRequest, selection: dict[str, object] | None, memory_limit: int,
+) -> None:
+    """Bound the initial frames, not the complete future worker dialogue."""
+    execute = _execute_payload(request, selection, memory_limit)
+    cancel = _cancel_payload(request)
+    remaining = MAX_STDIN_BYTES - len(execute) - len(cancel)
+    if remaining < 0:
+        raise WorkerFrameBudgetError("worker request leaves no cancellation-frame budget")
+    if selection is not None and request.provider == "copilot":
+        from sdk_execution.copilot import COPILOT_START_EFFECT
+
+        # The fixed Copilot adapter always asks this context-free question first.
+        # Measure a denial, which is one byte wider than an allow. Nothing is sent.
+        first = authority_request_frame(request.run_id, request_binding(request), 0, COPILOT_START_EFFECT)
+        if len(encode_authority_response(first, allowed=False)) > remaining:
+            raise WorkerFrameBudgetError("worker request leaves no first Copilot authority reply budget")
+
+
+def _cancel_payload(request: ExecutionRequest) -> bytes:
+    return encode_frame({"kind": "cancel", "run_id": request.run_id})
 
 
 def _execute_payload(
@@ -174,19 +198,20 @@ def run_sdk_worker(
     result: ExecutionResult | None = None
     cancel: CancelReceipt | None = None
     unavailable: str | None = None
+    pre_effect_refusal = False
     protocol_error: str | None = None
     observations: list[Observation] = []
     observation_bytes = 0
     authority_sequence = 0
     authority_denied = False
     written_bytes = len(execute_payload)
-    cancel_payload = encode_frame({"kind": "cancel", "run_id": request.run_id})
+    cancel_payload = _cancel_payload(request)
     binding = request_binding(request)
 
     validated_terminal = None
 
     def receive(channel: ProcessDialogueChannelV1, *, cancelling: bool = False) -> str:
-        nonlocal result, cancel, unavailable, validated_terminal, observation_bytes
+        nonlocal result, cancel, unavailable, pre_effect_refusal, validated_terminal, observation_bytes
         nonlocal authority_sequence, authority_denied, written_bytes
         try:
             frame = decode_frame(channel.read_line())
@@ -213,7 +238,7 @@ def run_sdk_worker(
                     except Exception:
                         pass  # Denial is content-free; never expose owner exceptions.
                 authority_denied = authority_denied or not allowed
-                response = encode_frame({**frame, "kind": "authority_response", "allowed": allowed})
+                response = encode_authority_response(frame, allowed=allowed)
                 if len(response) + len(cancel_payload) > MAX_STDIN_BYTES - written_bytes:
                     raise ValueError("authority reply leaves no cancellation-frame budget")
                 channel.write_line(response)
@@ -243,9 +268,18 @@ def run_sdk_worker(
                 if observed_cancel.run_id != request.run_id:
                     raise ValueError("worker cancellation run mismatch")
                 cancel = observed_cancel
-            elif kind == "unavailable" and set(frame) == {"kind", "reason"} and unavailable is None:
-                if result is not None or not isinstance(frame["reason"], str) or not frame["reason"]:
+            elif kind == "unavailable" and unavailable is None:
+                fields = {"kind", "reason"}
+                bound = fields | {"pre_effect_request_sha256"}
+                if (set(frame) not in (fields, bound) or result is not None
+                    or not isinstance(frame["reason"], str) or not frame["reason"]):
                     raise ValueError("invalid worker hold")
+                if set(frame) == bound:
+                    if (frame["pre_effect_request_sha256"] != binding or authority_sequence
+                        or observations or cancelling or cancel is not None
+                        or not is_worker_refusal_reason(frame["reason"])):
+                        raise ValueError("invalid pre-effect worker refusal")
+                    pre_effect_refusal = True
                 unavailable = frame["reason"]
             else:
                 raise ValueError("unexpected worker frame")
@@ -319,5 +353,7 @@ def run_sdk_worker(
         process_request.capture_sink_binding.bytes_for("stdout"),
         process_request.capture_sink_binding.bytes_for("stderr"),
     )
-    return SdkWorkerObservation(*values, (_OBSERVATION_SEAL, *values, workspace_identity),
-                                workspace_identity=workspace_identity)
+    return SdkWorkerObservation(
+        *values, (_OBSERVATION_SEAL, *values, workspace_identity, pre_effect_refusal),
+        workspace_identity=workspace_identity, pre_effect_refusal=pre_effect_refusal,
+    )

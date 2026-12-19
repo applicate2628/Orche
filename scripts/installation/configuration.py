@@ -299,16 +299,19 @@ def remove_native_features(payload: bytes, owned: dict[str, bool]) -> bytes:
     return result
 
 
+def unique_json_object(pairs):
+    """Create an object only when every JSON member name is unique."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON configuration member")
+        result[key] = value
+    return result
+
+
 def json_projection(payload: bytes | None, prior: dict | None, desired: dict | None) -> bytes:
     """Merge/remove only receipt-bound named members and discovery entries."""
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("Duplicate JSON configuration member")
-            result[key] = value
-        return result
-    data = {} if payload is None else json.loads(payload.decode("utf-8"), object_pairs_hook=unique)
+    data = {} if payload is None else json.loads(payload.decode("utf-8"), object_pairs_hook=unique_json_object)
     if type(data) is not dict:
         raise ValueError("JSON configuration must be an object")
     if prior:

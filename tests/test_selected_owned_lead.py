@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from test_global_nonlead_receipt import _installer
-from test_modified_lead_selection import state
+from test_modified_lead_selection import _bytes_tree, state
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -74,6 +74,109 @@ def test_multi_client_never_dispatches_selected_lead(impl):
     assert invalid.value.code == 2
     assert frontend.bundle_selected_operation(args) is None
     assert not impl._safe_nonlead_name("lead")
+
+
+def test_owned_lead_updates_without_claiming_an_absent_provider_receipt(state, monkeypatch, capsys):
+    impl = state.installer
+    target = state.home / ".codex"
+    target.mkdir()
+    record = target / impl._provider_ownership_module(ROOT).RECEIPT_NAME
+    (target / "config.toml").write_bytes(b"# operator settings")
+    neighbor = state.skills / "analyst"
+    neighbor.mkdir()
+    (neighbor / "operator-note.txt").write_bytes(b"keep")
+    # Existing writer markers are durable coordination files, not receipts.
+    with impl._install_receipt_writers(
+            ROOT, (state.skills / impl._NONLEAD_RECEIPT_NAME, record), dry_run=False) as check:
+        check()
+    expected = _bytes_tree(state.home)
+
+    leaf = state.lead / "SKILL.md"
+    leaf.write_bytes(leaf.read_bytes() + b"\nOlder fixture version.\n")
+    state.receipt.write_bytes(impl._lead_receipt_bytes(impl._tree_sha256(state.lead, ignore_runtime_cache=True)))
+    before = _bytes_tree(state.home)
+
+    args = ["--global", "--update-owned-lead"]
+    assert impl.install("codex", [*args, "--dry-run"]) == 0
+    assert "update pending" in capsys.readouterr().out
+    assert _bytes_tree(state.home) == before
+
+    # A path-not-found response is not a missing leaf. Detect it before
+    # the first canonical write, not by rolling that write back afterward.
+    import ctypes
+    available = impl._preflight_directory_move_capabilities
+    lstat = Path.lstat
+    def missing_parent(path):
+        if path == record:
+            raise ctypes.WinError(3)
+        return lstat(path)
+    with monkeypatch.context() as scoped:
+        def lose_parent(*a, **kw):
+            result = available(*a, **kw)
+            scoped.setattr(Path, "lstat", missing_parent)
+            return result
+        scoped.setattr(impl, "_preflight_directory_move_capabilities", lose_parent)
+        scoped.setattr(impl, "_apply_canonical_skills_plan", lambda *a, **kw: pytest.fail("premature write"))
+        assert impl.install("codex", args) == 1
+    output = capsys.readouterr()
+    assert "E_PROVIDER_RECEIPT_DRIFT" in output.out + output.err
+    assert _bytes_tree(state.home) == before
+
+    # A competing receipt arriving after the canonical write must prevent
+    # commit. The rollback owns our Lead, never the other writer's receipt.
+    finalize = impl._finalize_canonical_lead_receipt
+    def concurrent_receipt(*a, **kw):
+        result = finalize(*a, **kw)
+        record.write_bytes(b"peer")
+        return result
+    with monkeypatch.context() as scoped:
+        scoped.setattr(impl, "_finalize_canonical_lead_receipt", concurrent_receipt)
+        assert impl.install("codex", args) == 1
+    output = capsys.readouterr()
+    assert "E_PROVIDER_RECEIPT_DRIFT" in output.out + output.err
+    assert _bytes_tree(state.home) == {**before, record.relative_to(state.home).as_posix(): b"peer"}
+    record.rename(state.temporary / "peer")  # Only retire the synthetic interleaving.
+    assert impl.install("codex", args) == 0
+    assert not record.exists()
+    assert _bytes_tree(state.home) == expected
+    assert impl.install("codex", args) == 0
+    assert "already current" in capsys.readouterr().out
+    assert _bytes_tree(state.home) == expected
+
+
+@pytest.mark.parametrize("fault", ["malformed", "dangling", "denied", "missing-owner", "drift", "no-supplier"])
+def test_missing_aggregate_is_not_a_fallback_for_unverified_state(state, monkeypatch, fault):
+    impl = state.installer
+    target = state.home / ".codex"
+    target.mkdir()
+    record = target / impl._provider_ownership_module(ROOT).RECEIPT_NAME
+    if fault == "malformed":
+        record.write_bytes(b"{")
+    elif fault == "dangling":
+        import _winapi
+        other = state.temporary / "unavailable"
+        other.mkdir()
+        _winapi.CreateJunction(str(other), str(record))
+        other.rename(state.temporary / "elsewhere")
+    elif fault == "missing-owner":
+        state.receipt.rename(state.temporary / "prior")
+    elif fault == "drift":
+        (state.lead / "user.txt").write_bytes(b"local edit")
+    elif fault == "no-supplier":
+        monkeypatch.setattr(impl, "_SELECTED_LEAD_ROLE_SUPPLIER_DIRECTORY", Path("absent-test-supplier"))
+        (state.lead / impl._SELECTED_LEAD_ROLE_COMPANIONS[0]).write_bytes(b"non-stock")
+        state.receipt.write_bytes(impl._lead_receipt_bytes(impl._tree_sha256(state.lead, ignore_runtime_cache=True)))
+    before = _bytes_tree(state.home)
+    with monkeypatch.context() as scoped:
+        if fault == "denied":
+            lstat = Path.lstat
+            def denied(path):
+                if path == record:
+                    raise PermissionError("fixture receipt is inaccessible")
+                return lstat(path)
+            scoped.setattr(Path, "lstat", denied)
+        assert impl.install("codex", ["--global", "--update-owned-lead"]) == 1
+    assert _bytes_tree(state.home) == before
 
 
 def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(state, monkeypatch, capsys):

@@ -480,14 +480,29 @@ not add a production executable, selector or trust change to the receiving tree.
 | Real Codex command-line client 0.170.0 (`1f27c477e1c31110d41daa0b5058466646d340f2`) | Read-only hook listing in fresh isolated profiles identified the native candidate and Python control. Both were enabled but untrusted; report returned `PENDING_MANUAL_TRUST` and require refused. No hook invocation, model turn or trust write was qualified. |
 | Windows isolated native predecessor lifecycle (`66d54906860f98386fbdb32a3cac11902f7c6829`, `ea30a80c61f0ae348adeb18ab7beff74b7e3820b`) | Selected native-to-native update/retirement and late-refusal rollback through the existing owner, not a live Python-to-Rust migration or crash/restart proof. |
 
-Next, recheck the bounded pilot against the accepted receiving source and
-preserve its exact code and evidence independently of this plan. Before any
-production selector, qualify actual manual-trust verification and hook dispatch
-without a provider inference call; check build-to-installed identity, repeat
-install, interruption/restart, retirement and rollback for each claimed
-consumer and platform. Codex listing alone does not qualify Codex dispatch,
-and no Claude dispatch is claimed. Python remains the only production default
-and owner. No policy changes, silent fallback or live cutover are admitted here.
+That pilot qualified hook listing, not dispatch. Its isolated lifecycle
+checks did not qualify production cutover.
+
+### Windows development receiving
+
+Merged [PR #76](https://github.com/applicate2628/Orche/pull/76) records the
+later Windows x64 qualification: source c551f41f and head 585ed5dd had the
+same tree. The retained development bundle was applied to an isolated
+profile on ASUS. Codex 0.177.3 ran one manually trusted SessionStart
+reminder and received the expected 1,847-byte context. The profile junction
+and both foreign handlers were preserved. No working profile was changed.
+
+[Distribution qualification](../scripts/distribution/README.md#isolated-native-consumer-qualification)
+keeps public schema 9 retention-only and schema 10 for isolated development.
+Neither package itself registers or trusts the hook. Before production
+cutover, the installer and hook-health owners still need to qualify the
+exact build-to-installed identity, manual trust and hook dispatch without
+provider inference, and a distinct native successor or explicit retirement
+after successful use. Verify repeat install, interruption/restart and
+rollback for every affected supported consumer and platform. No Claude
+dispatch, other-platform rollout or production cutover is established by
+PR #76. The ordinary Python production route continues independently, with
+no silent fallback or ownership change.
 
 ### Acceptance and cutover
 

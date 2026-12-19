@@ -5,9 +5,66 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-18
+
+- SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
+
+## 2026-12-17
+
+- Legacy skill conversion now identifies which linked root or backing layout needs inspection instead of reporting only a validation failure. Preview and apply still stop before changing files when these checks fail, without printing private paths.
+
+- The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
+
+- A Host can retrieve a completed prompt-only SDK task from its original live executor without calling the model again. Changed receipts and cancelled requests do not qualify for this read. Conflicting IDs for the selected launch or receipt, including case-only aliases, are refused before reading the artifact. The journal alone cannot restore a reply after restart or connect an editor chat.
+
+- Restoring a Windows directory junction during installer rollback no longer opens a console window. Linking failures still report the captured command output.
+
+- A programmatic Copilot task using your own API key checks for a compatible SDK in the isolated Python worker before asking the coordinator model or recording a launch. An SDK that is only visible to the calling application no longer spends a model turn or creates a launch record. Earlier receipts remain readable without starting a new task. The coordinator stays responsive during this local check, refuses a stale session or denied model call before starting it, and reports an older Windows process helper that cannot run it quietly instead of opening a console.
+
+- Copilot's SDK launcher explains Host-bound task and review selection before loading the launch engine. Codex Lead points to the explicit route; missing bindings still refuse rather than falling back to the CLI. Separately authorized CLI work keeps its true origin and remains available without an SDK binding.
+
+- A [selected Codex Lead update](INSTALL.md#update-only-an-existing-codex-lead) can now repair an independently verified Lead when the Codex installation receipt is missing. It leaves that file absent rather than claiming unrelated settings or skills. Existing receipts must still agree, and a new receipt detected before commit stops the transaction without overwriting it. Writer locks coordinate only cooperating local processes, not different replicas.
+
+- Antigravity uninstall preserves a mixed or unreadable roles plugin as one bundle, including its discovery manifest. It does not copy the mixed bundle into its rollback snapshot or prevent removal of the independent Lead install.
+
+- Standard Antigravity setup places the owned Orche Roles plugin alongside the existing Lead. It respects the selected scope and preserves a pre-existing foreign or modified plugin without blocking Lead setup. Setup verifies files, not native activation or model use.
+
+- Claude installation preserves conflicting files in its agent and command payloads when the previous install receipt does not own them. It still installs independent files and reports a partial result instead of replacing the local bytes or claiming a complete update. If a conflicting file may support hooks, installation stops before profile writes when registration is requested or when existing settings do not prove that no handlers are configured. Empty events and empty matcher groups do not block an independent install. Duplicate JSON members, nonstandard numeric constants, and malformed or unreadable settings do not establish that hooks are absent. With hook registration disabled and no such conflict, unrelated Claude settings are neither read nor backed up. Previously managed files selected for copying are checked for hard links before profile writes and again before copying.
+
+- Antigravity setup snapshots the selected roles plugin files as leaf objects. A link at a selected file cannot add its target to the snapshot. Setup rechecks the same owned or newly created plugin directories before role writes and before recording ownership. A bundle held before role writes does not block Lead setup; a later refusal uses the existing rollback.
+
+- The Orche Roles plugin 0.2.0 upgrades an unchanged owned Planner bundle in place and adds six bounded design roles. It leaves the Planner and Lead unchanged; the new roles work from provided material and do not add shell, write or provider capabilities. This is not a migration of an unmanaged legacy catalog or proof of model dispatch. Install copies only verified, receipt-owned leaves into its rollback snapshot and leaves the complete bundle alone if its prior namespace or members cannot be verified. Uninstall preserves the whole role bundle on a pre-effect ownership refusal and can still remove independently owned Lead files. It drops bundle ownership only after verifying the exact retained bundle or confirmed absence; an unverified move fails closed.
+
+- A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A repeat of the same source and receipt ID is refused before writing a temporary copy of the entire run ledger. New entries still use the normal validation and atomic replacement; launch settlement and acceptance are unchanged.
+
+## 2026-12-16
+
+- An existing Lead that lacks a historical role-contract file now reaches the normal ownership and explicit adoption checks instead of failing the stock-predecessor probe. A missing member grants no ownership, and other read failures still stop installation.
+
+- An opted-in Windows process diagnostic now reports the confirmed active Job count, direct exit and reader state at settlement entry, and remaining execution and cleanup time when the grace guard requests termination. It reports after cleanup, without changing timeouts, outcomes or public output. The stock package keeps its process runner projection in sync; managed Windows callers can opt in through their existing private receiving path. A previously loaded Job helper without this optional capability continues to settle normally without the new event.
+
+- When Copilot captures both assistant text and local tool records, it also checks the ordered assistant text on its own before streaming observations or returning a result. Separate observations are preserved even when their text repeats. The complete capture is still checked.
+
+- Explicit publication content scans now work outside a Git worktree. Their findings are diagnostic only; staged, range, and actual Git publication checks retain their repository and approval requirements.
+
+- A Host can now resolve one authorized Copilot provider and model from its existing private registry, even when multiple providers list the same model. No profile discovery or subscription fallback is enabled.
+
+- An invalid scratch evidence container or non-string proof kind now returns a regular work-item validation failure, including in JSON output. Scratch cleanup refuses malformed containers and non-empty claims without a valid owner identifier, and still replays older archives with empty ownership claims.
+
+- Work-item validation now distinguishes no observed terminal reference from a recorded terminal that did not qualify for settlement. Missing evidence still blocks strict acceptance, and unrelated review obligations remain open.
+
+- Copilot now reserves capture space for each scoped file tool's reply and completion observation before writing or editing, even when another operation has the same status text. If either budget is already too small, the tool refuses without modifying the file or creating directories.
+
+- The optional SDK coordinator now refuses a missing or changed selected worker executable before it requests a model turn. This avoids spending a model call on work that cannot start. The worker still performs its own runtime and provider checks.
+
 ## 2026-12-15
 
 - Orche now distinguishes opening or updating a pull request from completing delivery. The Lead stays accountable through acceptance and verified integration into the single designated default branch. Draft, open-only and handoff-only work stops at its verified result only when that is the complete requested scope.
+- The Orche Host can dispatch an already-admitted SDK task by ID and read its existing verified receipt without starting a second worker. This combined call requires current permission to receive status before looking up a receipt or starting a worker. A cancelled caller cannot read or receive the receipt, but the producer's evidence is preserved. This does not register an editor tool or grant provider access.
+
+- An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
+
+- A Host can bind an already authorized Copilot profile revision to an admitted task without a second coordinator model. Profiles at the same endpoint and model remain separate, and the executor refuses an independent credential source or stale profile binding before launch. The optional coordinator uses the exact executor-bound profile, checks the Host grant before private preparation, and rechecks the current profile and permission after preparation before each model call. This does not add editor registration or discover accounts.
 
 ## 2026-12-14
 

@@ -80,7 +80,9 @@ except ModuleNotFoundError as error:
         fresh_control_paths as _fresh_control_paths)
 
 try:
-    from installation.configuration import render_selected_document as _render_selected_document
+    from installation.configuration import (
+        render_selected_document as _render_selected_document,
+        unique_json_object as _unique_json_object)
     from installation.instruction_selection import (
         parse_claude_instruction_grants as _parse_claude_instruction_grants,
         parse_codex_document_grant as _parse_codex_document_grant,
@@ -92,7 +94,9 @@ try:
 except ModuleNotFoundError as error:
     if error.name not in {"installation", "installation.configuration", "installation.instruction_selection", "installation.receipt_plan"}:
         raise
-    from scripts.installation.configuration import render_selected_document as _render_selected_document
+    from scripts.installation.configuration import (
+        render_selected_document as _render_selected_document,
+        unique_json_object as _unique_json_object)
     from scripts.installation.instruction_selection import (
         parse_claude_instruction_grants as _parse_claude_instruction_grants,
         parse_codex_document_grant as _parse_codex_document_grant,
@@ -2064,7 +2068,12 @@ def _installer_failure_text(error: BaseException) -> str:
         attributes = _passive_owner_storage(BaseException, error)
         def stable(value):
             return value if type(value) is str and value in SLICE_A_FAILURE_IDS else "unavailable"
-        contexts = {"rollback", "backup", "migration", "transaction", "direct", "health", "health-client-resolution", "inventory", "verify",
+        root_checks = {
+            "migration-source-root": "Check the shared skill root and its parent chain for unsupported links or reparse points",
+            "migration-target-root": "Check the selected client skill root and its parent chain for unsupported links or reparse points",
+            "migration-backing-roots": "Check that both links share the expected backing layout and the shared skills directory exists",
+        }
+        contexts = {*root_checks, "rollback", "backup", "migration", "transaction", "direct", "health", "health-client-resolution", "inventory", "verify",
                     "route-selection", "native-acquisition", "native-security-release", "native-close", "creator-capture", "borrowed-content",
                     "copy-close", "scalar-parent-close", "descriptor-read-reset", "scalar-close", "scalar-acquisition",
                     "file-copy", "file-acquisition", "file-close", "construction", "disposal-close", "snapshot-acquisition",
@@ -2193,6 +2202,8 @@ def _installer_failure_text(error: BaseException) -> str:
                     details.append("stderr-close-failed")
                 if details:
                     additions.append("hook-health-cleanup=" + ",".join(details))
+        if typed and attributes is not None and identity == "E_PROVIDER_PROJECTION_MIGRATION_COLLISION" and context in root_checks:
+            additions.append(root_checks[context])
         if typed and attributes is not None and identity == "E_ATOMIC_DIRECTORY_PUBLISH_UNSUPPORTED":
             additions.append("filesystem cannot safely publish a directory without replacing an existing target")
         if typed and identity == "E_HOOK_HEALTH_FAILED" and context == "health-client-resolution":
@@ -2574,6 +2585,14 @@ def _require_transaction_disposal_backend() -> None:
         )
 
 
+class _ExactRetentionSourceChanged(ValueError):
+    """The exact source check refused before a retention effect could start."""
+
+
+class _PreEffectParentChanged(ValueError):
+    """A conclusive parent mismatch before this writer could start."""
+
+
 class _InstallTransaction:
     """Snapshot the coherent install surface and restore it unless committed."""
 
@@ -2582,7 +2601,8 @@ class _InstallTransaction:
                  deferred_copy_paths: tuple[Path, ...] = (),
                  link_object_paths: tuple[Path, ...] = (),
                  readonly_paths: tuple[Path, ...] = (),
-                 track_fresh_files: bool = False) -> None:
+                 track_fresh_files: bool = False,
+                 excluded_snapshot_root: Path | None = None) -> None:
         self.paths = tuple(
             sorted(
                 {Path(os.path.abspath(path)) for path in paths},
@@ -2592,6 +2612,8 @@ class _InstallTransaction:
         self.enabled = enabled
         self._link_object_paths = tuple(Path(os.path.abspath(path)) for path in link_object_paths)
         self._readonly_paths = tuple(Path(os.path.abspath(path)) for path in readonly_paths)
+        self._excluded_snapshot_root = (None if excluded_snapshot_root is None else
+                                        Path(os.path.abspath(excluded_snapshot_root)))
         self._readonly_parents: dict[Path, tuple[tuple[Path, _PhysicalNode | None], ...]] = {}
         if any(not any(path == root or root in path.parents for root in self.paths)
                for path in self._link_object_paths):
@@ -3056,16 +3078,40 @@ class _InstallTransaction:
         self.assert_readonly_path(dependency)
         return dependency
 
-    def _capture_readonly_parents(self, path: Path, covered: tuple[Path, ...]):
+    def _bind_readonly_file(self, owner: "_CreateOnlyMutablePath",
+                            path: Path) -> tuple[_ReadOnlyPathDependency, bytes | None]:
+        """Acquire one ordinary input without putting it in the mutation snapshot."""
+        path = owner.destination(path.relative_to(owner.anchor))
+        if owner.transaction is not self or any(self._paths_overlap(path, root) for root in self.paths):
+            raise ValueError("E_READ_ONLY_DEPENDENCY_UNBOUND: file owner or mutation overlap")
+        dependency = _ReadOnlyPathDependency(
+            owner, path, (), self._capture_readonly_parents(path, (), ordinary_only=True))
+        self._assert_readonly_bindings(dependency)
+        try:
+            node = self._capture_node(path, metadata_only=True)
+        except FileNotFoundError:
+            payload = None
+        else:
+            if node.kind != "file":
+                raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: expected ordinary file")
+            with self._copy_reference(path, node) as (descriptor, _bound):
+                payload = self._descriptor_bytes(descriptor, path=path)
+            dependency = replace(dependency, image=((path, replace(node, data=hashlib.sha256(payload).hexdigest())),))
+        self.assert_readonly_path(dependency)
+        return dependency, payload
+
+    def _capture_readonly_parents(self, path: Path, covered: tuple[Path, ...], *, ordinary_only=False):
         parents = []
+        kinds = {"directory"} if ordinary_only else {"directory", "link", "reparse"}
         for parent in reversed(path.parents):
             if any(parent == root or root in parent.parents for root in covered):
                 continue  # These original nodes already belong to the snapshot.
             try:
-                node = self._capture_node(parent)
+                node = (self._capture_node(parent, metadata_only=True)
+                        if ordinary_only else self._capture_node(parent))
             except FileNotFoundError:
                 node = None
-            if node is not None and node.kind not in {"directory", "link", "reparse"}:
+            if node is not None and node.kind not in kinds:
                 raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: parent type")
             parents.append((parent, node))
         return tuple(parents)
@@ -3078,9 +3124,11 @@ class _InstallTransaction:
         owner.destination(path.relative_to(owner.anchor))
         self._assert_readonly_parents(dependency.parents)
 
-    def _assert_readonly_parents(self, parents) -> None:
+    def _assert_readonly_parents(self, parents, *, preserve_created: bool = False,
+                                 before_write: bool = False) -> None:
+        """Recheck original parents and optionally require already-born parents to remain."""
         for parent, before in parents:
-            if before is None and not self._node_metadata_matches(parent, None):
+            if before is None and (preserve_created or not self._node_metadata_matches(parent, None)):
                 # Both persistent-parent producers retain an original birth proof;
                 # consume it here without adding a second inverse owner.
                 creators = [record.current_node for record in self._slice_a_created
@@ -3099,9 +3147,12 @@ class _InstallTransaction:
                         raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: scalar creator")
                     self._assert_scalar_binding(entry, check_storage=False)
                     creators.append(current)
+                if preserve_created and len(creators) > 1:
+                    raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: ambiguous parent creator")
                 before = creators[0] if len(creators) == 1 else None
             if not (self._node_metadata_matches(parent, None) if before is None else self._point_matches(parent, before)):
-                raise ValueError("E_READ_ONLY_DEPENDENCY_CHANGED: original parent")
+                error = _PreEffectParentChanged if before_write else ValueError
+                raise error("E_READ_ONLY_DEPENDENCY_CHANGED: original parent")
 
     def _assert_readonly_members(self, path: Path, image) -> None:
         if not self._image_matches(path, dict(image), check_content=False):
@@ -4136,7 +4187,8 @@ class _InstallTransaction:
     def arm_replacement(self, path: Path, prepared: Path | None, owner: Any, *,
                         retained_destination: Path | None = None,
                         preserve_on_commit: bool = False,
-                        retained_owner: Any | None = None) -> _DeclaredPathEffect:
+                        retained_owner: Any | None = None,
+                        admitted_before: dict[Path, _PhysicalNode] | None = None) -> _DeclaredPathEffect:
         destination_owner = owner if retained_owner is None else retained_owner
         if owner.transaction is not self or destination_owner.transaction is not self:
             raise ValueError("E_MUTABLE_PATH_IDENTITY_CHANGED: effect transaction owner")
@@ -4145,7 +4197,14 @@ class _InstallTransaction:
         known = next(({member: node for member, node in image.items()
                        if member == path or path in member.parents}
                       for root, image in self._expected.items() if root == path or root in path.parents), None)
+        if admitted_before is not None:
+            # Consume the caller's already qualified image, not a new tree census.
+            if known is not None and known != admitted_before:
+                raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: admitted replacement image")
+            known = dict(admitted_before)
         if known is not None and not self._image_matches(path, known):
+            if admitted_before is not None:
+                raise _ExactRetentionSourceChanged("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: exact source changed")
             raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: replacement current image")
         before = self._observe(path) if known is None else known
         proposed = self._relocate(self._observe(prepared), prepared, path) if prepared is not None else {}
@@ -5579,11 +5638,73 @@ class _InstallTransaction:
             raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: snapshot copy drift")
         return dict(actual)
 
+    def snapshot_admitted_leaves(self, owner: "_CreateOnlyMutablePath",
+                                 dependency: _ReadOnlyPathDependency,
+                                 paths: tuple[Path, ...]) -> bool:
+        """Admit one complete file-or-absence selection without a fresh census."""
+        if (not self.enabled or self._temporary is None or self.committed
+                or owner.transaction is not self or owner.anchor != dependency.owner.anchor
+                or dependency.path != self._excluded_snapshot_root
+                or self._paths_overlap(dependency.path, self._temporary)
+                or any(self._paths_overlap(dependency.path, root) for root in self.paths)):
+            raise ValueError("E_MUTABLE_PATH_ESCAPE: exact leaf snapshot scope")
+        image = dict(dependency.image)
+        if (not paths or len(set(paths)) != len(paths)
+                or any(dependency.path not in path.parents or
+                       (path in image and image[path].kind != "file") for path in paths)
+                or any(node.kind not in {"file", "directory"} or
+                       (node.kind == "file" and path not in paths) for path, node in image.items())):
+            raise ValueError("E_MUTABLE_PATH_ESCAPE: exact leaf snapshot selection")
+
+        source = dependency.owner.transaction
+        try:
+            source.assert_readonly_path(dependency)
+            payloads = {path: source._readonly_file_bytes(dependency, path)
+                        for path in paths if path in image}
+            source.assert_readonly_path(dependency)
+        except (OSError, ValueError):
+            return False  # The complete group is held before any plugin effect.
+
+        def record(member, node):
+            self._backup_states[member] = {member: node}
+            self._backup_root_state[member] = node
+            self._advance(member, {member: node})
+
+        entries = []
+        for path in paths:
+            if path in payloads:
+                if not self._node_metadata_matches(self._temporary, self._backup_root_state[self._temporary]):
+                    raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: snapshot parent drift")
+                backup, _node = self._prepare_payload_file(
+                    self._temporary, "admitted-leaf-", payloads[path], record,
+                    mode=stat.S_IMODE(image[path].python_identity[2]))
+                entries.append({"path": path, "kind": "file", "backup": backup})
+            else:
+                entries.append({"path": path, "kind": "absent"})
+        if not self._image_matches(self._temporary, self._backup_root_state):
+            raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: snapshot membership drift")
+        try:
+            source.assert_readonly_path(dependency)
+        except (OSError, ValueError):
+            # The backup owner cleans its own verified bytes; no plugin inverse is armed.
+            return False
+
+        for path in paths:
+            original = {path: image[path]} if path in image else {}
+            self._expected[path] = dict(original)
+            self._original[path] = original
+        self._entries.extend(entries)
+        self.paths += paths
+        return True
+
     def __enter__(self) -> "_InstallTransaction":
         if not self.enabled:
             return self
         _require_transaction_disposal_backend()
         self.paths = _transaction_snapshot_paths(self.paths, link_object_paths=self._link_object_paths)
+        if self._excluded_snapshot_root is not None and any(
+                self._paths_overlap(path, self._excluded_snapshot_root) for path in self.paths):
+            raise ValueError("E_MUTABLE_PATH_ESCAPE: generic snapshot overlaps excluded namespace")
         backup_root = None
         def record_root(path, node):
             self._temporary = path
@@ -6662,10 +6783,10 @@ class _CreateOnlyMutablePath:
         self._walk_existing(candidate, allow_leaf_reparse=allow_leaf_reparse)
         return candidate
 
-    def _ensure_parent(self, path: Path) -> None:
-        self._ensure_directory_path(path.parent)
+    def _ensure_parent(self, path: Path, *, parent_preimage=()) -> None:
+        self._ensure_directory_path(path.parent, parent_preimage=parent_preimage)
 
-    def _ensure_directory_path(self, parent: Path) -> None:
+    def _ensure_directory_path(self, parent: Path, *, parent_preimage=()) -> None:
         _require_transaction_disposal_backend()
         missing: list[Path] = []
         while not parent.exists():
@@ -6676,6 +6797,7 @@ class _CreateOnlyMutablePath:
             def record_directory(path, node):
                 self.transaction._advance(path, {path: node})
                 self._record_created(path, "directory", _tree_sha256(path), acquired_node=node)
+            self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
             self.transaction._create_owned_directory(directory, record_directory)
 
     @classmethod
@@ -6918,11 +7040,14 @@ class _CreateOnlyMutablePath:
             raise ValueError("E_PROVIDER_RECEIPT_DRIFT: creator witness")
         return self._assert_bound_file(witness.path, witness.node, witness.parents)
 
-    def _assert_bound_file(self, path: Path, node: _PhysicalNode, parents) -> bytes:
+    def _assert_file_parents(self, path: Path, parents) -> None:
         self.destination(path.relative_to(self.anchor))
         if any(not self.transaction._binding_identity_matches(identity, self._identity(parent))
                for parent, identity in parents):
             raise ValueError("E_PROVIDER_RECEIPT_DRIFT: creator parents")
+
+    def _assert_bound_file(self, path: Path, node: _PhysicalNode, parents) -> bytes:
+        self._assert_file_parents(path, parents)
         return self.transaction._image_file_bytes(path, node)
 
     def _record_fresh_file(self, path: Path, node: _PhysicalNode, parents) -> None:
@@ -7175,7 +7300,9 @@ class _CreateOnlyMutablePath:
         return path
 
     @_InstallTransaction.direct_writer
-    def create_file(self, relative: Path, payload: bytes, *, require_absent: bool = False) -> Path:
+    def create_file(self, relative: Path, payload: bytes, *, require_absent: bool = False,
+                    parent_preimage=()) -> Path:
+        self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True, before_write=True)
         path = self.destination(relative)
         if path.exists() or path.is_symlink():
             if require_absent:
@@ -7186,7 +7313,8 @@ class _CreateOnlyMutablePath:
             raise ValueError(f"E_CREATE_ONLY_COLLISION: {relative}")
         if self.dry_run:
             return path
-        self._ensure_parent(path)
+        self._ensure_parent(path, parent_preimage=parent_preimage)
+        self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
         fresh_parents = self._fresh_file_parents(path)
         prepared = {}
         temporary = None
@@ -7199,10 +7327,11 @@ class _CreateOnlyMutablePath:
         try:
             temporary, node = self.transaction._prepare_payload_file(path.parent, f".{path.name}.", payload, record)
             self._final_absence(path)
+            self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
             effect = self.transaction.arm_replacement(path, temporary, self)
             effect.prepared_path = temporary
             effect.prepared_state = dict(prepared)
-            self._replace_prepared(path, temporary, effect=effect)
+            self._replace_prepared(path, temporary, effect=effect, parent_preimage=parent_preimage)
             published = True
         except BaseException as error:
             original = error
@@ -7222,8 +7351,10 @@ class _CreateOnlyMutablePath:
         return path
 
     @_InstallTransaction.direct_writer
-    def replace_exact_file(self, relative: Path, expected_digest: str, payload: bytes) -> Path:
+    def replace_exact_file(self, relative: Path, expected_digest: str, payload: bytes, *,
+                           parent_preimage=()) -> Path:
         """Replace one preflighted accepted-prior file inside the outer transaction."""
+        self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True, before_write=True)
         path = self.destination(relative)
         if self.dry_run:
             return path
@@ -7242,12 +7373,13 @@ class _CreateOnlyMutablePath:
             effect.prepared_state = dict(prepared_state)
             self.transaction._advance(member, {member: node})
         try:
+            self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
             temporary, _node = self.transaction._prepare_payload_file(path.parent, f".{path.name}.", payload, record)
             self._walk_existing(path.parent)
             self._assert_regular(path, existing=True)
             if _file_sha256(path) != expected_digest:
                 raise ValueError(f"E_ACCEPTED_PRIOR_COLLISION: {relative}")
-            self._replace_prepared(path, temporary, effect=effect)
+            self._replace_prepared(path, temporary, effect=effect, parent_preimage=parent_preimage)
         except BaseException as exc:
             original = exc
             raise
@@ -7278,7 +7410,7 @@ class _CreateOnlyMutablePath:
             ) from original
 
     def _replace_prepared(self, path: Path, prepared: Path, *, effect: _DeclaredPathEffect | None = None,
-                          migration: _SliceAMigratedFileRecord | None = None) -> None:
+                          migration: _SliceAMigratedFileRecord | None = None, parent_preimage=()) -> None:
         """Retain the bound old image and account for every performed transition."""
         if effect is None:
             effect = self.transaction.arm_replacement(path, prepared, self)
@@ -7297,6 +7429,7 @@ class _CreateOnlyMutablePath:
         if effect.before:
             before_move = dict(effect.actual)
             primary = None
+            self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
             try:
                 self.transaction._publish_retained(path, effect.retained, effect=effect, migration=migration)
             except BaseException as exc:
@@ -7314,6 +7447,7 @@ class _CreateOnlyMutablePath:
         self._final_absence(path)
         published = None
         primary = None
+        self.transaction._assert_readonly_parents(parent_preimage, preserve_created=True)
         try:
             published = self.transaction._publish_retained(prepared, path, effect=effect, migration=migration)
         except BaseException as exc:
@@ -7347,13 +7481,16 @@ class _CreateOnlyMutablePath:
                     preserve_on_commit: bool = False,
                     retained_owner: "_CreateOnlyMutablePath | None" = None,
                     readonly_dependencies: tuple[_ReadOnlyPathDependency, ...] = (),
-                    preserve_windows_security: bool = False) -> Path:
-        """Retain an exact admitted regular/link/tree image without following links."""
+                    preserve_windows_security: bool = False,
+                    exact_source_image: bool = False) -> Path | _DeclaredPathEffect:
+        """Retain an exact image; exact-source apply returns the verified stock effect."""
         path = self.destination(relative, allow_leaf_reparse=True)
         root = expected.get(path)
         if root is None or root.kind not in {"file", "link", "reparse", "directory"}:
             raise ValueError("E_MUTABLE_PATH_POSTCONDITION: typed retention image")
         if (not self.transaction._image_matches(path, expected)):
+            if exact_source_image:
+                raise _ExactRetentionSourceChanged("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: exact source changed")
             raise ValueError("E_ROLLBACK_RESTORE_BLOCKED_BY_IDENTITY: retention original source")
         if self.dry_run:
             return path
@@ -7361,7 +7498,8 @@ class _CreateOnlyMutablePath:
             self.transaction.assert_readonly_path(dependency, check_content=True)
         effect = self.transaction.arm_replacement(path, None, self,
             retained_destination=retained_destination, preserve_on_commit=preserve_on_commit,
-            retained_owner=retained_owner)
+            retained_owner=retained_owner,
+            **({"admitted_before": expected} if exact_source_image else {}))
         effect.readonly_dependencies = tuple(readonly_dependencies)
         if preserve_windows_security:
             self.transaction.capture_replacement_security(effect)
@@ -7380,11 +7518,13 @@ class _CreateOnlyMutablePath:
                 retained = self.transaction._relocate(before_move, path, effect.retained)
                 if self.transaction._image_matches(effect.retained, retained):
                     self.transaction.retained_replacement(effect, before_move)
+                elif exact_source_image and primary is None:
+                    raise ValueError("E_MUTABLE_PATH_POSTCONDITION: exact retained image")
             except BaseException as receiving:
                 if primary is None:
                     raise
                 raise self.transaction._receiving_failure(primary, receiving, effect.retained) from primary
-        return path
+        return effect if exact_source_image else path
 
     def migrate_exact_file(
         self, relative: Path, expected_digest: str, payload: bytes,
@@ -9158,6 +9298,11 @@ def _assert_canonical_lead_postwrite_free(
             raise ValueError("E_CANONICAL_LEAD_POSTWRITE: runtime census mismatch")
 
 
+def _claude_instruction_member(relative: Path, scope: str | None) -> bool:
+    return (scope is not None and relative.suffix.casefold() == ".md"
+            and (scope == "commands" or len(relative.parts) == 1))
+
+
 def _sync_tree(
     source: Path,
     target: Path,
@@ -9167,6 +9312,7 @@ def _sync_tree(
     mutable_owner: _CreateOnlyMutablePath | None = None,
     instruction_scope: str | None = None,
     instruction_updates: "_SelectedProviderUpdates | None" = None,
+    retained_payloads: frozenset[Path] | None = None,
 ) -> None:
     if instruction_scope not in (None, "agents", "commands"):
         raise ValueError("invalid Claude instruction scope")
@@ -9178,9 +9324,7 @@ def _sync_tree(
             continue
         destination = target / relative
         if item.is_file():
-            instruction = (instruction_scope is not None
-                           and relative.suffix.casefold() == ".md"
-                           and (instruction_scope == "commands" or len(relative.parts) == 1))
+            instruction = _claude_instruction_member(relative, instruction_scope)
             if instruction:
                 key = instruction_scope + "/" + relative.as_posix()
                 if instruction_updates is not None and key in instruction_updates.items:
@@ -9202,7 +9346,10 @@ def _sync_tree(
                             or _file_sha256(destination) != _file_sha256(item)):
                         print(f"  Preserved custom instruction; not updated: {destination}")
                     continue
-            _copy_file(item, destination, dry_run, mutable_owner=mutable_owner)
+            generic = not instruction and retained_payloads is not None
+            if generic and destination in retained_payloads:
+                continue
+            _copy_file(item, destination, dry_run, mutable_owner=mutable_owner, single_link=generic)
 
 
 def _sync_file_destinations(source: Path, target: Path, *,
@@ -9218,6 +9365,30 @@ def _sync_file_destinations(source: Path, target: Path, *,
         ):
             destinations.append(target / relative)
     return destinations
+
+
+def _plan_claude_payload_sync(source, storage, owner, scope, prefix, receipt_files, excluded_files):
+    # Bind generic leaves before any install effect, including hook registration.
+    held, retained = [], []
+    for path in _sync_file_destinations(source, storage, excluded_files=excluded_files):
+        relative = path.relative_to(storage)
+        if _claude_instruction_member(relative, scope):
+            continue
+        path = owner.destination(path.relative_to(owner.anchor))
+        node = _admitted_mutation_image(owner.transaction, path).get(path)
+        if node is None:
+            continue
+        key = prefix + "/" + relative.as_posix()
+        previous = receipt_files.get(key)
+        if node.kind != "file" or (previous is not None and node.data != previous):
+            raise _InstallFailure("E_PROVIDER_PAYLOAD_MODIFIED", "file-copy", key)
+        if previous is None:
+            if node.data != _file_sha256(source / relative):
+                held.append(relative)
+            retained.append((path, node, False))
+        else:
+            _assert_single_link_runtime_file(owner.transaction, path, node)
+    return tuple(held), tuple(retained)
 
 
 def _canonical_skill_snapshot_paths(
@@ -9701,6 +9872,7 @@ def _create_directory_projection(
         text=True,
         encoding="utf-8",
         errors="replace",
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
     if result.returncode != 0:
         raise OSError(
@@ -10939,15 +11111,17 @@ def _exact_stock_native_role_contract_prior_pair(
 ) -> tuple[tuple[Path, str], ...]:
     """Admit only the stock policy+manifest pair with every other leaf current."""
 
-    prior_pair = next(
-        (pair for pair in _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS
-         if all(_file_sha256(installed / relative) == expected_digest
-                and (stage.path / relative).is_file()
-                and not (stage.path / relative).is_symlink()
-                for relative, expected_digest in pair)),
-        (),
-    )
-    if not prior_pair:
+    for prior_pair in _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS:
+        try:
+            if all(_file_sha256(installed / relative) == expected_digest
+                   and (stage.path / relative).is_file()
+                   and not (stage.path / relative).is_symlink()
+                   for relative, expected_digest in prior_pair):
+                break
+        except FileNotFoundError:
+            # A missing member rules out this prior, not ordinary adoption.
+            continue
+    else:
         return ()
     temporary = tempfile.TemporaryDirectory(prefix="orchestrarium-native-role-contract-prior-")
     candidate = Path(temporary.name) / "candidate"
@@ -12823,13 +12997,25 @@ def _load_claude_settings(settings_path: Path, *,
     """Load the user-owned Claude settings object without repairing its shape."""
     try:
         text = _read_owned_text(settings_path, mutable_owner)
-        if text is None:
-            return {}
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"Claude settings are not valid JSON: {exc}") from exc
     except OSError as exc:
         raise ValueError(f"cannot read Claude settings {settings_path}: {exc}") from exc
+    return _parse_claude_settings(text)
+
+
+def _parse_claude_settings(text: str | None, *, require_strict_json: bool = False) -> dict[str, Any]:
+    if text is None:
+        return {}
+    try:
+        if require_strict_json:
+            def reject_nonstandard_constant(_value: str) -> None:
+                raise ValueError("Nonstandard JSON numeric constant")
+
+            data = json.loads(text, object_pairs_hook=_unique_json_object,
+                              parse_constant=reject_nonstandard_constant)
+        else:
+            data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Claude settings are not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError("Claude settings must be a JSON object")
     if "agent" in data and isinstance(data["agent"], (dict, list)):
@@ -16459,16 +16645,20 @@ def _bind_selected_lead_role_supplier(root: Path, read: _InstallTransaction) -> 
 
 
 def _select_declared_lead_role_projection(
-    supplier: _SelectedLeadRoleSupplier, *, stock_manifest, installed_manifest, installed_pair, **receipts,
+    supplier: _SelectedLeadRoleSupplier | None, *, stock_manifest, installed_manifest, installed_pair, **receipts,
 ):
-    supplier.assert_current()
+    if supplier is not None:
+        supplier.assert_current()
     installed = dict(installed_manifest)
     stock = dict(stock_manifest)
     observed = tuple(hashlib.sha256(payload).hexdigest() for payload in installed_pair)
     if observed != tuple(installed.get(name) for name in _SELECTED_LEAD_ROLE_COMPANIONS):
         raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify")
     if observed == tuple(stock.get(name) for name in _SELECTED_LEAD_ROLE_COMPANIONS):
-        return None  # The selected install still verifies both existing receipts.
+        return None
+    if supplier is None or receipts["provider_receipt"] is None:
+        # A non-stock role migration still needs its independent joint ownership.
+        raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify")
     return _plan_selected_lead_role_projection(
         legacy_selected=True, supplier_record=supplier.record, projected_pair=supplier.pair,
         stock_manifest=stock_manifest, installed_manifest=installed_manifest,
@@ -16501,8 +16691,7 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
     alias = target / "skills" / "lead"
     codec = _provider_ownership_module(root)
     receipt = target / codec.RECEIPT_NAME
-    if (not target.is_dir() or _contains_reparse(target) or not lead.is_dir()
-            or _contains_reparse(receipt) or not receipt.is_file() or receipt.stat().st_size > codec.MAX_BYTES):
+    if not target.is_dir() or _contains_reparse(target) or not lead.is_dir():
         raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
     _require_provider_copy_isolation(root, "codex", "global", target, None)
     plan = transaction = None
@@ -16518,10 +16707,41 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
         key = _provider_payload_path(lead, bindings, logical=True).relative_to(home).as_posix()
         receipt_key = _provider_payload_path(skills / _LEAD_RECEIPT_NAME, bindings,
                                             logical=True).relative_to(home).as_posix()
-        reader.destination(receipt.relative_to(home))
-        node = read_transaction._capture_node(receipt)
         parents = reader._file_parent_identities(receipt)
-        old = reader._assert_bound_file(receipt, node, parents)
+
+        def receipt_slot():
+            # A missing final file is not a missing directory. Check the
+            # original parents on both sides of every non-following lookup.
+            reader._assert_file_parents(receipt, parents)
+            try:
+                info = receipt.lstat()
+            except FileNotFoundError as exc:
+                if exc.errno != errno.ENOENT or (os.name == "nt" and getattr(exc, "winerror", None) != 2):
+                    raise
+                info = None
+            reader._assert_file_parents(receipt, parents)
+            return info
+
+        try:
+            info = receipt_slot()
+        except (OSError, ValueError) as exc:
+            raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify", exc) from exc
+        if info is None:
+            old = None
+        else:
+            if not stat.S_ISREG(info.st_mode) or _is_reparse_metadata(info) or info.st_size > codec.MAX_BYTES:
+                raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
+            node = read_transaction._capture_node(receipt)
+            old = reader._assert_bound_file(receipt, node, parents)
+
+        def assert_absent_receipt():
+            if old is None:
+                try:
+                    if receipt_slot() is not None:
+                        raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
+                except (OSError, ValueError) as exc:
+                    raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
+
         observed = _admitted_tree_manifest(read_transaction, lead, ignore_runtime_cache=True)
         try:
             previous = _read_lead_receipt(skills / _LEAD_RECEIPT_NAME)
@@ -16533,7 +16753,7 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
         selected_role_files = ()
         choice = {}
-        if supplier is not None:
+        if supplier is not None or old is None:
             try:
                 selected_role_files, installed_pair = zip(*(
                     _bind_selected_lead_role_file(skills_reader, lead / name)
@@ -16553,12 +16773,13 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
             global_install=True, owned_lead_only=True, dry_run=True, **choice)
         if plan.lead_receipt.observed != previous:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
-        try:
-            updated = _selected_lead_provider_payload(codec, old, key, receipt_key,
-                previous[0], observed, plan.stage.manifest)
-        except ValueError as exc:
-            raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
-        changed = updated != old
+        if old is not None:
+            try:
+                updated = _selected_lead_provider_payload(codec, old, key, receipt_key,
+                    previous[0], observed, plan.stage.manifest)
+            except ValueError as exc:
+                raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
+        changed = observed != plan.stage.manifest
 
         def assert_projection():
             if authority is not None:
@@ -16569,24 +16790,27 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
         def assert_role_inputs(*, before: bool):
             if supplier is not None:
                 supplier.assert_current()
-                if before:
-                    try:
-                        for dependency in selected_role_files:
-                            read_transaction.assert_readonly_path(dependency, check_content=True)
-                    except (OSError, ValueError) as exc:
-                        raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify", exc) from exc
             elif _selected_lead_role_supplier_present(root):
                 raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify")
+            if before:
+                try:
+                    for dependency in selected_role_files:
+                        read_transaction.assert_readonly_path(dependency, check_content=True)
+                except (OSError, ValueError) as exc:
+                    raise _InstallFailure("E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID", "verify", exc) from exc
 
         def assert_preimage():
             assert_projection()
             assert_role_inputs(before=True)
-            try:
-                current = reader._assert_bound_file(receipt, node, parents)
-            except (OSError, ValueError) as exc:
-                raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
-            if current != old:
-                raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
+            if old is None:
+                assert_absent_receipt()
+            else:
+                try:
+                    current = reader._assert_bound_file(receipt, node, parents)
+                except (OSError, ValueError) as exc:
+                    raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
+                if current != old:
+                    raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
             if (_tree_sha256(lead, ignore_runtime_cache=True) != previous[2]
                     or _read_lead_receipt(skills / _LEAD_RECEIPT_NAME) != previous):
                 raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
@@ -16603,21 +16827,26 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
                 writer_check()
                 assert_preimage()
                 plan = replace(plan, directory_move_parents=_preflight_directory_move_capabilities(plan, skills))
-                paths = (*_canonical_skill_snapshot_paths(skills, plan), receipt)
+                # Never give rollback authority over an absent provider receipt.
+                paths = list(_canonical_skill_snapshot_paths(skills, plan))
+                if old is not None:
+                    paths.append(receipt)
                 transaction = _InstallTransaction(paths, enabled=True)
                 with transaction:
                     owner = _CreateOnlyMutablePath(home, transaction, dry_run=False)
                     skills_owner = _canonical_agents_writer(authority, owner)
                     writer_check()
                     assert_role_inputs(before=True)
+                    assert_absent_receipt()
                     _apply_canonical_skills_plan(plan, skills, skills_owner, root=root,
                         preserve_selected_lead_posix_modes=os.name == "posix")
                     final = _finalize_canonical_lead_receipt(plan, skills, skills_owner)
                     if final != plan.stage.digest:
                         raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
-                    published = _publish_bound_provider_receipt(owner, receipt, node, parents, old, updated)
-                    if owner._assert_bound_file(receipt, published, parents) != updated:
-                        raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
+                    if old is not None:
+                        published = _publish_bound_provider_receipt(owner, receipt, node, parents, old, updated)
+                        if owner._assert_bound_file(receipt, published, parents) != updated:
+                            raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
                     assert_projection()
                     writer_check()
                     assert_role_inputs(before=False)
@@ -16630,6 +16859,7 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
                     if (current_receipt is None or current_receipt[0] != _lead_receipt_bytes(final)
                             or current_manifest != plan.stage.manifest):
                         raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
+                    assert_absent_receipt()
                     transaction.commit()
     except BaseException as exc:
         primary = exc
@@ -16844,7 +17074,7 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
     return 0
 
 def _finish_install_result(provider, target, dry_run, applied, primary, cleanup_error, *,
-                           held_documents=()) -> int:
+                           held_documents=(), held_payloads=()) -> int:
     """Receive terminal status after cleanup; no storage or rollback operation."""
     # Unhandled/interrupt outcomes retain their type, original explicit cause,
     # and private secondary references. Never chain a handled sensitive error.
@@ -16885,12 +17115,17 @@ def _finish_install_result(provider, target, dry_run, applied, primary, cleanup_
         if cleanup_error is not None:
             print(f"FAIL: staging cleanup: {_installer_failure_text(cleanup_error)}", file=sys.stderr)
         return 1
+    holds = []
     if held_documents:
-        paths = ", ".join(held_documents)
+        holds.append("instruction documents held: " + ", ".join(held_documents))
+    if held_payloads:
+        holds.append("unowned payload files held: " + ", ".join(held_payloads))
+    if holds:
+        details = "; ".join(holds)
         if dry_run:
-            print(f"RESULT: DRY-RUN complete (no files modified); instruction documents held: {paths}")
+            print(f"RESULT: DRY-RUN complete (no files modified); {details}")
         else:
-            print(f"RESULT: PARTIAL - independent installation completed; instruction documents held: {paths}")
+            print(f"RESULT: PARTIAL - independent installation completed; {details}")
             return INSTALL_PARTIAL_EXIT
     elif dry_run:
         print("RESULT: DRY-RUN complete (no files modified).")
@@ -17365,6 +17600,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
     primary = cleanup_error = None
     applied = False
     held_documents = ()
+    held_payloads = ()
     transaction = None
     target = None
     source = root / get_client(provider)["source_root"]
@@ -17474,9 +17710,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
         if args.dry_run:
             print("Mode: dry-run")
 
-        if provider == "claude":
-            # Invalid JSON or an invalid agent shape is a user-settings error,
-            # not something a pack sync is allowed to repair after mutation.
+        if provider == "claude" and register_hooks:
+            # Validate user settings before admitting the registration writer.
             _load_claude_settings(registration)
 
         hooks_enabled = register_hooks and not args.dry_run
@@ -17699,6 +17934,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             agents_root / UI_CONTINUITY_CONTRACT_TARGET,
         }
         claude_runtime_destinations: tuple[tuple[Path, Path], ...] = ()
+        claude_deferred_copies: set[Path] = set()
         claude_sync_excluded = frozenset(Path("scripts") / name for name in TRANSPORT_PROJECTION_FILES)
         if provider == "codex":
             copy_paths.update(destination for _source, destination in codex_post_tree_runtime)
@@ -17709,10 +17945,17 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 if not _is_transport_runtime_source(root, source_path)
                 and source_path.name != TRANSPORT_PROJECTION_MANIFEST
             )
-            copy_paths.update(_sync_file_destinations(
-                source / "agents", target_tree, excluded_files=claude_sync_excluded))
-            copy_paths.update(_sync_file_destinations(source / "commands", claude_commands_target))
-            copy_paths.update(destination for _source, destination in claude_runtime_destinations)
+            for scope, storage, excluded in (
+                ("agents", target_tree, claude_sync_excluded),
+                ("commands", claude_commands_target, frozenset()),
+            ):
+                files = _sync_file_destinations(source / scope, storage, excluded_files=excluded)
+                copy_paths.update(files)
+                claude_deferred_copies.update(
+                    path for path in files if not _claude_instruction_member(path.relative_to(storage), scope)
+                )
+            claude_deferred_copies.update(destination for _source, destination in claude_runtime_destinations)
+            copy_paths.update(claude_deferred_copies)
         # Unchanged authenticated transport leaves are not migration writes, but
         # the new ownership receipt must bind them to the original transaction
         # image rather than adopt a later pathname observation.
@@ -17745,7 +17988,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             transaction_paths,
             enabled=not args.dry_run,
             copy_paths=tuple(sorted(copy_paths)),
-            deferred_copy_paths=tuple(path for _, path in claude_runtime_destinations),
+            deferred_copy_paths=tuple(sorted(claude_deferred_copies)),
             link_object_paths=byte_pointer_objects,
             readonly_paths=readonly_transport_paths,
             track_fresh_files=fresh_receipt is not None or selected_requested,
@@ -17862,6 +18105,50 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             payload_owners = _provider_payload_bindings(root, provider, mode, target, transaction,
                 tuple(bound for bound in payload_candidates if bound is not None))
             retained_runtime = ()
+            retained_agent_payloads = ()
+            retained_command_payloads = ()
+            hook_settings_dependency = None
+            if provider == "claude":
+                receipt_files = previous_record.get("files", {})
+                agents_prefix = (target / "agents").relative_to(mutable_anchor).as_posix()
+                commands_prefix = (target / "commands").relative_to(mutable_anchor).as_posix()
+                held_agents, retained_agent_payloads = _plan_claude_payload_sync(
+                    source / "agents", target_tree, claude_agents_owner, "agents",
+                    agents_prefix, receipt_files, claude_sync_excluded,
+                )
+                held_commands, retained_command_payloads = _plan_claude_payload_sync(
+                    source / "commands", claude_commands_target, claude_commands_owner, "commands",
+                    commands_prefix, receipt_files, frozenset(),
+                )
+                held_payloads = tuple(
+                    prefix + "/" + relative.as_posix()
+                    for prefix, members in ((agents_prefix, held_agents), (commands_prefix, held_commands))
+                    for relative in members
+                )
+                hook_holds = [member for member in held_agents if member.parts[0] in {"hooks", "scripts"}]
+                if hook_holds:
+                    settings_allow_partial = False
+                    if not register_hooks and not _contains_reparse(registration):
+                        hook_settings_dependency, raw_settings = transaction._bind_readonly_file(
+                            create_only, registration)
+                        try:
+                            settings = _parse_claude_settings(
+                                None if raw_settings is None else raw_settings.decode("utf-8"),
+                                require_strict_json=True)
+                            if "hooks" not in settings:
+                                settings_allow_partial = True
+                            else:
+                                health = _hook_health_module(root)
+                                host = "windows" if os.name == "nt" else "posix"
+                                settings_allow_partial = not any(
+                                    health._iter_owned_hooks(settings, None, "claude", host))
+                        except ValueError:
+                            # Ambiguous or unknown settings do not prove zero handlers.
+                            pass
+                    if not settings_allow_partial:
+                        print("  Held unowned Claude hook payloads; installation was not applied: "
+                              + ", ".join(agents_prefix + "/" + path.as_posix() for path in hook_holds))
+                        raise _InstallFailure("E_PROVIDER_PAYLOAD_MODIFIED", "verify")
             if claude_runtime_destinations:
                 claude_runtime_destinations, retained_runtime = _admit_runtime_file_copies(
                     claude_runtime_destinations, claude_agents_owner, mutable_anchor,
@@ -17949,6 +18236,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                             move_legacy=move_legacy, transaction=transaction, mutable_owner=create_only,
                         )
 
+            if hook_settings_dependency is not None:
+                transaction.assert_readonly_path(hook_settings_dependency, check_content=True)
             # Canonical roles resolve the neutral contract through .agents.
             # Publish that leaf before the canonical skills tree, while the
             # transaction still owns both canonical and provider destinations.
@@ -17981,12 +18270,16 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                     mutable_owner=claude_agents_owner,
                     instruction_scope="agents",
                     instruction_updates=instruction_updates,
+                    retained_payloads=frozenset(path for path, _, _ in retained_agent_payloads),
                 )
                 for authority in claude_link_authorities:
                     _assert_global_claude_linked_subroot_authority(root, authority)
-                _sync_tree(source / "commands", claude_commands_target, args.dry_run,
-                           mutable_owner=claude_commands_owner, instruction_scope="commands",
-                           instruction_updates=instruction_updates)
+                _sync_tree(
+                    source / "commands", claude_commands_target, args.dry_run,
+                    mutable_owner=claude_commands_owner, instruction_scope="commands",
+                    instruction_updates=instruction_updates,
+                    retained_payloads=frozenset(path for path, _, _ in retained_command_payloads),
+                )
                 for authority in claude_link_authorities:
                     _assert_global_claude_linked_subroot_authority(root, authority)
                 _reclaim_claude_namespace(
@@ -18097,6 +18390,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
 
             if hooks_enabled and provider != "codex":
                 _verify_retained_runtime_files(retained_runtime, claude_agents_owner)
+                _verify_retained_runtime_files(retained_agent_payloads, claude_agents_owner)
                 _install_hooks(
                     root, provider, registration, installed_hook_root, mode,
                     transaction=transaction, mutable_owner=create_only,
@@ -18218,6 +18512,12 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                                      ordinary_documents=ordinary_documents)
             if retained_runtime:
                 _verify_retained_runtime_files(retained_runtime, claude_agents_owner)
+            if retained_agent_payloads:
+                _verify_retained_runtime_files(retained_agent_payloads, claude_agents_owner)
+            if retained_command_payloads:
+                _verify_retained_runtime_files(retained_command_payloads, claude_commands_owner)
+            if hook_settings_dependency is not None:
+                transaction.assert_readonly_path(hook_settings_dependency, check_content=True)
             writer_check()
             transaction.commit()
         applied = not args.dry_run
@@ -18248,5 +18548,9 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 print(f"  [dry-run] transport change: {action} {relative}")
             print("  Other planned installer changes still apply.")
             print("  Reviewed candidate only, not approval: --replace-current-claude-transport " + selected.token)
-    return _finish_install_result(provider, target, args.dry_run, applied, primary, cleanup_error,
-                                  held_documents=held_documents)
+    held = {}
+    if held_documents:
+        held["held_documents"] = held_documents
+    if held_payloads:
+        held["held_payloads"] = held_payloads
+    return _finish_install_result(provider, target, args.dry_run, applied, primary, cleanup_error, **held)

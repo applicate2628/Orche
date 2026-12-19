@@ -6,9 +6,14 @@ Scoped child Lead coordination is an explicit Python Host integration over exist
 ## Update only an existing Codex Lead
 
 Preview with `python install.py --global --clients codex --update-owned-lead --dry-run`. To apply that scope, repeat without `--dry-run`.
-This updates the composed canonical Lead tree (including its runtime helpers) and its two ownership receipts. It does not install missing skills,
-rewrite instructions, roles or hooks, or grant client trust. An existing alternate Codex skill path must identify the same canonical tree;
-the installer does not replace that link. Missing, ambiguous, or locally modified ownership requires separate resolution.
+This updates only the canonical Lead tree (including its runtime helpers) and its existing ownership records.
+The canonical version 2 receipt must match the complete managed tree. If the Codex installation receipt exists,
+it must agree and is updated too. If only that file is absent from an existing ordinary Codex directory,
+the installer leaves it absent. This repair requires the stock role policy and manifest, even if the
+package has no role projection. A malformed, unreadable, linked or conflicting receipt is not a missing file.
+An alternate Codex skill path must identify the same canonical tree; the installer preserves that link.
+The update does not install missing skills, rewrite instructions, roles or hooks, or grant client trust.
+Checks for other clients sharing storage still apply.
 A POSIX apply requires descriptor-bound mode and xattr verification for surviving ordinary entries; without that backend
 it refuses with E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED. A read-only preview does not certify that capability.
 The ordinary selected non-Lead update remains `--update-owned-skill NAME`. Do not run concurrent writers on different replicas of a synchronized profile.
@@ -165,6 +170,59 @@ installed/live behavior remain separate qualification work.
 Official contracts: [discovery](https://antigravity.google/docs/customization-discovery/)
 and [hooks](https://antigravity.google/docs/hooks/). The vendor discovery paths
 are distinct from Orche's chosen managed subtree and ownership identifiers.
+
+### Orche Roles plugin (bounded design preview)
+
+When you select Antigravity, the normal Orche installer adds the
+`orchestrarium-roles` plugin alongside the existing Lead in that scope:
+
+| Selected scope | Plugin directory |
+| --- | --- |
+| Project | `.agents/plugins/orchestrarium-roles/` |
+| Global | `~/.gemini/config/plugins/orchestrarium-roles/` |
+
+These are Google's [manual plugin discovery locations](https://antigravity.google/docs/plugins/#manual-plugin-installation).
+The installer writes the versioned plugin manifest and its bundled roles, not
+the application's settings or a separate direct agent registration. Preview
+does not write anything. An unowned, modified, or unexpected same-name bundle
+is preserved and reported separately; Lead setup continues. Uninstall checks
+bundle ownership before taking a rollback snapshot. If it finds an unowned,
+modified, or unreadable member, it keeps the whole plugin, including its
+discovery manifest, and reports a partial uninstall. The independent Lead
+components can still be removed. An unchanged owned bundle is removed normally.
+
+Version `0.2.0` adds six design advisory roles to the existing Planner.
+It upgrades an unchanged installer-owned `0.1.0` bundle without changing
+Planner's bytes. The compatibility map below lists each canonical Orche role
+(the unprefixed name in the unmanaged legacy catalog) and its owned native
+identifier. The prefixes avoid claiming generic user agent names. Other
+legacy roles and external worker or reviewer routes are not included.
+
+| Canonical role | Owned native ID | Assignment mode |
+| --- | --- | --- |
+| `planner` | `orche-planner` | Plan from the supplied design and constraints |
+| `algorithm-scientist` | `orche-algorithm-scientist` | Algorithm design |
+| `computational-scientist` | `orche-computational-scientist` | Modeling design, not conformance review |
+| `product-analyst` | `orche-product-analyst` | Product brief |
+| `ux-designer` | `orche-ux-designer` | Static design, not live behavior review |
+| `security-engineer` | `orche-security-engineer` | Defensive design from redacted evidence |
+| `reliability-engineer` | `orche-reliability-engineer` | Reliability design, not a recovery exercise |
+
+Each role works from the assigning Lead's supplied packet. The package declares
+only `send_message`, disables shell execution and inheritance of external tools
+or additional customizations, and does not expose any primary agent. Returning
+only to the assigning Lead is an instruction, not an enforced restriction on
+which known conversation can receive messages. Orche setup does not call a
+model. Antigravity may select enabled subagents for background delegation;
+model use and spending still follow the host and the user's authorization.
+
+To confirm availability without starting a model, reopen Antigravity App's
+`Customizations → Installed`, open Orche Roles, and compare its Agents tab
+with the exact identifiers above. Confirm the selected project's customizations still
+include the separate `orchestrarium-lead` skill. Do not enable a disabled
+plugin or change workspace trust to make the check pass. The installer tests
+validate file placement and ownership, not application discovery, the VS Code
+extension, native dispatch, or the Copilot software development kit (SDK).
 
 ## Explicit AGY native-child association
 
@@ -757,6 +815,8 @@ Notes:
 - The Claude installer treats `agents-` as a RESERVED pack namespace in `commands/` and `skills/`: on reinstall it reclaims (removes) any target `commands/agents-*.md` file or `skills/agents-*/` directory the current pack no longer ships (a renamed/removed flow, or a stale generated skill from an older standalone-branch install — the monorepo path ships flows only as `commands/`). Non-namespaced user files are always preserved; do not author files under the `agents-` prefix. `--dry-run` prints the planned reclaim without deleting.
 - Claude installs copy `agent-run-ledger.*`, `validate-work-item-state.*`, and `check-work-items-state.*` into `.claude/agents/scripts/` for project installs or `~/.claude/agents/scripts/` for global installs so task-memory operators can use the helpers without the source checkout.
 - Both production installers also copy the pure Version 3 (V3) solution-attempt reducer to `solution_attempt/reducer.py` and the bounded process owner to `process_supervision/process_runner.py` below that provider's installed scripts directory. Process Runner Version 1 (`ProcessRunnerV1`) remains Windows-only: it owns provider-prompt operations and detached Slice A validation, while skill-pack validator child checks use it on Windows. On POSIX, the validator runtime, publication scanner, and installer hook-health runner own their private process groups through `process_supervision/posix_process_group.py`; generic `ProcessRunnerV1` remains unavailable there. On Windows, the migrated Python and Git child paths retain bounded output capture and descendant-process-tree settlement through runner-owned, executable-specific, same-run probes; adapters cannot supply their own attestation. On the direct single-executable Windows CLI route, the Codex wrapper supplies a built-in argument-parser contract and the process owner must qualify the executable and that contract before reading the prompt. The ordinary Claude wrapper supplies no such contract and refuses that route with `PSV1-ARGV-CODEC-UNSUPPORTED`. This is not native vendor execution acceptance; explicit SDK routes retain their own qualification. Generic `ProcessRunnerV1` requests on POSIX fail at request validation with `PSV1-POSIX-ORACLE-UNAVAILABLE` before executable acquisition or subprocess creation. The returned result is non-success, does not claim an empty descendant tree, closes runner-owned resources, and starts no child. Kimi is explicit-only through fixed `kimi-code/k3` for policy-admitted read-only exploration/research/planning/review or mapped `external-worker` engineering. Its optional validated capability file may select admitted read tools/Model Context Protocol servers or scoped worker tools; omission preserves empty tools/servers/subagents and permission `reject`. Every result is independently verified, nonauthorizing, and outside `auto`. Grok remains unavailable in 1.x. The generic Windows command-line interface remains fail-closed unavailable, and a Rust implementation remains deferred to 2.0. The installers do not copy the source-only durable operation store at `scripts/agent_run_persistence/operation_store.py` or route activation registry at `scripts/process_supervision/route_activation_registry.py`.
+- A managed Windows caller using the installed Python process runner can opt in to private Job settlement diagnostics by supplying a per-run in-memory receiver as `ProcessRequestV1.diagnostic_port` (an object with `emit(event_id, fields)`). Verify the loaded runner and Job owner against the intended installation in the same invocation. There is no new command-line flag or receiver: retain the observation through the caller's existing private receipt, only after checking `runTokenSha256` against the returned result. An observer should capture only the expected event, with bounded in-memory work and no network or file I/O in the callback.
+- `process.supervision.windows.job-grace.v1` is delivered after the runner's cleanup attempt. A previously loaded Job helper without the opt-in capability still settles normally and emits no grace event. Ordinary receiver errors do not change the result; a process interruption can still propagate after cleanup. `activeProcesses` is the last confirmed accounting count at the first grace-guard decision, not a process identity or proof that a member remained after the query. `cleanupAtEntryMs`, `cleanupRemainingMs` and `executionRemainingMs` report the original separate budgets; `directExitObservedAtEntry` and `readersFinishedAtEntry` report observation at settlement entry. A finished reader is not proof of complete capture. Keep direct exit, stream completeness, first cause and final cleanup separately. No event means no positive grace observation was delivered; it does not prove an empty Job. Use the ordinary result and typed query/cleanup failures; do not relaunch to fill a missing field. The public receipt, stop behavior and success criteria remain unchanged.
 - **Windows test receipts.** The [detached source validator](scripts/validate-slice-a-detached.py) runs the Codex and Claude pack checks through their Python entry points on Windows. Installing the process helper does not qualify that route for an ordinary `go test` run. A [Windows Job](scripts/process_supervision/windows_job.py) tracks the process tree. Its `closure.complete` can also be true after forced termination. Once the caller takes the output descriptors, only its readers can establish end of stream and closure for each pipe.
 - Normal Windows Kimi launch resolves the already-installed fixed `~/.kimi-code/bin/kimi.exe` afresh for each run and does not depend on enrollment, a version/hash allowlist, a live manifest, high-water state, or offline admission policy. `ProcessRunnerV1` binds the executable it opens, accepts an absent optional caller binding, and supports a junction or file symlink whose final ordinary executable has a different name. The legacy enrollment, replacement, and verification names are optional non-writing version/help readiness diagnostics only; a non-null `--kimi-offline-policy` fails clearly as obsolete before diagnostic or state work. The canonical wrapper alone owns the fixed `kimi-code/k3` file prompt, optional validated capability file, and the existing failure, timeout, cancellation, process-tree settlement, capture, and cleanup contract. Without that file, tools, Model Context Protocol servers, and subagents remain empty and permission is `reject`; selected capabilities remain caller-scoped and independently verified. The configured model identifier is not independent server-side model attestation, and the wrapper does not promise compatibility with an arbitrary future breaking Kimi command-line interface change. Orche never downloads or replaces the vendor executable.
 - The canonical Codex-line operator file is `.agents/.agents-mode.yaml` for project installs and `~/.codex/.agents-mode.yaml` for global installs.
