@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9,10 +11,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from scripts import production_installer as installer
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE_SKILLS = ROOT / "src.codex" / "skills"
 spec = importlib.util.spec_from_file_location("explicit_effort_resolver", ROOT / "scripts/resolve-agents-mode.py")
 resolver = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = resolver
@@ -200,7 +204,8 @@ class ExplicitSelectionTests(unittest.TestCase):
                 observed["gpt-6.2-sol"] = ["xhigh"]
                 return resolver._describe_ordinary_native_role_options_in_layout(
                     role, "critical-design", {**HOST, "reportedModelEfforts": observed},
-                    repo_root=ROOT, manifest_path=roles / "orchestrarium-role-manifest.json", role_root=roles)
+                    repo_root=ROOT, skills_root=SOURCE_SKILLS,
+                    manifest_path=roles / "orchestrarium-role-manifest.json", role_root=roles)
 
             for pinned, other in ((old, new), (new, old)):
                 with self.subTest(pinned=pinned):
@@ -306,7 +311,7 @@ class ExplicitSelectionTests(unittest.TestCase):
 
             def describe():
                 result = resolver._describe_ordinary_native_role_options_in_layout(
-                    "backend-engineer", "engineering", HOST, repo_root=ROOT,
+                    "backend-engineer", "engineering", HOST, repo_root=ROOT, skills_root=SOURCE_SKILLS,
                     manifest_path=manifest, role_root=roles)
                 self.assertEqual(result["status"], "available", result)
                 return result
@@ -324,7 +329,8 @@ class ExplicitSelectionTests(unittest.TestCase):
                     desc = describe()
                     latest = resolver._describe_ordinary_native_role_options_in_layout(
                         "backend-engineer", "engineering", {**HOST, "reportedModelEfforts": {"gpt-6.2-sol": ["high"]}},
-                        repo_root=ROOT, manifest_path=manifest, role_root=roles, model_version="latest")
+                        repo_root=ROOT, skills_root=SOURCE_SKILLS,
+                        manifest_path=manifest, role_root=roles, model_version="latest")
                     self.assertEqual(self.select(latest)["status"], expected)
                     self.assertEqual(latest["defaultInvocation"] is not None, expected == "resolved")
                     for model, effort in ((None, None), ("gpt-6.2-sol", "high")):
@@ -379,7 +385,8 @@ class ExplicitSelectionTests(unittest.TestCase):
                         content = content.replace(control, b"", 1)
                     (roles / (role + ".toml")).write_bytes(content)
                     desc = resolver._describe_ordinary_native_role_options_in_layout(
-                        role, task, HOST, repo_root=ROOT, manifest_path=manifest, role_root=roles)
+                        role, task, HOST, repo_root=ROOT, skills_root=SOURCE_SKILLS,
+                        manifest_path=manifest, role_root=roles)
                     self.assertEqual(desc["status"], "available", desc)
                     self.assertIsNone(desc["defaultConfigurationError"])
                     default = self.select(desc)
@@ -388,17 +395,188 @@ class ExplicitSelectionTests(unittest.TestCase):
                         self.assertEqual(self.select(desc, model, effort,
                                                     preference_deviation_reason=CHOICE_REASON)["status"], "resolved")
 
+    @staticmethod
+    def _installed_scripts(root):
+        scripts = root / ".agents/skills/lead/scripts"
+        shared = scripts.parent / "shared"
+        scripts.mkdir(parents=True)
+        shared.mkdir()
+        for name in ("resolve-agents-mode.py", "linked_runtime_subroots.py"):
+            shutil.copy2(ROOT / "scripts" / name, scripts / name)
+        shutil.copytree(ROOT / "scripts/model_routing", scripts / "model_routing", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy2(ROOT / "shared/role-routing-policy.v1.json", shared)
+        shutil.copy2(ROOT / "src.codex/agents/orchestrarium-role-manifest.json", shared)
+        shutil.copytree(ROOT / "src.codex/agents", root / ".codex/agents")
+        (scripts.parent / "src.codex" / "agents").mkdir(parents=True)
+        return scripts
+
+    @staticmethod
+    def _directory_alias(link, target):
+        if os.name == "nt":
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                           check=True, capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            link.symlink_to(target, target_is_directory=True)
+
+    def test_installed_python_native_roles_and_skill_only_carrier(self):
+        host = {**HOST, "reportedAgentTypes": ["analyst", "qa-engineer", "default"],
+                "reportedModelEfforts": {"gpt-6.1-terra": ["high"], "gpt-6.2-sol": ["high"],
+                                         "gpt-6.3-astra": ["xhigh"]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            home, project = Path(tmp) / "home", Path(tmp) / "project"
+            project.mkdir()
+            for root in (home, project):
+                scripts = self._installed_scripts(root)
+                skill = scripts.parent.parent / "toolchain-engineer"
+                skill.mkdir()
+                shutil.copy2(SOURCE_SKILLS / "toolchain-engineer" / "SKILL.md", skill)
+                qa_skill = scripts.parent.parent / "qa-engineer" / "SKILL.md"
+                qa_skill.parent.mkdir()
+                shutil.copy2(SOURCE_SKILLS / "qa-engineer" / "SKILL.md", qa_skill)
+                decoy = scripts.parent / "src.codex" / "skills" / skill.name / "SKILL.md"
+                decoy.parent.mkdir(parents=True)
+                decoy.write_bytes(b"# Unrelated layout fixture only\n")
+                custom_role = "Review2_Tool-Check"
+                custom_skill = scripts.parent.parent / custom_role
+                custom_skill.mkdir()
+                custom_body = b"# Ordinary custom profession fixture\n"
+                (custom_skill / "SKILL.md").write_bytes(custom_body)
+                roles = root / ".codex/agents"
+                if root == home:
+                    backing = roles.rename(home / "roles-target")
+                    self._directory_alias(roles, backing)
+                    skills = scripts.parent.parent
+                    skill_backing = skills.rename(home / "skills-target")
+                    self._directory_alias(skills, skill_backing)
+                resolver_file = scripts / "resolve-agents-mode.py"
+                if root == home:
+                    resolver_file = resolver_file.resolve(strict=True)
+                spec = importlib.util.spec_from_file_location("installed_resolver", resolver_file)
+                installed = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(installed)
+                metadata, snapshot, current = installed._profession_skill_metadata(
+                    scripts.parent.parent, custom_role, "Fixture instructions", required=True)
+                self.assertEqual(metadata["skill"], f"${custom_role}")
+                self.assertEqual(snapshot[2], hashlib.sha256(custom_body).hexdigest())
+                current()
+
+                def resolve(desc, model, effort="high"):
+                    return installed.resolve_ordinary_native_dispatch(
+                        desc, requested_model=model, requested_effort=effort,
+                        caller_rationale="bounded check", approved_execution_scope=SCOPE)
+
+                with patch.object(Path, "home", return_value=home), patch.object(Path, "cwd", return_value=project):
+                    for role, task, model in (("analyst", "exploration", "gpt-6.1-terra"),
+                                              ("qa-engineer", "review", "gpt-6.1-terra"),
+                                              ("toolchain-engineer", "engineering", "gpt-6.2-sol")):
+                        with self.subTest(layout=root.name, role=role):
+                            desc = installed.describe_ordinary_native_role_options(role, task, host)
+                            self.assertEqual(desc["status"], "available", desc.get("configurationDiagnostic"))
+                            decision = resolve(desc, model)
+                            self.assertEqual(decision["status"], "resolved", decision.get("configurationDiagnostic"))
+                            self.assertEqual((decision["resolvedModel"], decision["resolvedEffort"]), (model, "high"))
+                            self.assertEqual(resolve(desc, model, "xhigh")["status"], "denied")
+                            if role == "toolchain-engineer":
+                                skill_file = skill / "SKILL.md"
+                                selected = [item for item in desc.snapshots if item[0] == skill_file]
+                                self.assertEqual(len(selected), 1)
+                                self.assertEqual(selected[0][2], desc["profession"]["skillSha256"])
+                                read_snapshot = installed._native_snapshot
+
+                                def mismatched_snapshot(path):
+                                    if path == skill_file:
+                                        payload = b"different in-memory skill bytes"
+                                        return payload, (path, selected[0][1], hashlib.sha256(payload).hexdigest())
+                                    return read_snapshot(path)
+
+                                with patch.object(installed, "_native_snapshot", side_effect=mismatched_snapshot):
+                                    with self.assertRaises(installed.NativeRoleContractError) as stale_skill:
+                                        desc.assert_current()
+                                self.assertEqual(
+                                    (stale_skill.exception.stage, stale_skill.exception.reason),
+                                    ("snapshot-drift", "input-changed"),
+                                )
+
+                                associate = installed._package_association
+
+                                def changed_profession_directory(path):
+                                    current = associate(path)
+                                    if path == skill:
+                                        return (current[0], current[1] + 1, *current[2:])
+                                    return current
+
+                                with patch.object(installed, "_package_association", side_effect=changed_profession_directory):
+                                    changed = resolve(desc, model)
+                                self.assertEqual((changed["status"], changed["fallback"]), ("denied", "none"))
+                                self.assertEqual(changed.get("configurationDiagnostic"),
+                                                 {"stage": "snapshot-drift", "reason": "input-changed"})
+
+                                ordinary_file = installed._ordinary_file
+                                with patch.object(installed, "_ordinary_file", side_effect=(
+                                    lambda path: path != skill_file and ordinary_file(path)
+                                )):
+                                    missing = installed.describe_ordinary_native_role_options(role, task, host)
+                                self.assertEqual((missing["status"], missing["fallback"]), ("denied", "none"))
+                    describe = installed.describe_ordinary_native_role_options
+                    with self.subTest(layout=root.name, failure="optional-native-skill-read"):
+                        original_read = Path.read_bytes
+
+                        def read_bytes(path):
+                            if path == qa_skill:
+                                raise FileNotFoundError("optional skill disappeared after discovery")
+                            return original_read(path)
+
+                        with patch.object(Path, "read_bytes", read_bytes):
+                            denied = describe("qa-engineer", "review", host)
+                        self.assertEqual((denied["status"], denied["fallback"]), ("denied", "none"))
+                        self.assertEqual(denied["configurationDiagnostic"],
+                                         {"stage": "profession-skill", "reason": "selected-skill-unavailable"})
+                        self.assertNotIn("defaultInvocation", denied)
+                        self.assertNotIn("invocation", denied)
+                    if root == home:
+                        shadow = Path(tmp) / "shadow"
+                        shadow.mkdir()
+                        self._directory_alias(shadow / ".agents", home / ".agents")
+                        with patch.object(Path, "cwd", return_value=shadow):
+                            ambiguous = describe("analyst", "exploration", host)
+                        self.assertEqual((ambiguous["status"], ambiguous["fallback"]), ("denied", "none"))
+                        self.assertEqual(ambiguous["configurationDiagnostic"]["stage"], "selected-root")
+                    stale = describe("toolchain-engineer", "engineering", host)
+                    (roles / "default.toml").write_text("invalid TOML")
+                    self.assertEqual(resolve(stale, "gpt-6.2-sol")["status"], "denied")
+                    refused = resolve(describe("toolchain-engineer", "engineering", host), "gpt-6.2-sol")
+                    self.assertEqual((refused["status"], refused["fallback"]), ("denied", "none"))
+
+    def test_implicit_layout_handles_unusable_discovery_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            project, home = base / "project", base / "home"
+            candidate = project.joinpath(*resolver._CODEX_ROLE_RESOLVER_SUBPATH)
+            original_resolve = Path.resolve
+
+            def resolve_path(path, strict=False):
+                if strict and path == candidate:
+                    raise RuntimeError("symlink loop")
+                return original_resolve(path, strict=strict)
+
+            with self.subTest(discovery="unrelated installed alias"), patch.object(Path, "resolve", resolve_path):
+                self.assertEqual(
+                    resolver._source_layout_root(
+                        ROOT / "scripts/resolve-agents-mode.py", ROOT, project_root=project, home=home
+                    ),
+                    ROOT,
+                )
+
+            with self.subTest(discovery="missing cwd"), patch.object(Path, "cwd", side_effect=FileNotFoundError):
+                description = resolver.describe_ordinary_native_role_options("analyst", "exploration", HOST)
+                self.assertEqual(description["status"], "denied")
+                self.assertEqual(description["configurationDiagnostic"]["reason"], "invalid-installed-layout")
+
     def test_installed_cli_foreign_home_and_cwd(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); home = base / "home"; project = base / "project"; foreign = base / "foreign"
-            scripts = home / ".agents/skills/lead/scripts"; shared = scripts.parent / "shared"
-            scripts.mkdir(parents=True); shared.mkdir(); project.mkdir(); foreign.mkdir()
-            for name in ("resolve-agents-mode.py", "linked_runtime_subroots.py"):
-                shutil.copy2(ROOT / "scripts" / name, scripts / name)
-            shutil.copytree(ROOT / "scripts/model_routing", scripts / "model_routing", ignore=shutil.ignore_patterns("__pycache__"))
-            shutil.copy2(ROOT / "shared/role-routing-policy.v1.json", shared)
-            shutil.copy2(ROOT / "src.codex/agents/orchestrarium-role-manifest.json", shared)
-            shutil.copytree(ROOT / "src.codex/agents", home / ".codex/agents")
+            project.mkdir(); foreign.mkdir()
+            scripts = self._installed_scripts(home)
             role = home / ".codex/agents/qa-engineer.toml"
             role.write_text(role.read_text().replace('model_reasoning_effort = "high"', 'model_reasoning_effort = "xhigh"'))
             common = [sys.executable, "-B", str(scripts / "resolve-agents-mode.py"), "--provider", "codex", "--project-root", str(project), "--home", str(home), "--task-class", "review", "--role", "qa-engineer", "--host-controls", "explicit", "--json"]
@@ -427,6 +605,12 @@ class ExplicitSelectionTests(unittest.TestCase):
             conflict = call(*args, "--requested-model", desc["defaultModel"], "--requested-effort", desc["defaultEffort"])
             self.assertEqual(conflict["configurationDiagnostic"]["stage"], "configured-carrier-conflict")
             self.assertEqual(conflict["fallback"], "none")
+            skills = scripts.parent.parent
+            backing = skills.rename(home / "skills-target")
+            self._directory_alias(skills, backing)
+            common[2] = str((scripts / "resolve-agents-mode.py").resolve(strict=True))
+            physical = call("--ordinary-native-action", "describe")
+            self.assertEqual((physical["defaultModel"], physical["defaultEffort"]), ("gpt-6.1-terra", "xhigh"))
 
 
 if __name__ == "__main__":

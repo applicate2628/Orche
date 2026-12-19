@@ -1216,9 +1216,11 @@ class _NativeRoleSelection(dict):
     """One transient selection owns its last-check binding, never a global store."""
 
     def __init__(self, values, snapshots=(), authority=None, carrier=None, launch_package=None, *,
-                 launch_snapshot=None, eligible_pairs=(), unobserved_preference=None):
+                 launch_snapshot=None, eligible_pairs=(), unobserved_preference=None,
+                 profession_current=None):
         super().__init__(values)
         self.snapshots, self.authority, self.carrier = tuple(snapshots), authority, carrier
+        self.profession_current = profession_current
         self.launch_package = launch_package
         self.launch_snapshot = launch_snapshot
         self.eligible_pairs = frozenset(eligible_pairs)
@@ -1230,10 +1232,14 @@ class _NativeRoleSelection(dict):
                 self.launch_package.assert_current()
             if self.authority is not None:
                 self.authority.assert_current()
+            if self.profession_current is not None:
+                self.profession_current()
             for path, identity, digest in self.snapshots:
                 payload, observed = _native_snapshot(path)
                 if observed[1:] != (identity, digest):
                     raise NativeRoleContractError("snapshot-drift", "input-changed")
+            if self.profession_current is not None:
+                self.profession_current()
             if self.authority is not None:
                 self.authority.assert_current()
         except (OSError, ValueError):
@@ -1457,18 +1463,70 @@ def _ordinary_native_denied(task_class: Any, role: Any, stable_id: str, *, diagn
     return result
 
 
-def _profession_skill_metadata(repo_root: Path, role: str, instructions: str) -> dict[str, Any]:
-    candidates = (
-        repo_root / "src.codex" / "skills" / role / "SKILL.md",
-        repo_root.parent / role / "SKILL.md",
-    )
-    skill_path = next((path for path in candidates if _ordinary_file(path)), None)
+def _bind_profession_skill_directories(skills_root: Path, role: str):
+    """Witness the selected root mapping and its ordinary, exact profession child."""
+    profession_dir = skills_root / role
+
+    def witness():
+        logical_root = _package_association(skills_root)
+        if not _ordinary_directory(profession_dir):
+            raise ValueError("selected profession directory is not ordinary")
+        try:
+            physical_root = skills_root.resolve(strict=True)
+            physical_profession = profession_dir.resolve(strict=True)
+        except RuntimeError:
+            raise ValueError("selected profession directory cannot be resolved") from None
+        if (not _ordinary_directory(physical_root)
+                or not _same_path(physical_profession.parent, physical_root)
+                or os.path.normcase(physical_profession.name) != os.path.normcase(role)):
+            raise ValueError("selected profession directory is not in the selected skills root")
+        return (logical_root, physical_root, _package_association(physical_root),
+                physical_profession, _package_association(profession_dir))
+
+    selected = witness()
+
+    def assert_current():
+        if witness() != selected:
+            raise NativeRoleContractError("snapshot-drift", "input-changed")
+
+    return assert_current
+
+
+def _profession_skill_metadata(
+    skills_root: Path, role: str, instructions: str, *, required: bool,
+):
+    # Use the canonical installed skill name grammar, not installer receipt ownership rules.
+    if required and (not isinstance(role, str) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", role) is None):
+        raise NativeRoleContractError("profession-skill", "invalid-skill-name")
+    skill_path = skills_root / role / "SKILL.md"
+    snapshot = None
+    profession_current = None
+    digest = None
+    if required:
+        try:
+            profession_current = _bind_profession_skill_directories(skills_root, role)
+            present = _ordinary_file(skill_path)
+            if present:
+                _, snapshot = _native_snapshot(skill_path)
+                profession_current()
+                digest = snapshot[2]
+        except NativeRoleContractError:
+            raise
+        except (OSError, ValueError):
+            raise NativeRoleContractError("profession-skill", "selected-skill-unavailable") from None
+    else:
+        present = _ordinary_file(skill_path)
+        if present:
+            try:
+                digest = _file_sha256(skill_path)
+            except OSError:
+                raise NativeRoleContractError("profession-skill", "selected-skill-unavailable") from None
     return {
-        "skill": f"${role}" if skill_path is not None else None,
-        "skillSha256": _file_sha256(skill_path) if skill_path is not None else None,
+        "skill": f"${role}" if present else None,
+        "skillSha256": digest,
         "instructions": instructions,
         "instructionsSha256": hashlib.sha256(instructions.encode("utf-8")).hexdigest(),
-    }
+    }, snapshot, profession_current
 
 
 def _catalog_record(record, *keys):
@@ -1682,6 +1740,7 @@ def _describe_ordinary_native_role_options_in_layout(
     host_observation: Any,
     *,
     repo_root: Path,
+    skills_root: Path,
     manifest_path: Path | None = None,
     role_root: Path | None = None,
     linked_authority: Any | None = None,
@@ -1941,13 +2000,18 @@ def _describe_ordinary_native_role_options_in_layout(
         and carrier == (None, None) and carrier_error is None
         and all((model, effort) != advisory_pair for _, model, effort in eligible_pairs)
     )
-    profession = _profession_skill_metadata(
-        repo_root, contract["role"], contract["developerInstructions"]
-    )
-    if contract["roleKind"] == "skill-only" and profession["skill"] is None:
-        return _ordinary_native_denied(
-            task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID"
+    requires_skill = contract["roleKind"] == "skill-only"
+    try:
+        profession, skill_snapshot, profession_current = _profession_skill_metadata(
+            skills_root, contract["role"], contract["developerInstructions"], required=requires_skill
         )
+    except NativeRoleContractError as error:
+        return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
+            diagnostic={"stage": error.stage, "reason": error.reason})
+    if requires_skill:
+        if skill_snapshot is None:
+            return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID")
+        snapshots.append(skill_snapshot)
     default_invocation = {
             "mode": "generic-explicit-profile",
             "omitAgentType": True,
@@ -2051,7 +2115,37 @@ def _describe_ordinary_native_role_options_in_layout(
         values, snapshots, linked_authority, carrier, launch_package,
         launch_snapshot=launch_policy._selected_file_snapshot, eligible_pairs=eligible_pairs,
         unobserved_preference=advisory_pair if advisory_only else None,
+        profession_current=profession_current,
     )
+
+
+def _describe_installed_native_role_options(
+    role: Any,
+    task_class: Any,
+    host_observation: Any,
+    *,
+    resolver: Path,
+    project_root: Path | None = None,
+    home: Path | None = None,
+    checkpoint_profile: str | None = None,
+    model_version: str | None = None,
+) -> tuple[dict[str, Any], Path | None]:
+    try:
+        lead, manifest, roles, authority, package = _installed_role_dispatch_layout(
+            resolver, project_root or Path.cwd().resolve(), home or Path.home().resolve()
+        )
+    except (OSError, RuntimeError, ValueError):
+        return _ordinary_native_denied(
+            task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
+            diagnostic={"stage": "selected-root", "reason": "invalid-installed-layout"},
+        ), None
+    skills_root = lead.parent
+    description = _describe_ordinary_native_role_options_in_layout(
+        role, task_class, host_observation, repo_root=lead, skills_root=skills_root,
+        manifest_path=manifest, role_root=roles, linked_authority=authority, launch_package=package,
+        checkpoint_profile=checkpoint_profile, model_version=model_version,
+    )
+    return description, skills_root
 
 
 def describe_ordinary_native_role_options(
@@ -2062,9 +2156,17 @@ def describe_ordinary_native_role_options(
     repo_root: Path | None = None,
     model_version: str | None = None,
 ) -> dict[str, Any]:
-    source_root = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
+    """Use an explicitly selected source root, otherwise require an installed layout."""
+    if repo_root is None:
+        description, _ = _describe_installed_native_role_options(
+            role, task_class, host_observation, resolver=Path(os.path.abspath(__file__)),
+            model_version=model_version,
+        )
+        return description
+    repo_root = Path(repo_root).resolve()
     return _describe_ordinary_native_role_options_in_layout(
-        role, task_class, host_observation, repo_root=source_root, model_version=model_version
+        role, task_class, host_observation, repo_root=repo_root,
+        skills_root=repo_root / "src.codex" / "skills", model_version=model_version,
     )
 
 
@@ -2383,6 +2485,26 @@ def _external_dispatch_decision(
     }
 
 
+def _external_dispatch_denied(
+    provider: str, task_class: str, role: str
+) -> dict[str, Any]:
+    provider_tag = provider.upper() if provider in EXTERNAL_DISPATCH_PROVIDERS else "EXTERNAL"
+    return _external_dispatch_decision(
+        status="denied",
+        stable_id=f"E_{provider_tag}_DISPATCH_DENIED",
+        provider=provider,
+        task_class=task_class,
+        role=role,
+        required_model_tier=None,
+        required_effort=None,
+        mutation_class=None,
+        native_effort=None,
+        effort_mapping_loss=None,
+        final_authorizing_role=False,
+        independent_verification=False,
+    )
+
+
 def _external_role_mapping(policy_root: Path) -> dict[str, str]:
     """Load the paired external role taxonomy without retyping its membership."""
 
@@ -2454,20 +2576,7 @@ def resolve_external_dispatch(
     task_name = task_class if isinstance(task_class, str) else ""
     role_name = role if isinstance(role, str) else ""
     if provider_name not in EXTERNAL_DISPATCH_PROVIDERS:
-        return _external_dispatch_decision(
-            status="denied",
-            stable_id="E_EXTERNAL_DISPATCH_DENIED",
-            provider=provider_name,
-            task_class=task_name,
-            role=role_name,
-            required_model_tier=None,
-            required_effort=None,
-            mutation_class=None,
-            native_effort=None,
-            effort_mapping_loss=None,
-            final_authorizing_role=False,
-            independent_verification=False,
-        )
+        return _external_dispatch_denied(provider_name, task_name, role_name)
 
     stable_id = f"E_{provider_name.upper()}_DISPATCH_DENIED"
     source_root = (
@@ -2525,14 +2634,7 @@ def resolve_external_dispatch(
             and realization["availability"] == "unavailable"
         )
     except (KeyError, OSError, TypeError, ValueError):
-        realization = {}
-        task = None
-        admitted = False
-        base_admitted = False
-        final_authorizing_role = False
-        route_eligible = False
-        independent_verification = False
-        unavailable = False
+        return _external_dispatch_denied(provider_name, task_name, role_name)
 
     return _external_dispatch_decision(
         status=(
@@ -2581,7 +2683,8 @@ def _same_selected_file(left: Path, right: Path) -> bool:
         return True
     try:
         return _same_path(left.resolve(strict=True), right.resolve(strict=True))
-    except OSError:
+    except (OSError, RuntimeError):
+        # Python 3.11/3.12 report a symlink loop as RuntimeError.
         return False
 
 
@@ -2606,7 +2709,46 @@ def _linked_runtime_subroots_module(package: _SelectedCodePackage):
     return module
 
 
-def _source_layout_root(resolver: Path, repo_root: Path) -> Path | None:
+_CODEX_ROLE_RESOLVER_SUBPATH = (".agents", "skills", "lead", "scripts", "resolve-agents-mode.py")
+
+
+def _cli_source_checkout(resolver: Path) -> Path | None:
+    """Recognize a stock CLI launched from its caller-selected Git checkout root."""
+    try:
+        root = Path.cwd().resolve(strict=True)
+        if not _same_path(resolver, root / "scripts" / "resolve-agents-mode.py"):
+            return None
+        git_dir = root / ".git"
+        if _ordinary_file(git_dir):
+            # The ordinary gitfile used by linked worktrees names their Git directory.
+            lines = git_dir.read_text(encoding="utf-8").splitlines()
+            prefix = "gitdir: "
+            if len(lines) != 1 or not lines[0].startswith(prefix) or not lines[0][len(prefix):]:
+                return None
+            git_dir = (root / lines[0][len(prefix):]).resolve(strict=True)
+        if _ordinary_directory(git_dir) and _ordinary_file(git_dir / "HEAD"):
+            return root
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+def _source_layout_root(
+    resolver: Path, repo_root: Path | None, *, project_root: Path, home: Path,
+) -> Path | None:
+    # A caller-selected source context must exist independently of the resolver's path.
+    if repo_root is None:
+        return None
+    # Route both the installed spelling and a physical path to a registered
+    # installed resolver through installed authority checks. Recognition is
+    # not admission: the installed selector still resolves scope and refuses
+    # missing, ambiguous, or invalid authority.
+    tail = resolver.parts[-len(_CODEX_ROLE_RESOLVER_SUBPATH):]
+    if tuple(map(os.path.normcase, tail)) == _CODEX_ROLE_RESOLVER_SUBPATH or any(
+        _same_selected_file(resolver, root.joinpath(*_CODEX_ROLE_RESOLVER_SUBPATH))
+        for root in (project_root, home)
+    ):
+        return None
     expected = repo_root / "scripts" / "resolve-agents-mode.py"
     source_agents = repo_root / "src.codex" / "agents"
     return (
@@ -2621,22 +2763,8 @@ def _installed_role_dispatch_layout(
     project_root: Path,
     home: Path,
 ) -> tuple[Path, Path, Path, Any | None, _SelectedCodePackage]:
-    project_resolver = (
-        project_root
-        / ".agents"
-        / "skills"
-        / "lead"
-        / "scripts"
-        / "resolve-agents-mode.py"
-    )
-    global_resolver = (
-        home
-        / ".agents"
-        / "skills"
-        / "lead"
-        / "scripts"
-        / "resolve-agents-mode.py"
-    )
+    project_resolver = project_root.joinpath(*_CODEX_ROLE_RESOLVER_SUBPATH)
+    global_resolver = home.joinpath(*_CODEX_ROLE_RESOLVER_SUBPATH)
     matches = [
         ("project", project_resolver, project_root / ".codex" / "agents"),
         ("global", global_resolver, home / ".codex" / "agents"),
@@ -3071,7 +3199,7 @@ def main() -> int:
     parser.add_argument("--provider", help="Required except for metadata-only skill search")
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--home", default=str(Path.home()))
-    parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
+    parser.add_argument("--repo-root", type=Path, help="Explicit source root outside a direct checkout invocation")
     parser.add_argument("--resolve-role-dispatch", action="store_true")
     parser.add_argument("--resolve-external-dispatch", action="store_true")
     parser.add_argument("--ordinary-native-action", choices=("describe", "resolve"))
@@ -3154,10 +3282,12 @@ def main() -> int:
         parser.error(f"{flag} requires ordinary native resolve without --task-action")
 
     resolver_path = Path(os.path.abspath(__file__))
-    repo_root = Path(args.repo_root).resolve()
+    repo_root = args.repo_root.resolve() if args.repo_root is not None else _cli_source_checkout(resolver_path)
     project_root = Path(args.project_root).resolve()
     home = Path(os.path.expanduser(args.home)).resolve()
-    source_root = _source_layout_root(resolver_path, repo_root)
+    source_root = _source_layout_root(
+        resolver_path, repo_root, project_root=project_root, home=home
+    )
     dispatch_modes = sum(
         bool(value)
         for value in (
@@ -3227,32 +3357,16 @@ def main() -> int:
                 args.task_class,
                 host_observation,
                 repo_root=source_root,
+                skills_root=skills_root,
                 checkpoint_profile=checkpoint_profile,
                 model_version=args.model_version,
             )
         else:
-            try:
-                installed_root, manifest_path, role_root, authority, package = (
-                    _installed_role_dispatch_layout(resolver_path, project_root, home)
-                )
-            except (OSError, ValueError):
-                description = _ordinary_native_denied(
-                    args.task_class, args.role, "E_ORDINARY_NATIVE_SELECTION_INVALID"
-                )
-            else:
-                skills_root = installed_root.parent
-                description = _describe_ordinary_native_role_options_in_layout(
-                    args.role,
-                    args.task_class,
-                    host_observation,
-                    repo_root=installed_root,
-                    manifest_path=manifest_path,
-                    role_root=role_root,
-                    linked_authority=authority,
-                    launch_package=package,
-                    checkpoint_profile=checkpoint_profile,
-                    model_version=args.model_version,
-                )
+            description, skills_root = _describe_installed_native_role_options(
+                args.role, args.task_class, host_observation, resolver=resolver_path,
+                project_root=project_root, home=home, checkpoint_profile=checkpoint_profile,
+                model_version=args.model_version,
+            )
         decision = description
         if critical_checkpoint and description.get("status") == "available":
             profile = next((option for option in description["options"]
@@ -3367,23 +3481,21 @@ def main() -> int:
                 "--resolve-external-dispatch requires provider kimi or grok, "
                 "task class, role, no feature state, and --json"
             )
-        if source_root is not None:
-            external_root = source_root
+        try:
+            external_root = (
+                source_root
+                if source_root is not None
+                else _installed_external_policy_root(resolver_path, project_root, home)
+            )
+        except (OSError, RuntimeError, ValueError):
+            decision = _external_dispatch_denied(args.provider, args.task_class, args.role)
         else:
-            try:
-                external_root = _installed_external_policy_root(
-                    resolver_path,
-                    project_root,
-                    home,
-                )
-            except (OSError, ValueError):
-                external_root = repo_root / "__invalid_external_layout__"
-        decision = resolve_external_dispatch(
-            args.provider,
-            args.task_class,
-            args.role,
-            repo_root=external_root,
-        )
+            decision = resolve_external_dispatch(
+                args.provider,
+                args.task_class,
+                args.role,
+                repo_root=external_root,
+            )
         json.dump(decision, sys.stdout, sort_keys=True, separators=(",", ":"))
         sys.stdout.write("\n")
         return 0
