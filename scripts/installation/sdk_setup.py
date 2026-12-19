@@ -7,14 +7,18 @@ rewrite their metadata, remove dependencies, or redistribute their binaries.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
 import ntpath
 import os
+import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Mapping
 
 # Ordered for the selected Antigravity-first agent SDK direction, not host routing.
 SDK_PROVIDERS = {
@@ -72,6 +76,125 @@ class FirstUseArtifact:
     source: str
 
 
+_COPILOT_SETUP_WHEEL = FirstUseArtifact(
+    "microsoft_copilot_sdk-2.0.1-py3-none-any.whl",
+    "beb3a37d64947700b39761187409cf2104e711328db517e3d070837da89e6a77",
+    "https://pypi.org/project/microsoft-copilot-sdk/2.0.1/",
+)
+_COPILOT_SETUP_RUNTIME = FirstUseArtifact(
+    "github-copilot-1.0.114-win32-x64.tgz",
+    "c0da836b0f7ea6a3baebead85e70092e5112dccc5c63f92398e536ba3ca8ca0a",
+    "https://github.com/github/copilot-cli/releases/tag/v1.0.114",
+)
+
+
+@dataclass(frozen=True)
+class CopilotSetupAssetPin:
+    name: str
+    size: int
+    sha256: str
+
+
+# Exact byte counts from the pinned release asset and PyPI file metadata.
+_COPILOT_REQUIRED_SETUP_PINS = (
+    CopilotSetupAssetPin(_COPILOT_SETUP_WHEEL.name, 1_119_194, _COPILOT_SETUP_WHEEL.sha256),
+    CopilotSetupAssetPin(_COPILOT_SETUP_RUNTIME.name, 101_076_969, _COPILOT_SETUP_RUNTIME.sha256),
+)
+
+
+class CopilotSetupAssetError(ValueError):
+    """Closed diagnostic for a staged archive validation refusal."""
+
+
+def _setup_archive_state(descriptor: int):
+    information = os.fstat(descriptor)
+    if (not stat.S_ISREG(information.st_mode) or information.st_nlink != 1
+            or not information.st_ino
+            or getattr(information, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise CopilotSetupAssetError("copilot_setup_archive_not_ordinary")
+    return (information.st_dev, information.st_ino, information.st_size,
+            information.st_mtime_ns, information.st_ctime_ns)
+
+
+def validate_copilot_setup_assets(
+    approved: tuple[CopilotSetupAssetPin, ...], opened: Mapping[str, int],
+) -> None:
+    """Check bytes of exactly the selected archives; this function never authorizes setup.
+
+    The retained installer must provide the complete inventory of its held local
+    staging directory, opened by ordinary leaf name without following links. It
+    must already have qualified the Python dependency closure for the selected
+    interpreter, checked official source metadata and obtained approval for the
+    exact pins. This checks those pins, not source provenance, dependencies,
+    local volume identity or authorization. Keep the same exclusive custody
+    through consumption; do not use success to trust a later pathname reopen.
+    Pass dedicated, already-open read-only binary descriptors. The caller retains
+    them exclusively; they stay open and their original offsets are restored.
+    No code or archive member is executed.
+    """
+    if type(approved) is not tuple or not all(type(pin) is CopilotSetupAssetPin for pin in approved):
+        raise CopilotSetupAssetError("copilot_setup_archive_schema")
+    names = set()
+    distributions = set()
+    for pin in approved:
+        if (type(pin.name) is not str or type(pin.size) is not int or pin.size <= 0
+                or type(pin.sha256) is not str or re.fullmatch(r"[0-9a-f]{64}", pin.sha256) is None):
+            raise CopilotSetupAssetError("copilot_setup_archive_schema")
+        # The one non-wheel entry must be the exact qualified runtime. No staged
+        # sdist, directory, case alias, alternate stream or arbitrary archive.
+        if (pin.name != _COPILOT_SETUP_RUNTIME.name
+                and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+!-]*-[A-Za-z0-9_.+-]+"
+                                 r"-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+\.whl", pin.name) is None):
+            raise CopilotSetupAssetError("copilot_setup_archive_name")
+        folded = pin.name.casefold()
+        if folded in names:
+            raise CopilotSetupAssetError("copilot_setup_archive_name")
+        names.add(folded)
+        if pin.name.endswith(".whl"):
+            distribution = re.sub(r"[_.]+", "-", folded.partition("-")[0])
+            if distribution in distributions:
+                raise CopilotSetupAssetError("copilot_setup_archive_distribution")
+            distributions.add(distribution)
+    if not all(required in approved for required in _COPILOT_REQUIRED_SETUP_PINS):
+        raise CopilotSetupAssetError("copilot_setup_archive_required_pin")
+    descriptors = dict(opened)
+    if descriptors.keys() != {pin.name for pin in approved}:
+        raise CopilotSetupAssetError("copilot_setup_archive_set")
+    if any(type(fd) is not int or fd < 0 for fd in descriptors.values()):
+        raise CopilotSetupAssetError("copilot_setup_archive_descriptor")
+    try:
+        states = {name: _setup_archive_state(fd) for name, fd in descriptors.items()}
+        if len({state[:2] for state in states.values()}) != len(approved):
+            raise CopilotSetupAssetError("copilot_setup_archive_alias")
+        for pin in approved:
+            descriptor = descriptors[pin.name]
+            if states[pin.name][2] != pin.size:
+                raise CopilotSetupAssetError("copilot_setup_archive_size")
+            original = os.lseek(descriptor, 0, os.SEEK_CUR)
+            digest = hashlib.sha256()
+            try:
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                remaining = pin.size
+                while remaining:
+                    block = os.read(descriptor, min(remaining, 1_048_576))
+                    if not block or len(block) > remaining:
+                        raise CopilotSetupAssetError("copilot_setup_archive_size")
+                    digest.update(block)
+                    remaining -= len(block)
+                if os.read(descriptor, 1):
+                    raise CopilotSetupAssetError("copilot_setup_archive_size")
+            finally:
+                os.lseek(descriptor, original, os.SEEK_SET)
+            if digest.hexdigest() != pin.sha256:
+                raise CopilotSetupAssetError("copilot_setup_archive_digest")
+        if any(_setup_archive_state(fd) != states[name] for name, fd in descriptors.items()):
+            raise CopilotSetupAssetError("copilot_setup_archive_changed")
+    except CopilotSetupAssetError:
+        raise
+    except (OSError, ValueError):
+        raise CopilotSetupAssetError("copilot_setup_archive_unreadable") from None
+
+
 @dataclass(frozen=True)
 class CopilotFirstUsePlan:
     targetHost: str
@@ -118,13 +241,50 @@ def copilot_first_use_plan(directory: str) -> CopilotFirstUsePlan:
     return CopilotFirstUsePlan(
         targetHost=socket.gethostname(), venv=str(path), interpreter=str(path / "Scripts" / "python.exe"),
         cache=str(path / ".orche" / "runtime" / "1.0.114" / "prebuilds" / "win32-x64"),
-        wheel=FirstUseArtifact("microsoft_copilot_sdk-2.0.1-py3-none-any.whl",
-                              "beb3a37d64947700b39761187409cf2104e711328db517e3d070837da89e6a77",
-                              "https://pypi.org/project/microsoft-copilot-sdk/2.0.1/"),
-        runtime=FirstUseArtifact("github-copilot-1.0.114-win32-x64.tgz",
-                                "c0da836b0f7ea6a3baebead85e70092e5112dccc5c63f92398e536ba3ca8ca0a",
-                                "https://github.com/github/copilot-cli/releases/tag/v1.0.114"),
+        wheel=_COPILOT_SETUP_WHEEL,
+        runtime=_COPILOT_SETUP_RUNTIME,
     )
+
+
+@dataclass(frozen=True)
+class CopilotFirstUsePreview:
+    """Plain text for an installer-owned, dismiss-only preview."""
+
+    title: str
+    body: str
+    dismiss_label: str = field(default="Close", init=False)
+
+
+def render_copilot_first_use_preview(plan: CopilotFirstUsePlan) -> CopilotFirstUsePreview | None:
+    """Project the local preview into plain text; no consent or UI is created."""
+    if (type(plan) is not CopilotFirstUsePlan or plan.status != "PREVIEW_ONLY"
+            or plan.authorizesExecution is not False):
+        return None
+    artifacts = (plan.wheel, plan.runtime)
+    if any(type(artifact) is not FirstUseArtifact for artifact in artifacts):
+        return None
+    fields = (plan.targetHost, plan.venv, plan.interpreter, plan.cache,
+              *(value for artifact in artifacts for value in (artifact.name, artifact.source, artifact.sha256)))
+    if any(type(value) is not str or not value.strip() or len(value) > 512 or not value.isprintable()
+           for value in fields):
+        return None
+    if any(len(artifact.sha256) != 64 or any(ch not in "0123456789abcdef" for ch in artifact.sha256)
+           for artifact in artifacts):
+        return None
+    lines = [
+        "Preview only. Closing this preview does not approve installation.",
+        "",
+        f"Target computer: {plan.targetHost}",
+        f"Proposed Python environment: {plan.venv}",
+        f"Proposed worker Python: {plan.interpreter}",
+        f"Proposed private runtime cache: {plan.cache}",
+    ]
+    for label, artifact in zip(("Python SDK wheel", "Matching Windows x64 runtime"), artifacts, strict=True):
+        lines.extend(("", f"{label}: {artifact.name}",
+                      f"Source: {artifact.source}", f"SHA-256: {artifact.sha256}"))
+    lines.extend(("", "This preview does not pin the Python dependency set.",
+                  "It does not change authentication, run a model, or enable MCP."))
+    return CopilotFirstUsePreview("Orche: Copilot setup preview", "\n".join(lines))
 
 
 def _command(arguments: list[str], *, windows: bool) -> str:

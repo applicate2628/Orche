@@ -1,5 +1,6 @@
 """The first-use installer proposal is a local preview, never an approval."""
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import asdict, replace
 from io import StringIO
 from pathlib import Path, PureWindowsPath
 from unittest import TestCase
@@ -14,6 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 SPEC = importlib.util.spec_from_file_location("first_use_root_installer", ROOT / "install.py")
 installer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(installer)
+from installation import sdk_setup
 
 
 class FirstUseConsentTests(TestCase):
@@ -42,6 +44,33 @@ class FirstUseConsentTests(TestCase):
         self.assertEqual(plan["runtime"]["sha256"], "c0da836b0f7ea6a3baebead85e70092e5112dccc5c63f92398e536ba3ca8ca0a")
         self.assertFalse(plan["authorizesExecution"])
         self.assertNotIn("command", plan)
+
+    def test_installer_preview_shows_pins_and_offers_only_close(self):
+        with patch.dict(os.environ, {}, clear=True), \
+             patch("platform.system", return_value="Windows"), \
+             patch("platform.machine", return_value="AMD64"), \
+             patch("socket.gethostname", return_value="TEST-PC"):
+            plan = sdk_setup.copilot_first_use_plan(self.venv)
+        with patch("subprocess.Popen", side_effect=AssertionError("renderer executed")), \
+             patch("socket.create_connection", side_effect=AssertionError("renderer opened a connection")):
+            view = sdk_setup.render_copilot_first_use_preview(plan)
+
+        self.assertEqual(view.title, "Orche: Copilot setup preview")
+        self.assertEqual(view.dismiss_label, "Close")
+        for value in (plan.targetHost, plan.venv, plan.interpreter, plan.cache,
+                      plan.wheel.name, plan.wheel.sha256, plan.wheel.source,
+                      plan.runtime.name, plan.runtime.sha256, plan.runtime.source):
+            with self.subTest(value=value):
+                self.assertIn(value, view.body)
+        self.assertIn("Closing this preview does not approve installation.", view.body)
+        self.assertIn("This preview does not pin the Python dependency set.", view.body)
+
+        # A serialized plan or ambiguous display data is not an operator prompt.
+        for invalid in (asdict(plan), replace(plan, targetHost="TEST-PC\nInstall"),
+                        replace(plan, wheel=replace(plan.wheel, name="masked\u202ewheel")),
+                        replace(plan, runtime=replace(plan.runtime, sha256="incomplete"))):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(sdk_setup.render_copilot_first_use_preview(invalid))
 
     def test_mix_with_apply_other_provider_or_no_venv_is_rejected(self):
         for args in (self.args + ["--apply"], self.args + ["--yes"],
