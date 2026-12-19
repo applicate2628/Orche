@@ -33,25 +33,116 @@ class CopilotError(ValueError):
 COPILOT_START_EFFECT = "copilot_start"
 _BYOK_PROVIDER = "orche-byok"
 _BYOK_SDK_VERSION = "2.0.1"
+_COPILOT_SDK_DISTRIBUTION = "microsoft-copilot-sdk"
+_COPILOT_LEGACY_DISTRIBUTION = "github-copilot-sdk"
 
 
-def require_supported_byok_sdk() -> None:
+def _worker_import_scope_has_no_copilot_candidates(owner) -> bool:
+    """A negative diagnosis requires a readable, bounded name inventory."""
+    import os
+    import stat
+    import sys
+    import sysconfig
+    from importlib.machinery import all_suffixes
+
+    if not 0 < len(sys.path) <= 64:
+        return False
+    snapshot = tuple(sys.path)
+    if any(type(entry) is not str for entry in snapshot):
+        return False
+    roots = tuple(Path(entry) for entry in dict.fromkeys(snapshot))
+    if (any(not root.is_absolute() or ".." in root.parts for root in roots)
+            or any(Path(sysconfig.get_path(name)) not in roots for name in ("purelib", "platlib"))):
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        drives = tuple(dict.fromkeys(root.drive.upper() for root in roots))
+        if any(re.fullmatch(r"[A-Z]:", drive) is None for drive in drives):
+            return False
+        drive_type = ctypes.WinDLL("kernel32", use_last_error=True).GetDriveTypeW
+        drive_type.argtypes, drive_type.restype = [ctypes.c_wchar_p], ctypes.c_uint
+        # A mapped drive may hide names even in an otherwise readable listing.
+        if any(drive_type(drive + "\\") != 3 for drive in drives):  # DRIVE_FIXED
+            return False
+    standard_zip = Path(sys.base_prefix) / f"python{sys.version_info.major}{sys.version_info.minor}.zip"
+    module_names = {"copilot", *(f"copilot{suffix.casefold()}" for suffix in all_suffixes())}
+    distributions = (_COPILOT_SDK_DISTRIBUTION, _COPILOT_LEGACY_DISTRIBUTION)
+
+    def possibly_copilot(name: str) -> bool:
+        name = name.casefold()
+        if name in module_names:
+            return True
+        stem, _, suffix = name.rpartition(".")
+        if suffix not in {"dist-info", "egg-info"}:
+            return False
+        normalized = re.sub(r"[-_.]+", "-", stem)
+        return any(normalized == dist or normalized.startswith(f"{dist}-") for dist in distributions)
+
+    def ordinary_directory(path: Path) -> bool:
+        metadata = path.lstat()
+        return stat.S_ISDIR(metadata.st_mode) and not owner._metadata_is_reparse(metadata)
+
+    scanned = set()
+    remaining_entries = 4_096
+    for root in roots:
+        # Unlike lexists and the stock finders, direct lstat cannot turn a
+        # denied ancestor into an empty lookup.
+        if not all(ordinary_directory(parent) for parent in reversed(root.parents)):
+            return False
+        try:
+            if not ordinary_directory(root):
+                return False
+            readable = root
+        except FileNotFoundError:
+            # CPython can advertise this one path even when no archive exists.
+            if root != standard_zip:
+                return False
+            readable = root.parent
+        if str(readable) not in scanned:
+            with os.scandir(readable) as entries:
+                for entry in entries:
+                    # Neither an incomplete inventory nor a visible candidate
+                    # with unreadable metadata proves that the SDK is absent.
+                    remaining_entries -= 1
+                    if remaining_entries <= 0 or possibly_copilot(entry.name):
+                        return False
+            scanned.add(str(readable))
+    return tuple(sys.path) == snapshot
+
+
+def require_supported_byok_sdk(*, report_missing: bool = False) -> None:
     """Qualify the exact distribution and import owner without importing the SDK."""
     from importlib.metadata import PackageNotFoundError, distribution
     from importlib.util import find_spec
     import provider_prompt as owner
 
+    def has_legacy_distribution() -> bool:
+        try:
+            distribution(_COPILOT_LEGACY_DISTRIBUTION)
+        except PackageNotFoundError:
+            return False
+        return True
+
     try:
-        selected = distribution("microsoft-copilot-sdk")
+        selected = distribution(_COPILOT_SDK_DISTRIBUTION)
     except PackageNotFoundError:
-        raise CopilotError("copilot_byok_sdk_version_unqualified") from None
+        missing = False
+        if report_missing:
+            try:
+                missing = (
+                    not has_legacy_distribution() and find_spec("copilot") is None
+                    and _worker_import_scope_has_no_copilot_candidates(owner)
+                )
+            except Exception:
+                # A discovery error cannot establish absence.
+                pass
+        raise CopilotError(
+            "copilot_sdk_missing" if missing else "copilot_byok_sdk_version_unqualified"
+        ) from None
     if selected.version != _BYOK_SDK_VERSION:
         raise CopilotError("copilot_byok_sdk_version_unqualified")
-    try:
-        distribution("github-copilot-sdk")
-    except PackageNotFoundError:
-        pass
-    else:
+    if has_legacy_distribution():
         raise CopilotError("copilot_byok_sdk_import_owner_unqualified")
     try:
         entries = [path for path in (selected.files or ())

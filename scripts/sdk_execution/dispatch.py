@@ -39,6 +39,26 @@ class CopilotCliInstallRequired(DispatchError):
         )
 
 
+class CopilotSdkInstallRequired(DispatchError):
+    """Only an exact missing-package observation can request operator setup."""
+
+    def __init__(self, *, byok: bool) -> None:
+        from .copilot import _BYOK_SDK_VERSION, _COPILOT_SDK_DISTRIBUTION
+
+        package = _COPILOT_SDK_DISTRIBUTION
+        source = f"https://pypi.org/project/{package}/"
+        if byok:
+            package = f"{package}=={_BYOK_SDK_VERSION}"
+            source += f"{_BYOK_SDK_VERSION}/"
+        super().__init__(
+            "E_COPILOT_SDK_INSTALL_REQUIRED: NOT_RUN. The Copilot Python SDK is "
+            "absent from the selected worker Python environment on the target computer. "
+            f"A separate setup confirmation is required before Orche can download and install {package}. "
+            f"Official package: {source} "
+            "The diagnostic did not download or install anything."
+        )
+
+
 _BINDING_KEYS = frozenset({
     "schemaVersion", "accountBinding", "expectedAccountEmail", "coordinatorBinding",
     "scope", "artifactIdentity", "maxEvents", "jobMemoryLimitBytes",
@@ -319,6 +339,38 @@ class CodexReviewDispatch:
         self._capture_root = capture_root
         self._capture_identity = None
         self._workspace_identity = runtime.validate_worker_custody(request, selection)
+
+    def probe_copilot_sdk_install_requirement(self, process_owner) -> CopilotSdkInstallRequired | None:
+        """Read metadata for the prepared worker only; grant no launch authority."""
+        from process_supervision.process_runner import EnvironmentRowV1, ProcessSupervisionError
+
+        if self.request.provider != "copilot" or self._consumed or self._finished:
+            raise DispatchError("E_COPILOT_SDK_SETUP_PROBE_NOT_CURRENT")
+        if self._cancelled() or time.monotonic() >= self.deadline:
+            return None
+        # Metadata alone does not qualify package compatibility for launch.
+        # The existing process owner strips nonprobe rows and keeps the probe quiet.
+        baseline = _owner()._child_environment_baseline(self._environment)
+        try:
+            status = process_owner._probe_sdk_worker_import_metadata(
+                environment=tuple(EnvironmentRowV1(key, value) for key, value in baseline.items()),
+                deadline_monotonic=min(float(self.deadline), time.monotonic() + 5.0),
+                cancellation_probe=self._cancelled,
+            )
+        except ProcessSupervisionError as error:
+            # The Windows owner raises this exact refusal before creating a
+            # quiet probe child. A failed probe is not an unsupported helper.
+            if (type(error) is ProcessSupervisionError
+                    and error.failure_id == "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE"
+                    and error.terminal_stage == "request-validation"):
+                return None
+            raise
+        if status == b"copilot_sdk_missing\n":
+            return CopilotSdkInstallRequired(byok=self.selection.byok_base_url is not None)
+        if status in (b"ready\n", b"copilot_byok_sdk_version_unqualified\n",
+                      b"copilot_byok_sdk_import_owner_unqualified\n"):
+            return None
+        raise DispatchError("E_COPILOT_SDK_SETUP_PROBE_RESPONSE_UNQUALIFIED")
 
     def _check_auth_context(self):
         if self.request.provider == "copilot":
