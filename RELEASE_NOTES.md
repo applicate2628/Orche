@@ -11,6 +11,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
+- The Codex installer no longer labels every project instruction budget warning as standalone. It reports the rendered size in bytes without claiming the effective client budget. It also identifies a regular project override that takes precedence over the rendered file, without modifying that override.
+
 - Legacy skill conversion now identifies which linked root or backing layout needs inspection instead of reporting only a validation failure. Preview and apply still stop before changing files when these checks fail, without printing private paths.
 
 - The Codex hook health check now reports when a linked inventory mismatch occurred after fallback to the logical installation because no adjacent retained bundle marker was available. This helps operators diagnose package selection before checking trust, without exposing local paths or changing what can pass.
