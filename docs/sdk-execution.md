@@ -1214,6 +1214,16 @@ acceptance. The vendor documents automatic runtime download on first use;
 an already provisioned binary. Setup alone neither activates the executor nor
 qualifies an installed SDK/runtime.
 
+On the explicit Copilot SDK command, a confirmed missing executable at the
+selected `COPILOT_CLI_PATH` reports `E_COPILOT_CLI_INSTALL_REQUIRED` before reserving
+the terminal receipt or starting a worker. Use a compatible runtime already on
+the target computer, or [download and install the official GitHub Copilot CLI](https://github.com/github/copilot-cli#installation)
+there, then select its absolute executable path. An unset, inaccessible,
+invalid or changed selection is not proof that the CLI is missing. Orche does
+not install anything, search the system for another CLI, change the account or
+retry on this refusal. This message does not diagnose the Python SDK or
+establish an Antigravity connection.
+
 Choose one authorization and billing route before submitting an explicit task:
 
 - **GitHub user token:** The existing route uses the explicitly supplied private
