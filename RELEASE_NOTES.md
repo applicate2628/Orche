@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-21
+
+- The private Copilot SDK launch path now preserves a confirmed missing-SDK result after the metadata check settles, so a future setup handler does not have to parse terminal text. The public command still reports `NOT_RUN`; this change does not enable setup or automatic installation.
+
 ## 2026-12-19
 
 - An unbound-publication refusal now names the pre-Git phase and makes clear that it sent nothing. Target reads and previews do not supply permission or scan evidence for a separate send.
