@@ -83,6 +83,55 @@ storage that supports hard links. `--output` names the new bundle directory,
 not an archive. Git resolves the repository containing the `--source` path.
 Omit `--source-commit` only for directory-based development assembly.
 
+The source contract owner prepares the source candidate before Distribution
+builds a package. When changing a covered transport file, update the catalog's
+SHA-256 entry for the intended bytes in the same source commit and run
+`python -B scripts/validate-provider-prompt-projections.py --require --scope source --source-root .`
+on the proposed source. Distribution independently repeats that check on the
+exported commit, not on the checkout. A stale catalog refuses the source before
+assembly, even if the current checkout is clean; the builder never refreshes it.
+
+For release-candidate preparation, put `prepare-candidate` before the same
+options and supply `--source-commit`. Here `--output` is a candidate store.
+The sealed input record binds the exact commit, target, release label,
+runtime-evidence bytes and optional native pins, plus the local builder,
+its launcher helper and source validator by SHA-256, and the preparation Python
+and Git versions. Use a trusted, unchanged builder checkout during assembly.
+Changing those builder inputs selects a new candidate even for the same source
+commit. A candidate identity binds the declared inputs; only the detached seal
+identifies the exact output bytes, not a promise of byte-identical rebuilds on
+other hosts. Existing records remain readable without inventing builder
+provenance for records made before this binding.
+
+The start record captures the attempt's inputs. For a later reported failure,
+the builder attempts to commit the stage and reason to `failed.json`. If that
+write or rename fails, standard error preserves the original failure and reports
+the diagnostic storage error separately. An incomplete `failed.pending` is not
+a failure record. Errors before the start record exists may be reported only
+on standard error. A started attempt with neither a failure record nor a matching
+preparation record did not record completion; an abrupt process loss cannot
+record its cause. The completed bundle, detached seal and preparation record
+are committed together under `prepared/` and read back before reporting success.
+
+After interruption, use `inspect-candidate STORE CANDIDATE_ID` (the identifier
+is also in the attempt's `started.json`). `prepared` confirms the local record
+and sealed bytes. `not-prepared` means no committed output is visible, not that
+the last attempt reported a failure. Exit 3 means the state could not be
+confirmed; restore access and inspect again rather than overwriting it. If no
+completed candidate exists, repeat with the same inputs after addressing the
+failure. Incomplete attempts are not reused. Changed inputs select a different
+candidate, and an already prepared candidate is not rebuilt. No preparation
+record is a qualification or approval.
+
+The independent receiver verifies `prepared/bundle` and
+`prepared/payload-seal.json` using `verify-payload BUNDLE SEAL EXPECTED_SHA256
+--candidate-id EXPECTED_ID`. Obtain both expected values through the trusted
+release handoff, not from the received copy. This checks the sealed candidate
+identity as well as the bytes; it does not replace any target qualification or
+installation authorization. Publication is a separate decision and transfer
+under the existing [publication policy](../../shared/references/repository-publication-safety.md);
+neither preparation nor seal verification authorizes it.
+
 Launch the bundle with its generated shell or PowerShell entry. The launcher
 checks bundle-relative identity and evidence consistency before passing arguments
 to the existing installer. POSIX replaces the launcher process. Windows uses
