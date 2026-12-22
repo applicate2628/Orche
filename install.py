@@ -43,6 +43,13 @@ def _show_clients() -> None:
     print("Detection is informational; installation does not log in or run models.")
 
 
+def _menu_terminal_refusal() -> str:
+    if sys.stdin is not None and sys.stdin.isatty():
+        return ""
+    choices = " | ".join(name for name, _ in CLIENTS)
+    return f"No interactive terminal: specify --clients {choices}. Nothing applied."
+
+
 def _run_selected(selected: tuple[str, ...], forwarded: list[str], *,
                   owned_skill_update: bool = False, run=None) -> int:
     run = _run_production if run is None else run
@@ -183,6 +190,8 @@ def bundle_intent(argv: list[str]) -> BundleIntent:
     if not valid:
         return BundleIntent(*intents[0])
     if mode == "menu":
+        if diagnostic := _menu_terminal_refusal():
+            return BundleIntent("invalid", 2, diagnostic)
         # An interactive menu may apply after an initial lifecycle preview.
         dry = any(flag in forwarded for flag in ("--dry-run", "-DryRun"))
         return BundleIntent("preview" if dry else "may-apply")
@@ -235,8 +244,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_selected(selected, forwarded, owned_skill_update=True)
     if mode == "clients":
         return _run_selected(selected, forwarded)
-    if not sys.stdin.isatty():
-        print("No interactive terminal: specify --clients " + " | ".join(name for name, _ in CLIENTS) + ". Nothing applied.", file=sys.stderr)
+    if diagnostic := _menu_terminal_refusal():
+        print(diagnostic, file=sys.stderr)
         return 2
     _show_clients()
     try:

@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-22
+
+- A bundled install started without a terminal and without a client selection now reports the usual missing-terminal error before retaining a copy. Explicit client commands, read-only previews and staging with `--retain-only` are unchanged.
+
 ## 2026-12-19
 
 - An unbound-publication refusal now names the pre-Git phase and makes clear that it sent nothing. Target reads and previews do not supply permission or scan evidence for a separate send.

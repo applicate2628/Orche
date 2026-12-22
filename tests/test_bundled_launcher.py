@@ -114,6 +114,7 @@ def test_child_reexec_uses_bundle_and_preserves_argument_boundaries(launcher, tm
     monkeypatch.setenv('PYTHONHOME','hostile')
     calls=[]
     monkeypatch.setattr(launcher,'_exec_child',lambda path,args,env:(calls.append((path,args,env)),0)[1])
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
     assert launcher.main(['--permanent-runtime','--target','path with spaces','--allow-unsafe-target'])==0
     path,args,env=calls[0]
     assert path==str(exe)
@@ -135,6 +136,7 @@ def test_explicit_retention_runs_before_reexec(launcher,tmp_path,monkeypatch):
         return target/'python/bin/python3',target/'launch.py'
     monkeypatch.setattr(launcher,'retain_bundle',retain,raising=False)
     calls=[];monkeypatch.setattr(launcher,'_exec_child',lambda *args:(calls.append(args),0)[1])
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
     assert launcher.main(['--retain-to',str(destination),'--global'])==0
     assert prepared==[(root,destination)]
     assert calls[0][1]==[str(destination/'python/bin/python3'),'-I','-B',str(destination/'launch.py'),'--permanent-runtime','--global']
@@ -209,7 +211,7 @@ def test_retention_failure_does_not_start_installer(launcher,tmp_path,monkeypatc
     def fail(*args):raise FileExistsError('occupied destination')
     monkeypatch.setattr(launcher,'retain_bundle',fail)
     calls=[];monkeypatch.setattr(launcher,'_exec_child',lambda *args:(calls.append(args),0)[1])
-    assert launcher.main(['--retain-to',str(tmp_path/'occupied'),'--global'])==2
+    assert launcher.main(['--retain-to',str(tmp_path/'occupied'),'--clients','codex','--global'])==2
     assert calls==[]
 
 
@@ -346,6 +348,7 @@ def test_bundle_intent_resolves_existing_installer_contract(launcher, monkeypatc
     owner = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(owner)
+        monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
         assert owner.bundle_intent(args)[0] == expected
     finally:
         sys.path[:] = original_path
