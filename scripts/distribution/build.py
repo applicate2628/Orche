@@ -198,13 +198,17 @@ def _application_selection(source: Path, target: str, *, retained_copy: bool = F
     return ignore
 
 
+def _builder_launcher() -> Path:
+    return Path(__file__).resolve().with_name('launch.py')
+
+
 def _launcher_module():
     # The builder has a direct CLI and can also be loaded from retained launch.
-    spec = importlib.util.spec_from_file_location(
-        'orche_distribution_launch', Path(__file__).with_name('launch.py')
-    )
+    path = _builder_launcher()
+    spec = importlib.util.spec_from_file_location('orche_distribution_launch', path)
     launcher = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(launcher)
+    # Candidate provenance covers the source bytes, not a cached bytecode file.
+    exec(compile(path.read_bytes(), str(path), 'exec', dont_inherit=True), launcher.__dict__)
     return launcher
 
 
@@ -665,11 +669,14 @@ class SourceTransportError(ValueError):
         self.status = status
 
 
+def _supplier_validator() -> Path:
+    return Path(__file__).resolve().parent.parent / 'validate-provider-prompt-projections.py'
+
+
 def _verify_supplier_transport(source: Path) -> None:
     # Run the validator owned by this Supplier, not code from the input archive.
-    validator = Path(__file__).resolve().parent.parent / 'validate-provider-prompt-projections.py'
     result = subprocess.run(
-        [sys.executable, '-I', '-B', '-S', str(validator), '--require', '--scope', 'source',
+        [sys.executable, '-I', '-B', '-S', str(_supplier_validator()), '--require', '--scope', 'source',
          '--source-root', str(source.resolve(strict=True))],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
@@ -694,10 +701,8 @@ def _committed_output_parent(repo: Path, runtime: Path, output: Path) -> Path:
 
 
 @contextmanager
-def _prepared_committed_source(repo: Path, commit: str, runtime: Path, output: Path, target: str):
-    if os.path.lexists(output):
-        raise FileExistsError(output)
-    staging_parent = _committed_output_parent(repo, runtime, output)
+def _admitted_source_snapshot(repo: Path, commit: str, staging_parent: Path, target: str):
+    """Read and admit an exact source commit; only the source owner can change it."""
     with tempfile.TemporaryDirectory(prefix='.orche-build-', dir=staging_parent) as stage:
         stage = Path(stage)
         archive = stage / 'source.tar'
@@ -719,7 +724,10 @@ def _prepared_committed_source(repo: Path, commit: str, runtime: Path, output: P
 
 def _build_committed(repo: Path, commit: str, runtime: Path, output: Path, options: dict,
                      *, begin_assembly=None) -> None:
-    with _prepared_committed_source(repo, commit, runtime, output, options['target']) as source:
+    if os.path.lexists(output):
+        raise FileExistsError(output)
+    staging_parent = _committed_output_parent(repo, runtime, output)
+    with _admitted_source_snapshot(repo, commit, staging_parent, options['target']) as source:
         if begin_assembly is not None:
             begin_assembly()
         build(source, runtime, output, **options)
@@ -735,6 +743,25 @@ def _candidate_json(record: dict) -> bytes:
 def _write_candidate_record(path: Path, record: dict) -> None:
     with path.open('xb') as stream:
         stream.write(_candidate_json(record))
+
+
+def _record_candidate_failure(attempt: Path, identity: str, stage: str, reason: str,
+                              primary: BaseException) -> None:
+    pending = attempt / 'failed.pending'
+    try:
+        _write_candidate_record(pending, dict(stage=stage, reason=reason, candidateId=identity))
+        os.rename(pending, attempt / 'failed.json')
+    except OSError as error:
+        primary.add_note(f'Could not record candidate failure: {error}')
+
+
+def _local_builder_identity() -> dict:
+    builder = Path(__file__).resolve()
+    scripts = (builder, _builder_launcher(), _supplier_validator())
+    files = {path.relative_to(builder.parents[2]).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+             for path in scripts}
+    git = subprocess.check_output(['git', '--version'], creationflags=_ARCHIVE_GIT_FLAGS)
+    return dict(filesSha256=files, python=sys.version, git=os.fsdecode(git).strip())
 
 
 class CandidateStateUnconfirmed(ValueError):
@@ -785,7 +812,8 @@ def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, opti
     output = output.absolute()
     _committed_output_parent(repo, runtime, output)
     evidence = options['runtime_evidence'].read_bytes()
-    inputs = dict(schema='orche-candidate-inputs.v1', sourceCommit=commit,
+    builder = _local_builder_identity()
+    inputs = dict(schema='orche-candidate-inputs.v2', sourceCommit=commit, builder=builder,
                   target=options['target'], release=options['release'],
                   runtimeEvidenceSha256=hashlib.sha256(evidence).hexdigest(),
                   nativePins={key: value for key, value in options.items()
@@ -818,6 +846,8 @@ def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, opti
             stage = 'seal'
             _write_candidate_record(bundle / CANDIDATE_INPUTS, inputs)
             seal = payload_seal(bundle)
+            if _local_builder_identity() != builder:
+                raise ValueError('Builder identity changed during candidate preparation')
             (work / 'payload-seal.json').write_bytes(seal)
             record = dict(candidateId=identity, inputs=inputs, status='prepared', attempt=attempt.name,
                           sealSha256=hashlib.sha256(seal).hexdigest())
@@ -834,8 +864,7 @@ def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, opti
                 raise CandidateStateUnconfirmed(f'{unconfirmed}; commit diagnostic: {reason}') from exc
             if observed.get('attempt') == attempt.name:
                 return observed
-        _write_candidate_record(attempt / 'failed.json',
-                                dict(stage=stage, reason=reason, candidateId=identity))
+        _record_candidate_failure(attempt, identity, stage, reason, exc)
         raise
     observed = candidate_status(output, identity)
     if observed.get('attempt') != attempt.name:
@@ -933,14 +962,16 @@ def main() -> None:
         except CandidateStateUnconfirmed as exc:
             parser.exit(3, f'Orche: candidate state unconfirmed: {exc}\n'
                            'No independent qualification was performed.\n')
-        except KeyboardInterrupt:
+        except KeyboardInterrupt as exc:
             parser.exit(130, 'Orche: candidate preparation interrupted.\n'
                              'This preparation attempt did not perform independent qualification. '
-                             'The final candidate state was not confirmed.\n')
+                             'The final candidate state was not confirmed.\n'
+                             + ''.join(f'{note}\n' for note in getattr(exc, '__notes__', ())))
         except (ValueError, OSError, subprocess.CalledProcessError, tarfile.TarError) as exc:
             parser.exit(1, f'Orche: candidate preparation error: {exc}\n'
                            'This preparation attempt did not perform independent qualification. '
-                           'The exit status alone does not establish the final candidate state.\n')
+                           'The exit status alone does not establish the final candidate state.\n'
+                           + ''.join(f'{note}\n' for note in getattr(exc, '__notes__', ())))
         try:
             print(json.dumps(result, sort_keys=True), flush=True)
         except KeyboardInterrupt:

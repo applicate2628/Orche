@@ -324,6 +324,49 @@ class SdkDistributionTests(unittest.TestCase):
                 self.assertIn("did not perform independent qualification", message)
                 self.assertIn("does not establish the final candidate state", message)
 
+    def test_candidate_missing_evidence_does_not_claim_or_create_failure_record(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve(strict=True)
+            source, runtime, output, _, _ = self._bundle_inputs(root)
+            env = self._supplier_environment(root)
+            commit = self._supplier_commit(source, env, initialize=True)
+            evidence = root / "missing-runtime-evidence.json"
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-S", str(ROOT / "scripts/distribution/build.py"),
+                 "prepare-candidate", *self._supplier_arguments(source, runtime, evidence, output, commit)],
+                cwd=root, env=env, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, b"")
+            self.assertIn(b"missing-runtime-evidence.json", result.stderr)
+            self.assertFalse(output.exists())
+
+    def test_candidate_diagnostic_store_failure_preserves_original_refusal_on_stderr(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve(strict=True)
+            destination, evidence = root / "candidates", root / "evidence.json"
+            evidence.write_bytes(b"fixture runtime evidence")
+            reason = "E_TRANSPORT_PROJECTION_PARITY: source/sdk_execution/dispatch.py digest drift"
+            argv = ["build.py", "prepare-candidate", *self._supplier_arguments(
+                root, root, evidence, destination, "a" * 40)]
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with (
+                patch.object(sys, "argv", argv), patch.object(sys, "stdout", stdout), redirect_stderr(stderr),
+                patch.object(self.builder, "_committed_output_parent", return_value=root),
+                patch.object(self.builder, "_build_committed",
+                             side_effect=self.builder.SourceTransportError(1, reason)),
+                patch.object(self.builder.os, "rename", side_effect=PermissionError("diagnostic store denied")),
+                self.assertRaises(SystemExit) as stopped,
+            ):
+                self.builder.main()
+            self.assertEqual(stopped.exception.code, 1)
+            self.assertEqual(stdout.getvalue(), "")
+            text = stderr.getvalue()
+            self.assertLess(text.index(reason), text.index("Could not record candidate failure: diagnostic store denied"))
+            self.assertFalse(list(destination.glob("*/attempt-*/failed.json")))
+            self.assertFalse(list(destination.glob("*/prepared")))
+            self.assertEqual(len(list(destination.glob("*/attempt-*/started.json"))), 1)
+
     def test_candidate_seal_failure_preserves_attempt_and_never_exposes_partial_bundle(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve(strict=True)
@@ -362,6 +405,16 @@ class SdkDistributionTests(unittest.TestCase):
             self.assertIn(b"does not match the expected candidate identity", old.stderr)
             exact = self._verify_candidate(path, prepared["sealSha256"], prepared["candidateId"], root)
             self.assertEqual(exact.returncode, 0, exact.stdout + exact.stderr)
+
+            evidence.write_bytes(b"fresh fixture inputs for the drift check")
+            tools = self.builder._local_builder_identity()
+            with patch.object(self.builder, "_committed_output_parent", return_value=root), \
+                    patch.object(self.builder, "_build_committed", side_effect=assembly), \
+                    patch.object(self.builder, "_local_builder_identity",
+                                 side_effect=[tools, dict(tools, git="changed during preparation")]):
+                with self.assertRaisesRegex(ValueError, "Builder identity changed during candidate preparation"):
+                    prepare()
+            self.assertEqual(len(list(output.glob("*/prepared"))), 2)
 
     def test_candidate_reconciles_interruption_on_both_sides_of_preparation_commit(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -505,6 +558,37 @@ class SdkDistributionTests(unittest.TestCase):
             self.assertIn(b"does not match the expected candidate identity", wrong.stderr)
             valid = self._verify_candidate(new_path, new["sealSha256"], new["candidateId"], root, env)
             self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+
+            tools = root / "different-builder" / "scripts"
+            (tools / "distribution").mkdir(parents=True)
+            validator_name = "validate-provider-prompt-projections.py"
+            (tools / validator_name).write_bytes((ROOT / "scripts" / validator_name).read_bytes())
+            cli = tools / "distribution/build.py"
+            launcher = tools / "distribution/launch.py"
+            launcher.write_bytes((ROOT / "scripts/distribution/launch.py").read_bytes())
+            stock_builder = (ROOT / "scripts/distribution/build.py").read_bytes()
+            marker = b"# different builder fixture\n"
+            changed_builder = stock_builder.replace(b"#!/bin/sh\n", b"#!/bin/sh\n" + marker, 1)
+            cli.write_bytes(changed_builder)
+            arguments = self._supplier_arguments(source, runtime, evidence, output, current)
+            arguments[arguments.index("--release") + 1] = options["release"]
+            receipt = (new_path / "preparation.json").read_bytes()
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-S", str(cli), "prepare-candidate", *arguments],
+                cwd=root, env=env, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            rebuilt = json.loads(result.stdout)
+            rebuilt_path = Path(rebuilt["path"])
+            self.assertNotEqual(new["candidateId"], rebuilt["candidateId"])
+            self.assertEqual(new["inputs"]["sourceCommit"], rebuilt["inputs"]["sourceCommit"])
+            self.assertEqual(rebuilt["inputs"]["builder"]["filesSha256"]["scripts/distribution/build.py"],
+                             hashlib.sha256(changed_builder).hexdigest())
+            self.assertIn(marker, (rebuilt_path / "bundle/orche").read_bytes().replace(b"\r\n", b"\n"))
+            self.assertEqual((new_path / "preparation.json").read_bytes(), receipt)
+            rejected = self._verify_candidate(new_path, new["sealSha256"], rebuilt["candidateId"], root, env)
+            self.assertEqual(rejected.returncode, 1)
+            self.assertIn(b"does not match the expected candidate identity", rejected.stderr)
 
     def test_committed_supplier_preserves_archive_and_directory_contracts(self):
         with tempfile.TemporaryDirectory() as temporary:
