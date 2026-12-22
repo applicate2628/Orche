@@ -356,40 +356,81 @@ def copilot_first_use_binding(plan: CopilotFirstUsePlan) -> str | None:
     return _copilot_first_use_digest(plan, _checked_copilot_first_use_inputs(plan, plan.inputs))
 
 
-def _render_bound_copilot_first_use(plan: CopilotFirstUsePlan) -> CopilotFirstUsePreview | None:
+_COPILOT_PREVIEW_RU = {
+    "Preview only. Closing this preview does not approve installation.": "Только предпросмотр. Закрытие окна не означает согласия на установку.",
+    "Target computer": "Целевой компьютер",
+    "Base interpreter": "Базовый интерпретатор",
+    "Base interpreter SHA-256": "SHA-256 базового интерпретатора",
+    "Worker interpreter": "Интерпретатор рабочего процесса",
+    "Closure evidence SHA-256": "SHA-256 сведений о комплекте зависимостей",
+    "Exact plan SHA-256": "SHA-256 этого плана",
+    "Intended writes:": "Планируемые изменения:",
+    "Stage approved archives and temporary files": "Подготовить одобренные архивы и временные файлы",
+    "Create a new isolated venv and install the exact wheels": "Создать изолированное окружение и установить указанные пакеты wheel",
+    "Materialize the matching runtime": "Разместить совместимую исполняемую среду",
+    "Archive": "Архив",
+    "Source": "Источник",
+    "Bytes": "Размер в байтах",
+    "No model, login, MCP, or explicit CLI changes.": "Запуска модели, входа в аккаунт и изменений настроек MCP или командной строки не будет.",
+    "This data is not consent and does not start setup.": "Эти сведения не означают согласия и не запускают установку.",
+    "Proposed Python environment": "Предлагаемое окружение Python",
+    "Proposed worker Python": "Предлагаемый интерпретатор рабочего процесса",
+    "Proposed private runtime cache": "Предлагаемый локальный кеш исполняемой среды",
+    "Python SDK wheel": "Пакет wheel для Python SDK",
+    "Matching Windows x64 runtime": "Совместимая исполняемая среда для Windows x64",
+    "This preview does not pin the Python dependency set.": "Этот предварительный план не фиксирует набор зависимостей Python.",
+    "It does not change authentication, run a model, or enable MCP.": "Он не меняет параметры входа, не запускает модель и не включает MCP.",
+}
+
+
+def _render_bound_copilot_first_use(plan: CopilotFirstUsePlan, tr) -> CopilotFirstUsePreview | None:
     try:
         inputs = _checked_copilot_first_use_inputs(plan, plan.inputs)
     except ValueError:
         return None
     py = ".".join(map(str, inputs.pythonVersion))
+    # The binding owns the canonical write lines. Translate only the label;
+    # preserve their order and the complete target value, including any colons.
+    writes = []
+    for write in _copilot_first_use_writes(plan, inputs):
+        label, separator, target = write.partition(": ")
+        writes.append(tr(label) + separator + target)
     lines = [
-        "Preview only. Closing this preview does not approve installation.",
+        tr("Preview only. Closing this preview does not approve installation."),
         "",
-        f"Target computer: {plan.targetHost}",
-        f"Base interpreter: {inputs.basePython}",
-        f"Base interpreter SHA-256: {inputs.basePythonSha256}",
+        f"{tr('Target computer')}: {plan.targetHost}",
+        f"{tr('Base interpreter')}: {inputs.basePython}",
+        f"{tr('Base interpreter SHA-256')}: {inputs.basePythonSha256}",
         f"CPython {py}; {inputs.pythonAbi}; {inputs.pythonPlatform}",
-        f"Worker interpreter: {plan.interpreter}",
-        f"Closure evidence SHA-256: {inputs.closureEvidenceSha256}",
-        f"Exact plan SHA-256: {_copilot_first_use_digest(plan, inputs)}",
+        f"{tr('Worker interpreter')}: {plan.interpreter}",
+        f"{tr('Closure evidence SHA-256')}: {inputs.closureEvidenceSha256}",
+        f"{tr('Exact plan SHA-256')}: {_copilot_first_use_digest(plan, inputs)}",
         "",
-        "Intended writes:", *_copilot_first_use_writes(plan, inputs),
+        tr("Intended writes:"), *writes,
     ]
     for pin, source in inputs.assets:
-        lines.extend(("", f"Archive: {pin.name}", f"Source: {source}",
-                      f"Bytes: {pin.size}", f"SHA-256: {pin.sha256}"))
-    lines.extend(("", "No model, login, MCP, or explicit CLI changes.",
-                  "This data is not consent and does not start setup."))
+        lines.extend(("", f"{tr('Archive')}: {pin.name}", f"{tr('Source')}: {source}",
+                      f"{tr('Bytes')}: {pin.size}", f"SHA-256: {pin.sha256}"))
+    lines.extend(("", tr("No model, login, MCP, or explicit CLI changes."),
+                  tr("This data is not consent and does not start setup.")))
     return CopilotFirstUsePreview("Orche: Copilot setup preview", "\n".join(lines))
 
 
-def render_copilot_first_use_preview(plan: CopilotFirstUsePlan) -> CopilotFirstUsePreview | None:
+def render_copilot_first_use_preview(
+    plan: CopilotFirstUsePlan, *, detail_language: str = "en",
+) -> CopilotFirstUsePreview | None:
     """Project the local preview into plain text; no consent or UI is created."""
     if (type(plan) is not CopilotFirstUsePlan or plan.status != "PREVIEW_ONLY"
             or plan.authorizesExecution is not False):
         return None
+    if type(detail_language) is not str or detail_language not in ("en", "ru"):
+        return None
+
+    def tr(label: str) -> str:
+        return _COPILOT_PREVIEW_RU.get(label, label) if detail_language == "ru" else label
+
     if plan.inputs is not None:
-        return _render_bound_copilot_first_use(plan)
+        return _render_bound_copilot_first_use(plan, tr)
     artifacts = (plan.wheel, plan.runtime)
     if any(type(artifact) is not FirstUseArtifact for artifact in artifacts):
         return None
@@ -402,18 +443,18 @@ def render_copilot_first_use_preview(plan: CopilotFirstUsePlan) -> CopilotFirstU
            for artifact in artifacts):
         return None
     lines = [
-        "Preview only. Closing this preview does not approve installation.",
+        tr("Preview only. Closing this preview does not approve installation."),
         "",
-        f"Target computer: {plan.targetHost}",
-        f"Proposed Python environment: {plan.venv}",
-        f"Proposed worker Python: {plan.interpreter}",
-        f"Proposed private runtime cache: {plan.cache}",
+        f"{tr('Target computer')}: {plan.targetHost}",
+        f"{tr('Proposed Python environment')}: {plan.venv}",
+        f"{tr('Proposed worker Python')}: {plan.interpreter}",
+        f"{tr('Proposed private runtime cache')}: {plan.cache}",
     ]
     for label, artifact in zip(("Python SDK wheel", "Matching Windows x64 runtime"), artifacts, strict=True):
-        lines.extend(("", f"{label}: {artifact.name}",
-                      f"Source: {artifact.source}", f"SHA-256: {artifact.sha256}"))
-    lines.extend(("", "This preview does not pin the Python dependency set.",
-                  "It does not change authentication, run a model, or enable MCP."))
+        lines.extend(("", f"{tr(label)}: {artifact.name}",
+                      f"{tr('Source')}: {artifact.source}", f"SHA-256: {artifact.sha256}"))
+    lines.extend(("", tr("This preview does not pin the Python dependency set."),
+                  tr("It does not change authentication, run a model, or enable MCP.")))
     return CopilotFirstUsePreview("Orche: Copilot setup preview", "\n".join(lines))
 
 

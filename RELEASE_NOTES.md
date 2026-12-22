@@ -5,6 +5,13 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-23
+
+- The Windows Copilot setup preview now shows its expanded plan in Russian when
+  Russian is selected, including the planned writes and the reminder that viewing
+  the plan does not approve installation. File names, paths, URLs, byte counts
+  and checksums are displayed unchanged.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.

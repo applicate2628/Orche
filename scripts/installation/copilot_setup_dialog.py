@@ -128,7 +128,7 @@ def _show_proposed_plan(plan, expected_plan_sha256: str, parent_window: int, lan
         return _Decision.UNAVAILABLE
     if digest is None or digest != expected_plan_sha256:
         return _Decision.UNAVAILABLE
-    preview = render_copilot_first_use_preview(plan)
+    preview = render_copilot_first_use_preview(plan, detail_language=language)
     if preview is None:
         return _Decision.UNAVAILABLE
 

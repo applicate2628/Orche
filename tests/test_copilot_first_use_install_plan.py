@@ -62,19 +62,49 @@ class CopilotFirstUseBoundPlanTests(TestCase):
             self.assertIs(show(plan, digest, 11, "other"), dialog._Decision.UNAVAILABLE)
             native.assert_not_called()
 
-        def inspect_config(config):
-            self.assertEqual(config.hwndParent, 11)
-            self.assertEqual(config.nDefaultButton, dialog._CANCEL)
-            self.assertEqual(config.cButtons, 2)
-            self.assertEqual(config.pButtons[1].pszButtonText, "Отмена")
-            self.assertEqual(config.pButtons[0].pszButtonText, "Продолжить предпросмотр")
-            self.assertIsNone(config.pfCallback)
-            self.assertIn(digest, config.pszExpandedInformation)
-            self.assertIn("ничего не скачает и не установит", config.pszContent)
-            return dialog._CONTINUE
+        write_labels = {
+            "ru": ("Подготовить одобренные архивы и временные файлы",
+                   "Создать изолированное окружение и установить указанные пакеты wheel",
+                   "Разместить совместимую исполняемую среду"),
+            "en": ("Stage approved archives and temporary files",
+                   "Create a new isolated venv and install the exact wheels",
+                   "Materialize the matching runtime"),
+        }
+        for locale, cancel, proceed, target, writes, disclaimer, summary in (
+            ("ru", "Отмена", "Продолжить предпросмотр", "Целевой компьютер", "Планируемые изменения:",
+             "Закрытие окна не означает согласия на установку.", "ничего не скачает и не установит"),
+            ("en", "Cancel", "Continue preview", "Target computer", "Intended writes:",
+             "Closing this preview does not approve installation.", "will not download or install anything"),
+        ):
+            with self.subTest(locale=locale):
+                def inspect_config(config):
+                    self.assertEqual(config.hwndParent, 11)
+                    self.assertEqual(config.nDefaultButton, dialog._CANCEL)
+                    self.assertEqual(config.cButtons, 2)
+                    self.assertEqual(config.pButtons[1].pszButtonText, cancel)
+                    self.assertEqual(config.pButtons[0].pszButtonText, proceed)
+                    self.assertIsNone(config.pfCallback)
+                    self.assertIn(summary, config.pszContent)
+                    details = config.pszExpandedInformation
+                    self.assertIn(f"{target}: {plan.targetHost}", details)
+                    lines = details.splitlines()
+                    self.assertIn(writes, lines)
+                    start = lines.index(writes) + 1
+                    paths = (self.inputs.staging, plan.venv, plan.cache)
+                    self.assertEqual(lines[start:start + len(paths)], [
+                        f"{label}: {path}" for label, path in zip(write_labels[locale], paths, strict=True)
+                    ])
+                    self.assertIn(disclaimer, details)
+                    for value in (digest, plan.interpreter, self.inputs.basePython, self.inputs.basePythonSha256,
+                                  self.inputs.closureEvidenceSha256):
+                        self.assertIn(value, details)
+                    for pin, source in self.inputs.assets:
+                        for value in (pin.name, source, pin.sha256, str(pin.size)):
+                            self.assertIn(value, details)
+                    return dialog._CONTINUE
 
-        with patch.object(dialog, "_run_task_dialog", side_effect=inspect_config):
-            self.assertIs(show(plan, digest, 11, "ru"), dialog._Decision.REQUESTED)
+                with patch.object(dialog, "_run_task_dialog", side_effect=inspect_config):
+                    self.assertIs(show(plan, digest, 11, locale), dialog._Decision.REQUESTED)
         for result, decision in ((dialog._CANCEL, dialog._Decision.CANCELLED),
                                  (None, dialog._Decision.UNAVAILABLE),
                                  (99, dialog._Decision.UNAVAILABLE)):
