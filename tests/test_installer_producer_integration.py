@@ -40,6 +40,34 @@ H = load_helper("producer_hook_owner", "install-hypothesis-hook.py")
 I = load_helper("producer_inventory_owner", "check-hook-health.py")
 
 
+class ReceiptDriftDiagnosticTests(unittest.TestCase):
+    def test_report_receipt_drift_without_disclosing_exception_text(self):
+        code = "E_CANONICAL_SKILLS_RECEIPT_DRIFT"
+        hint = "Preserve local changes"
+        detail = "synthetic-private-skill"
+        skill = SimpleNamespace(name=detail, installed_digest="same")
+        with (patch.object(PI, "_tree_sha256", return_value="same"),
+              patch.object(PI, "_validate_nonlead_members", side_effect=dict),
+              patch.object(PI, "_stage_tree_manifest", return_value=(("x", "current"),))):
+            for bound, failure in ((False, ValueError), (True, PI._InstallFailure)):
+                with self.subTest(bound=bound), self.assertRaises(failure) as caught:
+                    PI._plan_canonical_skill_members(skill, None, (("x", "prior"),), None,
+                                                     require_source_binding=bound)
+                if not bound:
+                    self.assertIs(type(caught.exception), ValueError)
+                    self.assertEqual(caught.exception.args, (f"{code}: {detail}",))
+                text = PI._installer_failure_text(caught.exception)
+                self.assertIn(code, text)
+                self.assertIn(hint, text)
+                self.assertNotIn(detail, text)
+        unknown = ValueError(f"{code}: {detail}")
+        unknown.stable_id = code
+        text = PI._installer_failure_text(unknown)
+        self.assertNotIn(code, text)
+        self.assertNotIn(hint, text)
+        self.assertNotIn(detail, text)
+
+
 class ProducerIntegrationTests(unittest.TestCase):
     def setUp(self):
         (ROOT / ".scratch").mkdir(exist_ok=True)

@@ -48,6 +48,7 @@ class TerminalTests(unittest.TestCase):
         exec(compile(ast.Module(body=methods,type_ignores=[]),'actual-transaction-methods','exec'),txscope)
         class Tx:
             committed=False
+            _durable_commit_pending=False
             enabled=True
             _temporary=object()
             commit=txscope['commit']
@@ -59,7 +60,9 @@ class TerminalTests(unittest.TestCase):
             def _commit_migrated(self):raise exit_error
         scope={'transaction':Tx(),'sys':sys,'args':SimpleNamespace(dry_run=dry),'provider':'codex',
                'mode':'global' if global_install else 'project','target':'target','home':'home','root':'root',
-               'canonical_plan':object(),'canonical_skills_target':'skills','legacy_codex_skill_migrations':(),
+               # Empty pre-tail state corresponding to install() with no held items or active writers.
+               'held_documents':(), 'held_payloads':(), 'receipt_writer_scope':contextlib.ExitStack(),
+               'canonical_plan':SimpleNamespace(transport_stage=None),'canonical_skills_target':'skills','legacy_codex_skill_migrations':(),
                'transaction_body':tx,'postcommit_boundary':postcommit_boundary,
                '_discard_canonical_skills_plan':discard,'_installer_failure_text':lambda e:type(e).__name__}
         if real_formatter:
