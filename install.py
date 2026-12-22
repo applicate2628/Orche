@@ -44,7 +44,12 @@ def _show_clients() -> None:
 
 
 def _menu_terminal_refusal() -> str:
-    if sys.stdin is not None and sys.stdin.isatty():
+    try:
+        interactive = sys.stdin is not None and sys.stdin.isatty()
+    except (OSError, ValueError):
+        # Closed streams or unavailable descriptors cannot host the menu.
+        interactive = False
+    if interactive:
         return ""
     choices = " | ".join(name for name, _ in CLIENTS)
     return f"No interactive terminal: specify --clients {choices}. Nothing applied."

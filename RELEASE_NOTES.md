@@ -13,7 +13,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Managed-skill preflight now explains known receipt drift without printing private member details. The same updates are accepted or refused as before; unrelated validation errors remain generic.
 
-- A bundled install started without a terminal and without a client selection now reports the usual missing-terminal error before retaining a copy. Explicit client commands, read-only previews and staging with `--retain-only` are unchanged.
+- When no client is selected and standard input is not a terminal, is closed, or is unavailable, the installer explains how to select clients explicitly. Bundled runs report the same error before retaining a copy. Explicit client commands, read-only previews and staging with `--retain-only` are unchanged.
 
 ## 2026-12-19
 

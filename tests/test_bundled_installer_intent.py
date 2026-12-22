@@ -5,7 +5,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,8 +69,13 @@ class BundleIntentTests(unittest.TestCase):
                     self.assertIn(token, message)
 
     def test_noninteractive_menu_refuses_before_retention_or_dispatch(self):
-        for stdin in (io.StringIO(), None):
-            with self.subTest(stdin=type(stdin).__name__), patch.object(sys, "stdin", stdin):
+        closed = io.StringIO()
+        closed.close()
+        unreadable = Mock(spec=io.TextIOBase)
+        unreadable.isatty.side_effect = OSError("stdin unavailable")
+        for name, stdin in (("non-terminal", io.StringIO()), ("missing", None),
+                            ("closed", closed), ("unavailable", unreadable)):
+            with self.subTest(stdin=name), patch.object(sys, "stdin", stdin):
                 code, retained, dispatched, message = self.launch(["--global"], self.lifetimes[1])
                 self.assertEqual((code, retained, dispatched), (2, 0, 0))
                 self.assertIn("No interactive terminal: specify --clients", message)
