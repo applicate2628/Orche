@@ -940,7 +940,7 @@ def main() -> None:
         except (ValueError, OSError, subprocess.CalledProcessError, tarfile.TarError) as exc:
             parser.exit(1, f'Orche: candidate preparation error: {exc}\n'
                            'This preparation attempt did not perform independent qualification. '
-                           'The final candidate state was not confirmed.\n')
+                           'The exit status alone does not establish the final candidate state.\n')
         try:
             print(json.dumps(result, sort_keys=True), flush=True)
         except KeyboardInterrupt:

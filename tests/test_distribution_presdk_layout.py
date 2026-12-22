@@ -278,24 +278,27 @@ class SdkDistributionTests(unittest.TestCase):
     def test_prepare_cli_reports_early_input_error_without_claiming_state(self):
         argv = ["build.py", "prepare-candidate", *self._supplier_arguments(
             "source", "runtime", "evidence", "out", "a" * 40)]
-        stdout, stderr = io.StringIO(), io.StringIO()
-        prepare = Mock(side_effect=FileNotFoundError("missing fixture input"))
-        unexpected_build = Mock(side_effect=AssertionError("unexpected build route"))
-        with (
-            patch.object(sys, "argv", argv), patch.object(sys, "stdout", stdout),
-            redirect_stderr(stderr),
-            patch.multiple(self.builder, prepare_candidate=prepare, build=unexpected_build,
-                           _build_committed=unexpected_build),
-            self.assertRaises(SystemExit) as stopped,
-        ):
-            self.builder.main()
-        prepare.assert_called_once()
-        unexpected_build.assert_not_called()
-        self.assertEqual(stopped.exception.code, 1)
-        self.assertEqual(stdout.getvalue(), "")
-        self.assertIn("missing fixture input", stderr.getvalue())
-        self.assertIn("did not perform independent qualification", stderr.getvalue())
-        self.assertIn("The final candidate state was not confirmed", stderr.getvalue())
+        for error in (FileNotFoundError("missing fixture input"),
+                      FileExistsError("Candidate already prepared")):
+            with self.subTest(error=error):
+                stdout, stderr = io.StringIO(), io.StringIO()
+                prepare = Mock(side_effect=error)
+                unexpected_build = Mock(side_effect=AssertionError("unexpected build route"))
+                with (
+                    patch.object(sys, "argv", argv), patch.object(sys, "stdout", stdout),
+                    redirect_stderr(stderr),
+                    patch.multiple(self.builder, prepare_candidate=prepare, build=unexpected_build,
+                                   _build_committed=unexpected_build),
+                    self.assertRaises(SystemExit) as stopped,
+                ):
+                    self.builder.main()
+                prepare.assert_called_once()
+                unexpected_build.assert_not_called()
+                self.assertEqual(stopped.exception.code, 1)
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertIn(str(error), stderr.getvalue())
+                self.assertIn("did not perform independent qualification", stderr.getvalue())
+                self.assertIn("The exit status alone does not establish the final candidate state", stderr.getvalue())
 
     def test_prepare_cli_reports_interrupted_result_output(self):
         argv = ["build.py", "prepare-candidate", *self._supplier_arguments(

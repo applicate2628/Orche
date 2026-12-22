@@ -90,8 +90,9 @@ release label, runtime-evidence bytes and optional native pins. The source
 contract owner must update and commit the transport catalog alongside any
 intentional change to a covered file; the builder never rewrites it.
 
-Each attempt records its inputs and, on a reported failure, the stage and
-reason. A started attempt with neither a failure record nor a matching
+The start record captures the attempt's inputs. For a later reported failure,
+the builder attempts to record the stage and reason. Errors before the start
+record exists may be reported only on stderr. A started attempt with neither a failure record nor a matching
 preparation record did not record completion; an abrupt process loss cannot
 record its cause. Source export and parity checks precede assembly; they do not
 rewrite a commit. The completed bundle, detached seal and preparation record
