@@ -44,7 +44,7 @@ what changed or remains unproven.
 | B | [Workflow routing](../shared/references/subagent-operating-model.md) and [interface design](../shared/references/ui-transition-continuity.md) | Match the work to the affected contract. Check changed behavior in the relevant state; a screenshot alone cannot prove it. |
 | C | [Role presets](agents-mode-reference.md) and [skill and model selection](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route) | Trace one caller from B's decision. Verify the worker can read the selected skill. Separately check the recommended model and effort against availability, permission and actual use. The factory-only Astra 6.3 migration shipped in [#105](https://github.com/applicate2628/Orche/pull/105); [#106](https://github.com/applicate2628/Orche/pull/106) preserves the linked preferences file during that update. The migration preserves user pins. Record installation under H; do not repeat the migration on resumption. The latest command-line client update is separate, not a release gate. |
 | D | [Review state](../scripts/review_loop_state.py) and independent reviewers | Recheck the correction against the original finding. A contradictory pass or exhausted attempts do not establish acceptance. |
-| E | [Work-item lifecycle](../scripts/mutate-work-item.py) and validation | Reconcile the board, journal and unsettled work at the intended root. Distinguish an agreed non-delivery outcome from shipment. |
+| E | [Work-item lifecycle](../scripts/mutate-work-item.py) and validation | Reconcile the board, journal and unsettled work at the intended root. Distinguish an agreed non-delivery outcome from shipment. In an inert history fixture, a new Lead given only a symptom (no case ID or chat history) finds a similar recorded case, distinguishes rejected and accepted outcomes, and identifies its primary evidence. |
 | F | [Native operations](native-operations-rust-project.md) and [SDK integration](sdk-execution.md) | Verify the selected implementation and its registration before activation. An optional native replacement does not hold up an unchanged, qualified route. |
 | G | [Shared rules](../shared/AGENTS.shared.md), project map and [dissertation review](../src.codex/skills/vak-dissertation-review/SKILL.md) | Check that the consumer and map reflect the owning rule. For material claims, match the document passage to its supporting source. |
 | H | Lead, independent quality assurance and [installation owners](../INSTALL.md) | Check the assembled revision against the affected contracts. Distinguish publication, local installation and observed use. Close each ticket against its own promise; a shared file is not a local receipt. |
@@ -732,6 +732,9 @@ demonstrate these properties, not add another governance framework:
   unknown outcome must not become success.
 - Unrelated authorized work remains possible during a local blocker unless the actual
   dependency or containment boundary requires stopping it too.
+- In an inert work-item fixture, an independent authorized task starts while its
+  neighbor is blocked. A dependent task waits for acceptance, not merely a
+  completion report, and starts once after acceptance even on duplicate events.
 
 Test these properties with varied inputs and failure points at the actual owner,
 not only scripted happy paths. Retain domain-specific and integration checks; do not
