@@ -577,7 +577,9 @@ later decisions through the existing run journal and [curated lessons](lessons.m
 not a new learning subsystem. Keep run facts distinct from generalizable lessons,
 with provenance and expiry or invalidation after model, harness, tool, permission
 or material task changes. Negative results must not disappear through success-only
-selection. No autonomous policy
+selection. In an inert fixture, a new Lead given only a symptom (no case ID or chat
+history) finds a similar recorded case, distinguishes rejected and accepted
+outcomes, and identifies its primary evidence. No autonomous policy
 promotion, background learning service or universal provider ranking follows.
 
 Optional independent blind proposals, named-artifact cross-critique, Lead synthesis
@@ -732,6 +734,9 @@ demonstrate these properties, not add another governance framework:
   unknown outcome must not become success.
 - Unrelated authorized work remains possible during a local blocker unless the actual
   dependency or containment boundary requires stopping it too.
+- In an inert work-item fixture, an independent authorized task starts while its
+  neighbor is blocked. A dependent task waits for acceptance, not merely a
+  completion report, and starts once after acceptance even on duplicate events.
 
 Test these properties with varied inputs and failure points at the actual owner,
 not only scripted happy paths. Retain domain-specific and integration checks; do not
