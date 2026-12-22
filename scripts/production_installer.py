@@ -2207,6 +2207,12 @@ def _installer_failure_text(error: BaseException) -> str:
             additions.append(root_checks[context])
         if typed and attributes is not None and identity == "E_ATOMIC_DIRECTORY_PUBLISH_UNSUPPORTED":
             additions.append("filesystem cannot safely publish a directory without replacing an existing target")
+        if typed and identity == "E_CANONICAL_SKILLS_RECEIPT_DRIFT":
+            additions.append(
+                "Managed skill state could not be verified against the expected installation. "
+                "Preserve local changes and use a supported repair or update that retains verified hotfixes. "
+                "Do not modify ownership records manually."
+            )
         if typed and identity == "E_HOOK_HEALTH_FAILED" and context == "health-client-resolution":
             additions.append("Make Codex available on PATH or set CODEX_BIN to its executable")
         if typed and identity == "E_SHARED_HOOK_RUNTIME" and context == "route-selection":
