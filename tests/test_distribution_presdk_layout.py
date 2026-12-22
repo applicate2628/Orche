@@ -1,6 +1,7 @@
 """Source-layout and memory-only runtime evidence checks for the SDK distribution."""
 import importlib.util
 import ast
+import hashlib
 import sys
 import json
 from pathlib import Path
@@ -229,6 +230,279 @@ class SdkDistributionTests(unittest.TestCase):
                 "--target", "linux-x64", "--release", "supplier-fixture"]
         return args if commit is None else [*args, "--source-commit", commit]
 
+    def _supplier_sources(self, source):
+        manifest = "shared/provider-prompt-projections.v1.json"
+        records = json.loads((ROOT / manifest).read_bytes())["files"]
+        for relative in (manifest, "shared/AGENTS.shared.md", *(row["source"] for row in records.values())):
+            destination = source / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((ROOT / relative).read_bytes())
+        for name in self.builder.APP_INPUTS:
+            directory = source / name
+            if directory.is_dir() and not any(directory.iterdir()):
+                (directory / "fixture.txt").write_bytes(b"tracked directory fixture\n")
+        return source / manifest
+
+    @staticmethod
+    def _verify_candidate(path, seal_pin, candidate_id, root, env=None):
+        return subprocess.run(
+            [sys.executable, "-I", "-B", "-S", str(ROOT / "scripts/distribution/build.py"),
+             "verify-payload", str(path / "bundle"), str(path / "payload-seal.json"),
+             seal_pin, "--candidate-id", candidate_id],
+            cwd=root, env=env, capture_output=True,
+        )
+
+    def test_prepare_cli_explains_required_source_commit(self):
+        prepare = Mock(side_effect=AssertionError("unexpected preparation"))
+        unexpected_build = Mock(side_effect=AssertionError("unexpected build route"))
+        with patch.multiple(self.builder, prepare_candidate=prepare, build=unexpected_build,
+                            _build_committed=unexpected_build):
+            with patch.object(sys, "argv", ["build.py", "prepare-candidate", "--help"]):
+                stdout = io.StringIO()
+                with patch.object(sys, "stdout", stdout), self.assertRaises(SystemExit) as helped:
+                    self.builder.main()
+                self.assertEqual(helped.exception.code, 0)
+                help_text = " ".join(stdout.getvalue().split())
+                self.assertIn("requires --source-commit", help_text)
+                self.assertIn("does not perform independent qualification", help_text)
+            argv = ["build.py", "prepare-candidate", *self._supplier_arguments(
+                "source", "runtime", "evidence", "out")]
+            stderr = io.StringIO()
+            with patch.object(sys, "argv", argv), redirect_stderr(stderr), self.assertRaises(SystemExit) as invalid:
+                self.builder.main()
+            self.assertEqual(invalid.exception.code, 2)
+            self.assertIn("requires --source-commit", stderr.getvalue())
+        prepare.assert_not_called()
+        unexpected_build.assert_not_called()
+
+    def test_prepare_cli_reports_early_input_error_without_claiming_state(self):
+        argv = ["build.py", "prepare-candidate", *self._supplier_arguments(
+            "source", "runtime", "evidence", "out", "a" * 40)]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        prepare = Mock(side_effect=FileNotFoundError("missing fixture input"))
+        unexpected_build = Mock(side_effect=AssertionError("unexpected build route"))
+        with (
+            patch.object(sys, "argv", argv), patch.object(sys, "stdout", stdout),
+            redirect_stderr(stderr),
+            patch.multiple(self.builder, prepare_candidate=prepare, build=unexpected_build,
+                           _build_committed=unexpected_build),
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            self.builder.main()
+        prepare.assert_called_once()
+        unexpected_build.assert_not_called()
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("missing fixture input", stderr.getvalue())
+        self.assertIn("did not perform independent qualification", stderr.getvalue())
+        self.assertIn("The final candidate state was not confirmed", stderr.getvalue())
+
+    def test_prepare_cli_reports_interrupted_result_output(self):
+        argv = ["build.py", "prepare-candidate", *self._supplier_arguments(
+            "source", "runtime", "evidence", "out", "a" * 40)]
+        for method in ("write", "flush"):
+            with self.subTest(method=method):
+                stdout, stderr = Mock(spec=io.StringIO), io.StringIO()
+                getattr(stdout, method).side_effect = KeyboardInterrupt
+                prepare = Mock(return_value={"example": "prepared"})
+                unexpected_build = Mock(side_effect=AssertionError("unexpected build route"))
+                with (
+                    patch.object(sys, "argv", argv), patch.object(sys, "stdout", stdout),
+                    redirect_stderr(stderr),
+                    patch.multiple(self.builder, prepare_candidate=prepare, build=unexpected_build,
+                                   _build_committed=unexpected_build),
+                    self.assertRaises(SystemExit) as stopped,
+                ):
+                    self.builder.main()
+                prepare.assert_called_once()
+                self.assertEqual(stopped.exception.code, 130)
+                message = stderr.getvalue()
+                self.assertIn("result output interrupted", message)
+                self.assertIn("did not perform independent qualification", message)
+                self.assertIn("does not establish the final candidate state", message)
+
+    def test_candidate_seal_failure_preserves_attempt_and_never_exposes_partial_bundle(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve(strict=True)
+            output = root / "candidates"
+            evidence = root / "evidence.json"
+            evidence.write_bytes(b"fixture runtime evidence")
+            options = dict(runtime_evidence=evidence, target="linux-x64", release="fixture")
+            commit = "a" * 40
+
+            def assembly(_repo, _commit, _runtime, bundle, opts, *, begin_assembly):
+                begin_assembly()
+                bundle.mkdir()
+                (bundle / "bundle.json").write_bytes(opts["runtime_evidence"].read_bytes())
+
+            def prepare():
+                return self.builder.prepare_candidate(root, commit, root, output, options)
+
+            with patch.object(self.builder, "_committed_output_parent", return_value=root), \
+                    patch.object(self.builder, "_build_committed", side_effect=assembly):
+                with patch.object(self.builder, "payload_seal", side_effect=OSError("fixture seal failure")):
+                    with self.assertRaisesRegex(OSError, "fixture seal failure"):
+                        prepare()
+                self.assertFalse(list(output.glob("*/prepared")))
+                prepared = prepare()
+                evidence.write_bytes(b"different fixture evidence")
+                changed = prepare()
+
+            path = Path(prepared["path"])
+            self.assertNotEqual(prepared["candidateId"], changed["candidateId"])
+            failed, = path.parent.glob("attempt-*/failed.json")
+            failure = json.loads(failed.read_bytes())
+            self.assertEqual((failure["stage"], failure["reason"]), ("seal", "fixture seal failure"))
+            self.assertEqual((path / "bundle/bundle.json").read_bytes(), b"fixture runtime evidence")
+            old = self._verify_candidate(path, prepared["sealSha256"], changed["candidateId"], root)
+            self.assertEqual(old.returncode, 1)
+            self.assertIn(b"does not match the expected candidate identity", old.stderr)
+            exact = self._verify_candidate(path, prepared["sealSha256"], prepared["candidateId"], root)
+            self.assertEqual(exact.returncode, 0, exact.stdout + exact.stderr)
+
+    def test_candidate_reconciles_interruption_on_both_sides_of_preparation_commit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve(strict=True)
+            output, evidence = root / "candidates", root / "evidence.json"
+            evidence.write_bytes(b"fixture runtime evidence")
+            options = dict(runtime_evidence=evidence, target="linux-x64", release="fixture")
+            rename = Path.rename
+
+            def assembly(_repo, _commit, _runtime, bundle, _options, *, begin_assembly):
+                begin_assembly()
+                bundle.mkdir()
+                (bundle / "bundle.json").write_text("{}", encoding="utf-8")
+
+            def prepare():
+                return self.builder.prepare_candidate(root, "a" * 40, root, output, options)
+
+            def rename_then_interrupt(path, target):
+                rename(path, target)
+                raise KeyboardInterrupt
+
+            with patch.object(self.builder, "_committed_output_parent", return_value=root), \
+                    patch.object(self.builder, "_build_committed", side_effect=assembly) as built:
+                with patch.object(Path, "rename", side_effect=KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        prepare()
+                identity, = [path.name for path in output.iterdir()]
+                self.assertEqual(self.builder.candidate_status(output, identity)["status"], "not-prepared")
+                with patch.object(Path, "rename", rename_then_interrupt):
+                    result = prepare()
+                self.assertEqual(built.call_count, 2)
+
+            self.assertEqual(self.builder.candidate_status(output, identity), result)
+            failed, = list((output / identity).glob("attempt-*/failed.json"))
+            self.assertEqual(json.loads(failed.read_bytes())["stage"], "commit-preparation")
+            self.assertNotEqual(failed.parent.name, result["attempt"])
+
+    def test_candidate_unknown_readback_never_records_failure_or_rebuilds_committed_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve(strict=True)
+            output, evidence = root / "candidates", root / "evidence.json"
+            evidence.write_bytes(b"fixture runtime evidence")
+            options = dict(runtime_evidence=evidence, target="linux-x64", release="fixture")
+
+            def assembly(_repo, _commit, _runtime, bundle, _options, *, begin_assembly):
+                begin_assembly()
+                bundle.mkdir()
+                (bundle / "bundle.json").write_text("{}", encoding="utf-8")
+
+            def prepare():
+                return self.builder.prepare_candidate(root, "b" * 40, root, output, options)
+
+            with patch.object(self.builder, "_committed_output_parent", return_value=root), \
+                    patch.object(self.builder, "_build_committed", side_effect=assembly) as built:
+                with patch.object(self.builder, "verify_payload_seal_file", side_effect=OSError("readback unavailable")):
+                    with self.assertRaisesRegex(self.builder.CandidateStateUnconfirmed, "readback unavailable"):
+                        prepare()
+                    with self.assertRaises(self.builder.CandidateStateUnconfirmed):
+                        prepare()
+                status, = output.iterdir()
+                self.assertEqual(self.builder.candidate_status(output, status.name)["status"], "prepared")
+                self.assertFalse(list(status.glob("attempt-*/failed.json")))
+                self.assertEqual(built.call_count, 1)
+                stored = status / "prepared" / "preparation.json"
+                stored.write_bytes(b"{truncated")
+                inspection = subprocess.run(
+                    [sys.executable, "-I", "-B", "-S", str(ROOT / "scripts/distribution/build.py"),
+                     "inspect-candidate", str(output), status.name],
+                    cwd=root, capture_output=True,
+                )
+                self.assertEqual(inspection.returncode, 3)
+                self.assertEqual(inspection.stdout, b"")
+                self.assertIn(b"candidate state unconfirmed", inspection.stderr)
+                self.assertEqual(stored.read_bytes(), b"{truncated")
+
+    def test_candidate_refuses_stale_projection_and_recovers_without_reusing_predecessor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve(strict=True)
+            source, runtime, output, notices, _ = self._bundle_inputs(root)
+            evidence = root / "evidence.json"
+            self._profile_record(runtime, notices, evidence)
+            manifest = self._supplier_sources(source)
+            env = self._supplier_environment(root)
+            original = self._supplier_commit(source, env, initialize=True)
+            options = dict(runtime_evidence=evidence, target="linux-x64", release="candidate-fixture")
+
+            def prepare(commit):
+                return self.builder.prepare_candidate(source, commit, runtime, output, options)
+
+            old = prepare(original)
+            old_path = Path(old["path"])
+            old_seal = (old_path / "payload-seal.json").read_bytes()
+            old_record = (old_path / "preparation.json").read_bytes()
+            original_evidence = evidence.read_bytes()
+
+            table = json.loads(manifest.read_bytes())
+            record = table["files"]["sdk_execution/dispatch.py"]
+            dispatch = source / record["source"]
+            changed = dispatch.read_bytes() + b"\n# an intentional diagnostic change\n"
+            dispatch.write_bytes(changed)
+            stale = self._supplier_commit(source, env)
+            reason = "E_TRANSPORT_PROJECTION_PARITY: source/sdk_execution/dispatch.py digest drift"
+            with self.assertRaisesRegex(ValueError, reason):
+                prepare(stale)
+            failures = list(output.glob("*/attempt-*/failed.json"))
+            self.assertEqual(len(failures), 1)
+            record_of_failure = json.loads(failures[0].read_bytes())
+            self.assertEqual((record_of_failure["stage"], record_of_failure["reason"]), ("source-preparation", reason))
+            self.assertEqual(len(list(output.glob("*/prepared"))), 1)
+
+            record["sha256"] = hashlib.sha256(changed).hexdigest()
+            manifest.write_text(json.dumps(table), encoding="utf-8")
+            current = self._supplier_commit(source, env)
+            copy = self.builder._copy_leaf
+
+            def interrupt_copy(src, dst):
+                if Path(dst).name == "dispatch.py":
+                    raise KeyboardInterrupt
+                return copy(src, dst)
+
+            with patch.object(self.builder, "_copy_leaf", side_effect=interrupt_copy):
+                with self.assertRaises(KeyboardInterrupt):
+                    prepare(current)
+            self.assertEqual(len(list(output.glob("*/prepared"))), 1)
+            new = prepare(current)
+            self.assertEqual(new["status"], "prepared")
+            self.assertNotEqual(old["candidateId"], new["candidateId"])
+            new_path = Path(new["path"])
+            attempt_failures = list(new_path.parent.glob("attempt-*/failed.json"))
+            self.assertEqual(len(attempt_failures), 1)
+            self.assertEqual(json.loads(attempt_failures[0].read_bytes())["reason"], "Interrupted by operator")
+            self.assertEqual((new_path / "bundle/app" / record["source"]).read_bytes(), changed)
+            self.assertEqual((old_path / "payload-seal.json").read_bytes(), old_seal)
+            self.assertEqual((old_path / "preparation.json").read_bytes(), old_record)
+            self.assertEqual(evidence.read_bytes(), original_evidence)
+            with self.assertRaises(FileExistsError):
+                prepare(current)
+
+            wrong = self._verify_candidate(old_path, old["sealSha256"], new["candidateId"], root, env)
+            self.assertEqual(wrong.returncode, 1)
+            self.assertIn(b"does not match the expected candidate identity", wrong.stderr)
+            valid = self._verify_candidate(new_path, new["sealSha256"], new["candidateId"], root, env)
+            self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+
     def test_committed_supplier_preserves_archive_and_directory_contracts(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve(strict=True)
@@ -237,16 +511,8 @@ class SdkDistributionTests(unittest.TestCase):
             evidence = root / "evidence.json"
             self._profile_record(runtime, notices, evidence)
 
-            manifest = "shared/provider-prompt-projections.v1.json"
-            records = json.loads((ROOT / manifest).read_bytes())["files"]
-            for relative in (manifest, "shared/AGENTS.shared.md", *(row["source"] for row in records.values())):
-                destination = source / relative
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes((ROOT / relative).read_bytes())
-            for name in self.builder.APP_INPUTS:
-                directory = source / name
-                if directory.is_dir() and not any(directory.iterdir()):
-                    (directory / "fixture.txt").write_bytes(b"tracked directory fixture\n")
+            manifest = self._supplier_sources(source)
+            records = json.loads(manifest.read_bytes())["files"]
 
             readme = source / "README.md"
             readme.write_bytes(b"committed supplier fixture\n")

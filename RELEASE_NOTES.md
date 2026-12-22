@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-22
+
+- Distribution operators can prepare a separate sealed candidate from an exact source commit and target. After interruption, inspect the candidate store to distinguish a committed preparation from absent or unconfirmed output without rewriting prior results. Independent verification can require the exact candidate identity, so a valid earlier bundle cannot satisfy the new handoff. Existing source, runtime, installation and publication approvals still apply.
+
 ## 2026-12-19
 
 - An unbound-publication refusal now names the pre-Git phase and makes clear that it sent nothing. Target reads and previews do not supply permission or scan evidence for a separate send.

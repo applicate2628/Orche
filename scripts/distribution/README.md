@@ -83,6 +83,39 @@ storage that supports hard links. `--output` names the new bundle directory,
 not an archive. Git resolves the repository containing the `--source` path.
 Omit `--source-commit` only for directory-based development assembly.
 
+For release-candidate preparation, put `prepare-candidate` before the same
+options and supply `--source-commit`. Here `--output` is a candidate store:
+the builder derives a separate directory from the exact commit, target,
+release label, runtime-evidence bytes and optional native pins. The source
+contract owner must update and commit the transport catalog alongside any
+intentional change to a covered file; the builder never rewrites it.
+
+Each attempt records its inputs and, on a reported failure, the stage and
+reason. A started attempt with neither a failure record nor a matching
+preparation record did not record completion; an abrupt process loss cannot
+record its cause. Source export and parity checks precede assembly; they do not
+rewrite a commit. The completed bundle, detached seal and preparation record
+are committed together under `prepared/` and read back before reporting success.
+
+After interruption, use `inspect-candidate STORE CANDIDATE_ID` (the identifier
+is also in the attempt's `started.json`). `prepared` confirms the local record
+and sealed bytes. `not-prepared` means no committed output is visible, not that
+the last attempt reported a failure. Exit 3 means the state could not be
+confirmed; restore access and inspect again rather than overwriting it. If no
+completed candidate exists, repeat with the same inputs after addressing the
+failure. Incomplete attempts are not reused. Changed inputs select a different
+candidate, and an already prepared candidate is not rebuilt. No preparation
+record is a qualification or approval.
+
+The independent receiver verifies `prepared/bundle` and
+`prepared/payload-seal.json` using `verify-payload BUNDLE SEAL EXPECTED_SHA256
+--candidate-id EXPECTED_ID`. Obtain both expected values through the trusted
+release handoff, not from the received copy. This checks the sealed candidate
+identity as well as the bytes; it does not replace any target qualification or
+installation authorization. Publication is a separate decision and transfer
+under the existing [publication policy](../../shared/references/repository-publication-safety.md);
+neither preparation nor seal verification authorizes it.
+
 Launch the bundle with its generated shell or PowerShell entry. The launcher
 checks bundle-relative identity and evidence consistency before passing arguments
 to the existing installer. POSIX replaces the launcher process. Windows uses
