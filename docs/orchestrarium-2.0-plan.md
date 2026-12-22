@@ -49,6 +49,26 @@ what changed or remains unproven.
 | G | [Shared rules](../shared/AGENTS.shared.md), project map and [dissertation review](../src.codex/skills/vak-dissertation-review/SKILL.md) | Check that the consumer and map reflect the owning rule. For material claims, match the document passage to its supporting source. |
 | H | Lead, independent quality assurance and [installation owners](../INSTALL.md) | Check the assembled revision against the affected contracts. Distinguish publication, local installation and observed use. Close each ticket against its own promise; a shared file is not a local receipt. |
 
+### December 22 delivery reconciliation
+
+- A/H — Distribution candidate preparation shipped in [PR #148](https://github.com/applicate2628/Orche/pull/148).
+  The merged tree matches reviewed revision `fb138d5b`; release tooling acceptance
+  is separate from qualification of the products it prepares.
+- A/H — Installer diagnostics are a separate follow-up (`6847bc88`, then
+  `ae230dd1`); publication is not yet confirmed. The upgrade owner must
+  preserve verified newer fixes and unrelated user state. The reported Lead
+  upgrade from `5ed5be3f` is installation evidence for that revision only.
+- E — [#116](https://github.com/applicate2628/Orche/issues/116) owns journal
+  write amplification. Migration, preview/replay savings and bounded reading
+  are distinct outcomes, not duplicate implementations of the new-event fix.
+- F — [#146](https://github.com/applicate2628/Orche/pull/146) remains a separate
+  SDK first-use delivery; the negative scenario in #148 does not ship it.
+  The Rust work and #121 retain their own owners and acceptance.
+- Historical work: reconcile useful changes with the corresponding owners
+  above. Confirm recoverability of commits, unique work and necessary
+  evidence from the authorized repository before disposing of a workspace.
+  Do not count a local merge, matching title or stale copy as delivery.
+
 The [outcome register](#outcome-register) tracks longer-term product work.
 The November delivery order and open-ticket table below are historical
 checkpoints, not instructions to repeat completed work or a second queue.

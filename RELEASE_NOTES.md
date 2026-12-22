@@ -5,6 +5,12 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-22
+
+- Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
+
+- Distribution operators can prepare a separate sealed candidate from an exact source commit and target. After interruption, inspect the candidate store to distinguish a committed preparation from absent or unconfirmed output without rewriting prior results. Independent verification can require the exact candidate identity, so a valid earlier bundle cannot satisfy the new handoff. Existing source, runtime, installation and publication approvals still apply.
+
 ## 2026-12-21
 
 - The private Copilot SDK launch path now preserves a confirmed missing-SDK result after the metadata check settles, so a future setup handler does not have to parse terminal text. The public command reports `NOT_RUN` and now explicitly states that it cannot request setup confirmation; no download or installation occurred. This change does not enable setup or automatic installation.
