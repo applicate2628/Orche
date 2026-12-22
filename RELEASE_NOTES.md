@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-21
 
-- The private Copilot SDK launch path now preserves a confirmed missing-SDK result after the metadata check settles, so a future setup handler does not have to parse terminal text. The public command still reports `NOT_RUN`; this change does not enable setup or automatic installation.
+- The private Copilot SDK launch path now preserves a confirmed missing-SDK result after the metadata check settles, so a future setup handler does not have to parse terminal text. The public command reports `NOT_RUN` and now explicitly states that it cannot request setup confirmation; no download or installation occurred. This change does not enable setup or automatic installation.
 
 ## 2026-12-19
 

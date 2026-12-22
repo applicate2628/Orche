@@ -423,8 +423,8 @@ def test_public_copilot_install_ask_requires_settled_exact_absence(
         assert private.casefold() not in text
     if expected == "ask":
         assert "E_COPILOT_SDK_INSTALL_REQUIRED" in output.err and "NOT_RUN" in output.err
-        assert text.count("download and install") == 1
-        assert "separate setup confirmation" in text and "orche can download and install" in text
+        assert text.count("setup confirmation is not available in this command") == 1
+        assert "download and install" not in text
         assert "microsoft-copilot-sdk" in text and "selected worker python environment" in text
         assert ("2.0.1" in text) is (auth_mode == "byok")
         assert "--apply" not in text
