@@ -4,7 +4,7 @@ This document records the installed runtime layout for the provider lines used b
 
 ## Installed Python role selection
 
-Import the selected project or global `.agents/skills/lead/scripts/resolve-agents-mode.py` with the project root as the working directory. Call `describe_ordinary_native_role_options(role, task_class, host_observation)` without `repo_root` (that argument selects a source tree). Pass the host's actual `explicitModelControl` and `explicitReasoningEffortControl` flags, `reportedAgentTypes` when available, and `reportedModelEfforts` mapping each model ID to its reported efforts. Do not invent pairs or combine that map with flat inventories.
+From the project root, import `<project>/.agents/skills/lead/scripts/resolve-agents-mode.py` for a project installation, or `<home>/.agents/skills/lead/scripts/resolve-agents-mode.py` for a global installation (`HOME` on POSIX, `USERPROFILE` on Windows). Call `describe_ordinary_native_role_options(role, task_class, host_observation)` without `repo_root` (that argument selects a source tree). Pass the host's actual `explicitModelControl` and `explicitReasoningEffortControl` flags, `reportedAgentTypes` when available, and `reportedModelEfforts` mapping each model ID to its reported efforts. Do not invent pairs or combine that map with flat inventories.
 
 For source-mode calls, supply the selected source root explicitly (`repo_root` for Python or `--repo-root` on the command line). The stock CLI also recognizes its canonical script when launched from the root of its Git checkout; use an explicit root for source archives or other working directories. The installed entry point does not discover a source tree when the selected installation is unavailable.
 
