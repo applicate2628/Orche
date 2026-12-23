@@ -51,8 +51,7 @@ def _menu_terminal_refusal() -> str:
         interactive = False
     if interactive:
         return ""
-    choices = " | ".join(name for name, _ in CLIENTS)
-    return f"No interactive terminal: specify --clients {choices}. Nothing applied."
+    return "No interactive terminal: specify --clients with one or more names separated by spaces. To preview Codex, add --clients codex --dry-run. To list available clients, use --list-clients. Nothing applied."
 
 
 def _run_selected(selected: tuple[str, ...], forwarded: list[str], *,
