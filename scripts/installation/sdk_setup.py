@@ -261,7 +261,7 @@ def copilot_first_use_plan(directory: str) -> CopilotFirstUsePlan:
     import socket
 
     if "COPILOT_CLI_PATH" in os.environ:
-        raise ValueError("An explicit Copilot CLI selection cannot be replaced by managed setup.")
+        raise ValueError("COPILOT_CLI_PATH is set, so the managed first-use plan is unavailable. This preview did not install or replace the CLI.")
     if platform.system() != "Windows" or platform.machine().lower() not in ("amd64", "x86_64"):
         raise ValueError("Managed Copilot runtime proposal is qualified only for Windows x64.")
     path = _copilot_first_use_path(directory)
