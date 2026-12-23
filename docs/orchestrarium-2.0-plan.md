@@ -512,6 +512,13 @@ of the admitted task, different methods and falsification without mandatory role
 provider-family quotas. Follow the [routing design](superpowers/specs/2026-09-04-adaptive-lead-model-routing-v2-design.md)
 for eligibility, uncertainty, evidence and accounting semantics.
 
+Deferred input: for otherwise suitable, already-authorized routes, consider
+fresh provider-reported subscription headroom and the operator's per-provider
+spend, balance, or conserve preference. Distinguish remaining allowance from API
+credit and recorded usage; retain the source, pool, unit and reset time when
+known. Stale or unavailable readings remain unknown; neither allowance nor
+preference authorizes a launch or changes spending limits.
+
 **Next decision and dependencies:** identify a real caller and walk its discovered
 options through Lead into the actual resolver. Accept evidence inputs and output
 consumer before coding. Prefer existing Lead judgment and its recorded rationale;
