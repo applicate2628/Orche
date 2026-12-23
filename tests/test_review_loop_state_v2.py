@@ -24,6 +24,38 @@ def _engine_module():
     return module
 
 
+@pytest.mark.parametrize("chain, reports_prior", [
+    ("context", True), ("explicit", True), ("suppressed", False),
+    ("other-cause", False), ("single", False),
+])
+def test_cli_reports_visible_prior_state_error_without_details(monkeypatch, capsys, chain, reports_prior):
+    engine = _engine_module()
+
+    def fail(_args):
+        if chain == "single":
+            raise PermissionError("private cleanup detail")
+        try:
+            raise engine.StateError("RLSTATE_IMMUTABLE_PUBLICATION", "private prior detail")
+        except engine.StateError as prior:
+            error = PermissionError("private cleanup detail")
+            if chain == "suppressed":
+                raise error from None
+            if chain == "other-cause":
+                raise error from ValueError("private cause detail")
+            if chain == "explicit":
+                raise error from prior
+            raise error
+
+    monkeypatch.setitem(engine.COMMANDS, "validate", fail)
+    assert engine.main(["validate", "--state", "unused"]) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    expected = "RLSTATE_INVALID: PermissionError\n"
+    if reports_prior:
+        expected += "Earlier failure: RLSTATE_IMMUTABLE_PUBLICATION\n"
+    assert output.err == expected
+
+
 def _completed_grouped_scout(repo: Path, findings: list, rows: list) -> tuple[Path, dict]:
     state, receipt = _begin(repo)
     for lane in ("surgical", "deep", "scout"):
