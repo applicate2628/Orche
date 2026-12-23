@@ -110,9 +110,9 @@ def _run_task_dialog(config: _Config) -> int | None:
 
 _TEXT = {
     "en": ("Orche: Copilot setup preview", "Finish preview", "Cancel", "Show plan", "Hide plan",
-           "This control check will not download or install anything."),
+           "This tests only the Copilot SDK preview dialog. It will not download or install anything."),
     "ru": ("Orche: предпросмотр установки Copilot", "Завершить просмотр", "Отмена",
-           "Показать план", "Скрыть план", "Эта проверка ничего не скачает и не установит."),
+           "Показать план", "Скрыть план", "Проверяется только окно предпросмотра Copilot SDK; эта проверка ничего не скачает и не установит."),
 }
 
 
