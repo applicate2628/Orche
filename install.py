@@ -92,8 +92,8 @@ def _argument_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Orche client selection; remaining flags go to the existing installer.",
         epilog="Use --global for your account, --dry-run for preview, or --uninstall for removal preview. "
-               "For all lifecycle options: python scripts/install-client.py --client codex --help. "
-               "Without --global or --target, the existing installer uses repository scope.",
+               "Without --global or --target, the existing installer uses repository scope. "
+               "For all lifecycle options: python scripts/install-client.py --client codex --help",
         allow_abbrev=False, prog=prog,
     )
     parser.add_argument("--clients", nargs="+", choices=[name for name, _ in CLIENTS])
