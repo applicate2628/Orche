@@ -3235,13 +3235,22 @@ def _writer_fd(
     lifecycle: RunLifecycleV1 | None = None,
     resource_name: str | None = None,
 ) -> None:
+    accepted = 0
+
+    def counted_write(view: memoryview) -> int:
+        nonlocal accepted
+        count = os.write(fd, view)
+        if isinstance(count, int) and 0 < count <= len(view):
+            accepted += count
+        return count
+
     try:
-        written = write_all_bytes(payload, lambda view: os.write(fd, view))
+        written = write_all_bytes(payload, counted_write)
         observation.update(written=written, complete=True)
     except ProcessSupervisionError as exc:
-        observation.update(failure=exc.failure_id, written=observation.get("written", 0), complete=False)
+        observation.update(failure=exc.failure_id, written=accepted, complete=False)
     except BaseException:
-        observation.update(failure="PSV1-STDIN-BROKEN-PIPE", complete=False)
+        observation.update(failure="PSV1-STDIN-BROKEN-PIPE", written=accepted, complete=False)
     finally:
         if lifecycle is not None and resource_name is not None:
             if not lifecycle.close_resource(
