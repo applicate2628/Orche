@@ -71,9 +71,9 @@ class CopilotFirstUseBoundPlanTests(TestCase):
                    "Materialize the matching runtime"),
         }
         for locale, cancel, proceed, target, writes, disclaimer, summary in (
-            ("ru", "Отмена", "Продолжить предпросмотр", "Целевой компьютер", "Планируемые изменения:",
+            ("ru", "Отмена", "Завершить просмотр", "Целевой компьютер", "Планируемые изменения:",
              "Закрытие окна не означает согласия на установку.", "ничего не скачает и не установит"),
-            ("en", "Cancel", "Continue preview", "Target computer", "Intended writes:",
+            ("en", "Cancel", "Finish preview", "Target computer", "Intended writes:",
              "Closing this preview does not approve installation.", "will not download or install anything"),
         ):
             with self.subTest(locale=locale):
