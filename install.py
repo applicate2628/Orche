@@ -88,7 +88,7 @@ def _argument_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
     parser.add_argument("--clients", nargs="+", choices=[name for name, _ in CLIENTS])
     parser.add_argument("--list-clients", action="store_true")
     parser.add_argument("--sdk-setup", choices=tuple(SDK_PROVIDERS),
-                        help="Preview official agent SDK setup; --sdk-venv PATH --apply installs the disclosed package/runtime, never runs models.")
+                        help="Preview official SDK setup; use --sdk-venv PATH --apply for the selected provider's setup. For Copilot, this checks for or installs the Python package, not the native CLI. No model is started.")
     parser.add_argument("--first-use-plan", action="store_true",
                         help="Describe the qualified Copilot SDK/runtime for the selected venv; never applies.")
     parser.add_argument("--sdk-python", help="Python executable in the selected worker environment; used only in guidance.")
