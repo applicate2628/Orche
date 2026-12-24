@@ -443,6 +443,18 @@ class WindowsJobProcessV1:
             self.terminate_job()
         active_zero = self._handles["job"] is None and self._pid == 0
         stop_termination_failed = False
+        interrupted_close: BaseException | None = None
+
+        def close_distinct(close: Callable[[str], object], name: str) -> None:
+            nonlocal interrupted_close
+            try:
+                close(name)
+            except BaseException as exc:
+                # Never retry an uncertain close. Finish the other owned
+                # slots, including the last Job handle.
+                if interrupted_close is None:
+                    interrupted_close = exc
+
         try:
             while self._handles["job"] is not None:
                 if self._active_processes() == 0:
@@ -455,7 +467,7 @@ class WindowsJobProcessV1:
                         stop_requested = None
                         if not self.terminate_job():
                             stop_termination_failed = True
-                            self._close_handle("job")
+                            close_distinct(self._close_handle, "job")
                             break
                     elif now >= deadline - 0.25:
                         # The earlier sample may predate the guard or a slow
@@ -480,18 +492,6 @@ class WindowsJobProcessV1:
             self.wait(deadline)
         except WindowsJobError as exc:
             self._issues.append(exc.failure_id)
-        interrupted_close: BaseException | None = None
-
-        def close_distinct(close: Callable[[str], object], name: str) -> None:
-            nonlocal interrupted_close
-            try:
-                close(name)
-            except BaseException as exc:
-                # Never retry an uncertain close. Finish the other owned
-                # slots, including the last Job handle.
-                if interrupted_close is None:
-                    interrupted_close = exc
-
         for name in self._fds:
             close_distinct(self._close_fd, name)
         for name in ("thread", "process", "stdin_child", "stdin_parent", "stdout_child", "stdout_parent", "stderr_child", "stderr_parent"):

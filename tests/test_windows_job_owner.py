@@ -410,6 +410,77 @@ def test_interrupted_close_acknowledgment_does_not_reissue_native_handle():
     assert settled.issues == ("WJOB-HANDLE-CLOSE",)
 
 
+def test_interrupted_early_job_close_preserves_failed_stop_and_drains_distinct_resources(monkeypatch):
+    from types import SimpleNamespace
+
+    j = importlib.import_module("scripts.process_supervision.windows_job")
+    interrupted = KeyboardInterrupt("early Job close outcome not acknowledged")
+    events = []
+
+    def account(handle, kind, data, size, returned):
+        assert handle == 24 and kind == 1
+        events.append(("account", handle))
+        data._obj.ActiveProcesses = 1
+        returned._obj.value = size
+        return True
+
+    def stop():
+        events.append(("stop",))
+        return True
+
+    def terminate(handle, code):
+        events.append(("terminate", handle, code))
+        return False
+
+    def close_native(handle):
+        events.append(("native", handle))
+        if handle == 24:
+            raise interrupted
+        return True
+
+    def wait(handle, milliseconds):
+        events.append(("wait", handle, milliseconds))
+        return 0
+
+    def exit_code(handle, result):
+        events.append(("exit", handle))
+        result._obj.value = 9
+        return True
+
+    def close_fd(fd):
+        events.append(("fd", fd))
+
+    api = SimpleNamespace(
+        close=close_native, WAIT_OBJECT_0=0, WAIT_TIMEOUT=258,
+        k32=SimpleNamespace(
+            QueryInformationJobObject=account, TerminateJobObject=terminate,
+            WaitForSingleObject=wait, GetExitCodeProcess=exit_code,
+        ),
+    )
+    owner = j.WindowsJobProcessV1(api)
+    owner._fds.update(stdin=0)
+    owner._handles.update(thread=22, process=23, stdin_child=25, job=24)
+    owner._pid = 777
+    monkeypatch.setattr(j, "os", SimpleNamespace(close=close_fd))
+    deadline = time.monotonic() + 1
+
+    with pytest.raises(KeyboardInterrupt) as caught:
+        owner.settle(deadline, stop_requested=stop)
+    assert caught.value is interrupted
+    expected = [
+        ("account", 24), ("stop",), ("terminate", 24, 1), ("native", 24),
+        ("wait", 23, 0), ("exit", 23), ("fd", 0), ("native", 22),
+        ("native", 23), ("native", 25),
+    ]
+    assert events == expected, "the early release must precede wait and drain the other owned resources"
+    settled = owner.settle(deadline)
+    assert events == expected, "cached settlement must not repeat the uncertain Job close"
+    assert settled.direct_reaped and settled.direct_exit_code == 9 and settled.primary_thread_closed
+    assert settled.stop_termination_failed and not settled.job_terminated and not settled.active_zero
+    assert not settled.job_handle_closed and not settled.handles_closed and not settled.complete
+    assert settled.issues == ("WJOB-JOB-TERMINATE", "WJOB-HANDLE-CLOSE")
+
+
 @pytest.mark.parametrize("interrupt_first", [False, True], ids=["close-error", "interrupted-and-error"])
 def test_interrupted_crt_close_is_not_reissued_and_drains_native_owner(monkeypatch, interrupt_first):
     from types import SimpleNamespace
