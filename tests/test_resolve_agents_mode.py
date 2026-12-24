@@ -448,5 +448,37 @@ class ResolveAgentsModeTest(unittest.TestCase):
                     self.assertIn(provider, result.stderr)
 
 
+    def test_copilot_resolver_refusal_identifies_explicit_sdk_and_direct_cli_boundary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            project, home = base / 'project', base / 'home'
+            project.mkdir()
+            home.mkdir()
+            for provider in ('copilot', 'not-a-provider'):
+                with self.subTest(provider=provider):
+                    result = subprocess.run(
+                        [
+                            sys.executable, '-B', str(ROOT / 'scripts' / 'resolve-agents-mode.py'),
+                            '--provider', provider, '--resolve-external-dispatch',
+                            '--role', 'analyst', '--task-class', 'exploration',
+                            '--project-root', str(project), '--home', str(home), '--json',
+                        ],
+                        cwd=ROOT, text=True, capture_output=True,
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, '')
+                    self.assertIn(f"unsupported provider '{provider}'", result.stderr)
+                    if provider == 'copilot':
+                        self.assertIn('invoke-copilot-prompt.py', result.stderr)
+                        self.assertIn('--sdk-task-binding', result.stderr)
+                        self.assertIn('--sdk-review-binding', result.stderr)
+                        self.assertIn('Direct Copilot CLI BYOK is not managed by this resolver', result.stderr)
+                        self.assertIn('no automatic fallback', result.stderr)
+                    else:
+                        self.assertNotIn('invoke-copilot-prompt.py', result.stderr)
+                    self.assertEqual(list(project.iterdir()), [])
+                    self.assertEqual(list(home.iterdir()), [])
+
+
 if __name__ == "__main__":
     unittest.main()

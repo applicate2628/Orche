@@ -3257,10 +3257,16 @@ def main() -> int:
             f"provider '{args.provider}' was removed; choose codex, claude, or explicit kimi"
         )
     if args.provider is not None and args.provider not in PROVIDER_CHOICES:
-        parser.error(
-            f"unsupported provider '{args.provider}'; expected one of "
-            + ", ".join(PROVIDER_CHOICES)
-        )
+        message = f"unsupported provider '{args.provider}'; expected one of " + ", ".join(PROVIDER_CHOICES)
+        if args.provider == "copilot":
+            message += (
+                "\nThe separately approved explicit Copilot SDK route uses "
+                "invoke-copilot-prompt.py with exactly one binding "
+                "(--sdk-task-binding or --sdk-review-binding). A binding grants no launch, "
+                "data or billing approval. Direct Copilot CLI BYOK is not managed by this resolver "
+                "or qualified by SDK evidence; no automatic fallback or profile selection."
+            )
+        parser.error(message)
 
     searching_skills = args.skill_query is not None or args.skill_group is not None
     if searching_skills:

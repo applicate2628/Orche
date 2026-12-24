@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- The agents-mode resolver now explains Copilot route selection when rejecting an unsupported managed provider. Separately approved Software Development Kit (SDK) assignments use the explicit Copilot entrypoint and binding; direct Command-Line Interface (CLI) Bring Your Own Key (BYOK) work is not managed by this resolver or qualified by SDK evidence. Existing refusals remain in force: no automatic route or profile fallback.
+
 - External task and SDK instruction projections now include the same canonical Remote execution rule as the full shared policy. Clients retain the existing target-shell and host verification guidance even when ambient instructions are not loaded; authorization and publication checks are unchanged.
 
 - The installer recognizes redirected Windows NUL input as noninteractive, even when the runtime reports it as a character device. Its menu supplies the existing explicit-client guidance before copying or dispatching a bundle. Interactive console selection, explicit noninteractive client commands, previews, help and standalone retention retain their existing rules.
