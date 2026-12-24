@@ -1236,12 +1236,20 @@ explicit existing CLI selection or complete same-version vendor cache is left
 in place. Otherwise the utility uses the selected worker's private cache and
 may acquire the matching archive and checksums. A raw downloaded archive is
 not the SDK's cached runtime bundle, and is not a supported input to that
-public utility. An incomplete nonempty existing private cache is retained
-because the vendor utility can replace incomplete directories. An explicit
-external download source or incomplete external cache selection is not
-overridden. The exact SDK metadata lock is checked before starting the utility;
-its success is followed by a non-executing check that the expected bundle
-components exist. Neither that receipt nor a cache hit establishes native
+public utility. An occupied private cache is retained rather than replaced,
+unless only its compatibility alias is absent and every other selected
+runtime member matches the exact source-owned archive projection. That
+documented vendor additive path is verified again after it creates the alias;
+an existing alias, even an empty one, is not a missing-alias operation.
+An explicit external download source or incomplete external cache selection
+is not overridden. Before starting the utility, check the supported Windows
+host and the installed exact SDK version, static declared runtime pin and
+required local dependency metadata. Unlike the offline wheel installer, this
+runtime-only operation consumes no wheel files and is not tied to the
+offline lock's Python patch or exact dependency versions. The SDK public
+utility owns its actual import/operation capability; no package is changed.
+Its success is followed by a non-executing check of the expected bundle
+components. Neither that receipt nor a cache hit establishes native
 SDK/CLI compatibility, authenticates or starts a model, or changes CLI
 selection. Preview is the default for both SDK and runtime operations.
 

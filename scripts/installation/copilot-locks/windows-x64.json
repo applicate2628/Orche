@@ -20,6 +20,356 @@
       ".hostless-runtime-assets-v2"
     ]
   },
+  "runtimeEligibility": {
+    "platform": "win_amd64",
+    "pythonMinimum": [
+      3,
+      11
+    ],
+    "requiredDistributions": [
+      "python-dateutil",
+      "pydantic",
+      "httpx"
+    ]
+  },
+  "runtimeProjection": {
+    ".hostless-runtime-assets-v2": {
+      "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04",
+      "size": 3
+    },
+    "MicrosoftAuthClientCore.dll": {
+      "sha256": "29a49d57c272a634098ecb699b2ac575ece84e7390b7465d6eebf31216120b3b",
+      "size": 6171256
+    },
+    "MicrosoftAuthClientCore.dll.stamp.json": {
+      "sha256": "5da4e1857fcebf1af66e13679a4389391e22395f9af2f4157455dfb9b50a3cd1",
+      "size": 117
+    },
+    "OneAuthInterop.LICENSE.txt": {
+      "sha256": "0fe665c2ada5962fd01190ab5b2947b9a9d2c625a9f8225577441eb3256e14e3",
+      "size": 13142
+    },
+    "Unicode.LICENSE.txt": {
+      "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+      "size": 1995
+    },
+    "animations/banner.json.gz": {
+      "sha256": "cc6dcef840f5f63c9683e84bd55478e6fd2a22130bf1be6f53dece870e996446",
+      "size": 4887
+    },
+    "builtin-skills/customize-cloud-agent/SKILL.md": {
+      "sha256": "8ffb102e9f7159f383316f1224c1ea646bb37be98721e8db04050949cea13d33",
+      "size": 19375
+    },
+    "builtin-skills/discover-resources/SKILL.md": {
+      "sha256": "7c7f3efe18fe858c6de5f516926fdc6e3ca0bab19c9c3b045d5352cc6fba4f0a",
+      "size": 3738
+    },
+    "builtin-skills/github-pr-media/SKILL.md": {
+      "sha256": "358f529ab8ceb7f57488a275804adf9ffd237fcf22ca3af1d5f7fd521877d011",
+      "size": 16053
+    },
+    "builtin-skills/pr-stack/SKILL.md": {
+      "sha256": "c678a31f5d2e2f50f4846eb0e40edcee95103d592d559bf8c1ed838625bdc22d",
+      "size": 19398
+    },
+    "builtin/customize-cloud-agent/SKILL.md": {
+      "sha256": "8ffb102e9f7159f383316f1224c1ea646bb37be98721e8db04050949cea13d33",
+      "size": 19375
+    },
+    "builtin/discover-resources/SKILL.md": {
+      "sha256": "7c7f3efe18fe858c6de5f516926fdc6e3ca0bab19c9c3b045d5352cc6fba4f0a",
+      "size": 3738
+    },
+    "builtin/github-pr-media/SKILL.md": {
+      "sha256": "358f529ab8ceb7f57488a275804adf9ffd237fcf22ca3af1d5f7fd521877d011",
+      "size": 16053
+    },
+    "builtin/pr-stack/SKILL.md": {
+      "sha256": "c678a31f5d2e2f50f4846eb0e40edcee95103d592d559bf8c1ed838625bdc22d",
+      "size": 19398
+    },
+    "copilot-launcher.exe": {
+      "sha256": "1f1100a6c11efcfe351bec403e20f5f228b9210948fc5e7bfd8b9fe7b76b6178",
+      "size": 526624
+    },
+    "copilot-runtime.exe": {
+      "sha256": "c9efba822f0d306d6d8d37b592a47032e5742aed686954667adb50243cdd42ad",
+      "size": 793888
+    },
+    "copilot.exe": {
+      "sha256": "c9efba822f0d306d6d8d37b592a47032e5742aed686954667adb50243cdd42ad",
+      "size": 793888
+    },
+    "definitions/code-review.agent.yaml": {
+      "sha256": "1290258ee70b44faca1f0c74be26254f13e8401e825713ff3f5523b848b361f9",
+      "size": 4604
+    },
+    "definitions/explore.agent.yaml": {
+      "sha256": "dbcabc1be606ecc091e6345d37fd4ba5447fdbe5a0b7c343c67b6ee24401bfc5",
+      "size": 2668
+    },
+    "definitions/rem-agent.agent.yaml": {
+      "sha256": "895ac0f7d0ce5cd006501eed7f1abfd38405ba93c30d16be9c7205bed6f335bf",
+      "size": 968
+    },
+    "definitions/research.agent.yaml": {
+      "sha256": "b91dc79cfcf66befbe785ebc2e07ab9cbf3c1f702b9c5f0b4588dd9482d35521",
+      "size": 5613
+    },
+    "definitions/rubber-duck.agent.yaml": {
+      "sha256": "eb624f30ef69f8cfd18e7f3f14bcca63e13d1a0d3e05af006372b8d537bbd15d",
+      "size": 4820
+    },
+    "definitions/security-review.agent.yaml": {
+      "sha256": "3dd23e78e7efd6afc66d42636e4d4f9c6b4e185f71de05edc88fd8fbe9ddb981",
+      "size": 14924
+    },
+    "definitions/sidekick/cloud-session-search.yaml": {
+      "sha256": "57c9db140d312a092d1f029711ae6cb397da92950fc2c0287b85908be75f42dc",
+      "size": 1824
+    },
+    "definitions/sidekick/github-context-memory.yaml": {
+      "sha256": "1deed628540b3fe299a92b0165321a47db83fead5610a9f1148bb8b550fbd479",
+      "size": 4112
+    },
+    "definitions/sidekick/github-context.yaml": {
+      "sha256": "3370753ffe16a69b8009e3039f653c3afb667f624bf7e368316c2b5df1ddfe22",
+      "size": 2215
+    },
+    "definitions/sidekick/session-search.yaml": {
+      "sha256": "1c1920a6f5ca2216a844b54f4a4fc1d6c60bdd4490c493377bba3e2d51cdc2e6",
+      "size": 1904
+    },
+    "definitions/sidekick/subconscious-agent.yaml": {
+      "sha256": "9799b1b72d59edbba88de6cccc10d248724eda31e3acd037f3b48eda0af05f49",
+      "size": 2633
+    },
+    "definitions/sidekick/test-sidekick-context-changed.yaml": {
+      "sha256": "f25d7907a28a8bbcec1e108ba26ced25b505b892d172bc67608b22c11c4b4b4c",
+      "size": 1029
+    },
+    "definitions/sidekick/test-sidekick-persistent.yaml": {
+      "sha256": "dcfdfdc4b135e71b7f1870f714cb2a2a0250ab59a1fb12d9b2385266c14a3890",
+      "size": 861
+    },
+    "definitions/sidekick/test-sidekick-restart.yaml": {
+      "sha256": "cc2a642bebefd30a20c1a85ac500e419fb024db508cbe233b59be0bb01ff6c4c",
+      "size": 831
+    },
+    "definitions/sidekick/test-sidekick-trigger-once.yaml": {
+      "sha256": "21900f8f87a49e80b4379bc12f701a5a578a54e9a8988478175186be25e14c55",
+      "size": 828
+    },
+    "myna/bin/win32-x64/myna.exe": {
+      "sha256": "07d40b7541f822ef3841b7b42823941b5faa19ff7a9dee4dc3462e4e9029a18b",
+      "size": 13607712
+    },
+    "plugins/autoimprove/.release-target": {
+      "sha256": "47865cb70f3801831acc971cb8fa442c22587d52136e7eb50e44d430d60e152f",
+      "size": 10
+    },
+    "plugins/autoimprove/extensions/autoimprove/chunks/chunk-HT3H7ECD.mjs": {
+      "sha256": "add78c276e85f349324bd8347cd3891273b081bad5625df5eee43ad5ba6ad19e",
+      "size": 3858
+    },
+    "plugins/autoimprove/extensions/autoimprove/chunks/chunk-O3N3VFL2.mjs": {
+      "sha256": "3bc624c157c1c946b03cb464293d447cb0de136bd4c859c0335df717c86f9fcc",
+      "size": 997
+    },
+    "plugins/autoimprove/extensions/autoimprove/chunks/chunk-SN5CGYQQ.mjs": {
+      "sha256": "48f88725f3ff2b93676621b9b13052834d664cdce7792edd052c7f6a6f6408bc",
+      "size": 81474
+    },
+    "plugins/autoimprove/extensions/autoimprove/chunks/run-Z7UT3OOD.mjs": {
+      "sha256": "eee47f93353aa763a1a59466428f0a33ba7af69c9b0ef8a500b9d88fcc9acf66",
+      "size": 375669
+    },
+    "plugins/autoimprove/extensions/autoimprove/chunks/sessionHost-YNVFJ7SK.mjs": {
+      "sha256": "91f1431e107317fb4cac9c93f8310ecda9b1aa438bfb3695414ec49ee06f2bbe",
+      "size": 81433
+    },
+    "plugins/autoimprove/extensions/autoimprove/extension.json": {
+      "sha256": "fa6154aeec23845ac98f9412f5827876231384d99e90f1192e890ad80331c470",
+      "size": 314
+    },
+    "plugins/autoimprove/extensions/autoimprove/extension.mjs": {
+      "sha256": "64b3531a97275a7224e38e3e13b3fbe9bd166032d4fb0274020112d7dd33d54a",
+      "size": 9256
+    },
+    "plugins/autoimprove/extensions/autoimprove/prompts/agent.system-darwin.md.j2": {
+      "sha256": "e3f9961988ddc7e84883cc7d1716ff73fc383d0282ac9ea52d32ca5bbde6bb74",
+      "size": 903
+    },
+    "plugins/autoimprove/extensions/autoimprove/prompts/agent.system.md.j2": {
+      "sha256": "93e18895f7390d7e92ea81297113eeb846781a245c15a3c826005566775b80e7",
+      "size": 310
+    },
+    "plugins/autoimprove/extensions/autoimprove/prompts/agent.user.md.j2": {
+      "sha256": "ce7442cc2672d2157bf980bb38eeffe2372a986876922d2572e99fe372e740c6",
+      "size": 7754
+    },
+    "plugins/autoimprove/extensions/autoimprove/prompts/idea_matcher.system.md.j2": {
+      "sha256": "f07752ed162771aa6295c38f641ca13d6cef59d3353525ed45e4f74567e4616c",
+      "size": 765
+    },
+    "plugins/autoimprove/extensions/autoimprove/prompts/idea_matcher.user.md.j2": {
+      "sha256": "ba22812338982ce8ae72815a43f0d9b04d7753c178678761d226f89dcb27ac7a",
+      "size": 970
+    },
+    "plugins/autoimprove/extensions/autoimprove/prompts/idea_refiner.system.md.j2": {
+      "sha256": "eb6550e3f28df161dee701dcc35b477db6eb80d93a8dad04d52c685fb468ad3b",
+      "size": 1559
+    },
+    "plugins/autoimprove/extensions/autoimprove/prompts/idea_refiner.user.md.j2": {
+      "sha256": "82003c72dcbe04ead2eb52e0a314295a5f1528a37ce86662d68445a3152d6cd9",
+      "size": 681
+    },
+    "plugins/autoimprove/extensions/autoimprove/prompts/idea_seeder.system.md.j2": {
+      "sha256": "b29982f62e1ed40b535d8d7defd53a57d47ddf73c9815a997178f1b825943906",
+      "size": 1070
+    },
+    "plugins/autoimprove/extensions/autoimprove/prompts/idea_seeder.user.md.j2": {
+      "sha256": "c1da3f0c22ed43c93e8edbde737faa5e89931a650b632b1f3ddda990724900f1",
+      "size": 489
+    },
+    "plugins/autoimprove/extensions/autoimprove/workflow-agents/autoimprove-source-data-only.md": {
+      "sha256": "6c087aaa1de4c012dd7b5a7bd084051f14bf23d7dd292244352d3d3e0e3b4a9d",
+      "size": 893
+    },
+    "plugins/autoimprove/plugin.json": {
+      "sha256": "632aac2f236ec55c20c6046b9990ea7cb507f36d31b8b4ec9d475be9b26216b6",
+      "size": 206
+    },
+    "plugins/browser-use/.mcp.json": {
+      "sha256": "b1a8ae603aebc095a9cd8075f1b7b0f89f2a52fedecac4e61240699f20373391",
+      "size": 155
+    },
+    "plugins/browser-use/.plugin/plugin.json": {
+      "sha256": "e1843824b85638fb1115a8da8a00be9c5c8eb501faaed23b58654d896abad1f1",
+      "size": 528
+    },
+    "plugins/browser-use/.release-target": {
+      "sha256": "47865cb70f3801831acc971cb8fa442c22587d52136e7eb50e44d430d60e152f",
+      "size": 10
+    },
+    "plugins/browser-use/README.md": {
+      "sha256": "cb0ae072272958d3853054133066a3879d059b06b721bfc2784ff4a229e3b3c4",
+      "size": 3789
+    },
+    "plugins/browser-use/channel.json": {
+      "sha256": "b758fa182b3f8a7d7fe9ae230e8e5a8805f666d794f905d65c2d6a1e13d17d99",
+      "size": 818
+    },
+    "plugins/browser-use/dist/browser-mcp.cjs": {
+      "sha256": "207e14a2bdd04b421d7b96a7c846c79b6b071ee5d6a02dcad0239fc94f95df24",
+      "size": 1124734
+    },
+    "plugins/browser-use/dist/browser-run-worker.cjs": {
+      "sha256": "28d62e36882816fd2d3d4b199be4fe100cab17d169e584df94bcdc65df7a48e4",
+      "size": 1038047
+    },
+    "plugins/browser-use/dist/native-host.cjs": {
+      "sha256": "e47503a78be73f751534e84e96bde4375608ace6ba99487674c7a6e77bcf561f",
+      "size": 361653
+    },
+    "plugins/browser-use/hooks/hooks.json": {
+      "sha256": "753d3eeec2a80bdcfc5ee49fc3edbd7549072f0d606b97145eac65e1c88dea6a",
+      "size": 480
+    },
+    "plugins/browser-use/scripts/activate.mjs": {
+      "sha256": "37e1d97f2f9cbaeaed19a5ef8eca0fc1ebdbf44c15594799404f12dfefefebb0",
+      "size": 2016
+    },
+    "plugins/browser-use/scripts/deactivate.mjs": {
+      "sha256": "95329db5e00fc404dcdc58487c128d5c4e795ec543748acf77a35d04d7f14bf7",
+      "size": 218
+    },
+    "plugins/browser-use/scripts/doctor.mjs": {
+      "sha256": "97694d434c348a34d3063a1af0195a8bf6f30d2932bfe92702956b9aed33d840",
+      "size": 414712
+    },
+    "plugins/browser-use/scripts/nativeMessagingRegistration.mjs": {
+      "sha256": "09887caa5244da430f4136451f6e3e317c1576c1761734d5239a704b7436f959",
+      "size": 405170
+    },
+    "plugins/browser-use/skills/activate/SKILL.md": {
+      "sha256": "265ef8a2282c9fca2395863f58246e5872630f952f17107112820de547d8f209",
+      "size": 1851
+    },
+    "plugins/browser-use/skills/browser-use/BROWSER-RUN.md": {
+      "sha256": "c5e7eef29999bf7a808f072067827ebf8df91fff39c97e4ece0983a859e92f84",
+      "size": 14276
+    },
+    "plugins/browser-use/skills/browser-use/SKILL.md": {
+      "sha256": "691e9a6b97b2ad8e21f6b9e17c9ba3718c88528c991ecea2d9eb2870138c2128",
+      "size": 4796
+    },
+    "plugins/browser-use/skills/deactivate/SKILL.md": {
+      "sha256": "6ac1f67894285ae73d481f799cd28d6214e54d45f67cfda330343e687f2e7a6e",
+      "size": 1134
+    },
+    "plugins/browser-use/skills/doctor/SKILL.md": {
+      "sha256": "947121ac18fab506340836a00194144e6fa19855bcf31ab06b73f239b62ea30f",
+      "size": 3161
+    },
+    "plugins/computer-use/.release-target": {
+      "sha256": "47865cb70f3801831acc971cb8fa442c22587d52136e7eb50e44d430d60e152f",
+      "size": 10
+    },
+    "plugins/computer-use/CopilotComputerUse.exe": {
+      "sha256": "537a4767bc6a5de1e4e83f6f6f9ea4eb540566220aeaac1a0626b1341b07c74b",
+      "size": 3940960
+    },
+    "plugins/computer-use/computer-use-mcp.exe": {
+      "sha256": "063ba7c131e0652a4237f95020129982e10023c3561225078d605e2913e0cc29",
+      "size": 4055648
+    },
+    "plugins/computer-use/mcp.json": {
+      "sha256": "e4312d9f55ea9027d415759d7bead87031da73a8f46b4fe374c6f5c5c10e7b87",
+      "size": 240
+    },
+    "plugins/computer-use/plugin.json": {
+      "sha256": "abfd576af97883253fd5def8c54c52f5633a983ea32229561a3322e4667324c8",
+      "size": 186
+    },
+    "restart-supervisor.js": {
+      "sha256": "8b24c520e61f5235f11a5df616ff11ff78d4d85f768ae9b324c2d33157e57cfc",
+      "size": 59556
+    },
+    "ripgrep/bin/win32-x64/rg.exe": {
+      "sha256": "1148b86a3fb0c99633a062c752a42a1164e33190b317c472c91d8b7bcca9d42d",
+      "size": 5716768
+    },
+    "runtime.node": {
+      "sha256": "8924ef69dd03b918315cd378363ee38dc76a2ee81754f54e830a62a2d8c06c70",
+      "size": 178507040
+    },
+    "schemas/api.schema.json": {
+      "sha256": "86de5cacf889cfcee5a013325500b6ed9e8f8590f4e7a47cc8a46eea0270b24b",
+      "size": 4576912
+    },
+    "schemas/extension-manifest.schema.json": {
+      "sha256": "c03dc8217ebffa69d8e3d6cc7dbf8dff92f43d25fd4502b0c5e2450582f8e7df",
+      "size": 13115
+    },
+    "schemas/lifecycle-diagnostics.schema.json": {
+      "sha256": "2f3cc64d910bbe638481380fd8a529c6d097f52064b9ca27ea25da1d5aa9e7e4",
+      "size": 16280
+    },
+    "schemas/runtime-contracts.schema.json": {
+      "sha256": "babc829f4a31cd211e09cb5079237889f8cb9080a9d04507b4615b5900047d38",
+      "size": 226569
+    },
+    "schemas/session-events.schema.json": {
+      "sha256": "b3a1587acc11908be276f088f716e81adb91c08deda1062d5c8a4247d38cdd42",
+      "size": 1388556
+    },
+    "tgrep/bin/win32-x64/tgrep.exe": {
+      "sha256": "d8af6a85dbbaaa3c38a85aafad015c10c82f6b78e0e9ab32519ac8babbc83a72",
+      "size": 15634040
+    }
+  },
   "runtimeVersion": "1.0.129",
   "schema": "orche.copilot-local-install-lock.v1",
   "sdkVersion": "2.0.16",

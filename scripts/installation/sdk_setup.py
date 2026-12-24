@@ -579,6 +579,7 @@ _PACKAGE_UNKNOWN = 2
 _PRESENCE_PROBE = r"""
 from email.parser import Parser
 from pathlib import Path
+import ast
 import json
 import re
 import stat
@@ -649,6 +650,31 @@ def probe():
             raise ValueError("invalid installed distribution metadata")
         return versions[0].strip()
 
+    if sys.argv[2] == "--copilot-runtime-eligibility":
+        selected = json.loads(sys.argv[3])
+        if (sys.platform != "win32" or sys.implementation.name != "cpython"
+                or tuple(sys.version_info[:2]) < tuple(selected["pythonMinimum"])
+                or sys.version_info.releaselevel != "final"
+                or sysconfig.get_platform().replace("-", "_") != selected["platform"]
+                or version_for("microsoft-copilot-sdk") != selected["sdkVersion"]
+                or any(version_for(normalize(name)) is None for name in selected["requiredDistributions"])):
+            return 2
+        # A runtime-only invocation uses the installed SDK's documented
+        # utility, not the offline lock's exact dependency wheel versions.
+        # Check its declared runtime pin without importing provider code.
+        packages = [path / "copilot" for path in sites if (path / "copilot").exists()]
+        if len(packages) != 1 or not stat.S_ISDIR(local_mode(packages[0])):
+            return 2
+        package = packages[0]
+        if any(not stat.S_ISREG(local_mode(package / name))
+               for name in ("_cli_version.py", "__main__.py", "_cli_download.py")):
+            return 2
+        tree = ast.parse((package / "_cli_version.py").read_text(encoding="utf-8"))
+        pins = [node.value for node in tree.body
+                if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                and node.target.id == "CLI_VERSION"]
+        return 0 if len(pins) == 1 and ast.literal_eval(pins[0]) == selected["runtimeVersion"] else 2
+
     if sys.argv[2] != "--copilot-local-lock":
         return 0 if version_for(normalize(sys.argv[2])) is not None else 10
     lock = json.loads(sys.argv[3])
@@ -673,7 +699,7 @@ def probe():
 
 try:
     result = probe()
-except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+except (OSError, RuntimeError, TypeError, ValueError, KeyError, SyntaxError):
     result = 2
 raise SystemExit(result)
 """
@@ -695,7 +721,7 @@ def _read_owned_copilot_local_lock():
     return json.loads(source.read_text(encoding="utf-8"))
 
 
-def _local_copilot_lock_data(lock):
+def _owned_copilot_release(lock):
     if lock["schema"] != "orche.copilot-local-install-lock.v1":
         raise ValueError("Unknown installer-owned Copilot lock.")
     wheels, runtime = lock["wheels"], lock["runtime"]
@@ -707,6 +733,12 @@ def _local_copilot_lock_data(lock):
                          f"https://github.com/github/copilot-cli/releases/tag/v{lock['runtimeVersion']}", runtime["size"]),
     )
     _selected_release_version(release)
+    return release
+
+
+def _local_copilot_lock_data(lock):
+    release = _owned_copilot_release(lock)
+    wheels, runtime = lock["wheels"], lock["runtime"]
     pins = tuple(CopilotSetupAssetPin(row["name"], row["size"], row["sha256"])
                  for row in wheels + [runtime])
     _check_copilot_setup_pin_composition(pins, (_artifact_pin(release.wheel), _artifact_pin(release.runtime)))
@@ -943,6 +975,56 @@ def _runtime_components_present(directory: Path, names: list[str]) -> bool:
         return False
 
 
+def _copilot_runtime_eligible(python, target, lock, environment):
+    selected = dict(lock["runtimeEligibility"], sdkVersion=lock["sdkVersion"],
+                    runtimeVersion=lock["runtimeVersion"])
+    probe = [str(python), "-I", "-S", "-B", "-c", _PRESENCE_PROBE,
+             str(target), "--copilot-runtime-eligibility", json.dumps(selected)]
+    return subprocess.run(probe, env=environment, check=False).returncode == 0
+
+
+def _runtime_projection_matches(destination: Path, projection, *, skip=None) -> bool:
+    try:
+        root = destination.resolve()
+        for name, expected in projection.items():
+            if name == skip:
+                continue
+            file = destination / name
+            details = file.lstat()
+            if (not file.resolve().is_relative_to(root) or not stat.S_ISREG(details.st_mode)
+                    or getattr(details, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    or details.st_size != expected["size"]):
+                return False
+            digest = hashlib.sha256()
+            with file.open("rb") as stream:
+                for block in iter(lambda: stream.read(1 << 20), b""):
+                    digest.update(block)
+            if digest.hexdigest() != expected["sha256"]:
+                return False
+        return True
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def _verified_runtime_alias_resume(destination: Path, lock) -> bool:
+    # The reviewed vendor utility can add a missing compatibility alias
+    # without replacing its fully materialized base. Verify the complete
+    # selected projection first; never let it overwrite an existing alias.
+    components = lock["runtimeComponents"]
+    alias, = set(components["complete"]) - set(components["wrapper"])
+    wrapper, = [name for name in components["wrapper"] if name.endswith(".exe")]
+    projection = lock["runtimeProjection"]
+    try:
+        (destination / alias).lstat()
+    except FileNotFoundError:
+        return (set(components["complete"]) <= projection.keys()
+                and projection[alias] == projection[wrapper]
+                and _runtime_projection_matches(destination, projection, skip=alias))
+    except OSError:
+        pass
+    return False
+
+
 def setup_copilot_runtime(directory: str, *, apply: bool = False) -> int:
     """Separate ordinary operator request for the SDK's public runtime utility.
 
@@ -964,7 +1046,8 @@ def setup_copilot_runtime(directory: str, *, apply: bool = False) -> int:
         print("Explicit CLI selection retained. No runtime provisioned; compatibility is not established.")
         return 0
     lock = _read_owned_copilot_local_lock()
-    _, runtime, _, locked = _local_copilot_lock_data(lock)
+    _owned_copilot_release(lock)
+    runtime = lock["runtime"]
     components = lock["runtimeComponents"]
     version = lock["runtimeVersion"]
     private = target / ".orche" / "runtime" / version
@@ -997,13 +1080,18 @@ def setup_copilot_runtime(directory: str, *, apply: bool = False) -> int:
     destination = pair(base)
     if not destination.resolve().is_relative_to(target.resolve()):
         raise ValueError("Runtime cache must remain inside the selected worker environment.")
-    if destination.exists() and (not destination.is_dir() or
-            (any(destination.iterdir()) and not _runtime_components_present(destination, components["wrapper"]))):
-        # The public vendor downloader can replace an incomplete bundle directory.
-        # Preserve existing items; do not silently erase or repair the user's cache.
-        print("Existing incomplete runtime cache was retained. Repair or select a fresh environment explicitly.",
-              file=sys.stderr)
-        return 2
+    additive_resume = False
+    if destination.exists():
+        directory = destination.is_dir()
+        occupied = directory and any(destination.iterdir())
+        if occupied:
+            additive_resume = _verified_runtime_alias_resume(destination, lock)
+        if not directory or (occupied and not additive_resume):
+            # The public vendor utility can replace incomplete directories and
+            # compatibility aliases. Only exact verified additive resume is admitted.
+            print("Existing incomplete runtime cache was retained. Repair or select a fresh environment explicitly.",
+                  file=sys.stderr)
+            return 2
     print(f"Separate Copilot runtime provisioning: SDK {lock['sdkVersion']}, runtime {version}, cache {base}.")
     print(f"The SDK's official utility reuses a complete bundle; otherwise it may download the pinned "
           f"release archive ({runtime['size']} bytes) and checksums. A raw local archive is not a cached bundle.")
@@ -1026,8 +1114,8 @@ def setup_copilot_runtime(directory: str, *, apply: bool = False) -> int:
     # The override applies only to the vendor provisioning utility, not
     # to later workers or persistent environment variables.
     environment["COPILOT_CLI_EXTRACT_DIR"] = str(base)
-    if _missing_copilot_wheels(python, target, locked, environment) != set():
-        print("Selected environment lacks the exact SDK lock; runtime utility was not started.",
+    if not _copilot_runtime_eligible(python, target, lock, environment):
+        print("Selected environment does not match the SDK runtime utility eligibility; nothing started.",
               file=sys.stderr)
         return 2
     try:
@@ -1038,8 +1126,9 @@ def setup_copilot_runtime(directory: str, *, apply: bool = False) -> int:
     if result:
         print(f"Official runtime utility stopped ({result}); existing data retained.", file=sys.stderr)
         return result
-    if not _runtime_components_present(destination, components["complete"]):
-        print("Runtime utility result lacks the expected cache components; native readiness unconfirmed.",
+    if (not _runtime_components_present(destination, components["complete"])
+            or (additive_resume and not _runtime_projection_matches(destination, lock["runtimeProjection"]))):
+        print("Runtime utility result lacks the expected cache components or exact additive readback; native readiness unconfirmed.",
               file=sys.stderr)
         return 2
     print(f"Official runtime utility completed and cache components are present: {destination}.")

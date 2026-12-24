@@ -7,6 +7,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- Copilot runtime-only provisioning no longer requires the offline wheel
+  lock's Python patch and dependency versions: it verifies the selected SDK
+  release, declared runtime pin, supported host and local dependency metadata.
+  It uses the public SDK capability without reinstalling packages. An existing
+  incomplete cache is only resumed additively when its alias is absent and
+  all other exact runtime bytes match; existing aliases and unrelated files
+  are preserved.
+
 - Ordinary Copilot runtime provisioning has its own `--sdk-runtime` preview
   and separate explicit apply, through the installed SDK's documented runtime
   utility. It reuses a complete vendor cache or preserves an explicit CLI

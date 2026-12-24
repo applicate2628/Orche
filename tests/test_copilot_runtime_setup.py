@@ -40,7 +40,7 @@ class CopilotRuntimeSetupTests(TestCase):
                 (self.pair / name).write_text("inert fixture", encoding="utf-8")
             return SimpleNamespace(returncode=0)
         with patch.dict(os.environ, {"LOCALAPPDATA": str(self.target / "unused"), "COPILOT_GITHUB_TOKEN": "fixture"}, clear=True), \
-             patch.object(sdk_setup, "_missing_copilot_wheels", return_value=set()), \
+             patch.object(sdk_setup, "_copilot_runtime_eligible", return_value=True), \
              patch("subprocess.run", side_effect=execute) as run:
             self.assertEqual(sdk_setup.setup_copilot_runtime(str(self.target)), 0)
             run.assert_not_called()
@@ -77,7 +77,7 @@ class CopilotRuntimeSetupTests(TestCase):
             self.assertEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
             self.assertFalse(self.base.exists())
         with patch.dict(os.environ, {"LOCALAPPDATA": str(self.target / "unused")}, clear=True), \
-             patch.object(sdk_setup, "_missing_copilot_wheels", return_value=set()), \
+             patch.object(sdk_setup, "_copilot_runtime_eligible", return_value=True), \
              patch("subprocess.run", return_value=SimpleNamespace(returncode=0)):
             self.assertNotEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
 
@@ -99,3 +99,85 @@ class CopilotRuntimeSetupTests(TestCase):
         for incompatible in (args + ["--sdk-artifacts", "local"], args + ["--first-use-plan"],
                              ["--sdk-setup", "codex", *args[2:]], ["--sdk-runtime"]):
             self.assertEqual(owner.bundle_intent(incompatible).effect, "invalid")
+
+    def test_runtime_eligibility_accepts_different_compatible_patch_and_dependency_metadata(self):
+        import json
+        import sysconfig
+        from collections import namedtuple
+        site = self.target / "Lib" / "site-packages"
+        site.mkdir(parents=True)
+        (self.target / "pyvenv.cfg").write_text("include-system-site-packages = false\n", encoding="utf-8")
+        distributions = {"microsoft-copilot-sdk": "2.0.16", "python-dateutil": "2.9.0.post0",
+                         "pydantic": "2.11.1", "httpx": "0.28.1"}
+        for name, version in distributions.items():
+            dist = site / (name.replace("-", "_") + "-" + version + ".dist-info")
+            dist.mkdir()
+            (dist / "METADATA").write_text("Name: " + name + "\nVersion: " + version + "\n", encoding="utf-8")
+        package = site / "copilot"
+        package.mkdir()
+        pin = package / "_cli_version.py"
+        pin.write_text('CLI_VERSION: str = "1.0.129"\n', encoding="utf-8")
+        for name in ("__main__.py", "_cli_download.py"):
+            (package / name).write_text("raise AssertionError('provider import forbidden')\n", encoding="utf-8")
+        selected = {**self.lock["runtimeEligibility"], "sdkVersion": self.lock["sdkVersion"],
+                    "runtimeVersion": self.lock["runtimeVersion"]}
+        fake_version = namedtuple("Version", "major minor micro releaselevel serial")(3, 14, 7, "final", 0)
+        def probe():
+            with patch.object(sys, "version_info", fake_version), \
+                 patch.object(sys, "executable", str(self.python)), \
+                 patch.object(sys, "argv", ["fixture", str(self.target), "--copilot-runtime-eligibility", json.dumps(selected)]), \
+                 patch.object(sysconfig, "get_platform", return_value="win-amd64"), \
+                 patch.object(sysconfig, "get_paths", return_value={"scripts": str(self.python.parent),
+                     "purelib": str(site), "platlib": str(site)}):
+                try:
+                    exec(sdk_setup._PRESENCE_PROBE, {})
+                except SystemExit as exc:
+                    return exc.code
+                self.fail("probe must settle")
+        self.assertEqual(probe(), 0)
+        pin.write_text('CLI_VERSION: str = "wrong"\n', encoding="utf-8")
+        self.assertEqual(probe(), 2)
+
+    def test_additive_alias_requires_verified_existing_bundle_and_preserves_extras(self):
+        import copy
+        from hashlib import sha256
+        lock = copy.deepcopy(self.lock)
+        self.pair.mkdir(parents=True)
+        payload = b"inert wrapper fixture"
+        nodes = {"copilot-runtime.exe": payload, "runtime.node": b"inert runtime",
+                 ".hostless-runtime-assets-v2": b"1\r\n", "copilot.exe": payload}
+        lock["runtimeProjection"] = {name: {"size":len(raw), "sha256":sha256(raw).hexdigest()}
+                                     for name, raw in nodes.items()}
+        for name in lock["runtimeComponents"]["wrapper"]:
+            (self.pair / name).write_bytes(nodes[name])
+        extra = self.pair / "unrelated"
+        extra.write_text("keep", encoding="utf-8")
+        (self.pair / "copilot-runtime.exe").write_bytes(b"wrong")
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(self.target / "unused")}, clear=True), \
+             patch.object(sdk_setup, "_read_owned_copilot_local_lock", return_value=lock), \
+             patch.object(sdk_setup, "_copilot_runtime_eligible", return_value=True), \
+             patch("subprocess.run", side_effect=AssertionError("unverified bundle must not be used")):
+            self.assertNotEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
+        self.assertEqual(extra.read_text(encoding="utf-8"), "keep")
+        self.assertFalse((self.pair / "copilot.exe").exists())
+
+        (self.pair / "copilot-runtime.exe").write_bytes(payload)
+        def additive(command, **kwargs):
+            (self.pair / "copilot.exe").write_bytes(payload)
+            return SimpleNamespace(returncode=0)
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(self.target / "unused")}, clear=True), \
+             patch.object(sdk_setup, "_read_owned_copilot_local_lock", return_value=lock), \
+             patch.object(sdk_setup, "_copilot_runtime_eligible", return_value=True), \
+             patch("subprocess.run", side_effect=additive) as run:
+            self.assertEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
+            run.assert_called_once()
+        self.assertEqual(extra.read_text(encoding="utf-8"), "keep")
+        for name, content in nodes.items():
+            self.assertEqual((self.pair / name).read_bytes(), content)
+        # A present but empty alias is not the create-only missing-alias case.
+        (self.pair / "copilot.exe").write_bytes(b"")
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(self.target / "unused")}, clear=True), \
+             patch.object(sdk_setup, "_read_owned_copilot_local_lock", return_value=lock), \
+             patch("subprocess.run", side_effect=AssertionError("do not overwrite existing alias")):
+            self.assertNotEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
+        self.assertEqual((self.pair / "copilot.exe").read_bytes(), b"")
