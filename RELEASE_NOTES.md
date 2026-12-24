@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- The Codex provider addendum now groups its related reference links, native-context guidance, shared-core inventory and glossary entries without dropping any guidance. Its source validator recognizes the updated canonical fingerprint and retains the existing size limit and exact-content checks.
+
 - For requested full paired dissertation and abstract reviews, the dissertation-review skill now reconciles the actual inspected pages and per-page claims, numbers and graphical objects against independently acquired inventories. It separates missing items, absent correspondence and unverified supporting evidence, so matching totals cannot conceal incomplete coverage. Scoped review remains supported.
 
 - Retaining a prepared distribution candidate now preserves its original sealed candidate-inputs record. The retained copy can be checked against the same independent candidate identity and payload seal; ordinary bundles without that record retain their existing behavior.
