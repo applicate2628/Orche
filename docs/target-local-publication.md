@@ -197,8 +197,13 @@ ordered rows to the existing receipt digest and closes before a receipt is
 emitted. Temporary storage errors mean incomplete coverage, not a finding.
 Tree payload retention is a bounded eviction cache, not admission policy. A
 cache miss reloads and verifies the Git object's identity. The single scan
-deadline still bounds elapsed work and its generic refusal does not identify
-which phase used the time.
+deadline still bounds elapsed work. When the bounded Git selection owner
+observes a timeout at the output, input-completion or direct-child exit phase,
+its refusal now records that phase and the separately observed owned child and
+input settlement results. Unconfirmed settlement is not evidence that a
+process remains running; confirmed settlement is not scan completion. A
+generic deadline from another owner still does not identify the phase or
+establish the selection child's settlement.
 
 These are distinct resource concerns, not proof that every current numeric
 default is appropriate for supported repositories. Before changing a default,

@@ -81,6 +81,82 @@ class TestRefusalDiagnostics(unittest.TestCase):
                 first_only = asyncio.run(select(with_input, True))
                 self.assertEqual(first_only.failure_id, "PS-MSG-FRAME")
 
+
+    def test_owned_selection_timeout_preserves_boundary_and_settlement(self):
+        scanner = load_owner(OWNER.with_name("check-publication-safety.py"))
+        gate = self.gate
+
+        async def select(stage, child_settled, input_settled, with_input):
+            output = mock.AsyncMock(return_value=b"row\n" if stage == "unknown" else b"")
+            if stage == "output":
+                output.side_effect = asyncio.TimeoutError
+            elif stage == "success":
+                output.side_effect = (b"row\n", b"")
+            child = SimpleNamespace(stdout=SimpleNamespace(read=output), stdin=object(), returncode=0)
+            feed = mock.AsyncMock(side_effect=asyncio.TimeoutError if stage == "input" else None)
+            wait = mock.AsyncMock(side_effect=asyncio.TimeoutError if stage == "exit" else None)
+            settle = mock.AsyncMock(return_value=child_settled)
+            input_join = mock.AsyncMock(return_value=input_settled)
+            on_line = (lambda _row: scanner._refusal("PS-MSG-READ-TIMEOUT", "deadline")
+                       ) if stage == "unknown" else None
+            with mock.patch.object(scanner, "_create_owned_async_process",
+                                   mock.AsyncMock(return_value=(child, None, None))), \
+                 mock.patch.object(scanner, "_feed_selection_input", feed), \
+                 mock.patch.object(scanner, "_wait_owned_async_direct", wait), \
+                 mock.patch.object(scanner, "_settle_owned_async_process", settle), \
+                 mock.patch.object(scanner, "_settle_selection_input", input_join):
+                refusal = await scanner._read_git_lines_bounded(
+                    ("inert-selection",), byte_cap=None, line_cap=64,
+                    deadline=asyncio.get_running_loop().time() + 5,
+                    accepted_codes=frozenset({0}),
+                    input_bytes=b"fixture" if with_input else None, on_line=on_line)
+            settle.assert_awaited_once()
+            input_join.assert_awaited_once()
+            return refusal
+
+        for stage, child, input_joined, with_input, phase_text, input_text in (
+            ("output", True, True, False, "Selection output phase", "not required"),
+            ("exit", False, True, False, "Selection direct-child exit phase", "not required"),
+            ("input", True, False, True, "Selection input completion phase", "unconfirmed"),
+            ("input", True, True, True, "Selection input completion phase", "confirmed"),
+            ("output", False, False, True, "Selection output phase", "unconfirmed"),
+        ):
+            with self.subTest(stage=stage, child=child, input_joined=input_joined, with_input=with_input):
+                result = asyncio.run(select(stage, child, input_joined, with_input))
+                settled = child and input_joined
+                self.assertEqual(
+                    (result.failure_id, result.phase),
+                    ("PS-MSG-READ-TIMEOUT", "reader") if settled else ("PS-MSG-REAP", "cleanup"))
+                stdout, wire, rc = scanner._format_outcome(
+                    scanner.ScanOutcome("refusal", "range", refusal=result))
+                self.assertEqual((stdout, rc), ("", 2))
+                detail = gate._format_scanner_refusal(gate._ScannerRefusalDenied("PGG-SCAN-REFUSAL", wire))
+                self.assertIn(phase_text, detail)
+                self.assertIn("Owned child settlement: " + ("confirmed" if child else "unconfirmed") + ".", detail)
+                self.assertIn("Input settlement: " + input_text + ".", detail)
+                if not settled:
+                    self.assertIn("Initial scanner failure: id=PS-MSG-READ-TIMEOUT.", detail)
+
+        self.assertEqual(asyncio.run(select("success", True, True, False)), (0, (b"row",)))
+
+        # A timeout supplied by another owner must not be relabelled as a
+        # selection phase just because the current selection child settled.
+        unknown = asyncio.run(select("unknown", True, True, False))
+        self.assertEqual(unknown, scanner._refusal("PS-MSG-READ-TIMEOUT", "deadline"))
+        _, wire, _ = scanner._format_outcome(scanner.ScanOutcome("refusal", "range", refusal=unknown))
+        self.assertIn("stage is not known", gate._format_scanner_refusal(
+            gate._ScannerRefusalDenied("PGG-SCAN-REFUSAL", wire)))
+
+        for failure_id, reason, phase in (
+            ("PS-MSG-READ-TIMEOUT", "selection-output-child-unconfirmed-input-not-required", "reader"),
+            ("PS-MSG-READ-TIMEOUT", "selection-input-child-settled-input-not-required", "reader"),
+            ("PS-MSG-REAP", "selection-exit-child-settled-input-settled-after-ps-msg-read-timeout", "cleanup"),
+            ("PS-MSG-READ-TIMEOUT", "selection-private-token-child-settled-input-settled", "reader"),
+        ):
+            denied = gate._ScannerRefusalDenied("PGG-SCAN-REFUSAL",
+                f"publication-safety: refusing id={failure_id} reason={reason} phase={phase}")
+            self.assertEqual(denied.detail, "")
+
     def test_unbound_remote_names_the_supported_next_action(self):
         gate = self.gate
         envelope = gate.PreflightResult(

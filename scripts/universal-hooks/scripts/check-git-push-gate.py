@@ -145,6 +145,37 @@ class _ScannerRefusalDenied(PrRouteDenied):
             " The history check did not complete within its time budget; the stage is not known.",
     }
 
+    @staticmethod
+    def _selection_timeout_detail(scanner_id: str, reason: str, phase: str) -> str:
+        if scanner_id == "PS-MSG-READ-TIMEOUT" and phase == "reader":
+            cleanup = False
+        elif (scanner_id == "PS-MSG-REAP" and phase == "cleanup"
+                and reason.endswith("-after-ps-msg-read-timeout")):
+            cleanup = True
+            reason = reason.removesuffix("-after-ps-msg-read-timeout")
+        else:
+            return ""
+        match = re.fullmatch(
+            r"selection-(output|input|exit)-child-(settled|unconfirmed)"
+            r"-input-(settled|unconfirmed|not-required)", reason,
+        )
+        if match is None:
+            return ""
+        boundary, child, input_state = match.groups()
+        settled = child == "settled" and input_state != "unconfirmed"
+        if cleanup == settled or (boundary == "input" and input_state == "not-required"):
+            return ""
+        label = {
+            "output": "Selection output phase",
+            "input": "Selection input completion phase",
+            "exit": "Selection direct-child exit phase",
+        }[boundary]
+        status = {"settled": "confirmed", "unconfirmed": "unconfirmed", "not-required": "not required"}
+        first = " Initial scanner failure: id=PS-MSG-READ-TIMEOUT." if cleanup else ""
+        return (f"{first} {label} reached its deadline."
+                f" Owned child settlement: {status[child]}."
+                f" Input settlement: {status[input_state]}. The content check remains incomplete.")
+
     def __init__(self, failure_id: str, scanner_output: str):
         super().__init__(failure_id)
         match = re.fullmatch(
@@ -157,7 +188,9 @@ class _ScannerRefusalDenied(PrRouteDenied):
         if self.scanner_id is not None:
             reason, phase = match.group(2) or match.group(5), match.group(3) or match.group(4)
             self.detail = self._DETAILS.get((self.scanner_id, reason, phase), "")
-            if self.scanner_id == "PS-MSG-REAP" and phase == "cleanup":
+            if not self.detail:
+                self.detail = self._selection_timeout_detail(self.scanner_id, reason, phase)
+            if not self.detail and self.scanner_id == "PS-MSG-REAP" and phase == "cleanup":
                 stage, separator, prior = reason.rpartition("-after-")
                 if (separator and stage in {"selection-child", "unreaped", "certificate", "cancelled", "unexpected"}
                         and prior.upper() in self._IDS - {"PS-MSG-REAP"}):
