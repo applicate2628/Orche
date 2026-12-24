@@ -1211,7 +1211,14 @@ the selected current owner ledger and verify its actual authority, exact
 identity and outcome. An unavailable or incompatible latest assessment never
 inherits an earlier qualification. Historical reports and bytes remain intact.
 A later substantiated current assessment can restore the ordinary supported
-path; this does not settle any other obligation.
+path; this does not settle any other obligation. When tolerant incoming-link
+inventory encounters an addressed current assessment whose relationship
+verification remains incomplete, its snapshot records the existing nonpositive
+`unmapped` result and separate `unverifiedConsumers` rows (consumer path and
+verification phase). Actual discovered link references remain distinct. An
+unverified consumer is not a claimed physical link and cannot qualify a legacy
+transition or physical relocation; the prior tolerance of unrelated ordinary
+materials is unchanged.
 
 The accepted JSON assessment has schemaVersion 1, kind
 `retained-work-attachment-assessment`, workItem, ref, byteCount and sha256

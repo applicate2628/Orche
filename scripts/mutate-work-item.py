@@ -22203,6 +22203,7 @@ def _incoming_link_result(
     work_items = _work_items_root(root, acquired_input=acquired_input, ledger_resource_budget=ledger_resource_budget)
     physical: list[dict[str, str]] = []
     logical: list[dict[str, str]] = []
+    unverified_consumers: list[dict[str, str]] = []
     owned_resolved = frozenset(_input_resolve(path, acquired_input) for path in owned_paths)
     if not owned_resolved:
         raise LifecycleError(
@@ -22258,13 +22259,13 @@ def _incoming_link_result(
                 ordinary_input_without_claim = True
         if _retained_preimage_consumer(consumer, work_items, scan_preparation=preparation, ledger_resource_budget=ledger_resource_budget):
             continue
+        current_assessment = consumer in preparation.current_attachment_consumers
         phase = "read"
         try:
             consumer_bytes = _input_bytes(consumer, acquired_input)
-            if ordinary_input_without_claim:
+            if ordinary_input_without_claim and not current_assessment:
                 continue
             phase = "decode"
-            current_assessment = consumer in preparation.current_attachment_consumers
             if current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}:
                 observed = _incoming_attachment_kind(consumer_bytes)
                 if current_assessment and observed.identity is not None:
@@ -22273,6 +22274,7 @@ def _incoming_link_result(
                     if strict_consumer_reads:
                         raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY",
                                              "current attachment relationship verification is incomplete")
+                    unverified_consumers.append({"consumer": consumer_rel, "phase": "relationship"})
                     continue
                 if not current_assessment and observed.admitted is not None:
                     continue
@@ -22286,6 +22288,8 @@ def _incoming_link_result(
                     _incoming_consumer_failure_message(consumer_rel, phase),
                     detail=LifecycleDiagnosticDetail("incoming-consumer", (("phase", phase),)),
                 ) from exc
+            if current_assessment:
+                unverified_consumers.append({"consumer": consumer_rel, "phase": phase})
             continue
         if reference in text:
             logical.append(
@@ -22320,13 +22324,18 @@ def _incoming_link_result(
         {tuple(sorted(row.items())): row for row in physical + logical}.values(),
         key=lambda item: (item["consumer"], item["kind"], item["value"]),
     )
-    if physical:
+    if physical or unverified_consumers:
         result = "unmapped"
     elif logical:
         result = "logical-only"
     else:
         result = "clear"
-    return {"result": result, "references": references}
+    snapshot = {"result": result, "references": references}
+    if unverified_consumers:
+        # Keep the scoped observation separate from actual discovered links.
+        # A tolerant read is not acceptance evidence for this current role.
+        snapshot["unverifiedConsumers"] = unverified_consumers
+    return snapshot
 
 
 def _validate_incoming_link_snapshot(reference: str, snapshot: dict, *, label: str) -> None:
@@ -22335,6 +22344,14 @@ def _validate_incoming_link_snapshot(reference: str, snapshot: dict, *, label: s
             "WI-LEGACY-LINK-UNMAPPED",
             f"{label} incoming-link inventory is invalid for {reference}",
         )
+    if "unverifiedConsumers" in snapshot:
+        rows = snapshot["unverifiedConsumers"]
+        consumer = (rows[0].get("consumer") if isinstance(rows, list) and rows
+                    and isinstance(rows[0], dict) else None)
+        reason = f"{label} incoming-link verification incomplete for {reference}"
+        if isinstance(consumer, str):
+            reason += f": {consumer}"
+        raise LifecycleError("WI-LEGACY-LINK-UNMAPPED", reason)
     result = snapshot.get("result")
     links = snapshot.get("references")
     if result not in {"clear", "logical-only"} or not isinstance(links, list):
@@ -22465,6 +22482,8 @@ def write_migration_inventory(root: Path, output: Path, *, ledger_resource_budge
                 admission.get("reason", f"unadmitted row: {row['reference']}"),
             )
         if row["incomingLinks"].get("result") == "unmapped":
+            if "unverifiedConsumers" in row["incomingLinks"]:
+                _validate_incoming_link_snapshot(row["reference"], row["incomingLinks"], label="migration")
             raise LifecycleError(
                 "WI-LEGACY-LINK-UNMAPPED",
                 f"physical incoming links remain for {row['reference']}",
@@ -23418,7 +23437,7 @@ def _parse_migration_inventory_bytes(
                 or set(row["admission"]) != allowed_admission_fields
                 or not isinstance(row.get("incomingLinks"), dict)
                 or not set(row["incomingLinks"]).issubset(
-                    {"physicalRelocation", "references", "result"}
+                    {"physicalRelocation", "references", "result", "unverifiedConsumers"}
                 )
             ):
                 raise LifecycleError(
@@ -23534,6 +23553,8 @@ def _physical_relocation_admission(
 ) -> tuple[list[dict], dict | None]:
     if not isinstance(incoming, dict) or not isinstance(incoming.get("references"), list):
         raise _terminalization_fail(f"incoming-link inventory is invalid for {reference}")
+    if "unverifiedConsumers" in incoming:
+        raise _terminalization_fail(f"incoming-link verification incomplete for {reference}")
     links = incoming["references"]
     physical: list[dict] = []
     logical: list[dict] = []

@@ -1850,9 +1850,35 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
     consumer = seed_context_bug(root, "standalone", "fixture-neighbor-bug")
     old_href = f"../active/{target}/proof.md".encode()
     before = consumer.read_bytes() + b"\n[Proof](" + old_href + b")\n"
+    legacy_slug = "fixture-legacy-receiver"
+    if applicability == "unresolved":
+        legacy_reference = f"work-item:{legacy_slug}"
+        before += f"Legacy reference: {legacy_reference}\n".encode()
+        legacy_source, legacy_before = _seed_legacy_backlog(
+            root, legacy_slug, {"brief.md": b"Ordinary preserved design evidence.\n"})
+        legacy_target = legacy_source.with_suffix(".md")
+        legacy_candidate = b"status: candidate\nTask: Ordinary legacy candidate.\nNext action: Verify.\nEpic: none\nDepends-on: none\n"
     consumer.write_bytes(before)
     write_empty_bug_dispositions(root, target, instant)
     module.refresh_readme(root)
+    if applicability == "unresolved":
+        board_before = (root / "work-items" / "README.md").read_bytes()
+        with pytest.raises(module.LifecycleError) as refused:
+            module.convert_legacy_candidate(root, legacy_slug, legacy_candidate)
+        assert refused.value.failure_id == "WI-LEGACY-LINK-UNMAPPED"
+        incoming = module._incoming_link_result(root, {legacy_source}, legacy_reference)
+        assert incoming == {
+            "result": "unmapped",
+            "references": [{"consumer": consumer.relative_to(root / "work-items").as_posix(),
+                            "kind": "logical", "value": legacy_reference}],
+            "unverifiedConsumers": [{"consumer": payload.relative_to(root / "work-items").as_posix(),
+                                     "phase": "relationship"}],
+        }
+        assert tree_file_bytes(legacy_source) == legacy_before
+        assert not legacy_target.exists()
+        assert consumer.read_bytes() == before
+        assert payload.read_bytes() == content
+        assert (root / "work-items" / "README.md").read_bytes() == board_before
     closure_file = root / "request.md"
     closure_file.write_text(closure(instant), encoding="utf-8")
     result = retained_preimage_cli(item, SCRIPT, "close", "--root", str(root), "--slug", target,
@@ -1892,6 +1918,13 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
     assert receipt["bugs"] == []
     assert consumer.read_bytes() == before.replace(old_href, f"../archive/2026-10/{target}/proof.md".encode())
     assert (item / descriptor["provenance"]["snapshot"]).read_bytes() == report.read_bytes()
+    if applicability == "unresolved":
+        converted = module.convert_legacy_candidate(root, legacy_slug, legacy_candidate)
+        assert converted == legacy_target and not legacy_source.exists()
+        assert all(data in converted.read_bytes() for data in legacy_before.values())
+        assert payload.read_bytes() == content
+        assert original_snapshot.read_bytes() == original_report_bytes
+        assert consumer.read_bytes() == before.replace(old_href, f"../archive/2026-10/{target}/proof.md".encode())
     module.check_readme(root)
 
 
