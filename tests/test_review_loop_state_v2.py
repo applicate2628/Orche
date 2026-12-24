@@ -1415,7 +1415,8 @@ def test_v1_read_compat_and_explicit_migration_required(tmp_path: Path) -> None:
     assert state.read_bytes() == before
 
 
-def test_v1_migration_is_explicit_and_byte_exact_rollback_is_available(tmp_path: Path) -> None:
+@pytest.mark.parametrize("ledger_encoding", ["utf-8", "utf-8-sig"])
+def test_v1_migration_is_explicit_and_byte_exact_rollback_is_available(tmp_path: Path, ledger_encoding: str) -> None:
     repo = _repo(tmp_path)
     artifact = _text(repo / "artifact.md", "authoritative historical artifact\n")
     subprocess.run(["git", "-C", str(repo), "add", "artifact.md"], check=True)
@@ -1463,15 +1464,18 @@ def test_v1_migration_is_explicit_and_byte_exact_rollback_is_available(tmp_path:
             indent=2,
         )
         + "\n",
-        encoding="utf-8",
+        encoding=ledger_encoding,
     )
     original = state.read_bytes()
+    observed = _run(repo, "validate", "--state", state)
+    assert observed.returncode == 0 and "RLSTATE_V1_READ_ONLY" in observed.stderr, observed.stderr
+    assert state.read_bytes() == original
     args = ("migrate-v1", "--state", state, "--operation-id", "migration-1",
             "--round-revision", f"1=git:{revision}")
     legacy = json.loads(original)
     for blockers in (["Unresolved finding."], "Unresolved finding.", {"finding": "Unresolved finding."}):
         legacy["rounds"][0]["deep"]["blockers"] = blockers
-        contradictory = json.dumps(legacy).encode()
+        contradictory = json.dumps(legacy).encode(ledger_encoding)
         state.write_bytes(contradictory)
         assert _run(repo, "validate", "--state", state).returncode == 0
         denied = _run(repo, *args)

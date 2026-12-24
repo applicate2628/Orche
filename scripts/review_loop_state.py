@@ -121,7 +121,7 @@ def _decode_bounded_json(text: str) -> tuple[Any | None, str | None]:
 
 def load_ledger(path: str | Path) -> tuple[Any | None, str | None]:
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = Path(path).read_text(encoding="utf-8-sig")
     except OSError as exc:
         return None, f"cannot read ledger: {exc}"
     suffix = Path(path).suffix.casefold()
@@ -2087,7 +2087,7 @@ def command_migrate_v1(args: argparse.Namespace) -> dict[str, Any]:
         state = _require_local_path(state, root, reviews)
         original = state.read_bytes()
         try:
-            data = json.loads(original.decode("utf-8"))
+            data = json.loads(original.decode("utf-8-sig"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise StateError("RLSTATE_INVALID", "V1 JSON is unreadable") from exc
         if isinstance(data, dict) and data.get("schema_version") == 2:
