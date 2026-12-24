@@ -163,11 +163,13 @@ class CopilotFirstUseBoundPlanTests(TestCase):
     def test_refuses_incomplete_inputs_manual_url_overrides_and_write_aliases(self):
         bind = sdk_setup.bind_copilot_first_use_inputs
         pins = self.inputs.assets
+        inside_base = PureWindowsPath(self.inputs.basePython) / "work"
         bad = (
             replace(self.inputs, assets=(pins[0], pins[2])),
             replace(self.inputs, assets=((pins[0][0], pins[0][1] + "?download=yes"), *pins[1:])),
             replace(self.inputs, assets=(pins[0], (pins[1][0], pins[1][1].replace("files.pythonhosted.org", "example.test")), pins[2])),
             replace(self.inputs, basePython=self.preview.interpreter),
+            replace(self.inputs, staging=str(inside_base)),
             replace(self.inputs, staging=self.preview.venv),
             replace(self.inputs, staging=self.preview.cache + r"\subfolder"),
             replace(self.inputs, pythonAbi="cp315t"),
@@ -177,6 +179,9 @@ class CopilotFirstUseBoundPlanTests(TestCase):
             with self.subTest(inputs=inputs):
                 with self.assertRaises(ValueError):
                     bind(self.preview, inputs)
+        python, cache = sdk_setup._copilot_first_use_locations(inside_base)
+        with self.assertRaisesRegex(ValueError, "distinct setup locations"):
+            bind(replace(self.preview, venv=str(inside_base), interpreter=python, cache=cache), self.inputs)
         with self.assertRaises(ValueError):
             bind(replace(self.preview, cache=self.preview.venv), self.inputs)
         with self.assertRaises(ValueError):

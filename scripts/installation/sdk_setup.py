@@ -294,7 +294,9 @@ def _checked_copilot_first_use_inputs(plan: CopilotFirstUsePlan, inputs: Copilot
     if (str(venv) != plan.venv or str(stage) != inputs.staging or str(base) != inputs.basePython
             or selected_python != plan.interpreter or selected_cache != plan.cache
             or venv.is_relative_to(stage) or stage.is_relative_to(venv)
-            or base.is_relative_to(venv) or base.is_relative_to(stage) or base.suffix.lower() != ".exe"):
+            or base.is_relative_to(venv) or venv.is_relative_to(base)
+            or base.is_relative_to(stage) or stage.is_relative_to(base)
+            or base.suffix.lower() != ".exe"):
         raise ValueError("Copilot first-use inputs do not match distinct setup locations.")
     if (type(inputs.pythonVersion) is not tuple or len(inputs.pythonVersion) != 3
             or any(type(value) is not int or not 0 <= value <= 999 for value in inputs.pythonVersion)

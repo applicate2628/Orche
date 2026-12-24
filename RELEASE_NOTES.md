@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- The Windows Copilot setup preview rejects a staging or environment directory
+  inside the selected Python executable. An executable is a file, so those paths
+  cannot be used to install anything. A directory beside the executable is still valid.
+
 - The private Windows Copilot setup preview now names the requested SDK separately
   from its availability, which the preview does not check. This avoids mistaking
   the displayed setup plan for evidence of an installed SDK. No setup, provider
