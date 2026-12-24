@@ -1,8 +1,6 @@
 # Subagent Operating Model — Codex Addendum
 
-Canonical shared core: [shared/references/subagent-operating-model.md](../shared/references/subagent-operating-model.md)
-
-Visual companion: [operating-model-diagram.md](operating-model-diagram.md)
+Canonical shared core: [shared/references/subagent-operating-model.md](../shared/references/subagent-operating-model.md); visual companion: [operating-model-diagram.md](operating-model-diagram.md)
 
 This file keeps only Codex-specific runtime and repository concretization for the shared subagent operating model. Use the shared core for canonical blueprint, routing, role, and governance-model text.
 
@@ -12,9 +10,7 @@ Use the [shared breadth evidence rule](../shared/references/subagent-operating-m
 
 ### Native context reuse
 
-Native role TOML files reference AGENTS and the selected role instead of embedding the full corpus; preserve that thin overlay and follow **Context handoff economy** in [Codex-specific runtime notes](#codex-specific-runtime-notes).
-
-For an ordinary Codex native child, follow the [Lead's native context choice](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route). That choice does not select the separate SDK review context mode.
+Native role TOML files reference AGENTS and the selected role instead of embedding the full corpus; preserve that thin overlay and follow **Context handoff economy** in [Codex-specific runtime notes](#codex-specific-runtime-notes). For an ordinary Codex native child, follow the [Lead's native context choice](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route). That choice does not select the separate SDK review context mode.
 
 The review binding can explicitly select fresh context or a handoff of selected task evidence; neither mode imports the parent conversation. See the owning SDK binding contract for current supported modes and continuation limitations.
 
@@ -89,9 +85,8 @@ omit standalone project governance merely because a global file exists.
 
 ## Shared core now owns
 
-- Main rule, core management rules, delivery loops, routing patterns, role map, prompts, gates, and team composition
+- Main rule, core management rules, delivery loops, routing patterns, role map, prompts, gates, and team composition; the generic lead memo and final wording
 - Shared review/gate semantics, periodic-controls model, rolling lane-ready admission, parallel-work guidance, and generic task-memory expectations
-- The generic lead memo and final wording
 
 ## Global-backed project installation
 
@@ -111,7 +106,6 @@ External CLI terminal recovery distinguishes durable receiving from delivery. Th
 - ACP: Agent Client Protocol.
 - Host: existing invoking orchestration session.
 - V3: version-three SDK provider-result envelope.
-
 - Luna/High and Luna/Extra high (`xhigh`): explicit Luna model profiles at their model-local reasoning efforts; neither adds role authority.
 - V1: the existing named mechanical execution and facts contract.
 - TOML: the configuration format used by native role definitions.
