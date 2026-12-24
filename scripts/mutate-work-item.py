@@ -10827,15 +10827,28 @@ transition_resource_budget=None) -> bytes:
         f"Canonical input digest: sha256:{input_digest}",
         "",
     ]
+    # Keep archive admission and dependency state intact: checked on the
+    # acquired entry also serves lifecycle consumers. Only the visible board
+    # distinguishes historical compatibility and rejection from delivery.
+    display_entries = []
+    for entry in entries:
+        if entry.section == "Recently completed":
+            if entry.classification == LEGACY_READ_CLASSIFICATION:
+                entry = replace(entry, section="Archive metadata", checked=False,
+                    label=entry.logical_reference.removeprefix("work-item:"),
+                    detail="Historical archive; completion not verified")
+            elif entry.classification == "WI-LEGACY-RETIRED-BEFORE-ADMISSION":
+                entry = replace(entry, section="Archive metadata", checked=False)
+        display_entries.append(entry)
     sections = README_SECTIONS + tuple(
-        name for name in README_OPTIONAL_SECTIONS if any(entry.section == name for entry in entries)
+        name for name in README_OPTIONAL_SECTIONS if any(entry.section == name for entry in display_entries)
     )
     by_section = {section: [] for section in sections}
-    for entry in entries:
+    for entry in display_entries:
         by_section[entry.section].append(entry)
     for section in sections:
         lines.extend((f"## {section}", ""))
-        for entry in by_section[section]:
+        for entry in sorted(by_section[section], key=lambda row: row.logical_reference):
             marker = "x" if entry.checked else " "
             link = _relative_link(work_items, entry.link)
             if entry.section == "Recently completed" and entry.link.name == "closure.md":

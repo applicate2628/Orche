@@ -66,6 +66,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - The read-only scratch valuables reminder now distinguishes complete Git blob evidence from incomplete or inconsistent responses. When the check cannot establish content recovery, it reports the existing lower-confidence age-based fallback instead of silently treating unresolved files as recoverable.
 
+- The work-item board distinguishes historical archives with unverified completion
+  and records rejected before admission from completed work. These rows appear
+  under Archive metadata without completion checkmarks, keeping their original
+  links and diagnostics. Lifecycle dependency and receipt handling are unchanged.
+
+- The active work-item report now ignores fenced Markdown examples when locating the next action in legacy sectioned status records. A past diagnostic example no longer replaces the actual handoff; the stored status and its validation remain unchanged.
+
 ## 2026-12-23
 
 - The Windows Copilot setup preview now shows its expanded plan in Russian when

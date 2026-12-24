@@ -12858,6 +12858,35 @@ def test_retire_legacy_backlog_records_links_and_no_fake_active_history(
     assert entries[0].classification == "WI-LEGACY-RETIRED-BEFORE-ADMISSION"
     module.audit(root)
 
+    # The renderer must distinguish terminal history from evidence of
+    # completion without changing the archive reader or dependency semantics.
+    historical = root / "work-items/archive/2026-07/legacy-unmatched"
+    write(historical / "closure.md", "Outcome: Historical unmatched record.\n")
+    positive = root / "work-items/archive/2026-07/delivered"
+    write(positive / "status.md", marked_status())
+    write(positive / "closure.md", marked_closure("2026-07-31T00:00:00Z"))
+    before_display = tree_file_bytes(root / "work-items")
+    raw_entries = {
+        entry.logical_reference: entry for entry in module.collect_readme_entries(root)
+    }
+    assert raw_entries[f"work-item:{slug}"].checked
+    assert raw_entries["work-item:legacy-unmatched"].classification == module.LEGACY_READ_CLASSIFICATION
+    assert raw_entries["work-item:legacy-unmatched"].checked
+    assert raw_entries["work-item:delivered"].checked
+
+    board = module.render_readme_bytes(root).decode("utf-8")
+    completed = board.split("## Recently completed\n", 1)[1].split("\n## ", 1)[0]
+    archived = board.split("## Archive metadata\n", 1)[1].split("\n## ", 1)[0]
+    assert "[x] [delivered](archive/2026-07/delivered/closure.md)" in completed
+    assert slug not in completed and "legacy-unmatched" not in completed
+    assert f"Rejected before admission: {slug}](archive/2026-08/{slug}/legacy-retirement.json)" in archived
+    assert "WI-LEGACY-RETIRED-BEFORE-ADMISSION" in archived
+    assert "[legacy-unmatched](archive/2026-07/legacy-unmatched/closure.md)" in archived
+    assert "completion not verified" in archived
+    assert module.LEGACY_READ_CLASSIFICATION in archived
+    assert "[x]" not in archived
+    assert tree_file_bytes(root / "work-items") == before_display
+
 
 def test_audit_rejects_live_plain_path_to_retired_backlog_but_ignores_archive_history(
     tmp_path: Path,
