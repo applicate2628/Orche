@@ -1783,14 +1783,33 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
     module, root, _bug, _status, item, _old, _data, report, profile = retained_preimage_fixture(tmp_path)
     # An ordinary, generated test-data snapshot kept at its original location.
     payload = item / "sample.zip" if applicability == "root" else item / "retained-fixtures" / "sample.zip"
+    if applicability == "unresolved":
+        # The stewardship owner supports this ordinary archive representation;
+        # the incoming navigation codec need not recognize its container.
+        from gzip import compress
+        import tarfile
+
+        payload = payload.with_name("sample.payload")
+        stream = BytesIO()
+        body = b"time,value\n0,1\n1,2\n"
+        member = tarfile.TarInfo("measurements.csv")
+        member.size = len(body)
+        with tarfile.open(fileobj=stream, mode="w") as archive:
+            archive.addfile(member, BytesIO(body))
+        content = compress(stream.getvalue(), mtime=0)
+        with tarfile.open(fileobj=BytesIO(content), mode="r:gz") as archive:
+            assert archive.extractfile("measurements.csv").read() == body
+        representation = "gzip-tar"
+    else:
+        stream = BytesIO()
+        with ZipFile(stream, "w") as archive:
+            archive.writestr(ZipInfo("measurements.csv", (2020, 1, 1, 0, 0, 0)), "time,value\n0,1\n1,2\n")
+        content = stream.getvalue()
+        with ZipFile(BytesIO(content)) as archive:
+            assert archive.testzip() is None
+            assert archive.read("measurements.csv") == b"time,value\n0,1\n1,2\n"
+        representation = "zip"
     payload.parent.mkdir(exist_ok=True)
-    stream = BytesIO()
-    with ZipFile(stream, "w") as archive:
-        archive.writestr(ZipInfo("measurements.csv", (2020, 1, 1, 0, 0, 0)), "time,value\n0,1\n1,2\n")
-    content = stream.getvalue()
-    with ZipFile(BytesIO(content)) as archive:
-        assert archive.testzip() is None
-        assert archive.read("measurements.csv") == b"time,value\n0,1\n1,2\n"
     payload.write_bytes(content)
     profile["ref"] = payload.relative_to(item).as_posix()
     descriptor = json.loads(profile["result"])
@@ -1807,7 +1826,7 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
         "ref": profile["ref"],
         "byteCount": descriptor["byteCount"],
         "sha256": descriptor["sha256"],
-        "representation": "zip",
+        "representation": representation,
         "role": "retained-work-attachment",
         "relationshipScope": "incoming-consumer-body",
         "relationshipApplicability": "non-applicable",
@@ -1853,6 +1872,7 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
     legacy_slug = "fixture-legacy-receiver"
     if applicability == "unresolved":
         legacy_reference = f"work-item:{legacy_slug}"
+        assert legacy_reference.encode() not in content
         before += f"Legacy reference: {legacy_reference}\n".encode()
         legacy_source, legacy_before = _seed_legacy_backlog(
             root, legacy_slug, {"brief.md": b"Ordinary preserved design evidence.\n"})

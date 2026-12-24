@@ -1215,10 +1215,12 @@ path; this does not settle any other obligation. When tolerant incoming-link
 inventory encounters an addressed current assessment whose relationship
 verification remains incomplete, its snapshot records the existing nonpositive
 `unmapped` result and separate `unverifiedConsumers` rows (consumer path and
-verification phase). Actual discovered link references remain distinct. An
-unverified consumer is not a claimed physical link and cannot qualify a legacy
-transition or physical relocation; the prior tolerance of unrelated ordinary
-materials is unchanged.
+verification phase). Actual discovered link references remain distinct. A
+verified current nonpositive attachment assessment is retained as relationship
+verification incomplete; another container recognizer or reversible text
+codec does not replace that assessment. An unverified consumer is not a claimed
+physical link and cannot qualify a legacy transition or physical relocation;
+the prior tolerance of unrelated ordinary materials is unchanged.
 
 The accepted JSON assessment has schemaVersion 1, kind
 `retained-work-attachment-assessment`, workItem, ref, byteCount and sha256

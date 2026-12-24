@@ -21864,7 +21864,7 @@ class _RetainedConsumerScanPreparation:
         self._items: dict[Path, tuple[CapturedFileSnapshot, list[dict], list[dict[str, object]], tuple[str, ...]] | None | Exception] = {}
         self._retained_claim_targets: dict[Path, frozenset[str] | None] = {}
         self._current_attachment_events: dict[Path, dict[str, int]] = {}
-        self.current_attachment_consumers: set[Path] = set()
+        self.current_attachment_consumers: dict[Path, Literal["unqualified", "verified-nonpositive"]] = {}
 
     def validator(self):
         if self._validator is None:
@@ -21985,7 +21985,7 @@ def _retained_preimage_consumer(
     try:
         current_attachment = preparation.current_attachment_event(item, relative)
         if current_attachment is not None:
-            preparation.current_attachment_consumers.add(consumer)
+            preparation.current_attachment_consumers[consumer] = "unqualified"
         elif trees is not None:
             for tree, (_, members) in trees.items():
                 if consumer.is_relative_to(tree) and consumer.relative_to(tree).as_posix() in members:
@@ -22058,7 +22058,11 @@ def _retained_preimage_consumer(
                         continue
                     trees[payload.path] = (payload, members)
                 if current_attachment is not None:
-                    return validator.retained_work_attachment_body_non_applicable(provenance.data)
+                    if not validator.retained_work_attachment_body_non_applicable(provenance.data):
+                        # This exact current assessment and payload are already
+                        # qualified, but their relationship result is not positive.
+                        preparation.current_attachment_consumers[consumer] = "verified-nonpositive"
+                        return False
                 return True
     except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
         # Failed admission is not an exemption. The caller retains its existing
@@ -22259,25 +22263,30 @@ def _incoming_link_result(
                 ordinary_input_without_claim = True
         if _retained_preimage_consumer(consumer, work_items, scan_preparation=preparation, ledger_resource_budget=ledger_resource_budget):
             continue
-        current_assessment = consumer in preparation.current_attachment_consumers
+        current_assessment = preparation.current_attachment_consumers.get(consumer)
         phase = "read"
         try:
-            consumer_bytes = _input_bytes(consumer, acquired_input)
-            if ordinary_input_without_claim and not current_assessment:
+            relationship_pending = current_assessment == "verified-nonpositive"
+            if not relationship_pending:
+                consumer_bytes = _input_bytes(consumer, acquired_input)
+                if ordinary_input_without_claim and not current_assessment:
+                    continue
+                phase = "decode"
+                if current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}:
+                    observed = _incoming_attachment_kind(consumer_bytes)
+                    relationship_pending = current_assessment is not None and observed.identity is not None
+                    if not current_assessment and observed.admitted is not None:
+                        continue
+            if relationship_pending:
+                # The current owner already established a nonpositive body
+                # assessment, or normal navigation cannot read this container.
+                # Neither an incidental codec nor format recognition supplies
+                # the missing applicable relationship evidence.
+                if strict_consumer_reads:
+                    raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY",
+                                         "current attachment relationship verification is incomplete")
+                unverified_consumers.append({"consumer": consumer_rel, "phase": "relationship"})
                 continue
-            phase = "decode"
-            if current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}:
-                observed = _incoming_attachment_kind(consumer_bytes)
-                if current_assessment and observed.identity is not None:
-                    # A native container reader that cannot verify an applicable
-                    # relationship is not evidence for the body's current role.
-                    if strict_consumer_reads:
-                        raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY",
-                                             "current attachment relationship verification is incomplete")
-                    unverified_consumers.append({"consumer": consumer_rel, "phase": "relationship"})
-                    continue
-                if not current_assessment and observed.admitted is not None:
-                    continue
             text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
         except LifecycleError as exc:
             raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY", f"incoming consumer {consumer_rel}: {exc}") from exc
