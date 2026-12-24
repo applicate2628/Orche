@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-24
+
+- The Codex provider addendum now groups its related reference links, native-context guidance, shared-core inventory and glossary entries without dropping any guidance. Its source validator recognizes the updated canonical fingerprint and retains the existing size limit and exact-content checks.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
