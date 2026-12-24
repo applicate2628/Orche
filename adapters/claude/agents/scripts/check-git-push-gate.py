@@ -4612,28 +4612,77 @@ def _require_expected_target(platform: str, hostname: str) -> None:
         raise PrRouteDenied("PGG-NATIVE-TARGET-MISMATCH")
 
 
-def _target_local_push_main(arguments: list[str]) -> int:
-    """Own one literal push locally; this is not remote-carrier admission.
+class _TargetLocalPublicationRequest(NamedTuple):
+    """Literal target-owner inputs only; describing a request grants no authority."""
 
-    Positional inputs: absolute repository, named remote, full source OID,
-    full branch ref. Optional target assertion follows the optional dry-run.
-    No caller configuration, shell, executable or receipt.
+    repository: str
+    remote: str
+    source: str
+    destination: str
+    dry_run: bool
+    expected_target: tuple[str, str] | None
+
+
+class _TargetLocalPublicationOutcome(NamedTuple):
+    """Local runner outcome, not a receipt or proof of a receiver update.
+
+    dry_run describes the requested mode; native_runner tracks entry into the
+    existing runner, not read-only Git qualification or a claimed wire effect.
+    A returned status alone never establishes the destination's actual state.
     """
+
+    dry_run: bool | None
+    native_runner: str  # not-entered, returned, unconfirmed
+    exit_code: int
+    diagnostic: str | None
+
+
+def _parse_target_local_publication_request(arguments: list[str]) -> _TargetLocalPublicationRequest:
+    dry_run = bool(arguments and arguments[0] == "--dry-run")
+    if dry_run:
+        arguments = arguments[1:]
+    if any(type(value) is not str or "\0" in value for value in arguments):
+        raise PrRouteDenied("PGG-NATIVE-INPUT")
+    expected_target = None
+    if arguments[:1] == ["--expect-target"]:
+        if len(arguments) != 7:
+            raise PrRouteDenied("PGG-NATIVE-INPUT")
+        expected_target = (arguments[1], arguments[2])
+        arguments = arguments[3:]
+    if len(arguments) != 4:
+        raise PrRouteDenied("PGG-NATIVE-INPUT")
+    return _TargetLocalPublicationRequest(*arguments, dry_run, expected_target)
+
+
+def _target_local_publication_failure(dry_run, native_runner, exc) -> _TargetLocalPublicationOutcome:
+    if isinstance(exc, PrRouteDenied):
+        target_refusal = exc.failure_id in (
+            "PGG-NATIVE-TARGET-MISMATCH", "PGG-NATIVE-TARGET-UNAVAILABLE",
+        )
+        diagnostic = (f"{exc.failure_id}: Target-local publication did not qualify."
+                      + (" Git was not started." if target_refusal else "")
+                      + _format_scanner_refusal(exc))
+    else:
+        diagnostic = ("PGG-SCAN-EXECUTION: Target-local publication result could not be confirmed. "
+                      "Check the destination before retrying.")
+    return _TargetLocalPublicationOutcome(dry_run, native_runner, 2, diagnostic)
+
+
+def _run_target_local_publication_request(
+    request: _TargetLocalPublicationRequest,
+) -> _TargetLocalPublicationOutcome:
+    """The same native publication owner, independent of request presentation."""
+    native_runner = "not-entered"
+    dry_run = None
     try:
-        dry_run = bool(arguments and arguments[0] == "--dry-run")
-        if dry_run:
-            arguments = arguments[1:]
-        if any(type(value) is not str or "\0" in value for value in arguments):
+        if type(request) is not _TargetLocalPublicationRequest or type(request.dry_run) is not bool:
             raise PrRouteDenied("PGG-NATIVE-INPUT")
-        expected_target = None
-        if arguments[:1] == ["--expect-target"]:
-            if len(arguments) != 7:
-                raise PrRouteDenied("PGG-NATIVE-INPUT")
-            expected_target = (arguments[1], arguments[2])
-            arguments = arguments[3:]
-        if len(arguments) != 4:
+        repository, remote, source, destination, dry_run, expected_target = request
+        if expected_target is not None and (type(expected_target) is not tuple or len(expected_target) != 2):
             raise PrRouteDenied("PGG-NATIVE-INPUT")
-        repository, remote, source, destination = arguments
+        fields = (repository, remote, source, destination, *(expected_target or ()))
+        if any(type(value) is not str or "\0" in value for value in fields):
+            raise PrRouteDenied("PGG-NATIVE-INPUT")
         if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", remote)
             or not re.fullmatch(_LOWERCASE_OID_PATTERN, source)
             or not destination.startswith("refs/heads/")):
@@ -4659,19 +4708,24 @@ def _target_local_push_main(arguments: list[str]) -> int:
             raise PrRouteDenied("PGG-NATIVE-CONFIGURATION")
         # Git remains the native transfer owner and its callback owns the
         # mandatory proofs. No output capture or healthy execution cap here.
-        return _run_target_local_git(argv, root, identity)
-    except PrRouteDenied as exc:
-        target_refusal = exc.failure_id in (
-            "PGG-NATIVE-TARGET-MISMATCH", "PGG-NATIVE-TARGET-UNAVAILABLE",
-        )
-        print(f"{exc.failure_id}: Target-local publication did not qualify."
-              + (" Git was not started." if target_refusal else "")
-              + _format_scanner_refusal(exc), file=sys.stderr)
-        return 2
-    except Exception:
-        print("PGG-SCAN-EXECUTION: Target-local publication result could not be confirmed. "
-              "Check the destination before retrying.", file=sys.stderr)
-        return 2
+        native_runner = "unconfirmed"
+        exit_code = _run_target_local_git(argv, root, identity)
+        return _TargetLocalPublicationOutcome(dry_run, "returned", exit_code, None)
+    except Exception as exc:
+        return _target_local_publication_failure(dry_run, native_runner, exc)
+
+
+def _target_local_push_main(arguments: list[str]) -> int:
+    """Existing literal native entry; not remote-carrier admission or a grant."""
+    try:
+        request = _parse_target_local_publication_request(arguments)
+    except Exception as exc:
+        result = _target_local_publication_failure(None, "not-entered", exc)
+    else:
+        result = _run_target_local_publication_request(request)
+    if result.diagnostic is not None:
+        print(result.diagnostic, file=sys.stderr)
+    return result.exit_code
 
 
 def main(preflight: PreflightResult | None = None) -> int:
