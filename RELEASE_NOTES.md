@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- External task and SDK instruction projections now include the same canonical Remote execution rule as the full shared policy. Clients retain the existing target-shell and host verification guidance even when ambient instructions are not loaded; authorization and publication checks are unchanged.
+
 - The installer recognizes redirected Windows NUL input as noninteractive, even when the runtime reports it as a character device. Its menu supplies the existing explicit-client guidance before copying or dispatching a bundle. Interactive console selection, explicit noninteractive client commands, previews, help and standalone retention retain their existing rules.
 
 - The Codex provider addendum now groups its related reference links, native-context guidance, shared-core inventory and glossary entries without dropping any guidance. Its source validator recognizes the updated canonical fingerprint and retains the existing size limit and exact-content checks.

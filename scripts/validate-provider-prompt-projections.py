@@ -353,7 +353,7 @@ def _open_projection_file(
 
 
 def extract_external_governance_projection(shared_spine: Path) -> bytes:
-    """Extract the one marked canonical policy block without normalizing its bytes."""
+    """Project the canonical remote rule and marked policy block without rewriting their bytes."""
 
     raw = _read_bound_bytes(shared_spine, "shared governance")
     try:
@@ -364,7 +364,18 @@ def extract_external_governance_projection(shared_spine: Path) -> bytes:
     end = [index for index, line in enumerate(lines) if line.rstrip("\r\n") == EXTERNAL_GOVERNANCE_END]
     if len(begin) != 1 or len(end) != 1 or begin[0] >= end[0] - 1:
         raise _fail("shared governance extraction markers")
-    return "".join(lines[begin[0] + 1 : end[0]]).encode("utf-8")
+    remote = [index for index, line in enumerate(lines) if line.rstrip("\r\n") == "## Remote execution"]
+    roles = [index for index, line in enumerate(lines) if line.rstrip("\r\n") == "## Role index"]
+    if len(remote) != 1 or len(roles) != 1 or not remote[0] < roles[0] < begin[0]:
+        raise _fail("shared remote execution section boundaries")
+    # Keep the rule before role selection in the full spine; project its body
+    # from the same source rather than copying policy into the marked block.
+    start = remote[0] + 1
+    while start < roles[0] and not lines[start].strip():
+        start += 1
+    if start == roles[0] or any(line.startswith("## ") for line in lines[start : roles[0]]):
+        raise _fail("shared remote execution section boundaries")
+    return "".join(lines[start : roles[0]] + lines[begin[0] + 1 : end[0]]).encode("utf-8")
 
 
 def _validate_external_governance_projection(source_root: Path) -> None:

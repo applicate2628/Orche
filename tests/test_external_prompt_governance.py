@@ -182,12 +182,17 @@ def test_composer_prefixes_canonical_capsule_and_never_treats_task_marker_as_ide
         b"perform the assigned review\n"
     )
 
-    assert provider_prompt.assemble_external_prompt(task) == (
+    composed = provider_prompt.assemble_external_prompt(task)
+    assert composed == (
         b"ORCHESTRARIUM_EXTERNAL_GOVERNANCE_V1\n"
         + capsule
         + b"END_ORCHESTRARIUM_EXTERNAL_GOVERNANCE_V1\n\n"
         + task
     )
+    spine = (ROOT / "shared" / "AGENTS.shared.md").read_bytes()
+    remote = spine.split(b"## Remote execution\n\n", 1)[1].split(b"\n\n", 1)[0]
+    assert composed.count(remote) == 1
+    assert provider_prompt.assemble_external_prompt(b"").count(remote) == 1
 
 
 @pytest.mark.parametrize("kind", ("missing", "drift", "linked"))

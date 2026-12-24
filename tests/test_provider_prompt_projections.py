@@ -991,14 +991,22 @@ def test_governance_binding_rejects_drift_even_with_rehashed_manifest(tmp_path, 
             validate()
 
 
-def test_governance_binding_accepts_regenerated_policy_projection(tmp_path):
+@pytest.mark.parametrize("old,new", (
+    (b"fixture remote execution rule.\n", b"modified remote execution rule.\n"),
+    (b"# external-prompt-governance.md\n", b"synthetic changed policy\n"),
+))
+def test_governance_binding_accepts_regenerated_policy_projection(tmp_path, old, new):
     validator = _load_validator()
     source, canonical, claude, manifest_path = _fixture(tmp_path)
     spine = source / "shared" / "AGENTS.shared.md"
-    spine.write_bytes(spine.read_bytes().replace(b"# external-prompt-governance.md\n", b"synthetic changed policy\n"))
+    old_capsule = _authored_transport_path(source, "external-prompt-governance.md").read_bytes()
+    assert spine.read_bytes().count(old) == 1
+    spine.write_bytes(spine.read_bytes().replace(old, new))
+    with pytest.raises(validator.ProjectionParityError, match="external governance projection drift"):
+        validator.validate_source_manifest(manifest_path, source)
     capsule = validator.extract_external_governance_projection(spine)
     module = source / "scripts" / "provider_prompt.py"
-    payload = module.read_bytes().replace(_sha(b"# external-prompt-governance.md\n").encode(), _sha(capsule).encode())
+    payload = module.read_bytes().replace(_sha(old_capsule).encode(), _sha(capsule).encode())
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for name, raw in (("external-prompt-governance.md", capsule), ("provider_prompt.py", payload)):
         for path in (_authored_transport_path(source, name), canonical / name, claude / name):
@@ -1079,13 +1087,18 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
     taxonomy_payload = (
         ROOT / "shared" / "external-role-taxonomy.v1.json"
     ).read_bytes()
+    remote_rule = b"fixture remote execution rule.\n\n"
+    governance_body = b"# external-prompt-governance.md\n"
+    capsule = remote_rule + governance_body
     files: dict[str, dict[str, object]] = {}
     for name in TRANSPORT_FILES:
         if name == "external-role-taxonomy.v1.json":
             payload = taxonomy_payload
+        elif name == "external-prompt-governance.md":
+            payload = capsule
         elif name == "provider_prompt.py":
             taxonomy_digest = hashlib.sha256(taxonomy_payload).hexdigest()
-            governance_digest = _sha(b"# external-prompt-governance.md\n")
+            governance_digest = _sha(capsule)
             payload = (
                 f'EXTERNAL_ROLE_TAXONOMY_SHA256 = "{taxonomy_digest}"\n'
                 f'EXTERNAL_GOVERNANCE_CAPSULE_SHA256 = "{governance_digest}"\n'
@@ -1114,17 +1127,16 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
         indent=2,
     ) + "\n"
     manifest.write_text(manifest_text, encoding="utf-8")
-    capsule = _authored_transport_path(source, "external-prompt-governance.md").read_bytes()
     shared_governance = (ROOT / "shared" / "AGENTS.shared.md").read_bytes()
     role_start = shared_governance.index(b"## Role index\n")
     role_end = shared_governance.index(b"\n## ", role_start + 1)
     role_index = shared_governance[role_start:role_end] + b"\n"
     (source / "shared" / "AGENTS.shared.md").write_bytes(
-        role_index
+        b"## Remote execution\n\n" + remote_rule + role_index
         + b"\n## Common skills\n"
         + b"before\n"
         b"<!-- BEGIN ORCHESTRARIUM EXTERNAL GOVERNANCE V1 -->\n"
-        + capsule
+        + governance_body
         + b"<!-- END ORCHESTRARIUM EXTERNAL GOVERNANCE V1 -->\n"
         + b"after\n"
     )
