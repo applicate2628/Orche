@@ -473,6 +473,10 @@ The receiving baseline for this plan is pre-SDK main
 `ea30a80c61f0ae348adeb18ab7beff74b7e3820b`, outside this plan PR. It does
 not add a production executable, selector or trust change to the receiving tree.
 
+The current Rust reminder lives in [`native/operations`](../native/operations/README.md),
+not in the pilot directory. It is optional on Windows; the Python SessionStart
+hook remains the default.
+
 | Evidence | Observed scope and limit |
 | --- | --- |
 | Standalone Windows and Linux checks | The Rust reminder built and matched the Python oracle in isolated fixtures; this is not provider dispatch or supported-platform rollout evidence. |

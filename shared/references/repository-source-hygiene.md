@@ -33,8 +33,10 @@ second backup registry, lifecycle engine or mandatory archive for trivial work.
   or force committing sensitive logs, generated payloads or unrelated user files.
   Preserve user changes and never overwrite another artifact to create a checkpoint.
 - Reproducible caches, test fixtures and rebuildable tools may remain temporary.
-  If the only required copy is still there, cleanup is blocked until preservation
-  succeeds or the exact recovery hold is recorded. Do not delete scratch as a test.
+  If the only required copy is still there, retain it until preservation succeeds
+  and recovery from the authorized destination is verified. If recovery is blocked,
+  record the hold and keep the copy. A local commit does not satisfy a required
+  remote handoff. Do not delete scratch as a test.
 - This guarantees independence from disposal of the temporary workspace, not off-site backup
   or survival of a disk failure. Do not claim stronger durability than was checked.
 
