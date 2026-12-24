@@ -1225,7 +1225,27 @@ without replacing it. A fully matching environment needs no wheel files.
 An optional matching runtime archive is checked as data only, not extracted or
 executed, and does not change the existing CLI selection. Ordinary online SDK
 setup without `--sdk-artifacts` remains available. The local metadata lock is
-not a native SDK/runtime compatibility verdict or a maximum supported version. The vendor documents automatic runtime download on first use;
+not a native SDK/runtime compatibility verdict or a maximum supported version.
+
+For a separately chosen runtime operation, use
+`--sdk-setup copilot --sdk-venv PATH --sdk-runtime`. It previews the selected
+installed SDK/runtime pair and cache; a distinct explicit `--apply` authorizes
+only the SDK's [documented runtime utility](https://pypi.org/project/microsoft-copilot-sdk/),
+with the selected release version and `--in-process`, never `--force`. An
+explicit existing CLI selection or complete same-version vendor cache is left
+in place. Otherwise the utility uses the selected worker's private cache and
+may acquire the matching archive and checksums. A raw downloaded archive is
+not the SDK's cached runtime bundle, and is not a supported input to that
+public utility. An incomplete nonempty existing private cache is retained
+because the vendor utility can replace incomplete directories. An explicit
+external download source or incomplete external cache selection is not
+overridden. The exact SDK metadata lock is checked before starting the utility;
+its success is followed by a non-executing check that the expected bundle
+components exist. Neither that receipt nor a cache hit establishes native
+SDK/CLI compatibility, authenticates or starts a model, or changes CLI
+selection. Preview is the default for both SDK and runtime operations.
+
+The vendor documents automatic runtime download on first use;
 `COPILOT_SKIP_CLI_DOWNLOAD=1` disables that download, and `COPILOT_CLI_PATH` selects
 an already provisioned binary. Setup alone neither activates the executor nor
 qualifies an installed SDK/runtime.

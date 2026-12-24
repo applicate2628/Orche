@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- Ordinary Copilot runtime provisioning has its own `--sdk-runtime` preview
+  and separate explicit apply, through the installed SDK's documented runtime
+  utility. It reuses a complete vendor cache or preserves an explicit CLI
+  selection, checks the selected SDK lock and expected bundle components, and
+  does not start a model or alter CLI selection. It does not force a redownload
+  or replace an incomplete nonempty existing cache.
+
 - Ordinary Copilot SDK setup can use an installer-owned exact local wheel lock
   through `--sdk-artifacts PATH` for an existing selected isolated Python
   environment. Explicit SDK apply installs only missing matching wheels offline

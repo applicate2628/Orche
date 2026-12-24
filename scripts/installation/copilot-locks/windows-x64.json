@@ -5,6 +5,21 @@
     "size": 161355818,
     "url": "https://github.com/github/copilot-cli/releases/download/v1.0.129/github-copilot-1.0.129-win32-x64.tgz"
   },
+  "runtimeComponents": {
+    "cacheRoot": "copilot-sdk",
+    "complete": [
+      "copilot.exe",
+      "copilot-runtime.exe",
+      "runtime.node",
+      ".hostless-runtime-assets-v2"
+    ],
+    "platform": "win32-x64",
+    "wrapper": [
+      "copilot-runtime.exe",
+      "runtime.node",
+      ".hostless-runtime-assets-v2"
+    ]
+  },
   "runtimeVersion": "1.0.129",
   "schema": "orche.copilot-local-install-lock.v1",
   "sdkVersion": "2.0.16",

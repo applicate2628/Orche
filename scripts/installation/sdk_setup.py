@@ -933,3 +933,115 @@ def setup_environment(provider: str, directory: str, *, apply: bool = False,
                     print(f"SDK installation succeeded, but temporary cleanup needs attention: {temporary}: {exc}", file=sys.stderr)
             else:
                 print("Setup temporary diagnostics retained at: " + str(temporary), file=sys.stderr)
+
+
+def _runtime_components_present(directory: Path, names: list[str]) -> bool:
+    try:
+        return all((directory / name).is_file() and (directory / name).stat().st_size > 0
+                   for name in names)
+    except OSError:
+        return False
+
+
+def setup_copilot_runtime(directory: str, *, apply: bool = False) -> int:
+    """Separate ordinary operator request for the SDK's public runtime utility.
+
+    This neither applies SDK package changes nor selects or starts a CLI or
+    model. The installer-owned release determines the version and expected
+    vendor cache components, not a caller override or a raw archive.
+    """
+    environment_argument_outcome("copilot", directory, apply=apply)
+    target = Path(directory).expanduser().absolute()
+    python = environment_python(target)
+    if not target.is_dir() or not (target / "pyvenv.cfg").is_file() or not python.is_file():
+        raise ValueError("Select an existing isolated Copilot worker environment for runtime setup.")
+    if "COPILOT_CLI_PATH" in os.environ:
+        selected = Path(os.environ["COPILOT_CLI_PATH"])
+        if not selected.is_absolute() or not selected.is_file():
+            print("Explicit CLI selection is unavailable. Repair that selection; no runtime provisioned.",
+                  file=sys.stderr)
+            return 2
+        print("Explicit CLI selection retained. No runtime provisioned; compatibility is not established.")
+        return 0
+    lock = _read_owned_copilot_local_lock()
+    _, runtime, _, locked = _local_copilot_lock_data(lock)
+    components = lock["runtimeComponents"]
+    version = lock["runtimeVersion"]
+    private = target / ".orche" / "runtime" / version
+
+    def pair(base):
+        return base / "prebuilds" / components["platform"]
+
+    # Use the SDK's existing complete selected cache when available. Never
+    # replace an explicit external override or silently provision a second copy.
+    override = os.environ.get("COPILOT_CLI_EXTRACT_DIR")
+    if override:
+        base = Path(override)
+        if not base.is_absolute():
+            raise ValueError("Explicit runtime cache must be an absolute directory; unchanged.")
+        candidates = [base]
+    else:
+        local = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        default = local / components["cacheRoot"] / "cli" / version
+        base = private
+        candidates = [private, default]
+    for candidate in candidates:
+        if _runtime_components_present(pair(candidate), components["complete"]):
+            print(f"Existing SDK runtime cache components present: {pair(candidate)}.")
+            print("No runtime provisioning or selection change. Native compatibility remains separate.")
+            return 0
+    if base != private:
+        print("Explicit external runtime cache is incomplete; unchanged. Select a private cache or repair it explicitly.",
+              file=sys.stderr)
+        return 2
+    destination = pair(base)
+    if not destination.resolve().is_relative_to(target.resolve()):
+        raise ValueError("Runtime cache must remain inside the selected worker environment.")
+    if destination.exists() and (not destination.is_dir() or
+            (any(destination.iterdir()) and not _runtime_components_present(destination, components["wrapper"]))):
+        # The public vendor downloader can replace an incomplete bundle directory.
+        # Preserve existing items; do not silently erase or repair the user's cache.
+        print("Existing incomplete runtime cache was retained. Repair or select a fresh environment explicitly.",
+              file=sys.stderr)
+        return 2
+    print(f"Separate Copilot runtime provisioning: SDK {lock['sdkVersion']}, runtime {version}, cache {base}.")
+    print(f"The SDK's official utility reuses a complete bundle; otherwise it may download the pinned "
+          f"release archive ({runtime['size']} bytes) and checksums. A raw local archive is not a cached bundle.")
+    command = [str(python), "-I", "-B", "-m", "copilot", "download-runtime",
+               "--in-process", "--version", version]
+    if not apply:
+        print(_command(command, windows=os.name == "nt"))
+        print("Preview only. Add --apply to authorize the runtime operation separately.")
+        return 0
+    if os.environ.get("COPILOT_CLI_DOWNLOAD_BASE_URL"):
+        print("Explicit download source retained; this official-release provisioning route is unavailable with it.",
+              file=sys.stderr)
+        return 2
+    environment = {key: value for key, value in os.environ.items()
+                   if key.upper() not in {"GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN",
+                                          "COPILOT_BYOK_API_KEY", "COPILOT_BYOK_BASE_URL", "COPILOT_AUTH_MODE",
+                                          "OPENAI_API_KEY", "AZURE_OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+                                          "PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "VIRTUAL_ENV"}
+                   and not key.upper().startswith("PIP_")}
+    # The override applies only to the vendor provisioning utility, not
+    # to later workers or persistent environment variables.
+    environment["COPILOT_CLI_EXTRACT_DIR"] = str(base)
+    if _missing_copilot_wheels(python, target, locked, environment) != set():
+        print("Selected environment lacks the exact SDK lock; runtime utility was not started.",
+              file=sys.stderr)
+        return 2
+    try:
+        result = subprocess.run(command, env=environment, check=False).returncode
+    except OSError as exc:
+        print(f"Official runtime utility could not execute: {exc}", file=sys.stderr)
+        return 1
+    if result:
+        print(f"Official runtime utility stopped ({result}); existing data retained.", file=sys.stderr)
+        return result
+    if not _runtime_components_present(destination, components["complete"]):
+        print("Runtime utility result lacks the expected cache components; native readiness unconfirmed.",
+              file=sys.stderr)
+        return 2
+    print(f"Official runtime utility completed and cache components are present: {destination}.")
+    print("No model, login or CLI selection change; native SDK/runtime compatibility remains separate.")
+    return 0
