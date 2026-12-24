@@ -11,11 +11,71 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Incoming-link inventory refusals now give operators a clearer explanation when a material cannot be read or classified. The message directs the responsible task owner to preserve the original and review the documented role or read failure, while explicitly stating that required verification remains incomplete. This is a diagnostic-only change; supported formats, inventory and lifecycle outcomes are unchanged.
 
+- Copilot runtime setup reports the exact existing compatibility executable
+  from its selected cache as a candidate for explicit `COPILOT_CLI_PATH`
+  selection, after a complete cache hit or successful provisioning readback.
+  It does not select or run the CLI, claim native compatibility, or override an
+  existing CLI selection. Incomplete or failed setup does not report a candidate.
+
+- Copilot runtime-only provisioning no longer requires the offline wheel
+  lock's Python patch and dependency versions: it verifies the selected SDK
+  release, declared runtime pin, supported host and local dependency metadata.
+  It uses the public SDK capability without reinstalling packages. An existing
+  incomplete cache is only resumed additively when its alias is absent and
+  all other exact runtime bytes match; existing aliases and unrelated files
+  are preserved.
+
+- Ordinary Copilot runtime provisioning has its own `--sdk-runtime` preview
+  and separate explicit apply, through the installed SDK's documented runtime
+  utility. It reuses a complete vendor cache or preserves an explicit CLI
+  selection, checks the selected SDK lock and expected bundle components, and
+  does not start a model or alter CLI selection. It does not force a redownload
+  or replace an incomplete nonempty existing cache.
+
+- Ordinary Copilot SDK setup can use an installer-owned exact local wheel lock
+  through `--sdk-artifacts PATH` for an existing selected isolated Python
+  environment. Explicit SDK apply installs only missing matching wheels offline
+  and preserves existing distributions and CLI selection. A complete matching
+  environment needs no download or package changes; an optional CLI archive is
+  verified as data, not provisioned or run. Normal online setup remains available.
+
+- The exact Copilot first-use review now binds the selected existing Python
+  base's complete runtime/notice evidence and bundled bootstrap wheel, as well
+  as the interpreter and SDK dependency inventory. The private installer
+  review path hands the composed plan to the existing local preview only when
+  its expected digest matches; it does not request or consume consent to install.
+
+- The private Windows Copilot first-use preview can represent a later selected
+  SDK/runtime release and its exact externally qualified dependency inventory
+  without editing the historical preview pins. The selected runtime determines
+  the proposed cache location; a mixed or incomplete artifact pair is refused.
+  This remains a preview, not compatibility verification or approval to install.
+
+- The Windows Copilot setup preview rejects a staging or environment directory
+  inside the selected Python executable. An executable is a file, so those paths
+  cannot be used to install anything. A directory beside the executable is still valid.
+
+- The private Windows Copilot setup preview now names the requested SDK separately
+  from its availability, which the preview does not check. This avoids mistaking
+  the displayed setup plan for evidence of an installed SDK. No setup, provider
+  launch, or public first-use entry is added by this change.
+
+## 2026-12-23
+
+- The Windows Copilot setup preview now shows its expanded plan in Russian when
+  Russian is selected, including the planned writes and the reminder that viewing
+  the plan does not approve installation. File names, paths, URLs, byte counts
+  and checksums are displayed unchanged.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
 
 - Distribution operators can prepare a separate sealed candidate from an exact source commit and target. After interruption, inspect the candidate store to distinguish a committed preparation from absent or unconfirmed output without rewriting prior results. Independent verification can require the exact candidate identity, so a valid earlier bundle cannot satisfy the new handoff. Existing source, runtime, installation and publication approvals still apply.
+
+## 2026-12-21
+
+- The private Copilot SDK launch path now preserves a confirmed missing-SDK result after the metadata check settles, so a future setup handler does not have to parse terminal text. The public command reports `NOT_RUN` and now explicitly states that it cannot request setup confirmation; no download or installation occurred. This change does not enable setup or automatic installation.
 
 ## 2026-12-19
 

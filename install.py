@@ -18,7 +18,7 @@ if str(SCRIPTS) not in sys.path:
 
 from python_installer_bootstrap import ensure_supported_python
 from installation.clients import CLIENTS as CLIENT_CATALOG, INSTALL_PARTIAL_EXIT
-from installation.sdk_setup import SDK_PROVIDERS, setup_guidance, setup_environment
+from installation.sdk_setup import SDK_PROVIDERS, setup_guidance, setup_environment, setup_copilot_runtime
 
 ensure_supported_python(str(Path(__file__).resolve()))
 
@@ -88,11 +88,14 @@ def _argument_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
     parser.add_argument("--clients", nargs="+", choices=[name for name, _ in CLIENTS])
     parser.add_argument("--list-clients", action="store_true")
     parser.add_argument("--sdk-setup", choices=tuple(SDK_PROVIDERS),
-                        help="Preview official agent SDK setup; --sdk-venv PATH --apply installs the disclosed package/runtime, never runs models.")
+                        help="Preview official SDK setup; use --sdk-venv PATH --apply for the selected provider's setup. For Copilot, this checks for or installs the Python package, not the native CLI. No model is started.")
     parser.add_argument("--first-use-plan", action="store_true",
                         help="Describe the qualified Copilot SDK/runtime for the selected venv; never applies.")
     parser.add_argument("--sdk-python", help="Python executable in the selected worker environment; used only in guidance.")
     parser.add_argument("--sdk-venv", help="Selected isolated SDK environment; preview by default, --apply installs normally through pip.")
+    parser.add_argument("--sdk-artifacts", help="Copilot exact local SDK setup for an existing isolated venv: a directory or JSON map of artifact names to absolute paths. Only installer-owned pins are used.")
+    parser.add_argument("--sdk-runtime", action="store_true",
+                        help="Separate Copilot runtime provisioning preview for an existing SDK environment; --apply authorizes only the official runtime utility.")
     return parser
 
 
@@ -101,6 +104,7 @@ def _selection(argv: list[str], *, prog: str | None = None):
     options, forwarded = parser.parse_known_args(argv)
     if options.first_use_plan:
         if (options.sdk_setup != "copilot" or not options.sdk_venv or options.sdk_python is not None
+                or options.sdk_artifacts is not None or options.sdk_runtime
                 or options.clients is not None or options.list_clients or forwarded):
             parser.error("--first-use-plan requires only --sdk-setup copilot --sdk-venv PATH; it cannot apply.")
         from installation.sdk_setup import copilot_first_use_plan
@@ -115,9 +119,20 @@ def _selection(argv: list[str], *, prog: str | None = None):
             parser.error("Choose --sdk-venv for managed setup or --sdk-python for commands only, not both.")
         if forwarded and options.sdk_venv is None:
             parser.error("SDK --apply requires an explicit --sdk-venv directory.")
+        if options.sdk_artifacts is not None and (
+                options.sdk_setup != "copilot" or options.sdk_venv is None
+                or not options.sdk_artifacts.strip() or any(c in options.sdk_artifacts for c in "\r\n\0")):
+            parser.error("--sdk-artifacts requires Copilot and an explicit --sdk-venv directory.")
+        if options.sdk_runtime:
+            if (options.sdk_setup != "copilot" or options.sdk_venv is None
+                    or options.sdk_artifacts is not None or not options.sdk_venv.strip()
+                    or any(c in options.sdk_venv for c in "\r\n\0")):
+                parser.error("--sdk-runtime is a separate Copilot operation with --sdk-venv, not SDK artifact installation.")
+            return parser, options, forwarded, "sdk-runtime", ()
         return parser, options, forwarded, "sdk", ()
-    if options.sdk_python is not None or options.sdk_venv is not None:
-        parser.error("--sdk-python and --sdk-venv require --sdk-setup.")
+    if (options.sdk_python is not None or options.sdk_venv is not None
+            or options.sdk_artifacts is not None or options.sdk_runtime):
+        parser.error("SDK environment, artifact and runtime options require --sdk-setup.")
     if any(arg.partition("=")[0] in {"--reviewed-codex-documents",
            "--reviewed-codex-documents-selection"} for arg in forwarded):
         if options.list_clients or options.clients != ["codex"]:
@@ -170,6 +185,8 @@ def bundle_intent(argv: list[str]) -> BundleIntent:
                 except ValueError as exc:
                     parser.error(str(exc))
                 return BundleIntent("may-apply" if forwarded else "preview")
+            if mode == "sdk-runtime":
+                return BundleIntent("may-apply" if forwarded else "preview")
             if mode in ("list", "sdk-plan"):
                 return BundleIntent("preview")
             from production_installer import classify_client_arguments
@@ -213,16 +230,51 @@ def bundle_selected_operation(argv: list[str]):
     return apply
 
 
+def _review_selected_copilot_release(venv, selected_release, inputs,
+                                     expected_plan_sha256, parent_window, language):
+    """Private owner-review seam; a returned preview result is never consent.
+
+    An independently authenticated installer owner must supply the selected
+    release, qualified base and lock, and the expected immutable plan digest.
+    This composes and presents those data only. It neither authenticates that
+    owner nor upgrades a claimed evidence digest to verification. There is no
+    CLI caller, setup execution, or path to the mutating bundle dispatcher.
+    """
+    from installation.sdk_setup import (
+        CopilotFirstUseRelease, bind_copilot_first_use_inputs, copilot_first_use_plan,
+    )
+    from installation.copilot_setup_dialog import _Decision, _show_proposed_plan
+
+    if type(selected_release) is not CopilotFirstUseRelease:
+        return _Decision.UNAVAILABLE
+    try:
+        preview = copilot_first_use_plan(venv, selected_release=selected_release)
+        plan = bind_copilot_first_use_inputs(preview, inputs)
+    except ValueError:
+        return _Decision.UNAVAILABLE
+    return _show_proposed_plan(plan, expected_plan_sha256, parent_window, language)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser, options, forwarded, mode, selected = _selection(sys.argv[1:] if argv is None else argv)
     if mode == "sdk-plan":
         from dataclasses import asdict
         import json
-        print(json.dumps(asdict(selected), ensure_ascii=True, indent=2))
+        proposal = asdict(selected)
+        proposal.pop("inputs")  # The CLI is still the original unqualified preview.
+        print(json.dumps(proposal, ensure_ascii=True, indent=2))
         return 0
+    if mode == "sdk-runtime":
+        try:
+            return setup_copilot_runtime(options.sdk_venv, apply=bool(forwarded))
+        except ValueError as exc:
+            parser.error(str(exc))
     if mode == "sdk":
         try:
             if options.sdk_venv is not None:
+                if options.sdk_artifacts is not None:
+                    return setup_environment(options.sdk_setup, options.sdk_venv, apply=bool(forwarded),
+                                             artifacts=options.sdk_artifacts)
                 return setup_environment(options.sdk_setup, options.sdk_venv, apply=bool(forwarded))
             print(setup_guidance(options.sdk_setup, options.sdk_python))
         except ValueError as exc:

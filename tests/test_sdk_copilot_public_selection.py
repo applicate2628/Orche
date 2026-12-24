@@ -324,7 +324,7 @@ def test_public_copilot_install_ask_requires_settled_exact_absence(
     from sdk_execution import copilot, dispatch
     from test_sdk_copilot_byok import ENDPOINT, KEY, byok_source
 
-    token = "fixture-github-token-must-not-escape"
+    token = "token"
     auth = byok_source() if auth_mode == "byok" else {"COPILOT_GITHUB_TOKEN": token}
     fixture = _prepare_public_copilot_invocation(tmp_path, monkeypatch, auth)
     ledger = fixture.item / "agent-runs.jsonl"
@@ -332,6 +332,7 @@ def test_public_copilot_install_ask_requires_settled_exact_absence(
     prepare = dispatch.prepare_dispatch
     close = owner.ProcessRunnerV1.close
     steps = []
+    observed_setup, observed_owner = [], []
 
     class ReachedReserve(Exception):
         """The test never lets a receipt reservation or worker start."""
@@ -374,6 +375,23 @@ def test_public_copilot_install_ask_requires_settled_exact_absence(
         steps.append("reserve")
         raise ReachedReserve
 
+    setup_before_reserve = owner._copilot_sdk_setup_before_reserve
+
+    def observe_setup(operation, cancellation):
+        result = setup_before_reserve(operation, cancellation)
+        assert (type(result) is dispatch.CopilotSdkInstallRequired) == (expected == "ask")
+        observed_setup.append(result)
+        return result
+
+    owned_launch = owner._launch_with_setup_outcome
+
+    def observe_owned_launch(*args, **kwargs):
+        result = owned_launch(*args, **kwargs)
+        observed_owner.append(result)
+        return result
+
+    monkeypatch.setattr(owner, "_launch_with_setup_outcome", observe_owned_launch)
+    monkeypatch.setattr(owner, "_copilot_sdk_setup_before_reserve", observe_setup)
     monkeypatch.setattr(dispatch, "prepare_dispatch", observe_preparation)
     monkeypatch.setattr(owner.ProcessRunnerV1, "_probe_sdk_worker_import_metadata", probe)
     monkeypatch.setattr(owner.ProcessRunnerV1, "close", checked_close)
@@ -390,6 +408,13 @@ def test_public_copilot_install_ask_requires_settled_exact_absence(
         assert outcome.value.code == (130 if expected == "cancelled" else 1)
         assert steps == ["prepared", "probe", "close"]
 
+    assert len(observed_setup) == 1 and len(observed_owner) == (0 if expected == "reserve" else 1)
+    if expected == "ask":
+        assert type(observed_owner[0]) is dispatch.CopilotSdkInstallRequired
+        assert observed_owner[0] is observed_setup[0]
+    elif observed_owner:
+        assert type(observed_owner[0]) is int
+
     output = capsys.readouterr()
     assert not output.out
     text = output.err.casefold().replace("\\\\", "\\")
@@ -398,8 +423,8 @@ def test_public_copilot_install_ask_requires_settled_exact_absence(
         assert private.casefold() not in text
     if expected == "ask":
         assert "E_COPILOT_SDK_INSTALL_REQUIRED" in output.err and "NOT_RUN" in output.err
-        assert text.count("download and install") == 1
-        assert "separate setup confirmation" in text and "orche can download and install" in text
+        assert text.count("setup confirmation is not available in this command") == 1
+        assert "download and install" not in text
         assert "microsoft-copilot-sdk" in text and "selected worker python environment" in text
         assert ("2.0.1" in text) is (auth_mode == "byok")
         assert "--apply" not in text

@@ -23,7 +23,10 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    from sdk_execution.dispatch import CopilotSdkInstallRequired
 
 try:
     from process_supervision.process_runner import (
@@ -8206,8 +8209,10 @@ def _qualify_managed_model_launch(provider: str, selected: PolicyBoundLaunch, *,
         raise ValueError("E_MODEL_LAUNCH_POLICY_DENIED: " + reason)
 
 
-def _copilot_sdk_setup_before_reserve(operation, cancellation: threading.Event) -> int | None:
-    """Deliver setup advice only after a clean, fixed metadata-only probe."""
+def _copilot_sdk_setup_before_reserve(
+    operation, cancellation: threading.Event,
+) -> CopilotSdkInstallRequired | int | None:
+    """Return a setup requirement only after the metadata probe settles."""
     runner = ProcessRunnerV1()
     requirement = None
     probe_failed = False
@@ -8234,9 +8239,7 @@ def _copilot_sdk_setup_before_reserve(operation, cancellation: threading.Event) 
         return fail("E_COPILOT_SDK_SETUP_PROBE_DEADLINE", 124)
     if probe_failed:
         return fail("E_COPILOT_SDK_SETUP_PROBE_FAILED")
-    if requirement is not None:
-        return fail(str(requirement))
-    return None
+    return requirement
 
 
 def launch(
@@ -8247,7 +8250,28 @@ def launch(
     operation: KimiOperationBindingV1 | None = None,
     runtime_namespace: Path | None = None,
 ) -> int:
-    """Provider-launch composition root and sole owner of the injected runner."""
+    """Project the owned launch result onto the existing public process contract."""
+    outcome = _launch_with_setup_outcome(
+        provider, argv, native_parser_contract=native_parser_contract, operation=operation,
+        runtime_namespace=runtime_namespace,
+    )
+    return outcome if isinstance(outcome, int) else fail(str(outcome))
+
+
+def _launch_with_setup_outcome(
+    provider: str,
+    argv: list[str],
+    *,
+    native_parser_contract: WindowsParserContractV1 | None = None,
+    operation: KimiOperationBindingV1 | None = None,
+    runtime_namespace: Path | None = None,
+) -> int | CopilotSdkInstallRequired:
+    """Own the requested launch; preserve the settled exact-missing SDK observation.
+
+    This is not setup admission, consent, or a read-only preflight. A caller
+    with independent installed-release authority must separately bind its
+    exact setup target and obtain operator confirmation before any effects.
+    """
 
     try:
         if operation is not None:
@@ -8323,7 +8347,7 @@ def launch(
                        if prevalidated.control.sdk_task_binding is not None
                        else prevalidated.control.sdk_review_binding)
         if sdk_binding is not None:
-            from sdk_execution.dispatch import prepare_dispatch
+            from sdk_execution.dispatch import CopilotSdkInstallRequired, prepare_dispatch
             cancellation = threading.Event()
             sdk_operation = prepare_dispatch(
                 prevalidated, sdk_binding, provider=provider,
@@ -8332,6 +8356,8 @@ def launch(
             )
             if provider == "copilot":
                 setup_status = _copilot_sdk_setup_before_reserve(sdk_operation, cancellation)
+                if type(setup_status) is CopilotSdkInstallRequired:
+                    return setup_status
                 if setup_status is not None:
                     return setup_status
         receipt = TerminalReceiptV1.reserve(prevalidated.control.terminal_receipt)

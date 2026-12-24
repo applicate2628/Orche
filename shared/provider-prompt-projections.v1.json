@@ -9,7 +9,7 @@
     },
     "provider_prompt.py": {
       "source": "scripts/provider_prompt.py",
-      "sha256": "a130578861c09bef6da3b9a22aa07ee52102a2aadc134b9cbf0c529c1d80a5bb",
+      "sha256": "6e44779ea27483feba35e00f2b50fc4cb7c7128a221cd59e4fa8289adb60fb78",
       "destination": "scripts/provider_prompt.py"
     },
     "process_supervision/process_runner.py": {
@@ -95,7 +95,7 @@
     "sdk_execution/dispatch.py": {
       "source": "scripts/sdk_execution/dispatch.py",
       "destination": "scripts/sdk_execution/dispatch.py",
-      "sha256": "95f60823c0567f7d9bc84b38c971262ed1c67bb78e9e3b6b9b7e02f5467953ec"
+      "sha256": "93df64a3a2cea1238e3329f935c7ab5d4acebc7bcbd82a0ae504c2f5a0651032"
     },
     "sdk_execution/contracts.py": {
       "source": "scripts/sdk_execution/contracts.py",
