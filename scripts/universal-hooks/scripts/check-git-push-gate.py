@@ -4255,7 +4255,9 @@ def compose_gate_result(preflight: PreflightResult) -> int:
         "PGG-PARSE-UNCERTAIN": "Provide an unambiguous command in the actual tool dialect.",
         "PGG-REMOTE-EXECUTION-UNBOUND": (
             "Publication preflight stopped this invocation before Git; this "
-            "invocation did not send a push. That is not a connection test or "
+            "invocation did not send a push. Content check: not run for this "
+            "invocation. Target-session admission: not verified. Git transfer: "
+            "not started. That is not a connection test or "
             "a Git error. Keep the original tool identity; do not retry the "
             "unchanged request through an unbound carrier. Use the fixed "
             "publisher only in an already admitted session on the selected "

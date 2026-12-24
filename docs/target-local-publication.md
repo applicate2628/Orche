@@ -33,7 +33,21 @@ The universal source is `scripts/universal-hooks/scripts/`. Run the existing `sc
 
 ## Transport boundary
 
-This is not admission for Remote Desktop Commander or another remote carrier. `PGG-REMOTE-EXECUTION-UNBOUND` remains in force. A wrapper command name, device/account field or caller-supplied token is not proof that an external evaluator is bound to the target host. Do not disguise a denied remote push as this entry. A supported target-local execution boundary or separately reviewed explicit transport admission remains necessary.
+The supported ordinary operation is the existing target-owned publisher in an
+already admitted execution context on the selected machine. A connection may
+provide access to such a context; the origin of the connection alone neither
+admits nor disqualifies that context. The same local Git qualification and
+mandatory native callback apply to every admitted invocation.
+
+This entry does not admit generic remote shell publication by Remote Desktop
+Commander or another carrier. `PGG-REMOTE-EXECUTION-UNBOUND` remains in force
+when the existing admission owner cannot verify the actual target execution.
+A wrapper command name, device/account field or caller-supplied token is not
+proof of that binding. The owner must establish it for the current invocation;
+previous successful guarded target-local publications do not establish it for
+a later request. Do not disguise or redirect a denied remote push as this
+entry. A supported admitted target-local execution boundary or separately
+reviewed explicit transport admission remains necessary.
 
 A working remote shell or read-only repository query proves access, not the
 publisher's authority. A [package seal](../scripts/distribution/README.md#detached-payload-seal)
@@ -71,10 +85,24 @@ send. [Human review and consent](../shared/references/repository-publication-saf
 must cover that exact transfer; the sending Git callback must obtain its own
 fresh V3 and V4 results. The receiver still enforces its branch protections.
 
+For an installed Codex hook, identify the registered runner and its actual
+owner before selecting the health-check input. A retained release and the
+ordinary installed Lead files can be different. Follow the existing
+[retained-hook verification rule](../scripts/distribution/README.md#shared-codex-hook-file)
+for the positively identified registration and linked inventory. Do not
+infer a broken publisher from a check against the wrong logical root; a
+successful static registration check still does not prove client trust or
+the actual dispatch of a particular publication request.
+
 ### Where did this attempt stop?
 
-- A controller refusal before dispatch is not a local scanner failure. Record
-  the code actually returned for this invocation; do not copy an earlier one.
+- An unbound controller refusal before dispatch reports three separate
+  outcomes: content check not run for that invocation; target-session admission
+  not verified; Git transfer not started. This is not a local scanner failure
+  or evidence of disconnected access. Record the actual returned code. A
+  separate read-only check may still report content findings for the same
+  immutable inputs and policy, but neither that result nor a connection grants
+  admission or authorizes a send.
 - `PGG-NATIVE-TARGET-MISMATCH` or `PGG-NATIVE-TARGET-UNAVAILABLE` means the
   publisher stopped locally before inspecting the repository or starting Git.
   Verify the selected target and session; do not infer a transfer or admission.

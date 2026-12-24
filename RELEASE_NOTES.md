@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-24
+
+- Clarify the existing target-local publisher workflow: a verified admitted session uses the same target Git checks regardless of how it is reached. A refusal before dispatch now explicitly distinguishes the content check not run, target-session admission not verified, and the transfer not started. Existing remote admission, native checks and publication authority are unchanged.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
