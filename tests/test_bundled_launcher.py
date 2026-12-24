@@ -28,6 +28,20 @@ def launcher(monkeypatch):
     return m
 
 
+@pytest.fixture
+def interactive_menu(launcher, monkeypatch):
+    # These tests exercise the argument owner, not the host test runner's stdin.
+    load = launcher._distribution_module
+
+    def load_with_menu(root, relative, name):
+        owner = load(root, relative, name)
+        if relative == "app/install.py":
+            monkeypatch.setattr(owner, "_has_menu_terminal", lambda: True)
+        return owner
+
+    monkeypatch.setattr(launcher, "_distribution_module", load_with_menu)
+
+
 def bundle(tmp_path, launcher):
     root = tmp_path / 'bundle with spaces'
     (root / 'python/bin').mkdir(parents=True)
@@ -107,14 +121,13 @@ def test_duplicate_manifest_keys_refused(launcher, tmp_path):
     with pytest.raises(ValueError): launcher.resolve_launch(root,exe)
 
 
-def test_child_reexec_uses_bundle_and_preserves_argument_boundaries(launcher, tmp_path, monkeypatch):
+def test_child_reexec_uses_bundle_and_preserves_argument_boundaries(launcher, tmp_path, monkeypatch, interactive_menu):
     root, exe, data = bundle(tmp_path, launcher)
     monkeypatch.setattr(launcher,'__file__',str(root/'launch.py'))
     monkeypatch.setattr(launcher.sys,'executable',str(exe))
     monkeypatch.setenv('PYTHONHOME','hostile')
     calls=[]
     monkeypatch.setattr(launcher,'_exec_child',lambda path,args,env:(calls.append((path,args,env)),0)[1])
-    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
     assert launcher.main(['--permanent-runtime','--target','path with spaces','--allow-unsafe-target'])==0
     path,args,env=calls[0]
     assert path==str(exe)
@@ -122,7 +135,7 @@ def test_child_reexec_uses_bundle_and_preserves_argument_boundaries(launcher, tm
     assert 'PYTHONHOME' not in env and env['PYTHONNOUSERSITE']=='1'
 
 
-def test_explicit_retention_runs_before_reexec(launcher,tmp_path,monkeypatch):
+def test_explicit_retention_runs_before_reexec(launcher,tmp_path,monkeypatch,interactive_menu):
     root,exe,data=bundle(tmp_path,launcher)
     destination=tmp_path/'retained'
     monkeypatch.setattr(launcher,'__file__',str(root/'launch.py'))
@@ -136,7 +149,6 @@ def test_explicit_retention_runs_before_reexec(launcher,tmp_path,monkeypatch):
         return target/'python/bin/python3',target/'launch.py'
     monkeypatch.setattr(launcher,'retain_bundle',retain,raising=False)
     calls=[];monkeypatch.setattr(launcher,'_exec_child',lambda *args:(calls.append(args),0)[1])
-    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
     assert launcher.main(['--retain-to',str(destination),'--global'])==0
     assert prepared==[(root,destination)]
     assert calls[0][1]==[str(destination/'python/bin/python3'),'-I','-B',str(destination/'launch.py'),'--permanent-runtime','--global']
@@ -348,7 +360,7 @@ def test_bundle_intent_resolves_existing_installer_contract(launcher, monkeypatc
     owner = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(owner)
-        monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+        monkeypatch.setattr(owner, '_has_menu_terminal', lambda: True)
         assert owner.bundle_intent(args)[0] == expected
     finally:
         sys.path[:] = original_path

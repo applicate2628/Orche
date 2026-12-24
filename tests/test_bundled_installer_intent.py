@@ -1,6 +1,7 @@
 """Bundled launch preflight uses installer arguments before retaining or dispatching."""
 import importlib.util
 import io
+import os
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -85,6 +86,29 @@ class BundleIntentTests(unittest.TestCase):
                     self.assertEqual(self.installer.main(["--global"]), 2)
                 self.assertEqual(message, direct_error.getvalue())
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows null device")
+    def test_windows_null_device_is_not_interactive_menu_input(self):
+        with open(os.devnull, encoding="utf-8") as stdin, patch.object(sys, "stdin", stdin):
+            for lifetime in self.lifetimes:
+                with self.subTest(lifetime=lifetime):
+                    status, retained, dispatched, message = self.launch(["--global"], lifetime)
+                    self.assertEqual((status, retained, dispatched), (2, 0, 0))
+                    self.assertIn("No interactive terminal: specify --clients", message)
+                    self.assertIn("Nothing applied.", message)
+            err = io.StringIO()
+            with (redirect_stderr(err), patch.object(self.installer, "_show_clients") as menu,
+                  patch.object(self.installer, "_run_production") as dispatch,
+                  patch("builtins.input", side_effect=EOFError) as request):
+                self.assertEqual(self.installer.main(["--global"]), 2)
+                menu.assert_not_called()
+                request.assert_not_called()
+                dispatch.assert_not_called()
+            self.assertEqual(err.getvalue(), message)
+            for flags in (["--clients", "codex", "--dry-run"], ["--list-clients"], ["--help"]):
+                self.assertEqual(self.launch(flags)[:3], (0, 0, 1))
+            destination = self.lifetimes[1][1]
+            self.assertEqual(self.launch([], ("--retain-only", destination))[:3], (0, 1, 0))
+
     def test_noninteractive_explicit_retention_and_client_selection_still_work(self):
         destination = self.lifetimes[1][1]
         with patch.object(sys, "stdin", io.StringIO()):
@@ -96,7 +120,7 @@ class BundleIntentTests(unittest.TestCase):
                      ["--clients", "codex", "--global", "--uninstall", "--apply"],
                      ["--global", "--uninstall"],
                      ["--sdk-setup", "codex", "--sdk-venv", "worker", "--apply"]):
-            with self.subTest(args=args), patch.object(sys.stdin, "isatty", return_value=True):
+            with self.subTest(args=args), patch.object(self.installer, "_has_menu_terminal", return_value=True):
                 self.assertEqual(self.launch(args)[:3], (2, 0, 0))
                 self.assertEqual(self.launch(args, self.lifetimes[1])[:3], (0, 1, 1))
                 self.assertEqual(self.launch(args, self.lifetimes[2])[:3], (0, 0, 1))

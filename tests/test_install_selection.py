@@ -12,7 +12,7 @@ def installer(monkeypatch):
     spec.loader.exec_module(module)
     calls = []
     monkeypatch.setattr(module, '_run_production', lambda name, args: calls.append((name, list(args))) or 0)
-    monkeypatch.setattr(module.sys.stdin, 'isatty', lambda: True)
+    monkeypatch.setattr(module, '_has_menu_terminal', lambda: True)
     return module, calls
 
 
@@ -49,7 +49,7 @@ def test_shared_hook_runtime_rejects_other_client_selection_before_effects(insta
 
 def test_noninteractive_without_selection_has_no_effect(installer, monkeypatch):
     module, calls = installer
-    monkeypatch.setattr(module.sys.stdin, 'isatty', lambda: False)
+    monkeypatch.setattr(module, '_has_menu_terminal', lambda: False)
     assert module.main(['--global']) == 2
     assert not calls
 

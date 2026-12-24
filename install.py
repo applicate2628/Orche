@@ -43,13 +43,31 @@ def _show_clients() -> None:
     print("Detection is informational; installation does not log in or run models.")
 
 
-def _menu_terminal_refusal() -> str:
+def _has_menu_terminal() -> bool:
     try:
-        interactive = sys.stdin is not None and sys.stdin.isatty()
+        stream = sys.stdin
+        if stream is None or not stream.isatty():
+            return False
+        if sys.platform == "win32":
+            # Windows isatty also accepts character devices such as NUL.
+            # Query the actual input buffer without consuming any input.
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+
+            console_input = ctypes.WinDLL("kernel32", use_last_error=True).GetNumberOfConsoleInputEvents
+            console_input.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+            console_input.restype = wintypes.BOOL
+            count = wintypes.DWORD()
+            return bool(console_input(msvcrt.get_osfhandle(stream.fileno()), ctypes.byref(count)))
+        return True
     except (OSError, ValueError):
         # Closed streams or unavailable descriptors cannot host the menu.
-        interactive = False
-    if interactive:
+        return False
+
+
+def _menu_terminal_refusal() -> str:
+    if _has_menu_terminal():
         return ""
     return "No interactive terminal: specify --clients with one or more names separated by spaces. To preview Codex, add --clients codex --dry-run. To list available clients, use --list-clients. Nothing applied."
 
