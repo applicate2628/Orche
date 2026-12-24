@@ -802,6 +802,8 @@ as a batch recovery command.
 
 The generated README is a diagnostic view, not a global acceptance verdict. The lifecycle owner's single typed `ArchiveEntityInventory` supplies archive candidate projection, lookup, board rendering, observation and audit. Existing work-item and supported legacy readers retain their admitted rules; canonical empty or owned-input work-item candidates missing evidence keep their original strict failures. Unknown physical collections do not become work-items or terminal records from their name, month, extension, title or status word.
 
+In the generated board, historical read-compatible archives whose completion is not verified and records explicitly rejected before admission appear in `Archive metadata`, with their original reference and diagnostic instead of a checked `Recently completed` row. The archived record, source digest, admitted dependency state, and receipt-positive completion handling all stay with the existing lifecycle owner. This is a display distinction, not a migration, new terminal state, or closure decision.
+
 Ordinary direct files at the work-item archive root and canonical-month level are `archive-metadata`: each requires one exact bounded no-follow snapshot and has no logical task reference. A conditional `Archive metadata` section shows every path and SHA-256 as nonauthorizing data, without a task checkbox or empty-section churn. Raw bytes feed the existing input digest and repeated snapshot/membership checks; metadata is excluded before UTF-8 timestamp/field interpretation. Binary and genuinely captured empty files are supported. Name, extension, `Closed`/`Updated` prose and registry counts confer no terminal or obligation authority. Metadata alone preserves complete schema-version-1 `archiveInventory` with empty `unbound`; C's existing scope/member/criterion/receipt checks still govern readiness. Actual unknown collections remain incomplete and ineligible, and malformed/linked/unreadable/drifting inputs still refuse. This explicit direct-file acquisition migration restores useful resolve/refresh/transaction behavior; it grants no archive mutation or historical terminal admission.
 
 Within the existing canonical-month candidate domain, an acquired nonempty ordinary flat collection without work-item-owned inputs is unbound. The board shows an unchecked `Blockers` row for its container and EVERY leaf, with physical links, `WI-ARCHIVE-ENTITY-UNBOUND` and creator/format recovery guidance; exact leaf hashes belong to the structured `archiveInventory` observation and its aggregate `inputDigest` binding. The view key `archive-observation:<relative-path>` is not a category or lifecycle reference. Mixed, nested, unsafe, unreadable or drifting in-domain input retains explicit refusal/unverified state; no skipped leaf or fallback empty inventory. In a noncanonical outer collection, only immediate lexical owned inputs admit an immediate directory to the existing work-item candidate domain. Noncanonical direct evidence and attachment-only directories without those inputs remain non-owning historical evidence; do not scan/promote their bodies, create board rows or infer a readiness veto. Malformed or linked owned inputs still enter strict checks. This is owner-domain classification, not a folder-name ignore rule or new category authority.
@@ -1192,6 +1194,55 @@ Use the existing `agent-run-ledger.py append --evidence-json` surface. Keep the 
 The public writer captures the unchanged payload and accepted report, validates the ordinary whole append candidate, and publishes the report through the existing digest store and exact historical-PASS association. Failed append reclaims only its unchanged owned residue. The incoming-link owner resolves only the matching declaration's selected association and per-record schema/unique decoded identity; unrelated malformed legacy rows or unrelated associations do not become additional vetoes. Admission is ineffective without the exact validated association. The stewardship report remains usable through its immutable snapshot after its original path is overwritten or removed.
 
 For an existing package at a legacy item-relative leaf under artifacts/, the same custody contract accepts purpose legacy-opaque-artifact. An actual new stewardship review must bind the exact package size and SHA-256 and its provenance report; never backdate a run or infer admission from a release log. ZIP and gzip-compressed tar representations are recognized without extracting or validating members. The package stays at its original path. Unreviewed siblings, text mislabeled as an archive, and changed files retain ordinary navigation checks.
+
+An independently assessed ordinary retained work attachment can remain at its
+original ordinary item-relative leaf, whether direct or nested. Its positive
+qualification uses the same actual internal stewardship record and immutable
+report custody, with purpose
+`retained-work-attachment`. Neither the path nor recognizing an archive
+establishes the material's role. The steward must establish the actual producer
+and purpose, confirm the complete applicable reading of the exact payload, and
+substantiate that the attachment's body does not participate as a current
+incoming-link consumer. The assessment concerns only that body's navigation
+role; current documents linking to an attachment, all other applicable
+relationships, and the ordinary lifecycle requirements retain their checks.
+A completed stewardship assessment may truthfully report applicable or unresolved
+navigation, or incomplete applicable reading, without itself being a positive
+qualification. For the addressed attachment body, use the latest assessment in
+the selected current owner ledger and verify its actual authority, exact
+identity and outcome. An unavailable or incompatible latest assessment never
+inherits an earlier qualification. Historical reports and bytes remain intact.
+A later substantiated current assessment can restore the ordinary supported
+path; this does not settle any other obligation. When tolerant incoming-link
+inventory encounters an addressed current assessment whose relationship
+verification remains incomplete, its snapshot records the existing nonpositive
+`unmapped` result and separate `unverifiedConsumers` rows (consumer path and
+verification phase). Actual discovered link references remain distinct. A
+verified current nonpositive attachment assessment is retained as relationship
+verification incomplete; another container recognizer or reversible text
+codec does not replace that assessment. An unverified consumer is not a claimed
+physical link and cannot qualify a legacy transition or physical relocation;
+the prior tolerance of unrelated ordinary materials is unchanged.
+
+The accepted JSON assessment has schemaVersion 1, kind
+`retained-work-attachment-assessment`, workItem, ref, byteCount and sha256
+matching the exact retained descriptor, the observed supported representation,
+role `retained-work-attachment`, and relationshipScope
+`incoming-consumer-body`. The relationshipApplicability values distinguish
+`non-applicable`, `applicable` and `unresolved`; applicableReading distinguishes
+`complete` and `incomplete`. Only current confirmed non-applicability with
+complete applicable reading qualifies the retained body. The roleEvidence,
+relationshipEvidence and readingEvidence are the steward's
+actual inspected evidence and findings, not standalone claims or proof from
+the file name. The single addressed assessment does not cover other members
+of the same directory. The existing owner recognizes the supported archive
+representation and binds the complete reviewed bytes, accepted report and
+custody at the ordinary verification boundaries; recognition itself does not
+verify every archive member or confer authority. During the normal append the
+existing qualified candidate report bytes may be used before their immutable
+snapshot is published; the original report is captured by its existing
+item-relative or repository-relative locator. Preserve current text records,
+reserved custody, unknown material, and existing mandatory verification.
 
 For an expanded legacy package, use purpose legacy-package-tree with a reviewed
 JSON report. Its bundle is the exact item-relative directory; files maps every

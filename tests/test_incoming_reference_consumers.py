@@ -40,6 +40,18 @@ def module():
     return load_module()
 
 
+def test_incoming_consumer_failure_guidance_is_explicit(module):
+    message = module._incoming_consumer_failure_message("active/example/attachment", "decode")
+    assert message.startswith("cannot classify live incoming-link consumer: active/example/attachment")
+    assert "Required verification is incomplete." in message
+    assert "responsible task owner" in message
+    assert "documented role and readable representation" in message
+    read_message = module._incoming_consumer_failure_message("active/example/material", "read")
+    assert "Required verification is incomplete." in read_message
+    assert "responsible task owner" in read_message
+    assert "read failure" in read_message
+
+
 def chunk(kind, payload):
     return (struct.pack(">I", len(payload)) + kind + payload
             + struct.pack(">I", zlib.crc32(kind + payload)))

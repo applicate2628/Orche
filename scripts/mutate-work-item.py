@@ -10827,15 +10827,28 @@ transition_resource_budget=None) -> bytes:
         f"Canonical input digest: sha256:{input_digest}",
         "",
     ]
+    # Keep archive admission and dependency state intact: checked on the
+    # acquired entry also serves lifecycle consumers. Only the visible board
+    # distinguishes historical compatibility and rejection from delivery.
+    display_entries = []
+    for entry in entries:
+        if entry.section == "Recently completed":
+            if entry.classification == LEGACY_READ_CLASSIFICATION:
+                entry = replace(entry, section="Archive metadata", checked=False,
+                    label=entry.logical_reference.removeprefix("work-item:"),
+                    detail="Historical archive; completion not verified")
+            elif entry.classification == "WI-LEGACY-RETIRED-BEFORE-ADMISSION":
+                entry = replace(entry, section="Archive metadata", checked=False)
+        display_entries.append(entry)
     sections = README_SECTIONS + tuple(
-        name for name in README_OPTIONAL_SECTIONS if any(entry.section == name for entry in entries)
+        name for name in README_OPTIONAL_SECTIONS if any(entry.section == name for entry in display_entries)
     )
     by_section = {section: [] for section in sections}
-    for entry in entries:
+    for entry in display_entries:
         by_section[entry.section].append(entry)
     for section in sections:
         lines.extend((f"## {section}", ""))
-        for entry in by_section[section]:
+        for entry in sorted(by_section[section], key=lambda row: row.logical_reference):
             marker = "x" if entry.checked else " "
             link = _relative_link(work_items, entry.link)
             if entry.section == "Recently completed" and entry.link.name == "closure.md":
@@ -21863,6 +21876,8 @@ class _RetainedConsumerScanPreparation:
         self.acquired_input = acquired_input
         self._items: dict[Path, tuple[CapturedFileSnapshot, list[dict], list[dict[str, object]], tuple[str, ...]] | None | Exception] = {}
         self._retained_claim_targets: dict[Path, frozenset[str] | None] = {}
+        self._current_attachment_events: dict[Path, dict[str, int]] = {}
+        self.current_attachment_consumers: dict[Path, Literal["unqualified", "verified-nonpositive"]] = {}
 
     def validator(self):
         if self._validator is None:
@@ -21901,12 +21916,13 @@ class _RetainedConsumerScanPreparation:
         if item not in self._retained_claim_targets:
             self._retained_claim_targets[item] = None
             prepared = self.item(item)
+            self._current_attachment_events[item] = {}
             if prepared is None:
                 self._retained_claim_targets[item] = frozenset()
             else:
                 _carrier, events, _metadata, _diagnostics = prepared
                 targets: set[str] = set()
-                for event in events:
+                for ordinal, event in enumerate(events):
                     evidence = event.get("evidence")
                     if not isinstance(evidence, list):
                         continue
@@ -21922,11 +21938,22 @@ class _RetainedConsumerScanPreparation:
                         ref = entry.get("ref")
                         if isinstance(ref, str):
                             targets.add(ref)
+                            if (profile.get("purpose") == "retained-work-attachment"
+                                    and event.get("scope") == [ref]
+                                    and self.validator().retained_stewardship_event(event)):
+                                # Addressed assessments have a ledger order. The
+                                # last candidate still requires full authority,
+                                # current identity and relationship verification.
+                                self._current_attachment_events[item][ref] = ordinal
                         provenance = profile.get("provenance")
                         if isinstance(provenance, dict) and isinstance(provenance.get("snapshot"), str):
                             targets.add(provenance["snapshot"])
                 self._retained_claim_targets[item] = frozenset(targets)
         return self._retained_claim_targets[item]
+
+    def current_attachment_event(self, item: Path, relative: str) -> int | None:
+        self.retained_claim_targets(item)
+        return self._current_attachment_events.get(item, {}).get(relative)
 
 
 def _owned_work_item_input_location(
@@ -21965,25 +21992,38 @@ def _retained_preimage_consumer(
     relative = consumer.relative_to(item).as_posix()
     preparation = _RetainedConsumerScanPreparation(ledger_resource_budget=ledger_resource_budget) if scan_preparation is None else scan_preparation
     trees = preparation.retained_trees
-    if trees is not None:
-        for tree, (_, members) in trees.items():
-            if consumer.is_relative_to(tree) and consumer.relative_to(tree).as_posix() in members:
-                return True
     validator = preparation.validator()
     acquired_input = preparation.acquired_input
     selected_item = item if acquired_input is None else _call_acquired_input(acquired_input, "validator_path", item, validator)
     try:
+        current_attachment = preparation.current_attachment_event(item, relative)
+        if current_attachment is not None:
+            preparation.current_attachment_consumers[consumer] = "unqualified"
+        elif trees is not None:
+            for tree, (_, members) in trees.items():
+                if consumer.is_relative_to(tree) and consumer.relative_to(tree).as_posix() in members:
+                    return True
         prepared = preparation.item(item)
         if prepared is None:
             return False
         carrier, events, metadata, _diagnostics = prepared
-        for event, identity in zip(events, metadata):
+        for ordinal, (event, identity) in enumerate(zip(events, metadata)):
+            if current_attachment is not None and ordinal != current_attachment:
+                continue
             profile_errors: list[str] = []
             profiles = validator.retained_preimage_profiles(event, selected_item, profile_errors)
             if profile_errors:
                 continue
+            if current_attachment is not None:
+                profiles = [(entry, profile) for entry, profile in profiles
+                            if entry["ref"] == relative and profile["purpose"] == "retained-work-attachment"]
+                if len(profiles) != 1:
+                    return False
             for entry, profile in profiles:
                 tree = profile["purpose"] == "legacy-package-tree"
+                if (profile["purpose"] == "retained-work-attachment" and relative == entry["ref"]
+                        and current_attachment is None):
+                    continue
                 if tree:
                     if (trees is None or acquired_input is not None
                         or not relative.startswith(entry["ref"] + "/")):
@@ -22030,6 +22070,12 @@ def _retained_preimage_consumer(
                     if consumer.relative_to(payload.path).as_posix() not in members:
                         continue
                     trees[payload.path] = (payload, members)
+                if current_attachment is not None:
+                    if not validator.retained_work_attachment_body_non_applicable(provenance.data):
+                        # This exact current assessment and payload are already
+                        # qualified, but their relationship result is not positive.
+                        preparation.current_attachment_consumers[consumer] = "verified-nonpositive"
+                        return False
                 return True
     except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
         # Failed admission is not an exemption. The caller retains its existing
@@ -22144,6 +22190,22 @@ def _incoming_projection_obligation_present(view, obligation):
             return True
     return False
 
+def _incoming_consumer_failure_message(consumer_rel: str, phase: str) -> str:
+    """Explain an existing classification refusal without changing its outcome."""
+    message = f"cannot classify live incoming-link consumer: {consumer_rel}"
+    guidance = (
+        " Required verification is incomplete. Preserve the original material and "
+        "ask the responsible task owner to review its documented role and readable representation."
+    )
+    if phase == "read":
+        guidance = (
+            " Required verification is incomplete. A read failure was reported. "
+            "Preserve the original material and ask the responsible task owner "
+            "to review the reported read failure."
+        )
+    return message + guidance
+
+
 def _incoming_link_result(
     root: Path,
     owned_paths: Iterable[Path],
@@ -22158,6 +22220,7 @@ def _incoming_link_result(
     work_items = _work_items_root(root, acquired_input=acquired_input, ledger_resource_budget=ledger_resource_budget)
     physical: list[dict[str, str]] = []
     logical: list[dict[str, str]] = []
+    unverified_consumers: list[dict[str, str]] = []
     owned_resolved = frozenset(_input_resolve(path, acquired_input) for path in owned_paths)
     if not owned_resolved:
         raise LifecycleError(
@@ -22213,13 +22276,29 @@ def _incoming_link_result(
                 ordinary_input_without_claim = True
         if _retained_preimage_consumer(consumer, work_items, scan_preparation=preparation, ledger_resource_budget=ledger_resource_budget):
             continue
+        current_assessment = preparation.current_attachment_consumers.get(consumer)
         phase = "read"
         try:
-            consumer_bytes = _input_bytes(consumer, acquired_input)
-            if ordinary_input_without_claim:
-                continue
-            phase = "decode"
-            if consumer.suffix.lower() not in {".md", ".json", ".jsonl"} and _incoming_attachment_kind(consumer_bytes).admitted is not None:
+            relationship_pending = current_assessment == "verified-nonpositive"
+            if not relationship_pending:
+                consumer_bytes = _input_bytes(consumer, acquired_input)
+                if ordinary_input_without_claim and not current_assessment:
+                    continue
+                phase = "decode"
+                if current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}:
+                    observed = _incoming_attachment_kind(consumer_bytes)
+                    relationship_pending = current_assessment is not None and observed.identity is not None
+                    if not current_assessment and observed.admitted is not None:
+                        continue
+            if relationship_pending:
+                # The current owner already established a nonpositive body
+                # assessment, or normal navigation cannot read this container.
+                # Neither an incidental codec nor format recognition supplies
+                # the missing applicable relationship evidence.
+                if strict_consumer_reads:
+                    raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY",
+                                         "current attachment relationship verification is incomplete")
+                unverified_consumers.append({"consumer": consumer_rel, "phase": "relationship"})
                 continue
             text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
         except LifecycleError as exc:
@@ -22228,9 +22307,11 @@ def _incoming_link_result(
             if strict_consumer_reads:
                 raise LifecycleError(
                     "WI-CATEGORY-MIGRATION-INVENTORY",
-                    f"cannot classify live incoming-link consumer: {consumer_rel}",
+                    _incoming_consumer_failure_message(consumer_rel, phase),
                     detail=LifecycleDiagnosticDetail("incoming-consumer", (("phase", phase),)),
                 ) from exc
+            if current_assessment:
+                unverified_consumers.append({"consumer": consumer_rel, "phase": phase})
             continue
         if reference in text:
             logical.append(
@@ -22265,13 +22346,18 @@ def _incoming_link_result(
         {tuple(sorted(row.items())): row for row in physical + logical}.values(),
         key=lambda item: (item["consumer"], item["kind"], item["value"]),
     )
-    if physical:
+    if physical or unverified_consumers:
         result = "unmapped"
     elif logical:
         result = "logical-only"
     else:
         result = "clear"
-    return {"result": result, "references": references}
+    snapshot = {"result": result, "references": references}
+    if unverified_consumers:
+        # Keep the scoped observation separate from actual discovered links.
+        # A tolerant read is not acceptance evidence for this current role.
+        snapshot["unverifiedConsumers"] = unverified_consumers
+    return snapshot
 
 
 def _validate_incoming_link_snapshot(reference: str, snapshot: dict, *, label: str) -> None:
@@ -22280,6 +22366,14 @@ def _validate_incoming_link_snapshot(reference: str, snapshot: dict, *, label: s
             "WI-LEGACY-LINK-UNMAPPED",
             f"{label} incoming-link inventory is invalid for {reference}",
         )
+    if "unverifiedConsumers" in snapshot:
+        rows = snapshot["unverifiedConsumers"]
+        consumer = (rows[0].get("consumer") if isinstance(rows, list) and rows
+                    and isinstance(rows[0], dict) else None)
+        reason = f"{label} incoming-link verification incomplete for {reference}"
+        if isinstance(consumer, str):
+            reason += f": {consumer}"
+        raise LifecycleError("WI-LEGACY-LINK-UNMAPPED", reason)
     result = snapshot.get("result")
     links = snapshot.get("references")
     if result not in {"clear", "logical-only"} or not isinstance(links, list):
@@ -22410,6 +22504,8 @@ def write_migration_inventory(root: Path, output: Path, *, ledger_resource_budge
                 admission.get("reason", f"unadmitted row: {row['reference']}"),
             )
         if row["incomingLinks"].get("result") == "unmapped":
+            if "unverifiedConsumers" in row["incomingLinks"]:
+                _validate_incoming_link_snapshot(row["reference"], row["incomingLinks"], label="migration")
             raise LifecycleError(
                 "WI-LEGACY-LINK-UNMAPPED",
                 f"physical incoming links remain for {row['reference']}",
@@ -23363,7 +23459,7 @@ def _parse_migration_inventory_bytes(
                 or set(row["admission"]) != allowed_admission_fields
                 or not isinstance(row.get("incomingLinks"), dict)
                 or not set(row["incomingLinks"]).issubset(
-                    {"physicalRelocation", "references", "result"}
+                    {"physicalRelocation", "references", "result", "unverifiedConsumers"}
                 )
             ):
                 raise LifecycleError(
@@ -23479,6 +23575,8 @@ def _physical_relocation_admission(
 ) -> tuple[list[dict], dict | None]:
     if not isinstance(incoming, dict) or not isinstance(incoming.get("references"), list):
         raise _terminalization_fail(f"incoming-link inventory is invalid for {reference}")
+    if "unverifiedConsumers" in incoming:
+        raise _terminalization_fail(f"incoming-link verification incomplete for {reference}")
     links = incoming["references"]
     physical: list[dict] = []
     logical: list[dict] = []

@@ -53,8 +53,8 @@ class CopilotSdkInstallRequired(DispatchError):
         super().__init__(
             "E_COPILOT_SDK_INSTALL_REQUIRED: NOT_RUN. The Copilot Python SDK is "
             "absent from the selected worker Python environment on the target computer. "
-            f"A separate setup confirmation is required before Orche can download and install {package}. "
-            f"Official package: {source} "
+            "Setup confirmation is not available in this command. "
+            f"Required package: {package}. Official package: {source} "
             "The diagnostic did not download or install anything."
         )
 

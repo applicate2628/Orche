@@ -1775,6 +1775,179 @@ def test_retained_legacy_archive_custody_preserves_live_neighbor(tmp_path: Path,
     assert snapshot.read_bytes() == report.read_bytes()
 
 
+@pytest.mark.parametrize("applicability", ["non-applicable", "unresolved", "applicable", "root"])
+def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicability: str):
+    from io import BytesIO
+    from zipfile import ZipFile, ZipInfo
+
+    module, root, _bug, _status, item, _old, _data, report, profile = retained_preimage_fixture(tmp_path)
+    # An ordinary, generated test-data snapshot kept at its original location.
+    payload = item / "sample.zip" if applicability == "root" else item / "retained-fixtures" / "sample.zip"
+    if applicability == "unresolved":
+        # The stewardship owner supports this ordinary archive representation;
+        # the incoming navigation codec need not recognize its container.
+        from gzip import compress
+        import tarfile
+
+        payload = payload.with_name("sample.payload")
+        stream = BytesIO()
+        body = b"time,value\n0,1\n1,2\n"
+        member = tarfile.TarInfo("measurements.csv")
+        member.size = len(body)
+        with tarfile.open(fileobj=stream, mode="w") as archive:
+            archive.addfile(member, BytesIO(body))
+        content = compress(stream.getvalue(), mtime=0)
+        with tarfile.open(fileobj=BytesIO(content), mode="r:gz") as archive:
+            assert archive.extractfile("measurements.csv").read() == body
+        representation = "gzip-tar"
+    else:
+        stream = BytesIO()
+        with ZipFile(stream, "w") as archive:
+            archive.writestr(ZipInfo("measurements.csv", (2020, 1, 1, 0, 0, 0)), "time,value\n0,1\n1,2\n")
+        content = stream.getvalue()
+        with ZipFile(BytesIO(content)) as archive:
+            assert archive.testzip() is None
+            assert archive.read("measurements.csv") == b"time,value\n0,1\n1,2\n"
+        representation = "zip"
+    payload.parent.mkdir(exist_ok=True)
+    payload.write_bytes(content)
+    profile["ref"] = payload.relative_to(item).as_posix()
+    descriptor = json.loads(profile["result"])
+    descriptor.update(purpose="retained-work-attachment", byteCount=len(content),
+                      sha256=hashlib.sha256(content).hexdigest())
+    if applicability == "root":
+        # Ordinary repository-relative report awaiting custody publication.
+        report = root / "stewardship-root.json"
+        descriptor["provenance"]["ref"] = report.relative_to(root).as_posix()
+    assessment = {
+        "schemaVersion": 1,
+        "kind": "retained-work-attachment-assessment",
+        "workItem": item.name,
+        "ref": profile["ref"],
+        "byteCount": descriptor["byteCount"],
+        "sha256": descriptor["sha256"],
+        "representation": representation,
+        "role": "retained-work-attachment",
+        "relationshipScope": "incoming-consumer-body",
+        "relationshipApplicability": "non-applicable",
+        "applicableReading": "complete",
+        "readingEvidence": "The synthetic producer's complete measurement archive was read.",
+        "roleEvidence": "The fixture producer generated this preserved measurement input.",
+        "relationshipEvidence": "The measurement snapshot is not a current navigation document.",
+    }
+    report.write_text(json.dumps(assessment), encoding="utf-8")
+    report_hash = hashlib.sha256(report.read_bytes()).hexdigest()
+    descriptor["provenance"].update(sha256=report_hash,
+                                     snapshot=f"review-artifact-custody/{report_hash}")
+    profile["result"] = json.dumps(descriptor)
+    appended = retained_preimage_append(item, profile)
+    assert appended.returncode == 0, appended.stdout + appended.stderr
+    original_snapshot = item / descriptor["provenance"]["snapshot"]
+    original_report_bytes = report.read_bytes()
+    assert module._retained_preimage_consumer(payload, root / "work-items")
+    reassessed = applicability in {"applicable", "unresolved"}
+    if reassessed:
+        assessment["relationshipApplicability"] = applicability
+        assessment["relationshipEvidence"] = "The responsible steward's current relationship assessment differs."
+        current_report = item / "stewardship-current.json"
+        current_report.write_text(json.dumps(assessment), encoding="utf-8")
+        current_digest = hashlib.sha256(current_report.read_bytes()).hexdigest()
+        descriptor["provenance"] = {
+            "ref": current_report.name, "sha256": current_digest,
+            "snapshot": f"review-artifact-custody/{current_digest}",
+        }
+        profile["result"] = json.dumps(descriptor)
+        current = retained_preimage_append(item, profile, run_id="current-retained-assessment")
+        assert current.returncode == 0, current.stdout + current.stderr
+        assert original_snapshot.read_bytes() == original_report_bytes
+        assert not module._retained_preimage_consumer(payload, root / "work-items")
+    target = "fixture-close-target"
+    instant = "2026-10-05T00:00:00Z"
+    seed_active(module, root, target)
+    active = root / "work-items" / "active" / target
+    (active / "proof.md").write_bytes(b"Reviewed closing item.")
+    consumer = seed_context_bug(root, "standalone", "fixture-neighbor-bug")
+    old_href = f"../active/{target}/proof.md".encode()
+    before = consumer.read_bytes() + b"\n[Proof](" + old_href + b")\n"
+    legacy_slug = "fixture-legacy-receiver"
+    if applicability == "unresolved":
+        legacy_reference = f"work-item:{legacy_slug}"
+        assert legacy_reference.encode() not in content
+        before += f"Legacy reference: {legacy_reference}\n".encode()
+        legacy_source, legacy_before = _seed_legacy_backlog(
+            root, legacy_slug, {"brief.md": b"Ordinary preserved design evidence.\n"})
+        legacy_target = legacy_source.with_suffix(".md")
+        legacy_candidate = b"status: candidate\nTask: Ordinary legacy candidate.\nNext action: Verify.\nEpic: none\nDepends-on: none\n"
+    consumer.write_bytes(before)
+    write_empty_bug_dispositions(root, target, instant)
+    module.refresh_readme(root)
+    if applicability == "unresolved":
+        board_before = (root / "work-items" / "README.md").read_bytes()
+        with pytest.raises(module.LifecycleError) as refused:
+            module.convert_legacy_candidate(root, legacy_slug, legacy_candidate)
+        assert refused.value.failure_id == "WI-LEGACY-LINK-UNMAPPED"
+        incoming = module._incoming_link_result(root, {legacy_source}, legacy_reference)
+        assert incoming == {
+            "result": "unmapped",
+            "references": [{"consumer": consumer.relative_to(root / "work-items").as_posix(),
+                            "kind": "logical", "value": legacy_reference}],
+            "unverifiedConsumers": [{"consumer": payload.relative_to(root / "work-items").as_posix(),
+                                     "phase": "relationship"}],
+        }
+        assert tree_file_bytes(legacy_source) == legacy_before
+        assert not legacy_target.exists()
+        assert consumer.read_bytes() == before
+        assert payload.read_bytes() == content
+        assert (root / "work-items" / "README.md").read_bytes() == board_before
+    closure_file = root / "request.md"
+    closure_file.write_text(closure(instant), encoding="utf-8")
+    result = retained_preimage_cli(item, SCRIPT, "close", "--root", str(root), "--slug", target,
+                                  "--closure-file", str(closure_file), "--terminal-instant", instant,
+                                  "--transition-read-admission", "selected-native")
+    assert payload.read_bytes() == content
+    if reassessed:
+        assert result.returncode != 0 and active.is_dir()
+        assert consumer.read_bytes() == before
+        assert original_snapshot.read_bytes() == original_report_bytes
+        if applicability == "applicable":
+            return
+        # The same authorised owner resolves the temporary uncertainty; no
+        # sticky veto or change to the attachment is necessary.
+        assessment["relationshipApplicability"] = "non-applicable"
+        assessment["relationshipEvidence"] = "The steward resolved the uncertainty against the original retained input."
+        report = item / "stewardship-resolved.json"
+        report.write_text(json.dumps(assessment), encoding="utf-8")
+        resolved_digest = hashlib.sha256(report.read_bytes()).hexdigest()
+        descriptor["provenance"] = {
+            "ref": report.name, "sha256": resolved_digest,
+            "snapshot": f"review-artifact-custody/{resolved_digest}",
+        }
+        profile["result"] = json.dumps(descriptor)
+        resolved = retained_preimage_append(item, profile, run_id="resolved-retained-assessment")
+        assert resolved.returncode == 0, resolved.stdout + resolved.stderr
+        assert module._retained_preimage_consumer(payload, root / "work-items")
+        result = retained_preimage_cli(item, SCRIPT, "close", "--root", str(root), "--slug", target,
+                                      "--closure-file", str(closure_file), "--terminal-instant", instant,
+                                      "--transition-read-admission", "selected-native")
+        assert payload.read_bytes() == content
+        assert original_snapshot.read_bytes() == original_report_bytes
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not active.exists()
+    archived = root / "work-items" / "archive" / "2026-10" / target
+    receipt = json.loads((archived / module.BUG_DISPOSITIONS_RECEIPT).read_bytes())
+    assert receipt["bugs"] == []
+    assert consumer.read_bytes() == before.replace(old_href, f"../archive/2026-10/{target}/proof.md".encode())
+    assert (item / descriptor["provenance"]["snapshot"]).read_bytes() == report.read_bytes()
+    if applicability == "unresolved":
+        converted = module.convert_legacy_candidate(root, legacy_slug, legacy_candidate)
+        assert converted == legacy_target and not legacy_source.exists()
+        assert all(data in converted.read_bytes() for data in legacy_before.values())
+        assert payload.read_bytes() == content
+        assert original_snapshot.read_bytes() == original_report_bytes
+        assert consumer.read_bytes() == before.replace(old_href, f"../archive/2026-10/{target}/proof.md".encode())
+    module.check_readme(root)
+
+
 @pytest.mark.parametrize("drift", ["none", "before-close", "after-move", "owner-close"])
 def test_retained_legacy_package_tree_archives_with_live_neighbor(tmp_path: Path, monkeypatch, drift: str):
     module, root, _bug, _status, item, _old_payload, _before, report, profile = (
@@ -12684,6 +12857,35 @@ def test_retire_legacy_backlog_records_links_and_no_fake_active_history(
     assert entries[0].section == "Recently completed" and entries[0].checked
     assert entries[0].classification == "WI-LEGACY-RETIRED-BEFORE-ADMISSION"
     module.audit(root)
+
+    # The renderer must distinguish terminal history from evidence of
+    # completion without changing the archive reader or dependency semantics.
+    historical = root / "work-items/archive/2026-07/legacy-unmatched"
+    write(historical / "closure.md", "Outcome: Historical unmatched record.\n")
+    positive = root / "work-items/archive/2026-07/delivered"
+    write(positive / "status.md", marked_status())
+    write(positive / "closure.md", marked_closure("2026-07-31T00:00:00Z"))
+    before_display = tree_file_bytes(root / "work-items")
+    raw_entries = {
+        entry.logical_reference: entry for entry in module.collect_readme_entries(root)
+    }
+    assert raw_entries[f"work-item:{slug}"].checked
+    assert raw_entries["work-item:legacy-unmatched"].classification == module.LEGACY_READ_CLASSIFICATION
+    assert raw_entries["work-item:legacy-unmatched"].checked
+    assert raw_entries["work-item:delivered"].checked
+
+    board = module.render_readme_bytes(root).decode("utf-8")
+    completed = board.split("## Recently completed\n", 1)[1].split("\n## ", 1)[0]
+    archived = board.split("## Archive metadata\n", 1)[1].split("\n## ", 1)[0]
+    assert "[x] [delivered](archive/2026-07/delivered/closure.md)" in completed
+    assert slug not in completed and "legacy-unmatched" not in completed
+    assert f"Rejected before admission: {slug}](archive/2026-08/{slug}/legacy-retirement.json)" in archived
+    assert "WI-LEGACY-RETIRED-BEFORE-ADMISSION" in archived
+    assert "[legacy-unmatched](archive/2026-07/legacy-unmatched/closure.md)" in archived
+    assert "completion not verified" in archived
+    assert module.LEGACY_READ_CLASSIFICATION in archived
+    assert "[x]" not in archived
+    assert tree_file_bytes(root / "work-items") == before_display
 
 
 def test_audit_rejects_live_plain_path_to_retired_backlog_but_ignores_archive_history(

@@ -1209,10 +1209,84 @@ The current official Python distribution is `microsoft-copilot-sdk`, imported as
 `copilot`; the setup plan links to the [official Python SDK documentation](https://github.com/microsoft/copilot-sdk/blob/main/python/README.md).
 Printing a setup plan does not install the package, start a runtime or invoke a
 model. Package installation is distinct from runtime provisioning and native
-acceptance. The vendor documents automatic runtime download on first use;
+acceptance.
+
+For an existing isolated Windows worker environment and local matching wheel
+files, use the ordinary SDK installer with
+`--sdk-setup copilot --sdk-venv PATH --sdk-artifacts PATH`. The artifacts path
+is a wheel directory or a JSON object mapping exact artifact filenames to
+absolute local paths. It cannot supply hashes, release selections or authority.
+The selected compatible Python target, SDK and wheel closure come from the
+installer-owned local lock data. Preview is the default; explicit `--apply`
+checks local distribution metadata and installs only missing exact wheels
+through pip with no index and required hashes. Existing matching distributions
+stay in place; an incompatible installed dependency stops this local operation
+without replacing it. A fully matching environment needs no wheel files.
+An optional matching runtime archive is checked as data only, not extracted or
+executed, and does not change the existing CLI selection. Ordinary online SDK
+setup without `--sdk-artifacts` remains available. The local metadata lock is
+not a native SDK/runtime compatibility verdict or a maximum supported version.
+
+For a separately chosen runtime operation, use
+`--sdk-setup copilot --sdk-venv PATH --sdk-runtime`. It previews the selected
+installed SDK/runtime pair and cache; a distinct explicit `--apply` authorizes
+only the SDK's [documented runtime utility](https://pypi.org/project/microsoft-copilot-sdk/),
+with the selected release version and `--in-process`, never `--force`. An
+explicit existing CLI selection or complete same-version vendor cache is left
+in place. Otherwise the utility uses the selected worker's private cache and
+may acquire the matching archive and checksums. A raw downloaded archive is
+not the SDK's cached runtime bundle, and is not a supported input to that
+public utility. An occupied private cache is retained rather than replaced,
+unless only its compatibility alias is absent and every other selected
+runtime member matches the exact source-owned archive projection. That
+documented vendor additive path is verified again after it creates the alias;
+an existing alias, even an empty one, is not a missing-alias operation.
+An explicit external download source or incomplete external cache selection
+is not overridden. Before starting the utility, check the supported Windows
+host and the installed exact SDK version, static declared runtime pin and
+required local dependency metadata. Unlike the offline wheel installer, this
+runtime-only operation consumes no wheel files and is not tied to the
+offline lock's Python patch or exact dependency versions. The SDK public
+utility owns its actual import/operation capability; no package is changed.
+Its success is followed by a non-executing check of the expected bundle
+components. For a complete existing cache or successful component readback
+after provisioning, the same owner prints the absolute path of the selected
+release's compatibility executable as a candidate for explicit
+`COPILOT_CLI_PATH` selection. It does not print a candidate for an absent
+bundle or unsuccessful readback, and preserves any existing explicit CLI
+selection. Neither that receipt nor a cache hit establishes native
+SDK/CLI compatibility, authenticates or starts a model, or changes CLI
+selection. Preview is the default for both SDK and runtime operations.
+
+The vendor documents automatic runtime download on first use;
 `COPILOT_SKIP_CLI_DOWNLOAD=1` disables that download, and `COPILOT_CLI_PATH` selects
 an already provisioned binary. Setup alone neither activates the executor nor
 qualifies an installed SDK/runtime.
+
+The private first-use preview accepts an independently selected release
+descriptor with the exact official SDK wheel and its declared matching runtime,
+each identified by name, size, source and SHA-256. Its bound inventory must
+include those exact two artifacts and the externally qualified wheel closure for
+the selected interpreter. The runtime cache path follows the selected runtime
+version. The bound review also identifies the exact existing base interpreter,
+its complete runtime and notice evidence, and its selected bundled bootstrap
+wheel by digest. A compatible previously qualified private base may be reused
+without downloading another base; the review does not authorize changing that
+base. The preview checks data composition and binds the complete inventory and
+evidence digests, not the actual provenance, dependency closure, base custody,
+or compatibility. The historical two-artifact public preview and its existing
+staged-byte verification gate are unchanged in authority; their selected pair
+is not a maximum supported release. A verified installer owner must supply and
+verify the complete current lock and separately obtain the operator's decision.
+The private preview cannot change runtime selection, install or authorize a
+runtime, and does not change the narrower BYOK compatibility qualification below.
+The private installer review dispatch composes the selected release, base and
+lock with the existing local Task Dialog only if the independently expected plan
+digest matches. Finishing that preview is not consent. No authenticated
+prelaunch installer owner is wired to this dispatch. The ordinary bundle
+launcher starts its bundled interpreter before its in-bundle integrity checks;
+a command-line digest, bundle lifetime choice or finished preview cannot
+supply the independent owner admission required by a real setup operation.
 
 On the explicit Copilot SDK command, a confirmed missing executable at the
 selected `COPILOT_CLI_PATH` reports `E_COPILOT_CLI_INSTALL_REQUIRED` before reserving

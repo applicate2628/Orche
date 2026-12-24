@@ -190,6 +190,47 @@ class ReviewLoopEnumDiagnosticTests(unittest.TestCase):
                     self.assertEqual(state.read_bytes(), before)
                     self.assertEqual(sorted(p.name for p in state.parent.iterdir()), ['state.json'])
 
+    def test_validation_displays_recorded_review_separately_from_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.git').mkdir()
+            state = root / '.scratch' / 'reviews' / 'synthetic' / 'state.json'
+            state.parent.mkdir(parents=True)
+            validator = SOURCE.with_name('validate-review-loop-state.py')
+            revision = 'git:' + 'b' * 40
+            for status in ('running', 'deadlock', 'converged', 'legacy'):
+                record = self.fixture(phase='complete', status=status)
+                if status == 'legacy':
+                    del record['schema_version']
+                else:
+                    second = copy.deepcopy(record['rounds'][0])
+                    second.update(round=2, artifact={'kind': 'git-commit', 'revision': revision})
+                    for lane in ('surgical', 'deep', 'scout'):
+                        second[lane].update(artifact_revision=revision, attempt_id=lane + '-2')
+                    record['rounds'].append(second)
+                before = json.dumps(record).encode()
+                state.write_bytes(before)
+                for executable, args in ((SOURCE, ['validate', '--state']), (validator, [])):
+                    with self.subTest(status=status, executable=executable.name):
+                        result = subprocess.run([sys.executable, '-B', str(executable), *args, str(state)],
+                                                cwd=root, capture_output=True, text=True, timeout=15)
+                        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                        self.assertEqual(state.read_bytes(), before)
+                        if executable == SOURCE:
+                            receipt = json.loads(result.stdout)
+                            self.assertTrue(receipt['valid'])
+                            if status == 'legacy':
+                                self.assertNotIn('recorded_review', receipt)
+                            else:
+                                self.assertEqual(receipt.get('recorded_review'), {
+                                    'status': status, 'round': 2, 'artifact_revision': revision})
+                        else:
+                            self.assertIn('structurally valid', result.stdout)
+                            if status == 'legacy':
+                                self.assertNotIn('Recorded review:', result.stdout)
+                            else:
+                                self.assertIn(f'Recorded review: {status} (round 2, revision {revision})', result.stdout)
+
     def test_terminal_requirement_remains_independent(self):
         self.assertIn('status: terminal state required',
                       self.validate(self.fixture(),require_terminal=True))
