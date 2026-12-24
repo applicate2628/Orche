@@ -12,6 +12,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   under Archive metadata without completion checkmarks, keeping their original
   links and diagnostics. Lifecycle dependency and receipt handling are unchanged.
 
+- The active work-item report now ignores fenced Markdown examples when locating the next action in legacy sectioned status records. A past diagnostic example no longer replaces the actual handoff; the stored status and its validation remain unchanged.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.

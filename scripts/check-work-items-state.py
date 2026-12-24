@@ -405,20 +405,26 @@ def next_action_line(item: Path, validator=None, *, status_reader=None) -> str:
         if not content:
             return "(no Next action field content)"
         return (content[:157] + "...") if len(content) > 160 else content
+    lifecycle = validator.load_lifecycle_owner() if validator is not None else load_lifecycle_owner()
     in_section = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not in_section:
-            if stripped.lower().rstrip(": ") in ("## next action", "## next actions"):
-                in_section = True
-            continue
-        if stripped.startswith("## "):
-            break
-        if stripped.startswith("#"):
-            continue
-        content = stripped.lstrip("-*").strip()
-        if content:
-            return (content[:157] + "...") if len(content) > 160 else content
+    try:
+        for _line_number, line in lifecycle._authoritative_markdown_lines(text):
+            stripped = line.strip()
+            if not in_section:
+                if stripped.lower().rstrip(": ") in ("## next action", "## next actions"):
+                    in_section = True
+                continue
+            if stripped.startswith("## "):
+                break
+            if stripped.startswith("#"):
+                continue
+            content = stripped.lstrip("-*").strip()
+            if content:
+                return (content[:157] + "...") if len(content) > 160 else content
+    except lifecycle.LifecycleError as exc:
+        if exc.failure_id != "WI-CATEGORY-MARKDOWN-INVALID":
+            raise
+        return "(Next action unavailable: malformed Markdown)"
     return "(no ## Next action content)"
 
 
