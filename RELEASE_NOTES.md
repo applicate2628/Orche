@@ -11,6 +11,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Windows Job settlement now continues closing distinct owned handles and file descriptors after a close interruption. A failed or unconfirmed close remains visible in the cleanup receipt, and a possibly reused handle or descriptor number is not closed again. The original interruption and independently observed child exit remain distinct.
 
+- If an ordinary noninteractive provider input write stops partway through, process diagnostics now report the number of bytes actually accepted before the failure rather than losing that progress. The existing failure and cleanup behavior is unchanged, and the source pack binds the updated process runner.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
