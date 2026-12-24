@@ -230,6 +230,79 @@ def test_target_local_interrupt_is_not_a_transfer_receipt(monkeypatch, flags, de
     dispatch.assert_called_once_with(args)
 
 
+def test_target_local_owner_structured_result_keeps_cli_and_runner_boundary(monkeypatch, capsys, tmp_path):
+    """Inert owner-boundary fixture: no Git process, receiver or authority is supplied."""
+    owner = module()
+    repo = str(tmp_path / "synthetic-repository")
+    git = str(tmp_path / "synthetic" / "git.exe")
+    args = ["--dry-run", "--expect-target", "win32", "SYNTHETIC-HOST",
+            repo, "origin", "a" * 40, "refs/heads/test"]
+    target = mock.Mock()
+    normalize = mock.Mock(return_value=repo)
+    resolve = mock.Mock(return_value=git)
+    prove = mock.Mock(return_value=repo)
+    query = mock.Mock()
+    receiver = mock.Mock(return_value=())
+    parsed = object()
+    parse = mock.Mock(return_value=parsed)
+    identity = object()
+    qualify = mock.Mock(return_value=True)
+    runner = mock.Mock(return_value=7)
+    for name, fixture in (
+        ("_require_expected_target", target), ("_normalize_repository_workdir", normalize),
+        ("_resolve_executable", resolve), ("_prove_repository_root", prove),
+        ("_native_configuration_query", query), ("_native_default_receiver_config", receiver),
+        ("parse_native_argument_vector", parse), ("_regular_identity", mock.Mock(return_value=identity)),
+        ("_qualify_native_parsed_push", qualify), ("_run_target_local_git", runner),
+    ):
+        monkeypatch.setattr(owner, name, fixture)
+    # Assertions describe the owner's calls, not successful qualification or
+    # receipt evidence. The terminal runner is an inert test double.
+    request = owner._parse_target_local_publication_request(args)
+    assert request.dry_run and request.expected_target == ("win32", "SYNTHETIC-HOST")
+    assert (request.repository, request.remote, request.source, request.destination) == tuple(args[-4:])
+    result = owner._run_target_local_publication_request(request)
+    assert (result.dry_run, result.native_runner, result.exit_code, result.diagnostic) == (True, "returned", 7, None)
+    target.assert_called_once_with("win32", "SYNTHETIC-HOST")
+    normalize.assert_called_once_with(repo, source="native-git")
+    resolve.assert_called_once_with("git", repo)
+    prove.assert_called_once_with(repo, git, source="native-git")
+    query.assert_called_once_with(git, (), repo, ("check-ref-format", "refs/heads/test"))
+    receiver.assert_called_once_with("origin", repo, git)
+    qualify.assert_called_once_with(parsed, "", "")
+    argv = parse.call_args.args[0]
+    assert argv[-5:] == ("--verify", "--dry-run", "--", "origin", "a" * 40 + ":refs/heads/test")
+    runner.assert_called_once_with(argv, repo, identity)
+    assert owner._target_local_push_main(args) == 7
+    assert runner.call_args.args == (argv, repo, identity)
+    assert capsys.readouterr() == ("", "")
+
+    runner.side_effect = RuntimeError("PRIVATE_SYNTHETIC_RUNNER_CONTEXT")
+    uncertain = owner._run_target_local_publication_request(request)
+    assert (uncertain.dry_run, uncertain.native_runner, uncertain.exit_code) == (True, "unconfirmed", 2)
+    assert "Check the destination before retrying." in uncertain.diagnostic
+    assert "PRIVATE_SYNTHETIC" not in uncertain.diagnostic
+    assert owner._target_local_push_main(args) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == uncertain.diagnostic + "\n"
+    send_mode = owner._parse_target_local_publication_request(args[1:])
+    unknown_send = owner._run_target_local_publication_request(send_mode)
+    assert (unknown_send.dry_run, unknown_send.native_runner, unknown_send.exit_code) == (False, "unconfirmed", 2)
+    runner.side_effect = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        owner._run_target_local_publication_request(request)
+
+    runner.reset_mock()
+    target.side_effect = owner.PrRouteDenied("PGG-NATIVE-TARGET-MISMATCH")
+    refused = owner._run_target_local_publication_request(request)
+    assert (refused.dry_run, refused.native_runner, refused.exit_code) == (True, "not-entered", 2)
+    assert "Git was not started." in refused.diagnostic
+    runner.assert_not_called()
+    assert owner._target_local_push_main(args) == 2
+    assert capsys.readouterr().err == refused.diagnostic + "\n"
+    runner.assert_not_called()
+
+
 def test_native_main_redacts_failure_and_does_not_invent_callback_success():
     owner = module()
     stdout, stderr = io.StringIO(), io.StringIO()
