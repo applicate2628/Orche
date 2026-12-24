@@ -5,6 +5,13 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-24
+
+- The private Windows Copilot setup preview now names the requested SDK separately
+  from its availability, which the preview does not check. This avoids mistaking
+  the displayed setup plan for evidence of an installed SDK. No setup, provider
+  launch, or public first-use entry is added by this change.
+
 ## 2026-12-23
 
 - The Windows Copilot setup preview now shows its expanded plan in Russian when

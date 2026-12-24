@@ -110,9 +110,9 @@ def _run_task_dialog(config: _Config) -> int | None:
 
 _TEXT = {
     "en": ("Orche: Copilot setup preview", "Finish preview", "Cancel", "Show plan", "Hide plan",
-           "This tests only the Copilot SDK preview dialog. It will not download or install anything."),
+           "Requested SDK: Copilot.\nSDK availability: not checked.\nThis tests only the Copilot SDK preview dialog. It will not download or install anything."),
     "ru": ("Orche: предпросмотр установки Copilot", "Завершить просмотр", "Отмена",
-           "Показать план", "Скрыть план", "Проверяется только окно предпросмотра Copilot SDK; эта проверка ничего не скачает и не установит."),
+           "Показать план", "Скрыть план", "Запрошенный SDK: Copilot.\nНаличие SDK: не проверялось.\nПроверяется только окно предпросмотра Copilot SDK; эта проверка ничего не скачает и не установит."),
 }
 
 

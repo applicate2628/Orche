@@ -85,6 +85,12 @@ class CopilotFirstUseBoundPlanTests(TestCase):
                     self.assertEqual(config.pButtons[0].pszButtonText, proceed)
                     self.assertIsNone(config.pfCallback)
                     self.assertIn(summary, config.pszContent)
+                    selected, availability = {
+                        "ru": ("Запрошенный SDK: Copilot.", "Наличие SDK: не проверялось."),
+                        "en": ("Requested SDK: Copilot.", "SDK availability: not checked."),
+                    }[locale]
+                    self.assertIn(selected, config.pszContent)
+                    self.assertIn(availability, config.pszContent)
                     details = config.pszExpandedInformation
                     self.assertIn(f"{target}: {plan.targetHost}", details)
                     lines = details.splitlines()
