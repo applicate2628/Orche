@@ -1360,19 +1360,24 @@ def test_forcing_function_survives_non_ascii_next_action_on_narrow_console(tmp_p
 
 def test_next_actionable_heading_does_not_false_match(tmp_path: Path):
     """Exact heading match: a '## Next actionable' section must NOT be read as the
-    '## Next action' section (codex ff-review — the old startswith accepted it)."""
+    '## Next action' section (codex ff-review — the old startswith accepted it).
+    A heading in fenced historical evidence is not a live action either."""
     item = write_valid_item(tmp_path, "actionable-item")
     (item / "status.md").write_text(
         "# Status\nstatus: active\n\n## Current state\n**Primary task status**: open\n\n"
         "## Active agents\n- none\n\n## Completed agents\n- none\n\n"
         "## Next actionable\nWRONG heading content\n\n"
+        "~~~~markdown\n## Next action\nWRONG historical example\n~~~~\n\n"
         "## Next action\nCORRECT action content\n",
         encoding="utf-8",
     )
+    before = (item / "status.md").read_bytes()
     result = run_checker(tmp_path)
     assert result.returncode == 0, result.stdout
+    assert (item / "status.md").read_bytes() == before
     assert "CORRECT action content" in result.stdout
     assert "WRONG heading content" not in result.stdout
+    assert "WRONG historical example" not in result.stdout
 
 
 def status_with_depends(dep_value: str) -> str:
