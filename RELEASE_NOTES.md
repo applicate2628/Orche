@@ -93,6 +93,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - If an ordinary noninteractive provider input write stops partway through, process diagnostics now report the number of bytes actually accepted before the failure rather than losing that progress. The existing failure and cleanup behavior is unchanged, and the source pack binds the updated process runner.
 
+- The Russian shared Windows Job reference now includes the same initial-presentation contract and qualification limits as the English source, so localized reference users can read the existing behavior and source/installed distinction. The launch behavior and pack validation rules are unchanged.
+
 ## 2026-12-23
 
 - The Windows Copilot setup preview now shows its expanded plan in Russian when
