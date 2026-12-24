@@ -249,7 +249,11 @@ def test_direct_exit_still_reaps_job_descendant(tmp_path: Path) -> None:
         process.close()
 
 
-@pytest.mark.parametrize("mode", ["pre", "complete", "incomplete", "raises", "restore_pre", "restore_post", "cleanup_interrupt"])
+@pytest.mark.parametrize("mode", [
+    "pre", "complete", "incomplete", "raises", "restore_pre", "restore_post",
+    "cleanup_interrupt", "enable_interrupt_pre", "restore_interrupt_pre", "restore_interrupt_post",
+    "restore_interrupt_close_pre",
+])
 def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     from types import SimpleNamespace
     from unittest.mock import patch
@@ -258,15 +262,20 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     primary = j.WindowsJobError("WJOB-TEST-PRIMARY", "process-resume")
     cleanup = KeyboardInterrupt("synthetic cleanup interruption") if mode == "cleanup_interrupt" else RuntimeError("synthetic cleanup")
     first_cause = OSError("earlier preparation error")
-    custody = j.WindowsJobLaunchCustodyV1() if mode == "cleanup_interrupt" else None
+    combined = mode == "restore_interrupt_close_pre"
+    custody = j.WindowsJobLaunchCustodyV1() if combined or mode == "cleanup_interrupt" else None
     if custody is not None:
         primary.__cause__ = first_cause
     coordinator = j.WindowsInheritanceCoordinatorV1()
     fails_restore = mode.startswith("restore_")
+    pre = mode == "pre" or mode.endswith("_pre")
+    interrupt = KeyboardInterrupt("inheritance call interrupted")
+    handles = iter((11, 12, 13))
+    enabled, cleared = [], []
     seen = SimpleNamespace(created=False, close_called=False, owner=None, resume_called=False)
     class Fake:
         def CreateFileW(self, *_):
-            return 11
+            return next(handles)
         def CreateJobObjectW(self, *_):
             return 18
         def InitializeProcThreadAttributeList(self, a, _, __, size):
@@ -275,9 +284,18 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
         def UpdateProcThreadAttribute(self, *_):
             return True
         def SetHandleInformation(self, _handle, _mask, value):
-            return bool(value) or not fails_restore
+            assert coordinator.lock.locked()
+            if value:
+                enabled.append(_handle)
+                if mode == "enable_interrupt_pre":
+                    raise interrupt
+                return True
+            cleared.append(_handle)
+            if mode.startswith("restore_interrupt") and len(cleared) == 1:
+                raise interrupt
+            return mode not in {"restore_pre", "restore_post"}
         def CreateProcessW(self, *args):
-            assert mode not in {"pre", "restore_pre"}
+            assert not pre
             seen.created = True
             info = args[-1]._obj
             info.hProcess, info.hThread, info.dwProcessId = 21, 22, 777
@@ -299,7 +317,7 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     def close(owner):
         assert not seen.close_called, "uncertain settlement must not be retried"
         seen.close_called, seen.owner = True, owner
-        if mode in {"raises", "cleanup_interrupt"}:
+        if combined or mode in {"raises", "cleanup_interrupt"}:
             raise cleanup
         ok = mode != "incomplete"
         return j.WindowsJobClosureV1(None, ok, ok, False, ok, tuple(owner._issues))
@@ -308,21 +326,32 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
             j.WindowsJobOwnerV1.launch(executable=sys.executable, argv=(sys.executable,),
                 cwd=None, environment=None, stdin="null", stdout="null", stderr="null",
                 api=api, coordinator=coordinator,
-                create_gate=stop if mode in {"pre", "restore_pre"} else None,
+                create_gate=stop if pre else None,
                 before_resume=stop, custody=custody)
         except (j.WindowsJobError, RuntimeError, KeyboardInterrupt) as error:
             closure = getattr(error, "windows_job_closure", None)
             if mode == "restore_post":
                 assert error.failure_id == "WJOB-INHERITANCE-POISONED"
+            elif mode in {"enable_interrupt_pre", "restore_interrupt_post"}:
+                assert error is interrupt
             else:
                 assert error is primary
             assert seen.close_called and not seen.resume_called
-            assert seen.created == (mode not in {"pre", "restore_pre"})
+            assert seen.created == (not pre)
+            assert sorted(cleared) == sorted(enabled)
+            assert coordinator.poisoned == fails_restore
+            if mode == "restore_interrupt_pre":
+                assert error.windows_job_cleanup_error is interrupt
             pending = getattr(error, "windows_job_pending_owner", None)
             if fails_restore:
-                assert coordinator.poisoned
-                assert closure is not None and "WJOB-INHERITANCE-POISONED" in closure.issues
                 assert pending is seen.owner
+                if combined:
+                    assert closure is None and custody.owner is None
+                    assert error.__cause__ is first_cause
+                    assert error.windows_job_cleanup_error is cleanup
+                    assert error.windows_job_restore_error is interrupt
+                else:
+                    assert closure is not None and "WJOB-INHERITANCE-POISONED" in closure.issues
                 with pytest.raises(j.WindowsJobError, match="WJOB-INHERITANCE-POISONED"):
                     j.WindowsJobOwnerV1.launch(executable=sys.executable, argv=(sys.executable,),
                         cwd=None, environment=None, coordinator=coordinator, api=api)
@@ -355,19 +384,154 @@ def test_interrupted_close_acknowledgment_does_not_reissue_native_handle():
             again.append(handle)
             return True
         handles_closed.append(handle)
-        raise abort
+        if handle == 22:
+            raise abort
+        return True
 
-    owner = j.WindowsJobProcessV1(SimpleNamespace(close=close_native))
-    owner._handles["thread"] = 22
+    def account(handle, kind, data, size, returned):
+        assert handle == 24 and kind == 1
+        data._obj.ActiveProcesses = 0
+        returned._obj.value = size
+        return True
+
+    api = SimpleNamespace(close=close_native, k32=SimpleNamespace(QueryInformationJobObject=account))
+    owner = j.WindowsJobProcessV1(api)
+    owner._handles.update(thread=22, process=23, stdin_child=25, job=24)
+    owner._pid, owner._exit_code = 777, 0  # Direct exit has already been observed.
     with pytest.raises(KeyboardInterrupt) as caught:
-        owner._close_handle("thread")
-    assert caught.value is abort and handles_closed == [22]
-    settled = owner._close_handle("thread")
-    assert not again, "must not reissue an uncertain native handle close"
-    assert not settled and not owner.handle_closed("thread")
+        owner.settle(time.monotonic() + 1)
+    assert caught.value is abort
+    assert handles_closed == [22, 23, 25, 24], "other owned handles must still close"
+    settled = owner.settle(time.monotonic() + 1)
+    assert not owner._close_handle("thread")
+    assert not again and handles_closed == [22, 23, 25, 24], "must not retry an uncertain close"
+    assert settled.direct_reaped and settled.active_zero and settled.job_handle_closed
+    assert not settled.complete and not settled.primary_thread_closed
+    assert settled.issues == ("WJOB-HANDLE-CLOSE",)
 
 
-def test_inherited_windows_job_preserves_native_streams_and_exit(tmp_path: Path) -> None:
+def test_interrupted_early_job_close_preserves_failed_stop_and_drains_distinct_resources(monkeypatch):
+    from types import SimpleNamespace
+
+    j = importlib.import_module("scripts.process_supervision.windows_job")
+    interrupted = KeyboardInterrupt("early Job close outcome not acknowledged")
+    events = []
+
+    def account(handle, kind, data, size, returned):
+        assert handle == 24 and kind == 1
+        events.append(("account", handle))
+        data._obj.ActiveProcesses = 1
+        returned._obj.value = size
+        return True
+
+    def stop():
+        events.append(("stop",))
+        return True
+
+    def terminate(handle, code):
+        events.append(("terminate", handle, code))
+        return False
+
+    def close_native(handle):
+        events.append(("native", handle))
+        if handle == 24:
+            raise interrupted
+        return True
+
+    def wait(handle, milliseconds):
+        events.append(("wait", handle, milliseconds))
+        return 0
+
+    def exit_code(handle, result):
+        events.append(("exit", handle))
+        result._obj.value = 9
+        return True
+
+    def close_fd(fd):
+        events.append(("fd", fd))
+
+    api = SimpleNamespace(
+        close=close_native, WAIT_OBJECT_0=0, WAIT_TIMEOUT=258,
+        k32=SimpleNamespace(
+            QueryInformationJobObject=account, TerminateJobObject=terminate,
+            WaitForSingleObject=wait, GetExitCodeProcess=exit_code,
+        ),
+    )
+    owner = j.WindowsJobProcessV1(api)
+    owner._fds.update(stdin=0)
+    owner._handles.update(thread=22, process=23, stdin_child=25, job=24)
+    owner._pid = 777
+    monkeypatch.setattr(j, "os", SimpleNamespace(close=close_fd))
+    deadline = time.monotonic() + 1
+
+    with pytest.raises(KeyboardInterrupt) as caught:
+        owner.settle(deadline, stop_requested=stop)
+    assert caught.value is interrupted
+    expected = [
+        ("account", 24), ("stop",), ("terminate", 24, 1), ("native", 24),
+        ("wait", 23, 0), ("exit", 23), ("fd", 0), ("native", 22),
+        ("native", 23), ("native", 25),
+    ]
+    assert events == expected, "the early release must precede wait and drain the other owned resources"
+    settled = owner.settle(deadline)
+    assert events == expected, "cached settlement must not repeat the uncertain Job close"
+    assert settled.direct_reaped and settled.direct_exit_code == 9 and settled.primary_thread_closed
+    assert settled.stop_termination_failed and not settled.job_terminated and not settled.active_zero
+    assert not settled.job_handle_closed and not settled.handles_closed and not settled.complete
+    assert settled.issues == ("WJOB-JOB-TERMINATE", "WJOB-HANDLE-CLOSE")
+
+
+@pytest.mark.parametrize("interrupt_first", [False, True], ids=["close-error", "interrupted-and-error"])
+def test_interrupted_crt_close_is_not_reissued_and_drains_native_owner(monkeypatch, interrupt_first):
+    from types import SimpleNamespace
+
+    j = importlib.import_module("scripts.process_supervision.windows_job")
+    interrupted = KeyboardInterrupt("CRT released fd 0 before acknowledgment")
+    closes = []
+
+    def close_fd(fd):
+        closes.append(("fd", fd))
+        if fd == 0 and interrupt_first:
+            raise interrupted
+        if fd == 31:
+            raise OSError("ordinary CRT close failure")
+
+    def close_handle(handle):
+        closes.append(("native", handle))
+        return True
+
+    def account(handle, kind, data, size, returned):
+        assert handle == 24 and kind == 1
+        data._obj.ActiveProcesses = 0
+        returned._obj.value = size
+        return True
+
+    api = SimpleNamespace(close=close_handle, k32=SimpleNamespace(QueryInformationJobObject=account))
+    owner = j.WindowsJobProcessV1(api)
+    owner._fds.update(stdin=0, stdout=31, stderr=32)
+    owner._handles.update(thread=22, process=23, job=24)
+    owner._pid, owner._exit_code = 777, 0  # Direct exit has already been observed.
+    monkeypatch.setattr(j, "os", SimpleNamespace(close=close_fd))
+    if interrupt_first:
+        with pytest.raises(KeyboardInterrupt) as caught:
+            owner.settle(time.monotonic() + 1)
+        assert caught.value is interrupted
+    else:
+        observed = owner.settle(time.monotonic() + 1)
+        assert not observed.handles_closed
+    expected = [("fd", 0), ("fd", 31), ("fd", 32), ("native", 22), ("native", 23), ("native", 24)]
+    assert closes == expected, "other owned handles must still close after CRT close failure"
+    assert owner.take_stdin_fd() is None
+    assert owner.take_stdout_fd() is None
+    settled = owner.settle(time.monotonic() + 1)
+    assert closes == expected, "must not close a potentially reused ordinal again"
+    assert settled.direct_reaped and settled.active_zero and settled.primary_thread_closed and settled.job_handle_closed
+    assert not settled.complete and not settled.handles_closed
+    assert settled.issues == ("WJOB-FD-CLOSE",) * (2 if interrupt_first else 1)
+
+
+@pytest.mark.parametrize("presentation", ["default", "hidden"])
+def test_inherited_windows_job_preserves_native_streams_and_exit(presentation: str) -> None:
     """A native terminal client must not substitute pipes, text, or NUL."""
     driver = (
         "import sys\n"
@@ -377,7 +541,7 @@ def test_inherited_windows_job_preserves_native_streams_and_exit(tmp_path: Path)
         "sys.stderr.buffer.write(b\\x27err\\\\x01\\x27); sys.exit(9)'\n"
         "p=WindowsJobOwnerV1.launch(executable=sys.executable, "
         "argv=(sys.executable, '-B', '-c', child), cwd=None, "
-        "environment=None, stdin='inherit',stdout='inherit',stderr='inherit')\n"
+        "environment=None, stdin='inherit',stdout='inherit',stderr='inherit',presentation=sys.argv[1])\n"
         "try:\n"
         " assert p.take_stdin_fd() is p.take_stdout_fd() is p.take_stderr_fd() is None\n"
         " receipt=p.finish()\n"
@@ -387,7 +551,7 @@ def test_inherited_windows_job_preserves_native_streams_and_exit(tmp_path: Path)
         " p.close()\n"
     )
     proc = subprocess.run(
-        [sys.executable, "-B", "-c", driver], cwd=Path(__file__).resolve().parents[1],
+        [sys.executable, "-B", "-c", driver, presentation], cwd=Path(__file__).resolve().parents[1],
         input=b"stdin\r\n", capture_output=True, timeout=25,
     )
     assert proc.returncode == 9, proc.stderr
@@ -503,3 +667,72 @@ def test_interrupted_create_settles_returned_handles(
             native_close(handle)
         if witness is not None:
             _winapi.CloseHandle(witness)
+
+
+@pytest.mark.parametrize(
+    "mode", ("measured", "known-zero", "opt-out", "short-accounting",
+             "failed-peak", "short-peak", "peak-error", "unsettled",
+             "peak-interrupted", "elapsed"),
+)
+def test_final_job_measurement_is_opt_in_and_exact(mode):
+    from types import SimpleNamespace
+
+    j = importlib.import_module("scripts.process_supervision.windows_job")
+    events = []
+    expected = (12000000, 4000000, 128 * 1024**2)
+    if mode == "known-zero":
+        expected = (0, 0, 0)
+    interrupted = KeyboardInterrupt("synthetic optional observation interruption")
+
+    def query(handle, kind, data, size, returned):
+        assert handle == 24 and ("close", 24) not in events
+        events.append(("query", kind))
+        returned._obj.value = size
+        if kind == 1:
+            data._obj.ActiveProcesses = int(mode == "unsettled")
+            data._obj.TotalUserTime, data._obj.TotalKernelTime = expected[:2]
+            if mode == "short-accounting":
+                returned._obj.value = size - 1
+            return True
+        assert kind == 9
+        data._obj.JobMemoryLimit = 256 * 1024**2
+        data._obj.PeakProcessMemoryUsed = 32 * 1024**2
+        data._obj.PeakJobMemoryUsed = expected[2]
+        if mode == "short-peak":
+            returned._obj.value = size - 1
+        if mode == "peak-error":
+            raise OSError("synthetic optional counter unavailable")
+        if mode == "peak-interrupted":
+            raise interrupted
+        return mode != "failed-peak"
+
+    def close(handle):
+        events.append(("close", handle))
+        return True
+
+    api = SimpleNamespace(close=close, k32=SimpleNamespace(QueryInformationJobObject=query))
+    owner = j.WindowsJobProcessV1(api)
+    owner._handles.update(process=23, job=24)
+    owner._pid, owner._exit_code = 777, 7
+    if mode != "opt-out":
+        owner.enable_final_measurement()
+    if mode == "unsettled":
+        owner._job_terminated = True  # Already attempted; no new termination in this fixture.
+    deadline = time.monotonic() + (-1 if mode in ("unsettled", "elapsed") else 1)
+    if mode == "peak-interrupted":
+        with pytest.raises(KeyboardInterrupt) as caught:
+            owner.settle(deadline)
+        assert caught.value is interrupted
+    closure = owner.settle(deadline)
+    assert closure.direct_exit_code == 7 and closure.direct_reaped
+    assert closure.active_zero == (mode != "unsettled")
+    assert closure.complete == (mode != "unsettled")
+    assert closure.handles_closed and closure.job_handle_closed
+    assert closure.final_measurement == (expected if mode in ("measured", "known-zero") else None)
+    peaked = mode in ("measured", "known-zero", "failed-peak", "short-peak", "peak-error", "peak-interrupted")
+    assert events.count(("query", 1)) == 1
+    assert events.count(("query", 9)) == int(peaked)
+    assert events.count(("close", 24)) == 1
+    if peaked:
+        assert events.index(("query", 9)) < events.index(("close", 24))
+    assert owner.settle(time.monotonic() + 1) is closure  # No re-query on receiving.

@@ -14,7 +14,7 @@
     },
     "process_supervision/process_runner.py": {
       "source": "scripts/process_supervision/process_runner.py",
-      "sha256": "15a7f7f2ac6444cdc19c79dd12ee7c4b89bffeec57a96cd22a7cdd3e90c2a1be",
+      "sha256": "195817f4c3252be94de58f8b6724bc9900648d0ce775a7ecd77f4c3a4d00fcba",
       "destination": "scripts/process_supervision/process_runner.py"
     },
     "invoke-codex-prompt.py": {
