@@ -315,6 +315,21 @@ sufficient.
   splits/merges, instead of assuming an old point maps to the same ordinal in a revised work.
   Reuse this matrix for finding/evidence/current-status/affected-output links; apply the single
   register and scoped correction loop in `deliverables-and-pipeline.md`, without a parallel ledger.
+- **Prove explicitly requested full paired coverage by identity, not totals.** In the existing
+  census and correspondence matrix, reconcile actually inspected physical page identities for
+  each exact agreed document version against an independent page inventory, including unnumbered
+  pages, pages with empty text layers and pages without checkable objects. For each physical abstract
+  page, independently inventory visible claims, numerical statements and graphical objects,
+  including unnumbered or raster-only items and composite-figure components with distinct evidence
+  bases. Reconcile each inventory with the identities actually checked; do not reconstruct the
+  expected sets from the reviewed rows. A duplicate cannot fill a missing page or item, and page
+  coverage alone does not prove item coverage. For every inventoried item, record the exact locator,
+  actual check outcome or missing/unresolved check with its reason, and the matching dissertation
+  anchor in the agreed version or why none was established. Bind any external support to the
+  exact source version, locator and supported claim under §1. Report page coverage, item coverage
+  by kind and the share of conclusions with verified support separately. An anchor or full
+  coverage alone does not confirm a scientific claim; distinguish mismatched and unavailable
+  evidence from confirmation. Incomplete coverage does not prevent a scoped finding.
 - **Rereview against the current evidence.** Link each real prior expert comment to its old source
   and any current corresponding claim(s); record resolved, persists, changed, or not checked, with
   the new decisive evidence or the reason verification is unavailable. A comment is not resolved

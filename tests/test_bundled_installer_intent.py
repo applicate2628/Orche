@@ -1,11 +1,12 @@
 """Bundled launch preflight uses installer arguments before retaining or dispatching."""
 import importlib.util
 import io
+import os
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -96,12 +97,58 @@ class BundleIntentTests(unittest.TestCase):
                     self.assertEqual((status, retained, dispatched), (2, 0, 0))
                     self.assertIn(token, message)
 
+    def test_noninteractive_menu_refuses_before_retention_or_dispatch(self):
+        closed = io.StringIO()
+        closed.close()
+        unreadable = Mock(spec=io.TextIOBase)
+        unreadable.isatty.side_effect = OSError("stdin unavailable")
+        for name, stdin in (("non-terminal", io.StringIO()), ("missing", None),
+                            ("closed", closed), ("unavailable", unreadable)):
+            with self.subTest(stdin=name), patch.object(sys, "stdin", stdin):
+                code, retained, dispatched, message = self.launch(["--global"], self.lifetimes[1])
+                self.assertEqual((code, retained, dispatched), (2, 0, 0))
+                self.assertIn("No interactive terminal: specify --clients", message)
+                self.assertIn("Nothing applied.", message)
+                direct_error = io.StringIO()
+                with redirect_stderr(direct_error):
+                    self.assertEqual(self.installer.main(["--global"]), 2)
+                self.assertEqual(message, direct_error.getvalue())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows null device")
+    def test_windows_null_device_is_not_interactive_menu_input(self):
+        with open(os.devnull, encoding="utf-8") as stdin, patch.object(sys, "stdin", stdin):
+            for lifetime in self.lifetimes:
+                with self.subTest(lifetime=lifetime):
+                    status, retained, dispatched, message = self.launch(["--global"], lifetime)
+                    self.assertEqual((status, retained, dispatched), (2, 0, 0))
+                    self.assertIn("No interactive terminal: specify --clients", message)
+                    self.assertIn("Nothing applied.", message)
+            err = io.StringIO()
+            with (redirect_stderr(err), patch.object(self.installer, "_show_clients") as menu,
+                  patch.object(self.installer, "_run_production") as dispatch,
+                  patch("builtins.input", side_effect=EOFError) as request):
+                self.assertEqual(self.installer.main(["--global"]), 2)
+                menu.assert_not_called()
+                request.assert_not_called()
+                dispatch.assert_not_called()
+            self.assertEqual(err.getvalue(), message)
+            for flags in (["--clients", "codex", "--dry-run"], ["--list-clients"], ["--help"]):
+                self.assertEqual(self.launch(flags)[:3], (0, 0, 1))
+            destination = self.lifetimes[1][1]
+            self.assertEqual(self.launch([], ("--retain-only", destination))[:3], (0, 1, 0))
+
+    def test_noninteractive_explicit_retention_and_client_selection_still_work(self):
+        destination = self.lifetimes[1][1]
+        with patch.object(sys, "stdin", io.StringIO()):
+            self.assertEqual(self.launch([], ("--retain-only", destination))[:3], (0, 1, 0))
+            self.assertEqual(self.launch(["--global", "--clients", "codex"], self.lifetimes[1])[:3], (0, 1, 1))
+
     def test_potential_writes_still_require_explicit_lifetime(self):
         for args in (["--clients", "codex", "--target=--uninstall"],
                      ["--clients", "codex", "--global", "--uninstall", "--apply"],
                      ["--global", "--uninstall"],
                      ["--sdk-setup", "codex", "--sdk-venv", "worker", "--apply"]):
-            with self.subTest(args=args):
+            with self.subTest(args=args), patch.object(self.installer, "_has_menu_terminal", return_value=True):
                 self.assertEqual(self.launch(args)[:3], (2, 0, 0))
                 self.assertEqual(self.launch(args, self.lifetimes[1])[:3], (0, 1, 1))
                 self.assertEqual(self.launch(args, self.lifetimes[2])[:3], (0, 0, 1))

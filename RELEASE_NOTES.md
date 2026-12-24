@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- The installer recognizes redirected Windows NUL input as noninteractive, even when the runtime reports it as a character device. Its menu supplies the existing explicit-client guidance before copying or dispatching a bundle. Interactive console selection, explicit noninteractive client commands, previews, help and standalone retention retain their existing rules.
+
+- The Codex provider addendum now groups its related reference links, native-context guidance, shared-core inventory and glossary entries without dropping any guidance. Its source validator recognizes the updated canonical fingerprint and retains the existing size limit and exact-content checks.
+
+- For requested full paired dissertation and abstract reviews, the dissertation-review skill now reconciles the actual inspected pages and per-page claims, numbers and graphical objects against independently acquired inventories. It separates missing items, absent correspondence and unverified supporting evidence, so matching totals cannot conceal incomplete coverage. Scoped review remains supported.
+
 - Retaining a prepared distribution candidate now preserves its original sealed candidate-inputs record. The retained copy can be checked against the same independent candidate identity and payload seal; ordinary bundles without that record retain their existing behavior.
 
 - Retained work attachments can receive an exact independently assessed role at their original ordinary item-relative location through the existing stewardship and immutable report custody. A currently confirmed non-applicable incoming-consumer body no longer prevents an otherwise supported neighboring close. A later applicable, unresolved or incomplete assessment does not inherit former qualification; the prior reports and bytes remain intact. Incoming-link inventory preserves the verified current nonpositive assessment directly, rather than depending on a format classifier or fallback codec. Tolerant inventory keeps scoped unverified current consumers separate from actual links, so legacy receiving cannot treat that incomplete check as a clear inventory. Ordinary direct or nested item-relative attachments and existing repository-relative stewardship reports use their normal owner path. Actual current links, byte identity, complete applicable reading and ordinary lifecycle checks retain their requirements. Attachment paths and representation recognition do not themselves confer authority.
@@ -98,6 +104,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Distribution operators can prepare a separate sealed candidate from an exact source commit and target. After interruption, inspect the candidate store to distinguish a committed preparation from absent or unconfirmed output without rewriting prior results. Independent verification can require the exact candidate identity, so a valid earlier bundle cannot satisfy the new handoff. Existing source, runtime, installation and publication approvals still apply.
 
+- Managed-skill preflight now explains known receipt drift without printing private member details. The same updates are accepted or refused as before; unrelated validation errors remain generic.
+
+- When no client is selected and standard input is not a terminal, is closed, or is unavailable, the installer explains how to select clients explicitly. Bundled runs report the same error before retaining a copy. Explicit client commands, read-only previews and staging with `--retain-only` are unchanged.
+
 ## 2026-12-21
 
 - The private Copilot SDK launch path now preserves a confirmed missing-SDK result after the metadata check settles, so a future setup handler does not have to parse terminal text. The public command reports `NOT_RUN` and now explicitly states that it cannot request setup confirmation; no download or installation occurred. This change does not enable setup or automatic installation.
@@ -131,6 +141,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - The [target-local publication guide](docs/target-local-publication.md#transport-boundary) now distinguishes a controller refusal from a failed scan on the target and explains how to check an interrupted send without repeating it. Neither remote read access nor a successful preview grants permission to publish.
 
 ## 2026-12-17
+
+- Installed Python callers can now select native and skill-only roles with the host's exact model and effort pairs. They use the same project or global role files, including supported linked global directories, as the command-line selector. Incorrect or changed inputs still prevent dispatch, including if the required skill, its profession directory or its skills root no longer matches the selected layout. A required profession name identifies one directory directly under the selected skills root; a same-named file in a different skills tree is not a substitute. Source-shaped leftovers inside an installed Lead do not change that selection, including when the caller uses its registered linked installation's physical path. An unavailable installation cannot be treated as source mode without a separately selected source context.
 
 - The Codex installer no longer labels every project instruction budget warning as standalone. It reports the rendered size in bytes without claiming the effective client budget. It also identifies a regular project override that takes precedence over the rendered file, without modifying that override.
 

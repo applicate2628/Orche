@@ -2159,6 +2159,8 @@ def _installer_failure_text(error: BaseException) -> str:
             value = _CopySetterDiagnostic._bounded_target(value)
             return "unavailable" if value is None else hashlib.sha256(str.encode(value, "utf-8", "surrogatepass")).hexdigest()
         typed = type(error) is _InstallFailure
+        value_drift = (type(error) is ValueError and attributes is not None
+                       and dict.get(attributes, "_receipt_drift_diagnostic") is _InstallFailure.receipt_drift_value)
         if typed and attributes is not None:
             identity = stable(dict.get(attributes, "stable_id"))
             context = safe_context(dict.get(attributes, "context"))
@@ -2167,6 +2169,8 @@ def _installer_failure_text(error: BaseException) -> str:
             if identity == "E_SHARED_HOOK_RUNTIME" and context == "route-selection":
                 cause = "retained-shared-profile"
             original = f"{identity} | context={context} | cause={cause}"
+        elif value_drift:
+            original = "E_CANONICAL_SKILLS_RECEIPT_DRIFT | context=verify | cause=validation-failed"
         elif type(error) is _AtomicTransportProjectionStateError:
             phase = dict.get(attributes, "_projection_phase") if type(attributes) is dict else None
             cause = ("projection-" + phase if type(phase) is str and phase in {"preflight", "committed"}
@@ -2207,6 +2211,12 @@ def _installer_failure_text(error: BaseException) -> str:
             additions.append(root_checks[context])
         if typed and attributes is not None and identity == "E_ATOMIC_DIRECTORY_PUBLISH_UNSUPPORTED":
             additions.append("filesystem cannot safely publish a directory without replacing an existing target")
+        if value_drift or (typed and attributes is not None and identity == "E_CANONICAL_SKILLS_RECEIPT_DRIFT"):
+            additions.append(
+                "Managed skill state could not be verified against the expected installation. "
+                "Preserve local changes and use a supported repair or update that retains verified hotfixes. "
+                "Do not modify ownership records manually."
+            )
         if typed and identity == "E_HOOK_HEALTH_FAILED" and context == "health-client-resolution":
             additions.append("Make Codex available on PATH or set CODEX_BIN to its executable")
         if typed and identity == "E_SHARED_HOOK_RUNTIME" and context == "route-selection":
@@ -2351,6 +2361,12 @@ class _RollbackFailureMember:
 
 class _InstallFailure(RuntimeError):
     """Bounded typed installer failure; only install() maps it to exit status."""
+    @staticmethod
+    def receipt_drift_value(detail: str) -> ValueError:
+        """Preserve the ordinary preflight exception; attach only a CLI display marker."""
+        error = ValueError(f"E_CANONICAL_SKILLS_RECEIPT_DRIFT: {detail}")
+        error._receipt_drift_diagnostic = _InstallFailure.receipt_drift_value
+        return error
 
     severity = "fatal"
 
@@ -10843,13 +10859,13 @@ def _plan_canonical_skill_members(
 ) -> _CanonicalSkillPlan:
     """Derive the one B/S/D transition; physical extras supply no ownership."""
     if _tree_sha256(installed, ignore_runtime_cache=True) != skill.installed_digest:
-        raise ValueError(f"E_CANONICAL_SKILLS_RECEIPT_DRIFT: authenticated tree {skill.name}")
+        raise _InstallFailure.receipt_drift_value(f"authenticated tree {skill.name}")
     before = dict(_validate_nonlead_members(dict(managed_before)))
     observed = dict(_stage_tree_manifest(installed, ignore_runtime_cache=True))
     if any(observed.get(relative) != value for relative, value in before.items()):
         if require_source_binding:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
-        raise ValueError(f"E_CANONICAL_SKILLS_RECEIPT_DRIFT: {skill.name}")
+        raise _InstallFailure.receipt_drift_value(skill.name)
     try:
         source_manifest = _stage_tree_manifest(skill.source, ignore_runtime_cache=True)
     except FileNotFoundError as exc:
@@ -10902,7 +10918,7 @@ def _plan_canonical_skill_members(
     if (not _InstallTransaction._image_matches(installed, dict(witnesses))
         or _stage_tree_manifest(installed, ignore_runtime_cache=True) != tuple(sorted(observed.items()))
         or _tree_sha256(installed, ignore_runtime_cache=True) != skill.installed_digest):
-        raise ValueError("E_CANONICAL_SKILLS_RECEIPT_DRIFT: member observation")
+        raise _InstallFailure.receipt_drift_value("member observation")
     source_paths = {skill.source}
     for relative, value in selection:
         candidate = skill.source / relative
@@ -10926,7 +10942,7 @@ def _plan_canonical_skill_members(
             continue
         value = source.get(path.relative_to(skill.source).as_posix())
         if value is not None and ("directory" if node.kind == "directory" else node.data) != value:
-            raise ValueError("E_CANONICAL_SKILLS_RECEIPT_DRIFT: source observation")
+            raise _InstallFailure.receipt_drift_value("source observation")
     return replace(skill, accepted_prior=None, managed_before=tuple(sorted(before.items())),
                    selection=selection, managed_after=desired, installed_witnesses=witnesses,
                    source_witnesses=source_witnesses,
@@ -11301,10 +11317,10 @@ def _preflight_canonical_skills(
                     recorded = _qualify_legacy_tree(skill.name, installed, recorded, factory=materialized)
                 if isinstance(recorded, tuple) or selected_names is not None:
                     if recorded is None or observed is None:
-                        raise ValueError(f"E_CANONICAL_SKILLS_RECEIPT_DRIFT: {skill.name}")
+                        raise _InstallFailure.receipt_drift_value(skill.name)
                     if isinstance(recorded, str):
                         if recorded != observed:
-                            raise ValueError(f"E_CANONICAL_SKILLS_RECEIPT_DRIFT: {skill.name}")
+                            raise _InstallFailure.receipt_drift_value(skill.name)
                         managed_before = _stage_tree_manifest(installed, ignore_runtime_cache=True)
                     else:
                         managed_before = recorded
@@ -11318,9 +11334,9 @@ def _preflight_canonical_skills(
                     if recorded is None and observed is not None:
                         raise ValueError(f"E_CANONICAL_SKILLS_RECEIPT_INVALID: missing member {skill.name}")
                     if recorded is not None and observed is None:
-                        raise ValueError(f"E_CANONICAL_SKILLS_RECEIPT_DRIFT: {skill.name}")
+                        raise _InstallFailure.receipt_drift_value(skill.name)
                     if recorded is not None and recorded != observed and observed != current:
-                        raise ValueError(f"E_CANONICAL_SKILLS_RECEIPT_DRIFT: {skill.name}")
+                        raise _InstallFailure.receipt_drift_value(skill.name)
                     nonlead_receipted = recorded is not None and recorded == observed
             accepted_priors = frozenset()
             if not (skill.name == "lead" and receipt is not None):
