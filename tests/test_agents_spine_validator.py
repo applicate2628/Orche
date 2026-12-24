@@ -65,6 +65,8 @@ def test_remote_execution_is_shared_before_role_selection() -> None:
     intro, roles, _ = spine.partition("## Role index\n")
     assert roles and heading in intro
     rule = intro.partition(heading)[2].partition("\n## ")[0]
+    capsule = (shared / "external-prompt-governance.md").read_text(encoding="utf-8")
+    assert capsule.count(rule.strip()) == 1
     for step in (
         "The transport provides access",
         "open a terminal there",
