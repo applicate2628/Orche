@@ -1775,6 +1775,81 @@ def test_retained_legacy_archive_custody_preserves_live_neighbor(tmp_path: Path,
     assert snapshot.read_bytes() == report.read_bytes()
 
 
+@pytest.mark.parametrize("applicability", ["non-applicable", "unresolved", "applicable"])
+def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicability: str):
+    from io import BytesIO
+    from zipfile import ZipFile, ZipInfo
+
+    module, root, _bug, _status, item, _old, _data, report, profile = retained_preimage_fixture(tmp_path)
+    # An ordinary, generated test-data snapshot kept at its original location.
+    payload = item / "retained-fixtures" / "sample.zip"
+    payload.parent.mkdir()
+    stream = BytesIO()
+    with ZipFile(stream, "w") as archive:
+        archive.writestr(ZipInfo("measurements.csv", (2020, 1, 1, 0, 0, 0)), "time,value\n0,1\n1,2\n")
+    content = stream.getvalue()
+    with ZipFile(BytesIO(content)) as archive:
+        assert archive.testzip() is None
+        assert archive.read("measurements.csv") == b"time,value\n0,1\n1,2\n"
+    payload.write_bytes(content)
+    profile["ref"] = payload.relative_to(item).as_posix()
+    descriptor = json.loads(profile["result"])
+    descriptor.update(purpose="retained-work-attachment", byteCount=len(content),
+                      sha256=hashlib.sha256(content).hexdigest())
+    report.write_text(json.dumps({
+        "schemaVersion": 1,
+        "kind": "retained-work-attachment-assessment",
+        "workItem": item.name,
+        "ref": profile["ref"],
+        "byteCount": descriptor["byteCount"],
+        "sha256": descriptor["sha256"],
+        "representation": "zip",
+        "role": "retained-work-attachment",
+        "relationshipScope": "incoming-consumer-body",
+        "relationshipApplicability": applicability,
+        "applicableReading": "complete",
+        "readingEvidence": "The synthetic producer's complete measurement archive was read.",
+        "roleEvidence": "The fixture producer generated this preserved measurement input.",
+        "relationshipEvidence": "The measurement snapshot is not a current navigation document.",
+    }), encoding="utf-8")
+    report_hash = hashlib.sha256(report.read_bytes()).hexdigest()
+    descriptor["provenance"].update(sha256=report_hash,
+                                     snapshot=f"review-artifact-custody/{report_hash}")
+    profile["result"] = json.dumps(descriptor)
+    appended = retained_preimage_append(item, profile)
+    target = "fixture-close-target"
+    instant = "2026-10-05T00:00:00Z"
+    seed_active(module, root, target)
+    active = root / "work-items" / "active" / target
+    (active / "proof.md").write_bytes(b"Reviewed closing item.")
+    consumer = seed_context_bug(root, "standalone", "fixture-neighbor-bug")
+    old_href = f"../active/{target}/proof.md".encode()
+    before = consumer.read_bytes() + b"\n[Proof](" + old_href + b")\n"
+    consumer.write_bytes(before)
+    write_empty_bug_dispositions(root, target, instant)
+    module.refresh_readme(root)
+    closure_file = root / "request.md"
+    closure_file.write_text(closure(instant), encoding="utf-8")
+    result = retained_preimage_cli(item, SCRIPT, "close", "--root", str(root), "--slug", target,
+                                  "--closure-file", str(closure_file), "--terminal-instant", instant,
+                                  "--transition-read-admission", "selected-native")
+    assert payload.read_bytes() == content
+    if applicability != "non-applicable":
+        assert appended.returncode != 0
+        assert result.returncode != 0 and active.is_dir()
+        assert consumer.read_bytes() == before
+        return
+    assert appended.returncode == 0, appended.stdout + appended.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not active.exists()
+    archived = root / "work-items" / "archive" / "2026-10" / target
+    receipt = json.loads((archived / module.BUG_DISPOSITIONS_RECEIPT).read_bytes())
+    assert receipt["bugs"] == []
+    assert consumer.read_bytes() == before.replace(old_href, f"../archive/2026-10/{target}/proof.md".encode())
+    assert (item / descriptor["provenance"]["snapshot"]).read_bytes() == report.read_bytes()
+    module.check_readme(root)
+
+
 @pytest.mark.parametrize("drift", ["none", "before-close", "after-move", "owner-close"])
 def test_retained_legacy_package_tree_archives_with_live_neighbor(tmp_path: Path, monkeypatch, drift: str):
     module, root, _bug, _status, item, _old_payload, _before, report, profile = (

@@ -1193,6 +1193,32 @@ The public writer captures the unchanged payload and accepted report, validates 
 
 For an existing package at a legacy item-relative leaf under artifacts/, the same custody contract accepts purpose legacy-opaque-artifact. An actual new stewardship review must bind the exact package size and SHA-256 and its provenance report; never backdate a run or infer admission from a release log. ZIP and gzip-compressed tar representations are recognized without extracting or validating members. The package stays at its original path. Unreviewed siblings, text mislabeled as an archive, and changed files retain ordinary navigation checks.
 
+An independently assessed ordinary retained work attachment can remain at its
+original item-relative leaf. Its positive qualification uses the same actual
+internal stewardship record and immutable report custody, with purpose
+`retained-work-attachment`. Neither the path nor recognizing an archive
+establishes the material's role. The steward must establish the actual producer
+and purpose, confirm the complete applicable reading of the exact payload, and
+substantiate that the attachment's body does not participate as a current
+incoming-link consumer. The assessment concerns only that body's navigation
+role; current documents linking to an attachment, all other applicable
+relationships, and the ordinary lifecycle requirements retain their checks.
+Unresolved or applicable navigation is not positive qualification.
+
+The accepted JSON assessment has schemaVersion 1, kind
+`retained-work-attachment-assessment`, workItem, ref, byteCount and sha256
+matching the exact retained descriptor, the observed supported representation,
+role `retained-work-attachment`, relationshipScope `incoming-consumer-body`,
+relationshipApplicability `non-applicable`, and applicableReading `complete`.
+The roleEvidence, relationshipEvidence and readingEvidence are the steward's
+actual inspected evidence and findings, not standalone claims or proof from
+the file name. The single addressed assessment does not cover other members
+of the same directory. The existing owner recognizes the supported archive
+representation and binds the complete reviewed bytes, accepted report and
+custody at the ordinary verification boundaries; recognition itself does not
+verify every archive member or confer authority. Preserve current text records,
+reserved custody, unknown material, and existing mandatory verification.
+
 For an expanded legacy package, use purpose legacy-package-tree with a reviewed
 JSON report. Its bundle is the exact item-relative directory; files maps every
 ordinary member path to its SHA-256; links is empty; entryCount bounds member and

@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- Retained work attachments can receive an exact independently assessed role at their original ordinary item-relative location through the existing stewardship and immutable report custody. A confirmed non-applicable incoming-consumer body no longer prevents an otherwise supported neighboring close; actual current links, byte identity, complete applicable reading, unresolved relationships and ordinary lifecycle checks retain their requirements. Attachment paths and representation recognition do not themselves confer authority.
+
 - Incoming-link inventory refusals now give operators a clearer explanation when a material cannot be read or classified. The message directs the responsible task owner to preserve the original and review the documented role or read failure, while explicitly stating that required verification remains incomplete. This is a diagnostic-only change; supported formats, inventory and lifecycle outcomes are unchanged.
 
 ## 2026-12-22

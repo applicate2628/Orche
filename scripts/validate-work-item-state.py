@@ -1738,10 +1738,19 @@ def retained_preimage_profiles(event: Mapping[str, object], item: Path, errors: 
             purpose = profile.get("purpose")
             namespace = ("inputs" if purpose == "historical-only" else
                          "artifacts" if purpose in ("legacy-opaque-artifact", "legacy-package-tree") else None)
-            safe_ref = (namespace is not None and isinstance(ref, str) and _safe_repo_relative(ref)
-                        and not Path(ref).is_absolute() and not Path(ref).drive
-                        and len(PurePosixPath(ref).parts) >= 2 and PurePosixPath(ref).parts[0] == namespace)
-            if safe_ref and purpose == "legacy-opaque-artifact":
+            ordinary_leaf = (isinstance(ref, str) and _safe_repo_relative(ref)
+                             and not Path(ref).is_absolute() and not Path(ref).drive
+                             and len(PurePosixPath(ref).parts) >= 2)
+            safe_ref = (namespace is not None and ordinary_leaf
+                        and PurePosixPath(ref).parts[0] == namespace)
+            if purpose == "retained-work-attachment":
+                # Only the exact independently assessed ordinary attachment may
+                # qualify. Owner-controlled records and custody are not attachment
+                # roles; the pre-existing authority and bytes are still required.
+                safe_ref = (ordinary_leaf
+                            and PurePosixPath(ref).parts[0].casefold() != "review-artifact-custody"
+                            and event.get("scope") == [ref])
+            if safe_ref and purpose in ("legacy-opaque-artifact", "retained-work-attachment"):
                 safe_ref = PurePosixPath(ref).suffix.casefold() not in {
                     ".md", ".json", ".jsonl", ".log", ".txt", ".out", ".err",
                 }
@@ -1849,6 +1858,48 @@ def verify_retained_payload(snapshot, *, acquired_input=None):
         )
 
 
+def _verify_retained_work_attachment(item, entry, profile, payload, report_data):
+    """Verify the existing steward's exact assessment, not an attachment claim."""
+    provenance = profile["provenance"]
+    if report_data is None:
+        report = item / provenance["snapshot"]
+        if not report.exists() and not report.is_symlink():
+            report = item / provenance["ref"]
+        if isinstance(report, _CapturedHistoryPath):
+            report_data = report.read_bytes()
+        else:
+            report_data = load_lifecycle_owner()._capture_file_snapshot(
+                report, failure_id="WI-RETAINED-PREIMAGE").data
+    if hashlib.sha256(report_data).hexdigest() != provenance["sha256"]:
+        raise ValueError("WI-RETAINED-PREIMAGE: attachment assessment provenance differs")
+    assessment = decode_json_object(report_data, source="reviewed attachment assessment",
+                                    maximum_bytes=len(report_data))
+    if payload.startswith(b"PK\x03\x04"):
+        observed = load_lifecycle_owner()._incoming_attachment_kind(payload)
+        if observed.cause is not None or observed.identity not in {"zip", "word-ooxml"}:
+            raise ValueError("WI-RETAINED-PREIMAGE: unsupported retained attachment representation")
+        representation = observed.identity
+    elif _legacy_archive_representation(payload):
+        representation = "gzip-tar"
+    else:
+        raise ValueError("WI-RETAINED-PREIMAGE: unsupported retained attachment representation")
+    expected = {
+        "schemaVersion": 1, "kind": "retained-work-attachment-assessment",
+        "workItem": item.name, "ref": entry["ref"], "byteCount": profile["byteCount"],
+        "sha256": profile["sha256"], "representation": representation,
+        "role": "retained-work-attachment", "relationshipScope": "incoming-consumer-body",
+        "relationshipApplicability": "non-applicable", "applicableReading": "complete",
+    }
+    evidence_keys = {"roleEvidence", "relationshipEvidence", "readingEvidence"}
+    if (set(assessment) != set(expected) | evidence_keys
+        or type(assessment.get("schemaVersion")) is not int
+        or type(assessment.get("byteCount")) is not int
+        or any(assessment.get(key) != value for key, value in expected.items())
+        or any(not isinstance(assessment.get(key), str) or not assessment[key].strip()
+               for key in evidence_keys)):
+        raise ValueError("WI-RETAINED-PREIMAGE: attachment role or relationship assessment incomplete")
+
+
 def capture_retained_preimage_payload(item: Path, entry: Mapping[str, object], profile: Mapping[str, object], *, report_data=None):
     """Use existing no-follow readers bounded by the reviewed representation."""
     if profile["purpose"] == "legacy-package-tree":
@@ -1862,6 +1913,8 @@ def capture_retained_preimage_payload(item: Path, entry: Mapping[str, object], p
         raise ValueError("WI-RETAINED-PREIMAGE: payload byte count/hash differs")
     if profile["purpose"] == "legacy-opaque-artifact" and not _legacy_archive_representation(snapshot.data):
         raise ValueError("WI-RETAINED-PREIMAGE: legacy artifact is not an opaque archive")
+    if profile["purpose"] == "retained-work-attachment":
+        _verify_retained_work_attachment(item, entry, profile, snapshot.data, report_data)
     return snapshot
 
 
