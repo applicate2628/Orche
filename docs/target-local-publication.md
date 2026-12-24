@@ -2,8 +2,8 @@
 
 ## Scope
 
-Orche provides the following entry for an already admitted local execution
-context:
+Orche provides the following entry for an authorized publication executed on
+the selected target machine:
 
     check-git-push-gate.py --target-local-push [--dry-run] [--expect-target PLATFORM HOSTNAME] REPOSITORY REMOTE SOURCE_OID DESTINATION_REF
 
@@ -21,7 +21,7 @@ use exact case. There is no alias expansion or environment fallback. For
 example, an expectation of `win32` rejects a Linux process in Windows
 Subsystem for Linux before Git. Omitting the option keeps the existing local
 interface. The assertion catches accidental routing errors. A match does not
-authenticate a device or admit a session.
+authenticate a device or authorize publication.
 
 The entry constructs one argument vector, registers the existing command-scoped native Git pre-push callback, qualifies it locally, and executes that same vector with `shell=False`. Git remains the owner of the actual transfer and callback input. The callback still requires fresh Version 3 range and Version 4 native-object scans, current target identity and fail-closed findings. A callback failure produces a nonzero command exit. No force push or verification bypass is added.
 
@@ -31,36 +31,34 @@ Use Python 3.13 or newer and Git supporting command-scoped hooks and `git hook l
 
 The universal source is `scripts/universal-hooks/scripts/`. Run the existing `scripts/sync-universal-hooks.py --sync` and `--check`, then use the normal pack installer. Do not hand-create an alternative callback or edit an installed copy instead of source. This change alone does not install or activate a runtime.
 
-## Transport boundary
+## Current client transport limitation
 
-The supported ordinary operation is the existing target-owned publisher in an
-already admitted execution context on the selected machine. A connection may
-provide access to such a context; the origin of the connection alone neither
-admits nor disqualifies that context. The same local Git qualification and
-mandatory native callback apply to every admitted invocation.
+The product requirement is the same target-local Git qualification and
+mandatory native pre-push callback for an authorized publication, regardless
+of how the selected target is reached. Orche does not require a separate
+transport-specific session permission as a product requirement. Actual
+tool-platform permissions remain separate and unchanged.
 
-This entry does not admit generic remote shell publication by Remote Desktop
-Commander or another carrier. `PGG-REMOTE-EXECUTION-UNBOUND` remains in force
-when the existing admission owner cannot verify the actual target execution.
-A wrapper command name, device/account field or caller-supplied token is not
-proof of that binding. The owner must establish it for the current invocation;
-previous successful guarded target-local publications do not establish it for
-a later request. Do not disguise or redirect a denied remote push as this
-entry. A supported admitted target-local execution boundary or separately
-reviewed explicit transport admission remains necessary.
+The current Orche client preflight implementation has a transport-dependent
+refusal: `PGG-REMOTE-EXECUTION-UNBOUND` can stop a recognized remote
+publication request, including the fixed publisher's entry, before dispatch.
+This is a limitation of the current client rule, not evidence of a missing
+target-session permission or a failure of target Git. This diagnostic change
+does not remove the existing refusal or change the mandatory target checks;
+the transport-neutral owner integration remains unresolved.
 
-A working remote shell or read-only repository query proves access, not the
-publisher's authority. A [package seal](../scripts/distribution/README.md#detached-payload-seal)
+A working connection or read-only repository query proves access, not
+approval to publish or execution of the target callback. A
+[package seal](../scripts/distribution/README.md#detached-payload-seal)
 checked against an independently trusted digest proves matching bytes, not
-who built them or may activate them. Identify the trusted owner that admitted
-the current target session and fixed publisher for this checkout, source
-object, configured endpoint and destination ref. A prior push or a successful
-preview cannot supply a missing link.
+who built them or may activate them. A command name, device/account field,
+previous push or successful preview does not establish the actual target
+publisher's result for another invocation. Do not disguise or redirect a
+denied invocation or treat the diagnostic as authorization.
 
-If the controller returned the refusal above, it did not dispatch that push.
-In an authorized execution context on the target machine, verify the actual
-host, session and repository. Then use that installation's interpreter and
-gate to preview the exact transfer:
+For an ordinary authorized target-local preview, verify the selected host
+and repository and use that installation's interpreter and gate to preview
+the exact transfer:
 
     python -B "PATH_TO_INSTALLED_GATE" --target-local-push --dry-run --expect-target win32 TARGET-HOST "ABSOLUTE_REPOSITORY" NAMED_REMOTE FULL_SOURCE_OID refs/heads/DESTINATION_BRANCH
 
@@ -70,18 +68,16 @@ Python from creating bytecode caches while another check is reading the same
 installation. Substitute the expected target's platform and hostname, exact
 repository, configured remote, full source object ID, and destination. Preview
 contacts the configured receiver but does not update its refs. A successful
-preview is not authorization. A physical console is not required; a connection
-alone does not authorize an execution context.
-If that context cannot be verified, stop. Do not retry through the refused
-carrier or retry automatically.
+preview is not authorization or a retry of a refused invocation. Keep the
+actual outcome of any refusal; do not retry or reroute it on the basis of
+this diagnostic.
 
-The controller recognizes the fixed publisher's entry request, including
-when it requests a preview, but refuses it on an unbound remote carrier.
-Recognizing a local invocation leaves qualification to the existing native
-entry and its callback; it does not certify the session or a result. The
-controller's supported literal Git dry-run is a no-send diagnostic, not
-a scan receipt. Even the installed publisher preview cannot authorize a later
-send. [Human review and consent](../shared/references/repository-publication-safety.md#human-publication-consent)
+Recognizing a local publisher invocation leaves qualification to the
+existing native entry and its callback; recognition does not establish an
+actual result. The client's supported literal Git dry-run is a no-send
+diagnostic, not a scan receipt. Even the installed publisher preview cannot
+authorize a later send.
+[Human review and consent](../shared/references/repository-publication-safety.md#human-publication-consent)
 must cover that exact transfer; the sending Git callback must obtain its own
 fresh V3 and V4 results. The receiver still enforces its branch protections.
 
@@ -96,16 +92,17 @@ the actual dispatch of a particular publication request.
 
 ### Where did this attempt stop?
 
-- An unbound controller refusal before dispatch reports three separate
-  outcomes: content check not run for that invocation; target-session admission
-  not verified; Git transfer not started. This is not a local scanner failure
-  or evidence of disconnected access. Record the actual returned code. A
-  separate read-only check may still report content findings for the same
-  immutable inputs and policy, but neither that result nor a connection grants
-  admission or authorizes a send.
+- The current client transport-dependent refusal stops before dispatch:
+  content check not run for that invocation; target-local pre-push callback
+  not run; Git transfer not started. This is not a target scanner failure,
+  evidence of disconnected access or evidence of a missing target-session
+  permission. Tool-platform permissions are not assessed by this result.
+  Record the actual returned code. A separate read-only check may still report
+  content findings for the same immutable inputs and policy, but neither that
+  result nor a connection authorizes a send.
 - `PGG-NATIVE-TARGET-MISMATCH` or `PGG-NATIVE-TARGET-UNAVAILABLE` means the
   publisher stopped locally before inspecting the repository or starting Git.
-  Verify the selected target and session; do not infer a transfer or admission.
+  Verify the selected target; do not infer a transfer or tool permission.
 - If the target publisher ran, record the first failing step and its actual
   diagnostic (for example, the native hook inventory query or a callback
   finding). A later cleanup error does not change the first failure.
@@ -119,7 +116,7 @@ the actual dispatch of a particular publication request.
 
 ## Verification evidence
 
-Unit coverage includes exact argv dispatch, malformed arguments, native qualification refusal, Git identity/PATH drift, failure propagation, old-entry compatibility and rejection of nested/decorated DIRECT_ARGV provenance. A real isolated Linux test used a synthetic sender and local bare receiver: clean content produced fresh V3/V4 receipts and the exact requested destination object; a synthetic machine-path finding stopped the callback and left the receiver unchanged. No network, model or production repository was used. Windows receiving was independently repeated on 2026-11-11 with Git 2.56.0.windows.4, both a full Python 3.15 runtime and the candidate bundled minimal Python: clean transfer produced fresh V3/V4 results and the exact requested receiver OID; a following synthetic machine-path finding was refused and left the receiver unchanged. These isolated source-entry tests do not establish remote-carrier admission, installed hook dispatch, deployment readiness, or eliminate all filesystem replacement races.
+Unit coverage includes exact argv dispatch, malformed arguments, native qualification refusal, Git identity/PATH drift, failure propagation, old-entry compatibility and rejection of nested/decorated DIRECT_ARGV provenance. A real isolated Linux test used a synthetic sender and local bare receiver: clean content produced fresh V3/V4 receipts and the exact requested destination object; a synthetic machine-path finding stopped the callback and left the receiver unchanged. No network, model or production repository was used. Windows receiving was independently repeated on 2026-11-11 with Git 2.56.0.windows.4, both a full Python 3.15 runtime and the candidate bundled minimal Python: clean transfer produced fresh V3/V4 results and the exact requested receiver OID; a following synthetic machine-path finding was refused and left the receiver unchanged. These isolated source-entry tests do not establish that a particular connected client invocation reached the target, installed hook dispatch, deployment readiness, or eliminate all filesystem replacement races.
 
 **Did the client run the hook?** A direct `--target-local-push` can run Git's
 `pre-push` callback without a client `PreToolUse` event. Neither the callback

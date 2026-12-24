@@ -4254,15 +4254,17 @@ def compose_gate_result(preflight: PreflightResult) -> int:
         "PGG-OPTION-ARITY": "Use complete documented push options.",
         "PGG-PARSE-UNCERTAIN": "Provide an unambiguous command in the actual tool dialect.",
         "PGG-REMOTE-EXECUTION-UNBOUND": (
-            "Publication preflight stopped this invocation before Git; this "
-            "invocation did not send a push. Content check: not run for this "
-            "invocation. Target-session admission: not verified. Git transfer: "
-            "not started. That is not a connection test or "
-            "a Git error. Keep the original tool identity; do not retry the "
-            "unchanged request through an unbound carrier. Use the fixed "
-            "publisher only in an already admitted session on the selected "
-            "target. Target reads and previews neither authorize a send nor "
-            "supply the fresh V3/V4 receipts required for that send."
+            "Orche client preflight stopped this invocation before Git because "
+            "of its current transport-dependent rule; this invocation did not "
+            "send a push. Content check: not run for this invocation. "
+            "Target-local pre-push callback: not run for this invocation. Git "
+            "transfer: not started. That is not a connection test or a Git "
+            "error, and it is not evidence of a missing target-session "
+            "permission. Tool-platform permissions are separate and are not "
+            "assessed by this result. The target-local pre-push checks remain "
+            "mandatory. Keep this refusal as the outcome of this invocation; "
+            "target reads and previews neither authorize a send nor supply "
+            "the fresh V3/V4 receipts required for that send."
         ),
         "PGG-REPOSITORY-REDIRECT": "Use the selected repository without unsupported command-local redirection.",
         "PGG-ENV-PREFIX": "Run the push without an environment-assignment prefix.",

@@ -81,7 +81,7 @@ class TestRefusalDiagnostics(unittest.TestCase):
                 first_only = asyncio.run(select(with_input, True))
                 self.assertEqual(first_only.failure_id, "PS-MSG-FRAME")
 
-    def test_unbound_remote_names_the_supported_next_action(self):
+    def test_unbound_remote_distinguishes_client_refusal_from_missing_permission(self):
         gate = self.gate
         envelope = gate.PreflightResult(
             "DEFER", "PFP-DENY-KNOWN", "RENDER_DENY",
@@ -97,15 +97,19 @@ class TestRefusalDiagnostics(unittest.TestCase):
         self.assertEqual(hook["permissionDecision"], "deny")
         reason = hook["permissionDecisionReason"]
         self.assertTrue(reason.startswith("PGG-REMOTE-EXECUTION-UNBOUND:"))
-        self.assertIn("stopped this invocation before Git", reason)
+        self.assertIn("Orche client preflight stopped this invocation before Git", reason)
+        self.assertIn("current transport-dependent rule", reason)
         self.assertIn("this invocation did not send a push", reason)
         self.assertIn("Content check: not run for this invocation.", reason)
-        self.assertIn("Target-session admission: not verified.", reason)
+        self.assertIn("Target-local pre-push callback: not run for this invocation.", reason)
         self.assertIn("Git transfer: not started.", reason)
         self.assertIn("not a connection test or a Git error", reason)
-        self.assertIn("unchanged request through an unbound carrier", reason)
-        self.assertIn("an already admitted session on the selected target", reason)
+        self.assertIn("not evidence of a missing target-session permission", reason)
+        self.assertIn("Tool-platform permissions are separate and are not assessed by this result.", reason)
+        self.assertIn("target-local pre-push checks remain mandatory", reason)
         self.assertIn("neither authorize a send nor supply the fresh V3/V4 receipts", reason)
+        self.assertNotIn("Target-session admission: not verified", reason)
+        self.assertNotIn("an already admitted session on the selected target", reason)
 
     def test_field_orders_and_line_endings(self):
         g = self.gate

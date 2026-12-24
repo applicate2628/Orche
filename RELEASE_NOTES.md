@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
-- Clarify the existing target-local publisher workflow: a verified admitted session uses the same target Git checks regardless of how it is reached. A refusal before dispatch now explicitly distinguishes the content check not run, target-session admission not verified, and the transfer not started. Existing remote admission, native checks and publication authority are unchanged.
+- Clarify the current client transport-dependent publication refusal: the target-local content check and mandatory pre-push callback did not run for that invocation, and Git did not start. This is not evidence of a missing target-session permission; tool-platform permissions are separate. Existing enforcement and native checks are unchanged; transport-neutral owner integration remains open.
 
 ## 2026-12-22
 
