@@ -132,6 +132,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-17
 
+- Installed Python callers can now select native and skill-only roles with the host's exact model and effort pairs. They use the same project or global role files, including supported linked global directories, as the command-line selector. Incorrect or changed inputs still prevent dispatch, including if the required skill, its profession directory or its skills root no longer matches the selected layout. A required profession name identifies one directory directly under the selected skills root; a same-named file in a different skills tree is not a substitute. Source-shaped leftovers inside an installed Lead do not change that selection, including when the caller uses its registered linked installation's physical path. An unavailable installation cannot be treated as source mode without a separately selected source context.
+
 - The Codex installer no longer labels every project instruction budget warning as standalone. It reports the rendered size in bytes without claiming the effective client budget. It also identifies a regular project override that takes precedence over the rendered file, without modifying that override.
 
 - Legacy skill conversion now identifies which linked root or backing layout needs inspection instead of reporting only a validation failure. Preview and apply still stop before changing files when these checks fail, without printing private paths.
