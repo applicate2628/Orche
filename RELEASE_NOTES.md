@@ -73,6 +73,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - The active work-item report now ignores fenced Markdown examples when locating the next action in legacy sectioned status records. A past diagnostic example no longer replaces the actual handoff; the stored status and its validation remain unchanged.
 
+- Clarify the current client transport-dependent publication refusal: the target-local content check and mandatory pre-push callback did not run for that invocation, and Git did not start. This is not evidence of a missing target-session permission; tool-platform permissions are separate. Existing enforcement and native checks are unchanged; transport-neutral owner integration remains open.
+
+- The publication scanner reports the observed Git selection timeout phase and separately distinguishes confirmed or unconfirmed child and input settlement. A generic deadline remains unknown, and incomplete scans still refuse publication without changing their coverage or time budget.
+
 ## 2026-12-23
 
 - The Windows Copilot setup preview now shows its expanded plan in Russian when

@@ -3809,11 +3809,13 @@ async def _read_git_lines_bounded(
     pending = bytearray()
     total_bytes = 0
     refusal: Refusal | None = None
+    timeout_boundary = None
     input_task = None if input_bytes is None else asyncio.create_task(_feed_selection_input(process.stdin, input_bytes, deadline))
     try:
         while refusal is None:
             remaining = _time_left(deadline, asyncio.get_running_loop().time)
             if remaining <= 0:
+                timeout_boundary = "output"
                 refusal = _refusal("PS-MSG-READ-TIMEOUT", "deadline")
                 break
             try:
@@ -3821,6 +3823,7 @@ async def _read_git_lines_bounded(
                     process.stdout.read(_READ_CHUNK_BYTES), timeout=remaining
                 )
             except asyncio.TimeoutError:
+                timeout_boundary = "output"
                 refusal = _refusal("PS-MSG-READ-TIMEOUT", "deadline")
                 break
             if not chunk:
@@ -3865,9 +3868,12 @@ async def _read_git_lines_bounded(
     input_refusal = await _finish_selection_input(input_task, deadline, cancel=refusal is not None)
     if refusal is None:
         refusal = input_refusal
+        if refusal is not None and refusal.failure_id == "PS-MSG-READ-TIMEOUT":
+            timeout_boundary = "input"
     if refusal is None:
         remaining = _time_left(deadline, asyncio.get_running_loop().time)
         if remaining <= 0:
+            timeout_boundary = "exit"
             refusal = _refusal("PS-MSG-READ-TIMEOUT", "deadline")
         else:
             try:
@@ -3875,13 +3881,14 @@ async def _read_git_lines_bounded(
                     process, direct_observation, remaining
                 )
             except asyncio.TimeoutError:
+                timeout_boundary = "exit"
                 refusal = _refusal("PS-MSG-READ-TIMEOUT", "deadline")
             except asyncio.CancelledError:
                 refusal = _refusal("PS-MSG-READ", "cancelled")
             except Exception:
                 refusal = _refusal("PS-MSG-READ", "selection-wait")
 
-    async def finish_selection() -> bool:
+    async def finish_selection() -> tuple[bool, bool]:
         cleanup_deadline = asyncio.get_running_loop().time() + _PROCESS_TREE_CLEANUP_SECONDS
         child_settled = await _settle_owned_async_process(
             process,
@@ -3890,9 +3897,19 @@ async def _read_git_lines_bounded(
             drain_readers=(process.stdout,),
         )
         input_settled = await _settle_selection_input(input_task, cleanup_deadline)
-        return child_settled and input_settled
+        return child_settled, input_settled
 
-    settled, cancelled = await _await_owned_task(asyncio.create_task(finish_selection()))
+    (child_settled, input_settled), cancelled = await _await_owned_task(asyncio.create_task(finish_selection()))
+    settled = child_settled and input_settled
+    if timeout_boundary is not None and refusal is not None:
+        # Only this owner's observed timeout boundary may carry these facts.
+        # A failed settlement is unconfirmed, not proof of a running child.
+        child_state = "settled" if child_settled else "unconfirmed"
+        input_state = ("settled" if input_task is not None else "not-required") if input_settled else "unconfirmed"
+        reason = f"selection-{timeout_boundary}-child-{child_state}-input-{input_state}"
+        if settled:
+            return replace(refusal, reason=reason)
+        return _with_initial_refusal(_refusal("PS-MSG-REAP", reason), refusal)
     if not settled:
         return _selection_reap_refusal(refusal)
     if cancelled is not None and refusal is None:
