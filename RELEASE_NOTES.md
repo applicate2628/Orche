@@ -9,6 +9,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Clarify the current client transport-dependent publication refusal: the target-local content check and mandatory pre-push callback did not run for that invocation, and Git did not start. This is not evidence of a missing target-session permission; tool-platform permissions are separate. Existing enforcement and native checks are unchanged; transport-neutral owner integration remains open.
 
+- The publication scanner reports the observed Git selection timeout phase and separately distinguishes confirmed or unconfirmed child and input settlement. A generic deadline remains unknown, and incomplete scans still refuse publication without changing their coverage or time budget.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
