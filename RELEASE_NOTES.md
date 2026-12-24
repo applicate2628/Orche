@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- Windows ProcessRunner callers can opt into final Job measurements using `ProcessRequestV1.collect_windows_job_measurement`. `ProcessResultV1.windows_job_measurement` then contains the owned whole Job's total user and kernel CPU time in 100 ns ticks and peak committed memory in bytes. Unobserved, incomplete or unavailable counters remain `None`; wall duration remains separate. Older helpers, internal probes and non-Windows runs do not supply the optional receipt. Process outcomes, cleanup and the existing serialized result schema are unchanged.
+
 - Windows Job settlement now continues closing distinct owned handles and file descriptors after a close interruption. A failed or unconfirmed close remains visible in the cleanup receipt, and a possibly reused handle or descriptor number is not closed again. The original interruption and independently observed child exit remain distinct.
 
 ## 2026-12-22

@@ -272,6 +272,8 @@ class WindowsJobClosureV1:
     stop_termination_failed: bool = False
     primary_thread_closed: bool = False
     job_handle_closed: bool = False
+    # Final whole-Job user/kernel CPU time (100 ns) and peak committed bytes.
+    final_measurement: tuple[int, int, int] | None = None
 
     @property
     def complete(self) -> bool:
@@ -297,6 +299,8 @@ class WindowsJobProcessV1:
         self._closure: WindowsJobClosureV1 | None = None
         self._record_grace = False
         self.grace_observation: tuple[float, int] | None = None
+        self._record_final_measurement = False
+        self._final_cpu_time: tuple[int, int] | None = None
         self._unconfirmed_handle_closes: set[str] = set()
         self._unconfirmed_fd_closes: set[str] = set()
 
@@ -374,6 +378,17 @@ class WindowsJobProcessV1:
             job, 1, ctypes.byref(accounting), ctypes.sizeof(accounting), ctypes.byref(returned)
         ):
             raise WindowsJobError("WJOB-JOB-QUERY", "settlement")
+        if self._record_final_measurement:
+            # Use the existing final empty-Job observation, not a separate
+            # process sample or an earlier potentially incomplete counter.
+            self._final_cpu_time = None
+            if (
+                accounting.ActiveProcesses == 0
+                and returned.value == ctypes.sizeof(accounting)
+                and accounting.TotalUserTime >= 0
+                and accounting.TotalKernelTime >= 0
+            ):
+                self._final_cpu_time = (int(accounting.TotalUserTime), int(accounting.TotalKernelTime))
         return int(accounting.ActiveProcesses)
 
     def poll(self) -> int | None:
@@ -427,6 +442,26 @@ class WindowsJobProcessV1:
     def enable_grace_observation(self) -> None:
         """Opt into a private snapshot without changing the settle contract."""
         self._record_grace = True
+
+    def enable_final_measurement(self) -> None:
+        """Request optional final accounting for this very Job, not a new owner."""
+        self._record_final_measurement = True
+        self._final_cpu_time = None
+
+    def _read_final_measurement(self, deadline: float) -> tuple[int, int, int] | None:
+        job = self._handles["job"]
+        if (
+            self._final_cpu_time is None or job is None
+            or self._pid == 0 or self._exit_code is None or time.monotonic() >= deadline
+        ):
+            return None
+        limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        returned = wintypes.DWORD()
+        if not self._api.k32.QueryInformationJobObject(
+            job, 9, ctypes.byref(limits), ctypes.sizeof(limits), ctypes.byref(returned),
+        ) or returned.value != ctypes.sizeof(limits) or time.monotonic() >= deadline:
+            return None
+        return (*self._final_cpu_time, int(limits.PeakJobMemoryUsed))
 
     def settle(
         self,
@@ -504,6 +539,16 @@ class WindowsJobProcessV1:
             except BaseException:
                 self._issues.append("WJOB-ATTRIBUTE-CLOSE")
             self._attribute_initialized = False
+        measurement = None
+        if self._record_final_measurement and active_zero and interrupted_close is None:
+            try:
+                measurement = self._read_final_measurement(deadline)
+            except Exception:
+                # Accounting is optional. No telemetry error changes settlement.
+                pass
+            except BaseException as exc:
+                # Preserve a real interruption, but still close the owned Job.
+                interrupted_close = exc
         close_distinct(self._close_handle, "job")
         self._closure = WindowsJobClosureV1(
             self._exit_code, self._exit_code is not None or self._pid == 0, active_zero,
@@ -513,6 +558,7 @@ class WindowsJobProcessV1:
             tuple(self._issues), stop_termination_failed=stop_termination_failed,
             primary_thread_closed=self.handle_closed("thread"),
             job_handle_closed=self.handle_closed("job"),
+            final_measurement=measurement,
         )
         if interrupted_close is not None:
             raise interrupted_close

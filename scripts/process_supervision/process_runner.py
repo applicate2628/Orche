@@ -698,6 +698,7 @@ class ProcessRequestV1:
     policy_id: str | None = None
     expected_executable_binding: ExecutableBindingV1 | None = None
     windows_parser_contract: WindowsParserContractV1 | None = None
+    collect_windows_job_measurement: bool = field(default=False, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -801,6 +802,15 @@ class TreeSettlementCauseV1(str, Enum):
 
 
 @dataclass(frozen=True)
+class WindowsJobMeasurementV1:
+    """Known final whole-Job accounting; CPU uses 100 ns ticks, memory uses bytes."""
+
+    user_time_100ns: int
+    kernel_time_100ns: int
+    peak_job_memory_bytes: int
+
+
+@dataclass(frozen=True)
 class ProcessResultV1:
     schema_version: int
     event_id: str
@@ -830,6 +840,8 @@ class ProcessResultV1:
     tree_settlement_first_cause: TreeSettlementCauseV1 | None = field(
         default=None, kw_only=True
     )
+    # In-process optional observation, deliberately outside the stable wire receipt.
+    windows_job_measurement: WindowsJobMeasurementV1 | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -3279,6 +3291,7 @@ def _result_from_parts(
     cleanup_issues: Sequence[str],
     capture_limit_is_failure: bool = True,
     tree_settlement_first_cause: TreeSettlementCauseV1 | None = None,
+    windows_job_measurement: WindowsJobMeasurementV1 | None = None,
 ) -> ProcessResultV1:
     streams = capture.snapshot()
     if failure_id is None and capture_limit_is_failure and (
@@ -3342,6 +3355,7 @@ def _result_from_parts(
         tuple(cleanup_issues),
         policy_id=request.capture_policy.policy_id,
         tree_settlement_first_cause=tree_settlement_first_cause,
+        windows_job_measurement=windows_job_measurement,
     )
 
 
@@ -3433,6 +3447,8 @@ class _WindowsBackendV1:
         helper: Any | None = None
 
         tree_settlement_first_cause: TreeSettlementCauseV1 | None = None
+        windows_job_measurement: WindowsJobMeasurementV1 | None = None
+        measure_job = request.collect_windows_job_measurement is True and not internal_probe
 
         def record_tree_failure(cause: TreeSettlementCauseV1) -> None:
             nonlocal failure_id, stage, tree_settlement_first_cause
@@ -3464,7 +3480,7 @@ class _WindowsBackendV1:
 
         def record_job_closure(closure: Any) -> None:
             nonlocal direct_reaped, exit_code, settlement, job_handle_closed
-            nonlocal primary_thread_closed, job_closure_recorded
+            nonlocal primary_thread_closed, job_closure_recorded, windows_job_measurement
             job_closure_recorded = True
             direct_reaped = closure.direct_reaped
             if exit_code is None:
@@ -3472,6 +3488,13 @@ class _WindowsBackendV1:
             settlement = "EMPTY" if closure.active_zero else "AMBIGUOUS"
             job_handle_closed = closure.job_handle_closed
             primary_thread_closed = closure.primary_thread_closed
+            if measure_job and closure.active_zero and closure.direct_reaped:
+                observed = getattr(closure, "final_measurement", None)
+                if (
+                    type(observed) is tuple and len(observed) == 3
+                    and all(type(value) is int and value >= 0 for value in observed)
+                ):
+                    windows_job_measurement = WindowsJobMeasurementV1(*observed)
             if closure.issues:
                 issues.extend(closure.issues)
             if closure.stop_termination_failed:
@@ -3803,6 +3826,11 @@ class _WindowsBackendV1:
                     if callable(enable_grace):
                         enable_grace()
                         entered = time.monotonic()
+                if measure_job:
+                    # Old cached helpers still settle normally without this receipt.
+                    enable_measurement = getattr(job_process, "enable_final_measurement", None)
+                    if callable(enable_measurement):
+                        enable_measurement()
                 exit_observed = direct_reaped
                 record_job_closure(job_process.settle(
                     deadline,
@@ -3905,6 +3933,7 @@ class _WindowsBackendV1:
             poisoned=self.coordinator.poisoned, cleanup_issues=issues,
             capture_limit_is_failure=not continued_stdout_capture_limit,
             tree_settlement_first_cause=tree_settlement_first_cause,
+            windows_job_measurement=windows_job_measurement,
         )
 
 

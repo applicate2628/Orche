@@ -667,3 +667,72 @@ def test_interrupted_create_settles_returned_handles(
             native_close(handle)
         if witness is not None:
             _winapi.CloseHandle(witness)
+
+
+@pytest.mark.parametrize(
+    "mode", ("measured", "known-zero", "opt-out", "short-accounting",
+             "failed-peak", "short-peak", "peak-error", "unsettled",
+             "peak-interrupted", "elapsed"),
+)
+def test_final_job_measurement_is_opt_in_and_exact(mode):
+    from types import SimpleNamespace
+
+    j = importlib.import_module("scripts.process_supervision.windows_job")
+    events = []
+    expected = (12000000, 4000000, 128 * 1024**2)
+    if mode == "known-zero":
+        expected = (0, 0, 0)
+    interrupted = KeyboardInterrupt("synthetic optional observation interruption")
+
+    def query(handle, kind, data, size, returned):
+        assert handle == 24 and ("close", 24) not in events
+        events.append(("query", kind))
+        returned._obj.value = size
+        if kind == 1:
+            data._obj.ActiveProcesses = int(mode == "unsettled")
+            data._obj.TotalUserTime, data._obj.TotalKernelTime = expected[:2]
+            if mode == "short-accounting":
+                returned._obj.value = size - 1
+            return True
+        assert kind == 9
+        data._obj.JobMemoryLimit = 256 * 1024**2
+        data._obj.PeakProcessMemoryUsed = 32 * 1024**2
+        data._obj.PeakJobMemoryUsed = expected[2]
+        if mode == "short-peak":
+            returned._obj.value = size - 1
+        if mode == "peak-error":
+            raise OSError("synthetic optional counter unavailable")
+        if mode == "peak-interrupted":
+            raise interrupted
+        return mode != "failed-peak"
+
+    def close(handle):
+        events.append(("close", handle))
+        return True
+
+    api = SimpleNamespace(close=close, k32=SimpleNamespace(QueryInformationJobObject=query))
+    owner = j.WindowsJobProcessV1(api)
+    owner._handles.update(process=23, job=24)
+    owner._pid, owner._exit_code = 777, 7
+    if mode != "opt-out":
+        owner.enable_final_measurement()
+    if mode == "unsettled":
+        owner._job_terminated = True  # Already attempted; no new termination in this fixture.
+    deadline = time.monotonic() + (-1 if mode in ("unsettled", "elapsed") else 1)
+    if mode == "peak-interrupted":
+        with pytest.raises(KeyboardInterrupt) as caught:
+            owner.settle(deadline)
+        assert caught.value is interrupted
+    closure = owner.settle(deadline)
+    assert closure.direct_exit_code == 7 and closure.direct_reaped
+    assert closure.active_zero == (mode != "unsettled")
+    assert closure.complete == (mode != "unsettled")
+    assert closure.handles_closed and closure.job_handle_closed
+    assert closure.final_measurement == (expected if mode in ("measured", "known-zero") else None)
+    peaked = mode in ("measured", "known-zero", "failed-peak", "short-peak", "peak-error", "peak-interrupted")
+    assert events.count(("query", 1)) == 1
+    assert events.count(("query", 9)) == int(peaked)
+    assert events.count(("close", 24)) == 1
+    if peaked:
+        assert events.index(("query", 9)) < events.index(("close", 24))
+    assert owner.settle(time.monotonic() + 1) is closure  # No re-query on receiving.

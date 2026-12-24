@@ -1477,3 +1477,39 @@ def test_failed_launch_retains_original_owner_without_retry(monkeypatch, with_re
         assert not retries
     finally:
         request.capture_sink_binding.close()
+
+
+@pytest.mark.parametrize("mode", ("requested", "legacy", "default"))
+def test_public_result_exposes_optional_job_measurement_without_changing_wire_schema(monkeypatch, mode):
+    runner = _load_runner()
+    job_type = runner._WINDOWS_JOB.WindowsJobProcessV1
+    if mode == "legacy":
+        monkeypatch.delattr(job_type, "enable_final_measurement", raising=False)
+    # The Job owns this harmless parent and its child; no real workload is touched.
+    child = "x=bytearray(2*1024**2); x[0]=1; sum(range(300000))"
+    parent = (
+        "import subprocess,sys;"
+        f"subprocess.run([sys.executable,'-c',{child!r}],check=True);"
+        "print('job-measurement')"
+    )
+    request = _request(runner, (sys.executable, "-c", parent))
+    request = runner.dataclasses.replace(request, collect_windows_job_measurement=(mode != "default"))
+    owner = runner.ProcessRunnerV1()
+    try:
+        result = owner.run(request)
+        assert result.outcome == "success" and result.target_exit_code == 0
+        assert result.tree.tree_empty and result.tree.direct_reaped and result.resources_closed
+        assert request.capture_sink_binding.bytes_for("stdout").strip() == b"job-measurement"
+        measurement = result.windows_job_measurement
+        if mode == "requested":
+            assert isinstance(measurement, runner.WindowsJobMeasurementV1)
+            assert measurement.user_time_100ns >= 0 and measurement.kernel_time_100ns >= 0
+            assert measurement.user_time_100ns + measurement.kernel_time_100ns > 0
+            assert measurement.peak_job_memory_bytes >= 2 * 1024**2
+        else:
+            assert measurement is None
+        assert set(runner.safe_serialize_result(result)) == runner._SAFE_KEYS
+        assert "windowsJobMeasurement" not in runner.safe_serialize_result(result)
+    finally:
+        request.capture_sink_binding.close()
+        assert owner.close().outcome == "closed"
