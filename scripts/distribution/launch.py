@@ -373,6 +373,7 @@ def _assemble_retained_bundle(root, destination, data, builder=None):
                        'publication_matcher_notices': root / PUBLICATION_MATCHER_NOTICES,
                        'publication_matcher_notices_sha256': data['publicationMatcherNoticesSha256']}
                       if helper is not None else {})
+    helper_options['_retaining'] = True
     adapter = retained_copy(root, data)
     if adapter is not None:
         record = data['retainedCopy']
@@ -382,12 +383,11 @@ def _assemble_retained_bundle(root, destination, data, builder=None):
     operations, journal = _native_assets(root, data)
     if journal is not None:
         helper_options.update(journal_assets=root / 'native',
-                              journal_build_sha256=data['nativeJournal']['buildRecordSha256'],
-                              _retaining=True)
+                              journal_build_sha256=data['nativeJournal']['buildRecordSha256'])
     if operations is not None:
         if data['schemaVersion'] == 10:
             helper_options['_development_operations'] = True
-        helper_options.update(native_operations_assets=root / 'native', _retaining=True,
+        helper_options.update(native_operations_assets=root / 'native',
                               native_operations_build_sha256=data['nativeOperations']['buildRecordSha256'])
     if builder is None:
         builder = _distribution_module(root, 'app/scripts/distribution/build.py', 'orche_bundle_build')

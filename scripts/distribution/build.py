@@ -328,6 +328,19 @@ def build(source: Path, runtime: Path, output: Path, *, target: str, release: st
     source, runtime = source.resolve(strict=True), runtime.resolve(strict=True)
     if output.resolve(strict=False).is_relative_to(runtime) or output.resolve(strict=False).is_relative_to(source):
         raise ValueError('Output must be outside the input payloads')
+    retained_candidate_inputs = None
+    if _retaining:
+        # Prepared candidates add this sealed member outside the app tree.
+        # Retention preserves its original bytes, not a new preparation identity.
+        candidate = source.parent / CANDIDATE_INPUTS
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            pass  # A legacy ordinary bundle has no candidate member.
+        else:
+            if not _launcher_module()._direct_regular_file(info):
+                raise ValueError('Retained candidate inputs must be an ordinary single-link file')
+            retained_candidate_inputs = candidate, candidate.read_bytes()
     if journal is not None and operations_record is None and not _retaining:
         inputs = native_journal_inputs(source / 'native/operations')
         if inputs != (journal['nativeSourceSha256'], journal['cargoLockSha256']):
@@ -446,6 +459,13 @@ def build(source: Path, runtime: Path, output: Path, *, target: str, release: st
         (output / 'orche.ps1').write_text(PS, encoding='utf-8')
     else:
         entry = output / 'orche'; entry.write_text(SH, encoding='utf-8'); entry.chmod(0o755)
+    if retained_candidate_inputs is not None:
+        candidate, original_bytes = retained_candidate_inputs
+        candidate_output = output / CANDIDATE_INPUTS
+        _copy_leaf(candidate, candidate_output)
+        if (not _launcher_module()._direct_regular_file(candidate_output.lstat())
+                or candidate_output.read_bytes() != original_bytes):
+            raise ValueError('Retained candidate inputs differ from the original')
     _validate_tree(output, output.resolve())
     _verify_runtime_evidence(output / 'python', app / 'scripts/distribution/notices', evidence)
     with (output / 'runtime-evidence.json').open('xb') as stream:

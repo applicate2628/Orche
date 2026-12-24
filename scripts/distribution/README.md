@@ -138,7 +138,9 @@ to the existing installer. POSIX replaces the launcher process. Windows uses
 an argument sequence without a shell, waits, and returns the child exit status.
 Applying an installation requires explicit
 --retain-to ABSOLUTE_DIRECTORY or --permanent-runtime; retain the selected
-interpreter while installed hooks reference it.
+interpreter while installed hooks reference it. For a prepared candidate, retention
+preserves the original sealed candidate-inputs record so the same independent
+candidate identity and payload seal remain applicable to the retained copy.
 A read-only request (including help, client listing and explicitly selected
 lifecycle previews) needs no runtime lifetime and never creates a retained
 copy, even when given a retention destination. Invalid installer arguments are
