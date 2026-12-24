@@ -31,7 +31,7 @@ Use Python 3.13 or newer and Git supporting command-scoped hooks and `git hook l
 
 The universal source is `scripts/universal-hooks/scripts/`. Run the existing `scripts/sync-universal-hooks.py --sync` and `--check`, then use the normal pack installer. Do not hand-create an alternative callback or edit an installed copy instead of source. This change alone does not install or activate a runtime.
 
-## Current client transport limitation
+## Transport boundary
 
 The product requirement is the same target-local Git qualification and
 mandatory native pre-push callback for an authorized publication, regardless
