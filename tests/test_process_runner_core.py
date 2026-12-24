@@ -571,6 +571,23 @@ def test_write_all_rejects_zero_progress() -> None:
     assert caught.value.failure_id == "PSV1-STDIN-SHORT-WRITE"
 
 
+def test_stdin_report_keeps_partial_write_before_broken_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock, call
+
+    runner = _load_runner()
+    io = Mock(spec_set=["write", "close"])
+    io.write.side_effect = [2, BrokenPipeError()]
+    monkeypatch.setattr(runner, "os", io)
+    observation: dict[str, object] = {"written": 0, "complete": False}
+    issues: list[str] = []
+
+    runner._writer_fd(-1, b"abcde", observation, issues)
+
+    assert io.mock_calls == [call.write(-1, b"abcde"), call.write(-1, b"cde"), call.close(-1)]
+    assert issues == []
+    assert observation == {"written": 2, "complete": False, "failure": "PSV1-STDIN-BROKEN-PIPE"}
+
+
 def test_capture_exact_limit_and_overflow_have_stable_counts() -> None:
     """Catches aggregate persistence beyond the injected capture ceiling."""
     runner = _load_runner()

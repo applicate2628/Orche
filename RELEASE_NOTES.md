@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- Retaining a prepared distribution candidate now preserves its original sealed candidate-inputs record. The retained copy can be checked against the same independent candidate identity and payload seal; ordinary bundles without that record retain their existing behavior.
+
 - Retained work attachments can receive an exact independently assessed role at their original ordinary item-relative location through the existing stewardship and immutable report custody. A currently confirmed non-applicable incoming-consumer body no longer prevents an otherwise supported neighboring close. A later applicable, unresolved or incomplete assessment does not inherit former qualification; the prior reports and bytes remain intact. Incoming-link inventory preserves the verified current nonpositive assessment directly, rather than depending on a format classifier or fallback codec. Tolerant inventory keeps scoped unverified current consumers separate from actual links, so legacy receiving cannot treat that incomplete check as a clear inventory. Ordinary direct or nested item-relative attachments and existing repository-relative stewardship reports use their normal owner path. Actual current links, byte identity, complete applicable reading and ordinary lifecycle checks retain their requirements. Attachment paths and representation recognition do not themselves confer authority.
 
 - Incoming-link inventory refusals now give operators a clearer explanation when a material cannot be read or classified. The message directs the responsible task owner to preserve the original and review the documented role or read failure, while explicitly stating that required verification remains incomplete. This is a diagnostic-only change; supported formats, inventory and lifecycle outcomes are unchanged.
@@ -72,6 +74,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   links and diagnostics. Lifecycle dependency and receipt handling are unchanged.
 
 - The active work-item report now ignores fenced Markdown examples when locating the next action in legacy sectioned status records. A past diagnostic example no longer replaces the actual handoff; the stored status and its validation remain unchanged.
+
+- Clarify the current client transport-dependent publication refusal: the target-local content check and mandatory pre-push callback did not run for that invocation, and Git did not start. This is not evidence of a missing target-session permission; tool-platform permissions are separate. Existing enforcement and native checks are unchanged; transport-neutral owner integration remains open.
+
+- The publication scanner reports the observed Git selection timeout phase and separately distinguishes confirmed or unconfirmed child and input settlement. A generic deadline remains unknown, and incomplete scans still refuse publication without changing their coverage or time budget.
+
+- Windows ProcessRunner callers can opt into final Job measurements using `ProcessRequestV1.collect_windows_job_measurement`. `ProcessResultV1.windows_job_measurement` then contains the owned whole Job's total user and kernel CPU time in 100 ns ticks and peak committed memory in bytes. Unobserved, incomplete or unavailable counters remain `None`; wall duration remains separate. Older helpers, internal probes and non-Windows runs do not supply the optional receipt. Process outcomes, cleanup and the existing serialized result schema are unchanged.
+
+- Windows Job settlement now continues closing distinct owned handles and file descriptors after a close interruption. A failed or unconfirmed close remains visible in the cleanup receipt, and a possibly reused handle or descriptor number is not closed again. The original interruption and independently observed child exit remain distinct.
+
+- If an ordinary noninteractive provider input write stops partway through, process diagnostics now report the number of bytes actually accepted before the failure rather than losing that progress. The existing failure and cleanup behavior is unchanged, and the source pack binds the updated process runner.
 
 ## 2026-12-23
 
@@ -202,6 +214,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Codex model discovery shows current comparable coding benchmark evidence for the exact available profile. The comparison's cost reference is catalog data, not hard-coded to a model generation. Terminal diagnosis and repository comprehension can be compared separately; the catalog does not spend allowance, change defaults or bypass approvals.
 
 - For work that needs broad evidence or reasoning, Lead guidance now asks operators to compare eligible profiles by verified quality, time, and comparable cost per accepted result. This gives operators a consistent reason to prefer Astra without changing defaults or crossing model, effort, and approval boundaries.
+
+- Windows Job callers can [request a hidden initial window](shared/references/windows-job-presentation.md) for their own child process. This avoids changing process creation in a callback. Existing callers keep their startup behavior, including inherited terminal streams.
+
+- If a Windows launch is interrupted while setting handle inheritance, Orche now attempts to restore each affected handle before releasing the lock. An unconfirmed reset blocks reuse of that coordinator without hiding an earlier launch error.
 
 - An explicitly cancelled work item can now close without being counted as delivered. Its archive records the cancellation and the status board lists it separately from completed work.
 

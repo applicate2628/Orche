@@ -161,6 +161,8 @@ class WindowsKernelV1:
     INFINITE = 0xFFFFFFFF
     HANDLE_FLAG_INHERIT = 1
     STARTF_USESTDHANDLES = 0x100
+    STARTF_USESHOWWINDOW = 0x1
+    SW_HIDE = 0
     CREATE_SUSPENDED = 0x4
     CREATE_UNICODE_ENVIRONMENT = 0x400
     EXTENDED_STARTUPINFO_PRESENT = 0x80000
@@ -270,6 +272,8 @@ class WindowsJobClosureV1:
     stop_termination_failed: bool = False
     primary_thread_closed: bool = False
     job_handle_closed: bool = False
+    # Final whole-Job user/kernel CPU time (100 ns) and peak committed bytes.
+    final_measurement: tuple[int, int, int] | None = None
 
     @property
     def complete(self) -> bool:
@@ -295,7 +299,10 @@ class WindowsJobProcessV1:
         self._closure: WindowsJobClosureV1 | None = None
         self._record_grace = False
         self.grace_observation: tuple[float, int] | None = None
+        self._record_final_measurement = False
+        self._final_cpu_time: tuple[int, int] | None = None
         self._unconfirmed_handle_closes: set[str] = set()
+        self._unconfirmed_fd_closes: set[str] = set()
 
     @property
     def pid(self) -> int:
@@ -328,7 +335,26 @@ class WindowsJobProcessV1:
             self._issues.append("WJOB-HANDLE-CLOSE")
         return self.handle_closed(name)
 
+    def _close_fd(self, name: str) -> None:
+        fd = self._fds[name]
+        if fd is None or name in self._unconfirmed_fd_closes:
+            return
+        # Withdraw the ordinal before the CRT can release and reuse it.
+        self._unconfirmed_fd_closes.add(name)
+        self._fds[name] = None
+        try:
+            os.close(fd)
+        except OSError:
+            self._issues.append("WJOB-FD-CLOSE")
+        except BaseException:
+            self._issues.append("WJOB-FD-CLOSE")
+            raise
+        else:
+            self._unconfirmed_fd_closes.discard(name)
+
     def _take_fd(self, name: str) -> int | None:
+        if name in self._unconfirmed_fd_closes:
+            return None
         fd = self._fds[name]
         self._fds[name] = None
         return fd
@@ -352,6 +378,17 @@ class WindowsJobProcessV1:
             job, 1, ctypes.byref(accounting), ctypes.sizeof(accounting), ctypes.byref(returned)
         ):
             raise WindowsJobError("WJOB-JOB-QUERY", "settlement")
+        if self._record_final_measurement:
+            # Use the existing final empty-Job observation, not a separate
+            # process sample or an earlier potentially incomplete counter.
+            self._final_cpu_time = None
+            if (
+                accounting.ActiveProcesses == 0
+                and returned.value == ctypes.sizeof(accounting)
+                and accounting.TotalUserTime >= 0
+                and accounting.TotalKernelTime >= 0
+            ):
+                self._final_cpu_time = (int(accounting.TotalUserTime), int(accounting.TotalKernelTime))
         return int(accounting.ActiveProcesses)
 
     def poll(self) -> int | None:
@@ -406,6 +443,26 @@ class WindowsJobProcessV1:
         """Opt into a private snapshot without changing the settle contract."""
         self._record_grace = True
 
+    def enable_final_measurement(self) -> None:
+        """Request optional final accounting for this very Job, not a new owner."""
+        self._record_final_measurement = True
+        self._final_cpu_time = None
+
+    def _read_final_measurement(self, deadline: float) -> tuple[int, int, int] | None:
+        job = self._handles["job"]
+        if (
+            self._final_cpu_time is None or job is None
+            or self._pid == 0 or self._exit_code is None or time.monotonic() >= deadline
+        ):
+            return None
+        limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        returned = wintypes.DWORD()
+        if not self._api.k32.QueryInformationJobObject(
+            job, 9, ctypes.byref(limits), ctypes.sizeof(limits), ctypes.byref(returned),
+        ) or returned.value != ctypes.sizeof(limits) or time.monotonic() >= deadline:
+            return None
+        return (*self._final_cpu_time, int(limits.PeakJobMemoryUsed))
+
     def settle(
         self,
         deadline: float,
@@ -421,6 +478,18 @@ class WindowsJobProcessV1:
             self.terminate_job()
         active_zero = self._handles["job"] is None and self._pid == 0
         stop_termination_failed = False
+        interrupted_close: BaseException | None = None
+
+        def close_distinct(close: Callable[[str], object], name: str) -> None:
+            nonlocal interrupted_close
+            try:
+                close(name)
+            except BaseException as exc:
+                # Never retry an uncertain close. Finish the other owned
+                # slots, including the last Job handle.
+                if interrupted_close is None:
+                    interrupted_close = exc
+
         try:
             while self._handles["job"] is not None:
                 if self._active_processes() == 0:
@@ -433,7 +502,7 @@ class WindowsJobProcessV1:
                         stop_requested = None
                         if not self.terminate_job():
                             stop_termination_failed = True
-                            self._close_handle("job")
+                            close_distinct(self._close_handle, "job")
                             break
                     elif now >= deadline - 0.25:
                         # The earlier sample may predate the guard or a slow
@@ -458,15 +527,10 @@ class WindowsJobProcessV1:
             self.wait(deadline)
         except WindowsJobError as exc:
             self._issues.append(exc.failure_id)
-        for name, fd in self._fds.items():
-            if fd is not None:
-                try:
-                    os.close(fd)
-                except OSError:
-                    self._issues.append("WJOB-FD-CLOSE")
-                self._fds[name] = None
+        for name in self._fds:
+            close_distinct(self._close_fd, name)
         for name in ("thread", "process", "stdin_child", "stdin_parent", "stdout_child", "stdout_parent", "stderr_child", "stderr_parent"):
-            self._close_handle(name)
+            close_distinct(self._close_handle, name)
         if self._attribute_initialized and self._attribute_buffer is not None:
             try:
                 self._api.k32.DeleteProcThreadAttributeList(
@@ -475,15 +539,29 @@ class WindowsJobProcessV1:
             except BaseException:
                 self._issues.append("WJOB-ATTRIBUTE-CLOSE")
             self._attribute_initialized = False
-        self._close_handle("job")
+        measurement = None
+        if self._record_final_measurement and active_zero and interrupted_close is None:
+            try:
+                measurement = self._read_final_measurement(deadline)
+            except Exception:
+                # Accounting is optional. No telemetry error changes settlement.
+                pass
+            except BaseException as exc:
+                # Preserve a real interruption, but still close the owned Job.
+                interrupted_close = exc
+        close_distinct(self._close_handle, "job")
         self._closure = WindowsJobClosureV1(
             self._exit_code, self._exit_code is not None or self._pid == 0, active_zero,
             self._job_terminated,
-            all(self.handle_closed(name) for name in self._handles) and not any(self._fds.values()),
+            all(self.handle_closed(name) for name in self._handles)
+            and not self._unconfirmed_fd_closes and all(fd is None for fd in self._fds.values()),
             tuple(self._issues), stop_termination_failed=stop_termination_failed,
             primary_thread_closed=self.handle_closed("thread"),
             job_handle_closed=self.handle_closed("job"),
+            final_measurement=measurement,
         )
+        if interrupted_close is not None:
+            raise interrupted_close
         return self._closure
 
     def finish(self) -> WindowsJobClosureV1:
@@ -517,6 +595,7 @@ class WindowsJobOwnerV1:
         stdin: Literal["pipe", "null", "inherit"] = "pipe",
         stdout: Literal["pipe", "null", "inherit"] = "pipe",
         stderr: Literal["pipe", "null", "inherit"] = "pipe",
+        presentation: Literal["default", "hidden"] = "default",
         create_gate: Callable[[Callable[[], bool]], bool] | None = None,
         before_resume: Callable[[], None] | None = None,
         custody: WindowsJobLaunchCustodyV1 | None = None,
@@ -529,6 +608,8 @@ class WindowsJobOwnerV1:
             raise WindowsJobError("WJOB-UNAVAILABLE", "launch")
         import msvcrt
         if not os.path.isabs(executable) or not argv or argv[0] != executable:
+            raise WindowsJobError("WJOB-REQUEST", "launch")
+        if presentation not in ("default", "hidden"):
             raise WindowsJobError("WJOB-REQUEST", "launch")
         modes = (stdin, stdout, stderr)
         inherit_stdio = modes == ("inherit", "inherit", "inherit")
@@ -547,6 +628,7 @@ class WindowsJobOwnerV1:
         sa = SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), None, False)
         attr_pointer: ctypes.c_void_p | None = None
         pending_creation: PROCESS_INFORMATION | None = None
+        restore_error: BaseException | None = None
         try:
             for name, mode in (("stdin", stdin), ("stdout", stdout), ("stderr", stderr)):
                 if mode == "inherit":
@@ -606,6 +688,9 @@ class WindowsJobOwnerV1:
                 startup.StartupInfo.hStdInput = h["stdin_child"]
                 startup.StartupInfo.hStdOutput = h["stdout_child"]
                 startup.StartupInfo.hStdError = h["stderr_child"]
+            if presentation == "hidden":
+                startup.StartupInfo.dwFlags |= process._api.STARTF_USESHOWWINDOW
+                startup.StartupInfo.wShowWindow = process._api.SW_HIDE
             startup.lpAttributeList = attr_pointer
             command = ctypes.create_unicode_buffer(subprocess.list2cmdline(tuple(argv)))
             env_block = None
@@ -622,12 +707,14 @@ class WindowsJobOwnerV1:
                 launch_failed = False
                 try:
                     for name in child_names:
+                        # A native call may take effect before Python sees its return.
+                        enabled.append(name)
                         if not k.SetHandleInformation(
                             h[name], process._api.HANDLE_FLAG_INHERIT,
                             process._api.HANDLE_FLAG_INHERIT,
                         ):
+                            enabled.pop()  # A confirmed FALSE did not enable this handle.
                             raise WindowsJobError("WJOB-INHERITANCE", "handle-preparation")
-                        enabled.append(name)
                     created_once = False
 
                     def create_once() -> bool:
@@ -658,12 +745,18 @@ class WindowsJobOwnerV1:
                 finally:
                     restored = True
                     for name in enabled:
-                        if not k.SetHandleInformation(h[name], process._api.HANDLE_FLAG_INHERIT, 0):
-                            restored = False
-                    if not restored:
+                        try:
+                            if not k.SetHandleInformation(h[name], process._api.HANDLE_FLAG_INHERIT, 0):
+                                restored = False
+                        except BaseException as interrupted:
+                            if restore_error is None:
+                                restore_error = interrupted
+                    if not restored or restore_error is not None:
                         coordinator.poison()
                         process._issues.append("WJOB-INHERITANCE-POISONED")
                         if not launch_failed:
+                            if restore_error is not None:
+                                raise restore_error
                             raise WindowsJobError("WJOB-INHERITANCE-POISONED", "handle-preparation")
             for name in child_names:
                 process._close_handle(name)
@@ -711,6 +804,8 @@ class WindowsJobOwnerV1:
                 # when the first settlement attempt did not report its outcome.
                 try:
                     exc.windows_job_cleanup_error = cleanup
+                    if restore_error is not None and restore_error is not exc:
+                        exc.windows_job_restore_error = restore_error
                 except (AttributeError, TypeError):
                     pass
             try:
@@ -719,6 +814,8 @@ class WindowsJobOwnerV1:
                 if closure is None or not closure.complete:
                     # Transfer the original owner, never rediscover it from a PID.
                     exc.windows_job_pending_owner = process
+                if closure is not None and restore_error is not None and restore_error is not exc:
+                    exc.windows_job_cleanup_error = restore_error
             except (AttributeError, TypeError):
                 pass
             raise

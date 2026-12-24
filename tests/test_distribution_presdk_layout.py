@@ -677,6 +677,34 @@ class SdkDistributionTests(unittest.TestCase):
                         self.assertIn("outside the source repository and runtime", str(observed.exception))
                     stage.assert_not_called()
 
+    def test_prepared_candidate_retains_exact_independent_seal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve(strict=True)
+            source, runtime, output, notices, _ = self._bundle_inputs(root)
+            evidence = root / "evidence.json"
+            self._profile_record(runtime, notices, evidence)
+            self._supplier_sources(source)
+            env = self._supplier_environment(root)
+            commit = self._supplier_commit(source, env, initialize=True)
+            prepared = self.builder.prepare_candidate(
+                source, commit, runtime, output,
+                dict(runtime_evidence=evidence, target="linux-x64", release="candidate-fixture"),
+            )
+            path = Path(prepared["path"])
+            origin = path / "bundle"
+            inputs = (origin / "candidate-inputs.json").read_bytes()
+            self.assertEqual(hashlib.sha256(inputs).hexdigest(), prepared["candidateId"])
+
+            retained = root / "retained"
+            with patch.object(self.launcher, "current_target", return_value="linux-x64"):
+                self.assertEqual(self.launcher.retain_bundle(origin, retained),
+                                 (retained / "python/bin/python3", retained / "launch.py"))
+            seal = self.builder.verify_payload_seal_file(
+                retained, path / "payload-seal.json", prepared["sealSha256"])
+            self.builder._require_sealed_candidate(seal, prepared["candidateId"])
+            self.assertEqual((retained / "candidate-inputs.json").read_bytes(), inputs)
+            self.assertEqual((origin / "candidate-inputs.json").read_bytes(), inputs)
+
     def test_bundle_retains_exact_standard_library_and_only_qualified_notices(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -701,6 +729,8 @@ class SdkDistributionTests(unittest.TestCase):
                 self.assertEqual(self.launcher.retain_bundle(output, retained),
                                  (retained / "python/bin/python3", retained / "launch.py"))
                 self.assertEqual((retained / "runtime-evidence.json").read_bytes(), raw)
+                self.assertFalse((retained / "candidate-inputs.json").exists())
+                self.assertEqual(self.builder.payload_seal(retained), self.builder.payload_seal(output))
 
     def test_third_party_runtime_is_refused_before_output_even_with_matching_record(self):
         with tempfile.TemporaryDirectory() as temporary:
