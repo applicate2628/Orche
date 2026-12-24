@@ -43,6 +43,35 @@ def _show_clients() -> None:
     print("Detection is informational; installation does not log in or run models.")
 
 
+def _has_menu_terminal() -> bool:
+    try:
+        stream = sys.stdin
+        if stream is None or not stream.isatty():
+            return False
+        if sys.platform == "win32":
+            # Windows isatty also accepts character devices such as NUL.
+            # Query the actual input buffer without consuming any input.
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+
+            console_input = ctypes.WinDLL("kernel32", use_last_error=True).GetNumberOfConsoleInputEvents
+            console_input.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+            console_input.restype = wintypes.BOOL
+            count = wintypes.DWORD()
+            return bool(console_input(msvcrt.get_osfhandle(stream.fileno()), ctypes.byref(count)))
+        return True
+    except (OSError, ValueError):
+        # Closed streams or unavailable descriptors cannot host the menu.
+        return False
+
+
+def _menu_terminal_refusal() -> str:
+    if _has_menu_terminal():
+        return ""
+    return "No interactive terminal: specify --clients with one or more names separated by spaces. To preview Codex, add --clients codex --dry-run. To list available clients, use --list-clients. Nothing applied."
+
+
 def _run_selected(selected: tuple[str, ...], forwarded: list[str], *,
                   owned_skill_update: bool = False, run=None) -> int:
     run = _run_production if run is None else run
@@ -81,8 +110,8 @@ def _argument_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Orche client selection; remaining flags go to the existing installer.",
         epilog="Use --global for your account, --dry-run for preview, or --uninstall for removal preview. "
-               "For all lifecycle options: python scripts/install-client.py --client codex --help. "
-               "Without --global or --target, the existing installer uses repository scope.",
+               "Without --global or --target, the existing installer uses repository scope. "
+               "For all lifecycle options: python scripts/install-client.py --client codex --help",
         allow_abbrev=False, prog=prog,
     )
     parser.add_argument("--clients", nargs="+", choices=[name for name, _ in CLIENTS])
@@ -200,6 +229,8 @@ def bundle_intent(argv: list[str]) -> BundleIntent:
     if not valid:
         return BundleIntent(*intents[0])
     if mode == "menu":
+        if diagnostic := _menu_terminal_refusal():
+            return BundleIntent("invalid", 2, diagnostic)
         # An interactive menu may apply after an initial lifecycle preview.
         dry = any(flag in forwarded for flag in ("--dry-run", "-DryRun"))
         return BundleIntent("preview" if dry else "may-apply")
@@ -287,8 +318,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_selected(selected, forwarded, owned_skill_update=True)
     if mode == "clients":
         return _run_selected(selected, forwarded)
-    if not sys.stdin.isatty():
-        print("No interactive terminal: specify --clients " + " | ".join(name for name, _ in CLIENTS) + ". Nothing applied.", file=sys.stderr)
+    if diagnostic := _menu_terminal_refusal():
+        print(diagnostic, file=sys.stderr)
         return 2
     _show_clients()
     try:

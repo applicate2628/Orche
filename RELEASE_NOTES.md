@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- The installer recognizes redirected Windows NUL input as noninteractive, even when the runtime reports it as a character device. Its menu supplies the existing explicit-client guidance before copying or dispatching a bundle. Interactive console selection, explicit noninteractive client commands, previews, help and standalone retention retain their existing rules.
+
 - Retaining a prepared distribution candidate now preserves its original sealed candidate-inputs record. The retained copy can be checked against the same independent candidate identity and payload seal; ordinary bundles without that record retain their existing behavior.
 
 - Retained work attachments can receive an exact independently assessed role at their original ordinary item-relative location through the existing stewardship and immutable report custody. A currently confirmed non-applicable incoming-consumer body no longer prevents an otherwise supported neighboring close. A later applicable, unresolved or incomplete assessment does not inherit former qualification; the prior reports and bytes remain intact. Incoming-link inventory preserves the verified current nonpositive assessment directly, rather than depending on a format classifier or fallback codec. Tolerant inventory keeps scoped unverified current consumers separate from actual links, so legacy receiving cannot treat that incomplete check as a clear inventory. Ordinary direct or nested item-relative attachments and existing repository-relative stewardship reports use their normal owner path. Actual current links, byte identity, complete applicable reading and ordinary lifecycle checks retain their requirements. Attachment paths and representation recognition do not themselves confer authority.
@@ -97,6 +99,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
 
 - Distribution operators can prepare a separate sealed candidate from an exact source commit and target. After interruption, inspect the candidate store to distinguish a committed preparation from absent or unconfirmed output without rewriting prior results. Independent verification can require the exact candidate identity, so a valid earlier bundle cannot satisfy the new handoff. Existing source, runtime, installation and publication approvals still apply.
+
+- Managed-skill preflight now explains known receipt drift without printing private member details. The same updates are accepted or refused as before; unrelated validation errors remain generic.
+
+- When no client is selected and standard input is not a terminal, is closed, or is unavailable, the installer explains how to select clients explicitly. Bundled runs report the same error before retaining a copy. Explicit client commands, read-only previews and staging with `--retain-only` are unchanged.
 
 ## 2026-12-21
 
