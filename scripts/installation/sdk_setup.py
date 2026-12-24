@@ -76,17 +76,28 @@ class FirstUseArtifact:
     name: str
     sha256: str
     source: str
+    size: int
+
+
+@dataclass(frozen=True)
+class CopilotFirstUseRelease:
+    """A selected SDK wheel and its declared matching Windows runtime, as review data."""
+
+    wheel: FirstUseArtifact
+    runtime: FirstUseArtifact
 
 
 _COPILOT_SETUP_WHEEL = FirstUseArtifact(
     "microsoft_copilot_sdk-2.0.1-py3-none-any.whl",
     "beb3a37d64947700b39761187409cf2104e711328db517e3d070837da89e6a77",
     "https://pypi.org/project/microsoft-copilot-sdk/2.0.1/",
+    1_119_194,
 )
 _COPILOT_SETUP_RUNTIME = FirstUseArtifact(
     "github-copilot-1.0.114-win32-x64.tgz",
     "c0da836b0f7ea6a3baebead85e70092e5112dccc5c63f92398e536ba3ca8ca0a",
     "https://github.com/github/copilot-cli/releases/tag/v1.0.114",
+    101_076_969,
 )
 
 
@@ -97,11 +108,31 @@ class CopilotSetupAssetPin:
     sha256: str
 
 
-# Exact byte counts from the pinned release asset and PyPI file metadata.
-_COPILOT_REQUIRED_SETUP_PINS = (
-    CopilotSetupAssetPin(_COPILOT_SETUP_WHEEL.name, 1_119_194, _COPILOT_SETUP_WHEEL.sha256),
-    CopilotSetupAssetPin(_COPILOT_SETUP_RUNTIME.name, 101_076_969, _COPILOT_SETUP_RUNTIME.sha256),
-)
+def _artifact_pin(artifact: FirstUseArtifact) -> CopilotSetupAssetPin:
+    return CopilotSetupAssetPin(artifact.name, artifact.size, artifact.sha256)
+
+
+# Historical source-qualified preview and archive-verifier pins. They are not
+# an upper version limit or a claim about newer runtime compatibility.
+_COPILOT_REQUIRED_SETUP_PINS = tuple(map(_artifact_pin, (_COPILOT_SETUP_WHEEL, _COPILOT_SETUP_RUNTIME)))
+
+
+def _selected_release_version(release: CopilotFirstUseRelease) -> str:
+    if type(release) is not CopilotFirstUseRelease:
+        raise ValueError("Expected an exact Copilot release descriptor.")
+    for artifact in (release.wheel, release.runtime):
+        if (type(artifact) is not FirstUseArtifact or type(artifact.name) is not str
+                or type(artifact.source) is not str or type(artifact.size) is not int or artifact.size <= 0
+                or type(artifact.sha256) is not str or re.fullmatch(r"[0-9a-f]{64}", artifact.sha256) is None):
+            raise ValueError("Expected exact release artifact pins.")
+    sdk = re.fullmatch(r"microsoft_copilot_sdk-([0-9]+(?:\.[0-9]+)+(?:a[0-9]+|b[0-9]+|rc[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?)-py3-none-any\.whl",
+                       release.wheel.name)
+    cli = re.fullmatch(r"github-copilot-([0-9]+\.[0-9]+\.[0-9]+)-win32-x64\.tgz", release.runtime.name)
+    if (not sdk or not cli
+            or release.wheel.source != f"https://pypi.org/project/microsoft-copilot-sdk/{sdk[1]}/"
+            or release.runtime.source != f"https://github.com/github/copilot-cli/releases/tag/v{cli[1]}"):
+        raise ValueError("Expected one exact SDK release and its selected Windows x64 runtime.")
+    return cli[1]
 
 
 class CopilotSetupAssetError(ValueError):
@@ -118,7 +149,10 @@ def _setup_archive_state(descriptor: int):
             information.st_mtime_ns, information.st_ctime_ns)
 
 
-def _validate_copilot_setup_pins(approved: tuple[CopilotSetupAssetPin, ...]) -> None:
+def _check_copilot_setup_pin_composition(approved: tuple[CopilotSetupAssetPin, ...],
+                                         required_pins: tuple[CopilotSetupAssetPin, ...]) -> None:
+    """Data-only structure check against an exact independently selected pair."""
+    runtime_name = required_pins[1].name
     if type(approved) is not tuple or not all(type(pin) is CopilotSetupAssetPin for pin in approved):
         raise CopilotSetupAssetError("copilot_setup_archive_schema")
     names = set()
@@ -129,7 +163,7 @@ def _validate_copilot_setup_pins(approved: tuple[CopilotSetupAssetPin, ...]) -> 
             raise CopilotSetupAssetError("copilot_setup_archive_schema")
         # The one non-wheel entry must be the exact qualified runtime. No staged
         # sdist, directory, case alias, alternate stream or arbitrary archive.
-        if (pin.name != _COPILOT_SETUP_RUNTIME.name
+        if (pin.name != runtime_name
                 and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+!-]*-[A-Za-z0-9_.+-]+"
                                  r"-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+\.whl", pin.name) is None):
             raise CopilotSetupAssetError("copilot_setup_archive_name")
@@ -142,8 +176,13 @@ def _validate_copilot_setup_pins(approved: tuple[CopilotSetupAssetPin, ...]) -> 
             if distribution in distributions:
                 raise CopilotSetupAssetError("copilot_setup_archive_distribution")
             distributions.add(distribution)
-    if not all(required in approved for required in _COPILOT_REQUIRED_SETUP_PINS):
+    if not all(required in approved for required in required_pins):
         raise CopilotSetupAssetError("copilot_setup_archive_required_pin")
+
+
+def _validate_copilot_setup_pins(approved: tuple[CopilotSetupAssetPin, ...]) -> None:
+    # The byte verifier does not accept an alternate caller-selected release.
+    _check_copilot_setup_pin_composition(approved, _COPILOT_REQUIRED_SETUP_PINS)
 
 
 def validate_copilot_setup_assets(
@@ -250,13 +289,21 @@ def _copilot_first_use_path(directory: str) -> PureWindowsPath:
     return path
 
 
-def _copilot_first_use_locations(venv: PureWindowsPath) -> tuple[str, str]:
+def _copilot_first_use_locations(venv: PureWindowsPath, runtime_version: str | None = None) -> tuple[str, str]:
+    if runtime_version is None:
+        runtime_version = _selected_release_version(CopilotFirstUseRelease(_COPILOT_SETUP_WHEEL, _COPILOT_SETUP_RUNTIME))
     return (str(venv / "Scripts" / "python.exe"),
-            str(venv / ".orche" / "runtime" / "1.0.114" / "prebuilds" / "win32-x64"))
+            str(venv / ".orche" / "runtime" / runtime_version / "prebuilds" / "win32-x64"))
 
 
-def copilot_first_use_plan(directory: str) -> CopilotFirstUsePlan:
-    """Unqualified local preview; no file reads, process or consent."""
+def copilot_first_use_plan(directory: str, *, selected_release: CopilotFirstUseRelease | None = None) -> CopilotFirstUsePlan:
+    """Unqualified local preview; no file reads, process or consent.
+
+    The owner may supply an independently selected exact release as data. This
+    function cannot verify the SDK-to-runtime relationship, dependency closure,
+    source provenance or installer authority. The public CLI uses the historical
+    preview pair, not a caller-provided release.
+    """
     import platform
     import socket
 
@@ -265,9 +312,11 @@ def copilot_first_use_plan(directory: str) -> CopilotFirstUsePlan:
     if platform.system() != "Windows" or platform.machine().lower() not in ("amd64", "x86_64"):
         raise ValueError("Managed Copilot runtime proposal is qualified only for Windows x64.")
     path = _copilot_first_use_path(directory)
-    python, cache = _copilot_first_use_locations(path)
+    release = (CopilotFirstUseRelease(_COPILOT_SETUP_WHEEL, _COPILOT_SETUP_RUNTIME)
+               if selected_release is None else selected_release)
+    python, cache = _copilot_first_use_locations(path, _selected_release_version(release))
     return CopilotFirstUsePlan(targetHost=socket.gethostname(), venv=str(path), interpreter=python,
-                               cache=cache, wheel=_COPILOT_SETUP_WHEEL, runtime=_COPILOT_SETUP_RUNTIME)
+                               cache=cache, wheel=release.wheel, runtime=release.runtime)
 
 
 @dataclass(frozen=True)
@@ -281,16 +330,16 @@ class CopilotFirstUsePreview:
 
 def _checked_copilot_first_use_inputs(plan: CopilotFirstUsePlan, inputs: CopilotFirstUseInputs):
     if (type(plan) is not CopilotFirstUsePlan or plan.status != "PREVIEW_ONLY"
-            or plan.authorizesExecution is not False or plan.wheel != _COPILOT_SETUP_WHEEL
-            or plan.runtime != _COPILOT_SETUP_RUNTIME or type(inputs) is not CopilotFirstUseInputs):
+            or plan.authorizesExecution is not False or type(inputs) is not CopilotFirstUseInputs):
         raise ValueError("Expected a Copilot preview and exact installer inputs, not approval.")
+    runtime_version = _selected_release_version(CopilotFirstUseRelease(plan.wheel, plan.runtime))
     if type(plan.targetHost) is not str or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", plan.targetHost):
         raise ValueError("Copilot target host is not a plain host name.")
     paths = (plan.venv, inputs.staging, inputs.basePython)
     if any(type(value) is not str or len(value) > 512 or not value.isprintable() for value in paths):
         raise ValueError("Expected exact printable first-use paths.")
     venv, stage, base = map(_copilot_first_use_path, paths)
-    selected_python, selected_cache = _copilot_first_use_locations(venv)
+    selected_python, selected_cache = _copilot_first_use_locations(venv, runtime_version)
     if (str(venv) != plan.venv or str(stage) != inputs.staging or str(base) != inputs.basePython
             or selected_python != plan.interpreter or selected_cache != plan.cache
             or venv.is_relative_to(stage) or stage.is_relative_to(venv)
@@ -311,10 +360,11 @@ def _checked_copilot_first_use_inputs(plan: CopilotFirstUsePlan, inputs: Copilot
             or any(type(row) is not tuple or len(row) != 2 or type(row[1]) is not str
                    for row in inputs.assets)):
         raise ValueError("Expected a bounded wheel closure and one exact runtime archive.")
-    _validate_copilot_setup_pins(tuple(pin for pin, _ in inputs.assets))
+    _check_copilot_setup_pin_composition(tuple(pin for pin, _ in inputs.assets),
+                                         (_artifact_pin(plan.wheel), _artifact_pin(plan.runtime)))
     for pin, source in inputs.assets:
-        if pin.name == _COPILOT_SETUP_RUNTIME.name:
-            correct = source == _COPILOT_SETUP_RUNTIME.source.replace("/tag/", "/download/") + "/" + pin.name
+        if pin.name == plan.runtime.name:
+            correct = source == plan.runtime.source.replace("/tag/", "/download/") + "/" + pin.name
         else:
             correct = re.fullmatch(
                 r"https://files\.pythonhosted\.org/packages/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{60}/"
@@ -345,7 +395,7 @@ def _copilot_first_use_writes(plan, inputs):
 
 
 def _copilot_first_use_digest(plan, inputs):
-    record = {"schema": "copilot-first-use-preflight-v1", "preview": asdict(replace(plan, inputs=inputs)),
+    record = {"schema": "copilot-first-use-preflight-v2", "preview": asdict(replace(plan, inputs=inputs)),
               "intended_writes": _copilot_first_use_writes(plan, inputs)}
     data = json.dumps(record, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(data.encode("ascii")).hexdigest()

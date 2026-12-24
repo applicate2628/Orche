@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- The private Windows Copilot first-use preview can represent a later selected
+  SDK/runtime release and its exact externally qualified dependency inventory
+  without editing the historical preview pins. The selected runtime determines
+  the proposed cache location; a mixed or incomplete artifact pair is refused.
+  This remains a preview, not compatibility verification or approval to install.
+
 - The Windows Copilot setup preview rejects a staging or environment directory
   inside the selected Python executable. An executable is a file, so those paths
   cannot be used to install anything. A directory beside the executable is still valid.

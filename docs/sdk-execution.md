@@ -1214,6 +1214,20 @@ acceptance. The vendor documents automatic runtime download on first use;
 an already provisioned binary. Setup alone neither activates the executor nor
 qualifies an installed SDK/runtime.
 
+The private first-use preview accepts an independently selected release
+descriptor with the exact official SDK wheel and its declared matching runtime,
+each identified by name, size, source and SHA-256. Its bound inventory must
+include those exact two artifacts and the externally qualified wheel closure for
+the selected interpreter. The runtime cache path follows the selected runtime
+version. The preview checks data composition and binds the complete inventory
+and closure evidence digest, not the actual provenance, dependency closure,
+or compatibility. The historical two-artifact public preview and its existing
+staged-byte verification gate are unchanged in authority; their selected pair
+is not a maximum supported release. A verified installer owner must supply and
+verify the complete current lock and separately obtain the operator's decision.
+The private preview cannot change runtime selection, install or authorize a
+runtime, and does not change the narrower BYOK compatibility qualification below.
+
 On the explicit Copilot SDK command, a confirmed missing executable at the
 selected `COPILOT_CLI_PATH` reports `E_COPILOT_CLI_INSTALL_REQUIRED` before reserving
 the terminal receipt or starting a worker. Use a compatible runtime already on

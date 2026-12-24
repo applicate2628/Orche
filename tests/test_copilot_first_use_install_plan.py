@@ -146,6 +146,50 @@ class CopilotFirstUseBoundPlanTests(TestCase):
         with patch.object(dialog, "_is_active_session", return_value=False):
             self.assertFalse(check(user32, kernel32, object(), 11))
 
+    def test_selected_release_binds_its_own_exact_pair_without_execution_authority(self):
+        # A later reviewed release is data, not a global version change or an
+        # assertion that the supplied lock was independently qualified.
+        wheel = sdk_setup.FirstUseArtifact(
+            "microsoft_copilot_sdk-4.2.3-py3-none-any.whl", "5" * 64,
+            "https://pypi.org/project/microsoft-copilot-sdk/4.2.3/", 1234)
+        runtime = sdk_setup.FirstUseArtifact(
+            "github-copilot-5.6.7-win32-x64.tgz", "6" * 64,
+            "https://github.com/github/copilot-cli/releases/tag/v5.6.7", 5678)
+        selected = sdk_setup.CopilotFirstUseRelease(wheel, runtime)
+        with patch.dict(os.environ, {}, clear=True), \
+             patch("platform.system", return_value="Windows"), \
+             patch("platform.machine", return_value="AMD64"), \
+             patch("socket.gethostname", return_value="TEST-PC"):
+            preview = sdk_setup.copilot_first_use_plan(self.preview.venv, selected_release=selected)
+        self.assertIn("\\runtime\\5.6.7\\", preview.cache)
+        pypi = "https://files.pythonhosted.org/packages/aa/bb/" + "a" * 60 + "/"
+        url = "https://github.com/github/copilot-cli/releases/download/v5.6.7/"
+        selected_wheel = (sdk_setup.CopilotSetupAssetPin(wheel.name, wheel.size, wheel.sha256), pypi + wheel.name)
+        selected_runtime = (sdk_setup.CopilotSetupAssetPin(runtime.name, runtime.size, runtime.sha256), url + runtime.name)
+        extra = self.inputs.assets[1]
+        inputs = replace(self.inputs, assets=(selected_runtime, extra, selected_wheel))
+        bind = sdk_setup.bind_copilot_first_use_inputs
+        with patch("subprocess.Popen", side_effect=AssertionError("unexpected effect")):
+            plan = bind(preview, inputs)
+            self.assertFalse(plan.authorizesExecution)
+            self.assertEqual(plan.status, "PREVIEW_ONLY")
+            self.assertRegex(sdk_setup.copilot_first_use_binding(plan), "^[0-9a-f]{64}$")
+            self.assertIn(runtime.name, sdk_setup.render_copilot_first_use_preview(plan).body)
+            for wrong in (
+                self.inputs.assets,  # previous pair
+                (selected_runtime, extra, self.inputs.assets[2]),  # mixed wheel
+                (self.inputs.assets[0], extra, selected_wheel),  # mixed runtime
+                (selected_runtime, selected_wheel),  # incomplete input set
+                (selected_runtime, extra, (replace(selected_wheel[0], size=1235), selected_wheel[1])),
+            ):
+                with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                    bind(preview, replace(inputs, assets=wrong))
+            with self.assertRaises(ValueError):
+                bind(replace(preview, cache=self.preview.cache), inputs)
+            # A preview selection cannot expand the current archive verifier gate.
+            with self.assertRaises(sdk_setup.CopilotSetupAssetError):
+                sdk_setup.validate_copilot_setup_assets(tuple(pin for pin, _ in inputs.assets), {})
+
     def test_digest_canonicalizes_asset_order_but_binds_every_parameter(self):
         bind = sdk_setup.bind_copilot_first_use_inputs
         digest = sdk_setup.copilot_first_use_binding
