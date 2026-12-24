@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-24
+
+- If an ordinary noninteractive provider input write stops partway through, process diagnostics now report the number of bytes actually accepted before the failure rather than losing that progress. The existing failure and cleanup behavior is unchanged, and the source pack binds the updated process runner.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
