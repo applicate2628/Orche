@@ -121,7 +121,7 @@ def _decode_bounded_json(text: str) -> tuple[Any | None, str | None]:
 
 def load_ledger(path: str | Path) -> tuple[Any | None, str | None]:
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = Path(path).read_text(encoding="utf-8-sig")
     except OSError as exc:
         return None, f"cannot read ledger: {exc}"
     suffix = Path(path).suffix.casefold()
@@ -2025,6 +2025,12 @@ def command_receive_verdict_closure(args: argparse.Namespace) -> dict[str, Any]:
     return _mutate(args, "receive-verdict-closure", payload, transition)
 
 
+def _recorded_review(data: dict[str, Any]) -> dict[str, str | int]:
+    """Display only the latest recorded V2 round, not proof of current acceptance."""
+    rounds = data["rounds"]
+    return {"status": data["status"], "round": len(rounds), "artifact_revision": rounds[-1]["artifact"]["revision"]}
+
+
 def command_validate(args: argparse.Namespace) -> dict[str, Any]:
     root, reviews, state = _state_context(args.state)
     state = _require_local_path(state, root, reviews)
@@ -2038,6 +2044,8 @@ def command_validate(args: argparse.Namespace) -> dict[str, Any]:
     if not is_v2:
         print("RLSTATE_V1_READ_ONLY", file=sys.stderr)
     receipt = {"event": RECEIPT_EVENT if is_v2 else "RLSTATE_V1_READ_ONLY", "command": "validate", "valid": True, "schema_version": 2 if is_v2 else 1}
+    if is_v2:
+        receipt["recorded_review"] = _recorded_review(data)
     verify_convergence = is_v2 and args.require_terminal and data["status"] == "converged"
     if is_v2 and any("verdict_closures" in rnd for rnd in data["rounds"]):
         if verify_convergence:
@@ -2087,7 +2095,7 @@ def command_migrate_v1(args: argparse.Namespace) -> dict[str, Any]:
         state = _require_local_path(state, root, reviews)
         original = state.read_bytes()
         try:
-            data = json.loads(original.decode("utf-8"))
+            data = json.loads(original.decode("utf-8-sig"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise StateError("RLSTATE_INVALID", "V1 JSON is unreadable") from exc
         if isinstance(data, dict) and data.get("schema_version") == 2:
@@ -2456,6 +2464,9 @@ def validator_main(argv: list[str] | None = None) -> int:
     if not is_v2:
         print("WARNING: RLSTATE_V1_READ_ONLY")
     print("PASS: review-loop-state ledger is structurally valid.")
+    if is_v2:
+        review = _recorded_review(data)
+        print(f"Recorded review: {review['status']} (round {review['round']}, revision {review['artifact_revision']})")
     return 0
 
 

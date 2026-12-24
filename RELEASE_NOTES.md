@@ -60,6 +60,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   the displayed setup plan for evidence of an installed SDK. No setup, provider
   launch, or public first-use entry is added by this change.
 
+- Review-loop validation now shows the recorded review status and its latest artifact revision separately from a successful ledger check. A valid record may still describe unfinished work or a deadlock; validation alone is not review acceptance.
+
+- Review validation now reads existing UTF-8 ledgers with or without a leading byte-order mark, including JSON saved by Windows PowerShell. Validation does not rewrite the file. Explicit migration of a valid legacy ledger still requires a revision for each round and preserves its original bytes for rollback.
+
 ## 2026-12-23
 
 - The Windows Copilot setup preview now shows its expanded plan in Russian when
