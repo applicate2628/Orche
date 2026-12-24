@@ -1219,14 +1219,25 @@ descriptor with the exact official SDK wheel and its declared matching runtime,
 each identified by name, size, source and SHA-256. Its bound inventory must
 include those exact two artifacts and the externally qualified wheel closure for
 the selected interpreter. The runtime cache path follows the selected runtime
-version. The preview checks data composition and binds the complete inventory
-and closure evidence digest, not the actual provenance, dependency closure,
+version. The bound review also identifies the exact existing base interpreter,
+its complete runtime and notice evidence, and its selected bundled bootstrap
+wheel by digest. A compatible previously qualified private base may be reused
+without downloading another base; the review does not authorize changing that
+base. The preview checks data composition and binds the complete inventory and
+evidence digests, not the actual provenance, dependency closure, base custody,
 or compatibility. The historical two-artifact public preview and its existing
 staged-byte verification gate are unchanged in authority; their selected pair
 is not a maximum supported release. A verified installer owner must supply and
 verify the complete current lock and separately obtain the operator's decision.
 The private preview cannot change runtime selection, install or authorize a
 runtime, and does not change the narrower BYOK compatibility qualification below.
+The private installer review dispatch composes the selected release, base and
+lock with the existing local Task Dialog only if the independently expected plan
+digest matches. Finishing that preview is not consent. No authenticated
+prelaunch installer owner is wired to this dispatch. The ordinary bundle
+launcher starts its bundled interpreter before its in-bundle integrity checks;
+a command-line digest, bundle lifetime choice or finished preview cannot
+supply the independent owner admission required by a real setup operation.
 
 On the explicit Copilot SDK command, a confirmed missing executable at the
 selected `COPILOT_CLI_PATH` reports `E_COPILOT_CLI_INSTALL_REQUIRED` before reserving

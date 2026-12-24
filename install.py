@@ -213,6 +213,31 @@ def bundle_selected_operation(argv: list[str]):
     return apply
 
 
+def _review_selected_copilot_release(venv, selected_release, inputs,
+                                     expected_plan_sha256, parent_window, language):
+    """Private owner-review seam; a returned preview result is never consent.
+
+    An independently authenticated installer owner must supply the selected
+    release, qualified base and lock, and the expected immutable plan digest.
+    This composes and presents those data only. It neither authenticates that
+    owner nor upgrades a claimed evidence digest to verification. There is no
+    CLI caller, setup execution, or path to the mutating bundle dispatcher.
+    """
+    from installation.sdk_setup import (
+        CopilotFirstUseRelease, bind_copilot_first_use_inputs, copilot_first_use_plan,
+    )
+    from installation.copilot_setup_dialog import _Decision, _show_proposed_plan
+
+    if type(selected_release) is not CopilotFirstUseRelease:
+        return _Decision.UNAVAILABLE
+    try:
+        preview = copilot_first_use_plan(venv, selected_release=selected_release)
+        plan = bind_copilot_first_use_inputs(preview, inputs)
+    except ValueError:
+        return _Decision.UNAVAILABLE
+    return _show_proposed_plan(plan, expected_plan_sha256, parent_window, language)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser, options, forwarded, mode, selected = _selection(sys.argv[1:] if argv is None else argv)
     if mode == "sdk-plan":

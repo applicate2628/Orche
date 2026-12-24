@@ -25,7 +25,8 @@ class CopilotFirstUseBoundPlanTests(TestCase):
         release = "https://github.com/github/copilot-cli/releases/download/v1.0.114/"
         self.inputs = sdk_setup.CopilotFirstUseInputs(
             basePython=str(root / "base-python" / "python.exe"),
-            basePythonSha256="2" * 64, pythonVersion=(3, 15, 2), pythonAbi="cp315",
+            basePythonSha256="2" * 64, baseRuntimeEvidenceSha256="7" * 64,
+            baseBootstrapWheelSha256="8" * 64, pythonVersion=(3, 15, 2), pythonAbi="cp315",
             pythonPlatform="win_amd64", staging=str(root / "installation-stage"),
             closureEvidenceSha256="3" * 64,
             assets=((runtime, release + runtime.name), (extra, pypi + extra.name), (wheel, pypi + wheel.name)),
@@ -44,7 +45,8 @@ class CopilotFirstUseBoundPlanTests(TestCase):
             self.assertIn("Closure evidence SHA-256: " + "3" * 64, view.body)
             self.assertIn("no model", view.body.lower())
             for item in (plan.targetHost, plan.venv, plan.interpreter, plan.cache,
-                         self.inputs.basePython, self.inputs.staging, self.inputs.basePythonSha256):
+                         self.inputs.basePython, self.inputs.staging, self.inputs.basePythonSha256,
+                         self.inputs.baseRuntimeEvidenceSha256, self.inputs.baseBootstrapWheelSha256):
                 self.assertIn(item, view.body)
             for pin, source in self.inputs.assets:
                 for item in (pin.name, pin.sha256, str(pin.size), source):
@@ -190,6 +192,33 @@ class CopilotFirstUseBoundPlanTests(TestCase):
             with self.assertRaises(sdk_setup.CopilotSetupAssetError):
                 sdk_setup.validate_copilot_setup_assets(tuple(pin for pin, _ in inputs.assets), {})
 
+        # The private installer route receives exact independently reviewed data,
+        # not a CLI lock file, a caller's verified flag or an execution request.
+        import runpy
+        from installation import copilot_setup_dialog as dialog
+        owner = runpy.run_path(str(ROOT / "install.py"))
+        present = owner["_review_selected_copilot_release"]
+        expected = sdk_setup.copilot_first_use_binding(plan)
+        with patch.dict(os.environ, {}, clear=True), \
+             patch("platform.system", return_value="Windows"), \
+             patch("platform.machine", return_value="AMD64"), \
+             patch("socket.gethostname", return_value="TEST-PC"), \
+             patch("subprocess.Popen", side_effect=AssertionError("unexpected effect")), \
+             patch.object(dialog, "_run_task_dialog", return_value=dialog._CONTINUE) as native:
+            args = (preview.venv, selected, inputs)
+            self.assertIs(present(*args, expected, 11, "en"), dialog._Decision.REQUESTED)
+            self.assertEqual(native.call_count, 1)
+            details = native.call_args.args[0].pszExpandedInformation
+            for value in (expected, runtime.name, wheel.name, inputs.baseRuntimeEvidenceSha256,
+                          inputs.baseBootstrapWheelSha256):
+                self.assertIn(value, details)
+            altered = replace(inputs, baseRuntimeEvidenceSha256="9" * 64)
+            self.assertIs(present(preview.venv, selected, altered, expected, 11, "en"),
+                          dialog._Decision.UNAVAILABLE)
+            with patch.dict(os.environ, {"COPILOT_CLI_PATH": ""}):
+                self.assertIs(present(*args, expected, 11, "en"), dialog._Decision.UNAVAILABLE)
+            self.assertEqual(native.call_count, 1)
+
     def test_digest_canonicalizes_asset_order_but_binds_every_parameter(self):
         bind = sdk_setup.bind_copilot_first_use_inputs
         digest = sdk_setup.copilot_first_use_binding
@@ -199,6 +228,8 @@ class CopilotFirstUseBoundPlanTests(TestCase):
         self.assertEqual(selected, reordered)
         self.assertNotEqual(selected, digest(bind(self.preview, replace(self.inputs, pythonVersion=(3, 15, 3)))))
         self.assertNotEqual(selected, digest(bind(self.preview, replace(self.inputs, closureEvidenceSha256="4"*64))))
+        self.assertNotEqual(selected, digest(bind(self.preview, replace(self.inputs, baseRuntimeEvidenceSha256="9"*64))))
+        self.assertNotEqual(selected, digest(bind(self.preview, replace(self.inputs, baseBootstrapWheelSha256="9"*64))))
         self.assertNotEqual(selected, digest(bind(replace(self.preview, targetHost="OTHER-PC"), self.inputs)))
         self.assertNotEqual(selected, digest(bind(self.preview, replace(
             self.inputs, assets=tuple((pin, url.replace("/aa/bb/", "/aa/cc/"))
@@ -218,6 +249,8 @@ class CopilotFirstUseBoundPlanTests(TestCase):
             replace(self.inputs, staging=self.preview.cache + r"\subfolder"),
             replace(self.inputs, pythonAbi="cp315t"),
             replace(self.inputs, pythonVersion=(3, True, 2)),
+            replace(self.inputs, baseRuntimeEvidenceSha256=""),
+            replace(self.inputs, baseBootstrapWheelSha256=""),
         )
         for inputs in bad:
             with self.subTest(inputs=inputs):

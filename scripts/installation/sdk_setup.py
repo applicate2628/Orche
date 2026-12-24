@@ -246,6 +246,8 @@ class CopilotFirstUseInputs:
 
     basePython: str
     basePythonSha256: str
+    baseRuntimeEvidenceSha256: str
+    baseBootstrapWheelSha256: str
     pythonVersion: tuple[int, int, int]
     pythonAbi: str
     pythonPlatform: str
@@ -354,8 +356,9 @@ def _checked_copilot_first_use_inputs(plan: CopilotFirstUsePlan, inputs: Copilot
             or inputs.pythonPlatform != "win_amd64"):
         raise ValueError("Expected one exact supported CPython tuple with a standard Windows x64 ABI.")
     if any(type(value) is not str or re.fullmatch(r"[0-9a-f]{64}", value) is None
-           for value in (inputs.basePythonSha256, inputs.closureEvidenceSha256)):
-        raise ValueError("Expected exact Python binary and dependency evidence digests.")
+           for value in (inputs.basePythonSha256, inputs.baseRuntimeEvidenceSha256,
+                         inputs.baseBootstrapWheelSha256, inputs.closureEvidenceSha256)):
+        raise ValueError("Expected exact Python binary, base inventory, bootstrap wheel and dependency evidence digests.")
     if (type(inputs.assets) is not tuple or not 3 <= len(inputs.assets) <= 32
             or any(type(row) is not tuple or len(row) != 2 or type(row[1]) is not str
                    for row in inputs.assets)):
@@ -395,7 +398,7 @@ def _copilot_first_use_writes(plan, inputs):
 
 
 def _copilot_first_use_digest(plan, inputs):
-    record = {"schema": "copilot-first-use-preflight-v2", "preview": asdict(replace(plan, inputs=inputs)),
+    record = {"schema": "copilot-first-use-preflight-v3", "preview": asdict(replace(plan, inputs=inputs)),
               "intended_writes": _copilot_first_use_writes(plan, inputs)}
     data = json.dumps(record, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(data.encode("ascii")).hexdigest()
@@ -413,6 +416,9 @@ _COPILOT_PREVIEW_RU = {
     "Target computer": "Целевой компьютер",
     "Base interpreter": "Базовый интерпретатор",
     "Base interpreter SHA-256": "SHA-256 базового интерпретатора",
+    "Base runtime inventory and notices SHA-256": "SHA-256 состава и уведомлений базовой среды",
+    "Selected bundled bootstrap wheel SHA-256": "SHA-256 выбранного входящего пакета wheel для начальной установки",
+    "Selected existing base remains unchanged.": "Выбранная существующая базовая среда останется без изменений.",
     "Worker interpreter": "Интерпретатор рабочего процесса",
     "Closure evidence SHA-256": "SHA-256 сведений о комплекте зависимостей",
     "Exact plan SHA-256": "SHA-256 этого плана",
@@ -453,6 +459,9 @@ def _render_bound_copilot_first_use(plan: CopilotFirstUsePlan, tr) -> CopilotFir
         f"{tr('Target computer')}: {plan.targetHost}",
         f"{tr('Base interpreter')}: {inputs.basePython}",
         f"{tr('Base interpreter SHA-256')}: {inputs.basePythonSha256}",
+        f"{tr('Base runtime inventory and notices SHA-256')}: {inputs.baseRuntimeEvidenceSha256}",
+        f"{tr('Selected bundled bootstrap wheel SHA-256')}: {inputs.baseBootstrapWheelSha256}",
+        tr("Selected existing base remains unchanged."),
         f"CPython {py}; {inputs.pythonAbi}; {inputs.pythonPlatform}",
         f"{tr('Worker interpreter')}: {plan.interpreter}",
         f"{tr('Closure evidence SHA-256')}: {inputs.closureEvidenceSha256}",

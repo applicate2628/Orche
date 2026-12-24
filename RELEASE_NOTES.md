@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- The exact Copilot first-use review now binds the selected existing Python
+  base's complete runtime/notice evidence and bundled bootstrap wheel, as well
+  as the interpreter and SDK dependency inventory. The private installer
+  review path hands the composed plan to the existing local preview only when
+  its expected digest matches; it does not request or consume consent to install.
+
 - The private Windows Copilot first-use preview can represent a later selected
   SDK/runtime release and its exact externally qualified dependency inventory
   without editing the historical preview pins. The selected runtime determines
