@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-24
+
+- Incoming-link inventory refusals now give operators a clearer explanation when a material cannot be read or classified. The message directs the responsible task owner to preserve the original and review the documented role or read failure, while explicitly stating that required verification remains incomplete. This is a diagnostic-only change; supported formats, inventory and lifecycle outcomes are unchanged.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.

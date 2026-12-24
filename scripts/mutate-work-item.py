@@ -22144,6 +22144,22 @@ def _incoming_projection_obligation_present(view, obligation):
             return True
     return False
 
+def _incoming_consumer_failure_message(consumer_rel: str, phase: str) -> str:
+    """Explain an existing classification refusal without changing its outcome."""
+    message = f"cannot classify live incoming-link consumer: {consumer_rel}"
+    guidance = (
+        " Required verification is incomplete. Preserve the original material and "
+        "ask the responsible task owner to review its documented role and readable representation."
+    )
+    if phase == "read":
+        guidance = (
+            " Required verification is incomplete. A read failure was reported. "
+            "Preserve the original material and ask the responsible task owner "
+            "to review the reported read failure."
+        )
+    return message + guidance
+
+
 def _incoming_link_result(
     root: Path,
     owned_paths: Iterable[Path],
@@ -22228,7 +22244,7 @@ def _incoming_link_result(
             if strict_consumer_reads:
                 raise LifecycleError(
                     "WI-CATEGORY-MIGRATION-INVENTORY",
-                    f"cannot classify live incoming-link consumer: {consumer_rel}",
+                    _incoming_consumer_failure_message(consumer_rel, phase),
                     detail=LifecycleDiagnosticDetail("incoming-consumer", (("phase", phase),)),
                 ) from exc
             continue
