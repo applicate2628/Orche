@@ -64,6 +64,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Review validation now reads existing UTF-8 ledgers with or without a leading byte-order mark, including JSON saved by Windows PowerShell. Validation does not rewrite the file. Explicit migration of a valid legacy ledger still requires a revision for each round and preserves its original bytes for rollback.
 
+- The read-only scratch valuables reminder now distinguishes complete Git blob evidence from incomplete or inconsistent responses. When the check cannot establish content recovery, it reports the existing lower-confidence age-based fallback instead of silently treating unresolved files as recoverable.
+
 ## 2026-12-23
 
 - The Windows Copilot setup preview now shows its expanded plan in Russian when

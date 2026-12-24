@@ -180,6 +180,7 @@ from __future__ import annotations
 import json
 import locale
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -515,15 +516,11 @@ def _hash_object_batch(git_root: Path, paths: list[Path], timeout_seconds: float
     if proc is None or proc.returncode != 0:
         return None
     shas = proc.stdout.splitlines()
-    if len(shas) != len(paths):
+    if len(shas) != len(paths) or any(
+        re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha) is None for sha in shas
+    ):
         return None
-    result: dict[Path, str] = {}
-    for path, sha in zip(paths, shas):
-        sha = sha.strip()
-        if not sha:
-            return None
-        result[path] = sha
-    return result
+    return dict(zip(paths, shas))
 
 
 def _blobs_missing_from_store(git_root: Path, shas: set, timeout_seconds: float) -> set | None:
@@ -537,11 +534,34 @@ def _blobs_missing_from_store(git_root: Path, shas: set, timeout_seconds: float)
     )
     if proc is None or proc.returncode != 0:
         return None
+    # Match the repository-local advisory classifier: successful process
+    # exit alone does not establish complete, bound blob evidence.
+    lengths = {len(sha) for sha in shas}
+    if lengths not in ({40}, {64}) or any(
+        re.fullmatch(r"[0-9a-f]+", sha, re.ASCII) is None for sha in shas
+    ):
+        return None
+    lines = proc.stdout.splitlines()
+    if len(lines) != len(shas):
+        return None
     missing: set = set()
-    for line in proc.stdout.splitlines():
+    seen: set = set()
+    for line in lines:
         parts = line.split()
-        if len(parts) >= 2 and parts[1] == "missing":
-            missing.add(parts[0])
+        if len(parts) not in (2, 3):
+            return None
+        oid = parts[0]
+        if oid not in shas or oid in seen or len(oid) not in lengths:
+            return None
+        seen.add(oid)
+        if len(parts) == 2:
+            if parts[1] != "missing":
+                return None
+            missing.add(oid)
+        elif parts[1] != "blob" or not parts[2].isdigit():
+            return None
+    if seen != shas:
+        return None
     return missing
 
 
@@ -1004,9 +1024,9 @@ def _disclosure_clause(report: "ScanReport | None") -> str:
         mb = MAX_GIT_CHECK_BYTES / (1024 * 1024)
         parts.append(
             f"[scratch watchdog budget] {report.candidates_budget_age_gated} candidate file(s) "
-            f"exceeded this run's git-verification budget (max {MAX_GIT_CHECK_FILES} files / "
-            f"{mb:.0f}MB per run) and were graded by file age instead of git-content-uniqueness "
-            f"-- treat those with lower confidence than the rest."
+            f"lack complete git verification (git-verification budget: max {MAX_GIT_CHECK_FILES} files / "
+            f"{mb:.0f}MB per run; checks can also fail) and were graded by file age instead of "
+            f"git-content-uniqueness -- treat those with lower confidence than the rest."
         )
     return " ".join(parts)
 
