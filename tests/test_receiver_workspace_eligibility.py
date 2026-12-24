@@ -1,6 +1,7 @@
 """The optional route declines unsupported workspace spelling before effects."""
 
 import importlib.util
+import socket
 import sys
 import types
 import unittest
@@ -74,9 +75,14 @@ class ReceiverWorkspaceEligibilityTest(unittest.TestCase):
         transport = _load_transport()
         gate = _load_gate_module(CANONICAL_HOOK, "receiver_workspace_fallback_test")
         args = (str(Path(SOURCE.anchor, "synthetic")), "origin", "a" * 40, "refs/heads/topic")
-        for admitted in (False, True):
+        for admitted, target in (
+            (False, ()),
+            (True, ()),
+            (True, ("--expect-target", "win32", "fixture-host")),
+        ):
             with (
-                self.subTest(admitted=admitted),
+                self.subTest(admitted=admitted, expected_target=bool(target)),
+                mock.patch.object(socket, "gethostname", return_value="Fixture-HOST") as hostname,
                 mock.patch.dict(sys.modules, {"receiver_transport": transport}),
                 mock.patch.object(transport, "run_target", return_value=0) as optional,
                 mock.patch.object(gate, "_normalize_repository_workdir", return_value=args[0]),
@@ -88,12 +94,17 @@ class ReceiverWorkspaceEligibilityTest(unittest.TestCase):
                 mock.patch.object(gate, "_qualify_native_parsed_push", return_value=admitted) as admission,
                 mock.patch.object(gate, "_run_target_local_git", return_value=0) as launch,
             ):
-                self.assertEqual(gate._target_local_push_main(list(args)), 0 if admitted else 2)
+                self.assertEqual(gate._target_local_push_main([*target, *args]), 0 if admitted else 2)
+                if target:
+                    hostname.assert_called_once_with()
+                else:
+                    hostname.assert_not_called()
                 optional.assert_not_called()
                 admission.assert_called_once()
                 if admitted:
                     launch.assert_called_once()
                     self.assertIn("--verify", launch.call_args.args[0])
+                    self.assertNotIn("--expect-target", launch.call_args.args[0])
                     self.assertEqual(launch.call_args.args[1:], (args[0], ("synthetic",)))
                 else:
                     launch.assert_not_called()

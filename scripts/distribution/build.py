@@ -8,6 +8,7 @@ sandbox against a hostile concurrent writer and does not authenticate a release.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import importlib.util
 import os
@@ -197,13 +198,17 @@ def _application_selection(source: Path, target: str, *, retained_copy: bool = F
     return ignore
 
 
+def _builder_launcher() -> Path:
+    return Path(__file__).resolve().with_name('launch.py')
+
+
 def _launcher_module():
     # The builder has a direct CLI and can also be loaded from retained launch.
-    spec = importlib.util.spec_from_file_location(
-        'orche_distribution_launch', Path(__file__).with_name('launch.py')
-    )
+    path = _builder_launcher()
+    spec = importlib.util.spec_from_file_location('orche_distribution_launch', path)
     launcher = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(launcher)
+    # Candidate provenance covers the source bytes, not a cached bytecode file.
+    exec(compile(path.read_bytes(), str(path), 'exec', dont_inherit=True), launcher.__dict__)
     return launcher
 
 
@@ -547,6 +552,9 @@ def verify_payload_seal_file(root: Path, path: Path, expected_sha256: str) -> by
     return expected
 
 
+_ARCHIVE_GIT_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+
+
 def _archive_repository_info(repo: Path):
     repo = repo.absolute()
     _ordinary_directory_path(repo)
@@ -557,7 +565,8 @@ def _archive_repository_info(repo: Path):
                GIT_NO_LAZY_FETCH='1')
     def info(*args: str) -> str:
         return os.fsdecode(subprocess.check_output(
-            ['git', '-C', str(repo), 'rev-parse', *args], env=env)).rstrip('\r\n')
+            ['git', '-C', str(repo), 'rev-parse', *args], env=env,
+            creationflags=_ARCHIVE_GIT_FLAGS)).rstrip('\r\n')
     return env, info
 
 
@@ -580,7 +589,7 @@ def archive_committed_source(repo: Path, commit: str, output: Path) -> None:
         git_dir = staging / 'repository'
         subprocess.run(['git', 'init', '--quiet', '--bare', '--template=',
                         '--object-format=' + object_format, str(git_dir)],
-                       env=env, check=True)
+                       env=env, check=True, creationflags=_ARCHIVE_GIT_FLAGS)
         isolated = dict(env, GIT_OBJECT_DIRECTORY=str(objects))
         attributes_file = staging / 'empty-attributes'
         with attributes_file.open('xb'):
@@ -588,15 +597,17 @@ def archive_committed_source(repo: Path, commit: str, output: Path) -> None:
         command = ['git', '--git-dir=' + str(git_dir), '-c', 'core.autocrlf=false',
                    '-c', 'core.eol=lf', '-c', 'tar.umask=0002',
                    '-c', 'core.attributesFile=' + str(attributes_file)]
-        admit = subprocess.check_output(command + ['cat-file', '-t', commit], env=isolated)
+        admit = subprocess.check_output(command + ['cat-file', '-t', commit], env=isolated,
+                                        creationflags=_ARCHIVE_GIT_FLAGS)
         resolved = subprocess.check_output(
-            command + ['rev-parse', '--verify', commit], env=isolated).strip()
+            command + ['rev-parse', '--verify', commit], env=isolated,
+            creationflags=_ARCHIVE_GIT_FLAGS).strip()
         if admit.strip() != b'commit' or resolved != commit.encode('ascii'):
             raise ValueError('Source object is not a commit')
         archive = staging / 'source.tar'
         with archive.open('xb') as stream:
             subprocess.run(command + ['archive', '--format=tar', commit], env=isolated,
-                           stdout=stream, check=True)
+                           stdout=stream, check=True, creationflags=_ARCHIVE_GIT_FLAGS)
         # Only exported regular files participate; an export-ignored path
         # cannot affect the admitted source bytes.
         with tarfile.open(archive, 'r:') as exported:
@@ -604,7 +615,7 @@ def archive_committed_source(repo: Path, commit: str, output: Path) -> None:
                              if member.isfile())
         attributes = subprocess.check_output(
             command + ['check-attr', '--source=' + commit, '-z', '--stdin', 'export-subst'],
-            env=isolated, input=paths).split(b'\0')[:-1]
+            env=isolated, input=paths, creationflags=_ARCHIVE_GIT_FLAGS).split(b'\0')[:-1]
         if len(attributes) % 3 or any(
             value not in (b'unset', b'unspecified') for value in attributes[2::3]
         ):
@@ -652,16 +663,213 @@ def _check_portable_archive_paths(
     return exact
 
 
+class SourceTransportError(ValueError):
+    def __init__(self, status: int, reason: str):
+        super().__init__(reason or f'Source transport validation exited {status}')
+        self.status = status
+
+
+def _supplier_validator() -> Path:
+    return Path(__file__).resolve().parent.parent / 'validate-provider-prompt-projections.py'
+
+
 def _verify_supplier_transport(source: Path) -> None:
     # Run the validator owned by this Supplier, not code from the input archive.
-    validator = Path(__file__).resolve().parent.parent / 'validate-provider-prompt-projections.py'
     result = subprocess.run(
-        [sys.executable, '-I', '-B', '-S', str(validator), '--require', '--scope', 'source',
+        [sys.executable, '-I', '-B', '-S', str(_supplier_validator()), '--require', '--scope', 'source',
          '--source-root', str(source.resolve(strict=True))],
         stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
     )
     if result.returncode:
-        raise SystemExit(result.returncode)
+        raise SourceTransportError(result.returncode, result.stderr.decode('utf-8', errors='replace').strip())
+
+
+def _committed_output_parent(repo: Path, runtime: Path, output: Path) -> Path:
+    _, info = _archive_repository_info(repo)
+    common = Path(info('--path-format=absolute', '--git-common-dir'))
+    bare = info('--is-bare-repository')
+    if bare not in ('true', 'false'):
+        raise ValueError('Cannot identify the source repository root')
+    worktree = common if bare == 'true' else Path(info('--path-format=absolute', '--show-toplevel'))
+    resolved_output = output.resolve(strict=False)
+    for input_root in (worktree, common, runtime.absolute()):
+        _ordinary_directory_path(input_root)
+        if resolved_output.is_relative_to(input_root.resolve(strict=True)):
+            raise ValueError('Output must be outside the source repository and runtime')
+    return _ordinary_directory_path(output.parent, missing_ok=True)
+
+
+@contextmanager
+def _admitted_source_snapshot(repo: Path, commit: str, staging_parent: Path, target: str):
+    """Read and admit an exact source commit; only the source owner can change it."""
+    with tempfile.TemporaryDirectory(prefix='.orche-build-', dir=staging_parent) as stage:
+        stage = Path(stage)
+        archive = stage / 'source.tar'
+        source = stage / 'source'
+        archive_committed_source(repo, commit, archive)
+        with tarfile.open(archive, 'r:') as admitted:
+            windows = target.startswith('windows-') or os.name == 'nt'
+            macos = target.startswith('macos-') or sys.platform == 'darwin'
+            expected_paths = (_check_portable_archive_paths(admitted, windows=windows, macos=macos)
+                              if windows or macos else None)
+            admitted.extractall(source, filter='data')
+        if expected_paths is not None:
+            observed_paths = {path.relative_to(source).as_posix() for path in source.rglob('*')}
+            if observed_paths != expected_paths:
+                raise ValueError('Extracted source paths differ from the admitted archive')
+        _verify_supplier_transport(source)
+        yield source
+
+
+def _build_committed(repo: Path, commit: str, runtime: Path, output: Path, options: dict,
+                     *, begin_assembly=None) -> None:
+    if os.path.lexists(output):
+        raise FileExistsError(output)
+    staging_parent = _committed_output_parent(repo, runtime, output)
+    with _admitted_source_snapshot(repo, commit, staging_parent, options['target']) as source:
+        if begin_assembly is not None:
+            begin_assembly()
+        build(source, runtime, output, **options)
+
+
+CANDIDATE_INPUTS = 'candidate-inputs.json'
+
+
+def _candidate_json(record: dict) -> bytes:
+    return (json.dumps(record, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
+
+
+def _write_candidate_record(path: Path, record: dict) -> None:
+    with path.open('xb') as stream:
+        stream.write(_candidate_json(record))
+
+
+def _record_candidate_failure(attempt: Path, identity: str, stage: str, reason: str,
+                              primary: BaseException) -> None:
+    pending = attempt / 'failed.pending'
+    try:
+        _write_candidate_record(pending, dict(stage=stage, reason=reason, candidateId=identity))
+        os.rename(pending, attempt / 'failed.json')
+    except OSError as error:
+        primary.add_note(f'Could not record candidate failure: {error}')
+
+
+def _local_builder_identity() -> dict:
+    builder = Path(__file__).resolve()
+    scripts = (builder, _builder_launcher(), _supplier_validator())
+    files = {path.relative_to(builder.parents[2]).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+             for path in scripts}
+    git = subprocess.check_output(['git', '--version'], creationflags=_ARCHIVE_GIT_FLAGS)
+    return dict(filesSha256=files, python=sys.version, git=os.fsdecode(git).strip())
+
+
+class CandidateStateUnconfirmed(ValueError):
+    """No confirmed final preparation result can be reported."""
+
+
+def _require_sealed_candidate(seal: bytes, identity: str) -> None:
+    member = json.loads(seal)['members'].get(CANDIDATE_INPUTS, [])
+    if member[:2] != ['file', identity]:
+        raise ValueError('Bundle does not match the expected candidate identity')
+
+
+def candidate_status(output: Path, identity: str) -> dict:
+    """Read back local preparation only; never grant independent qualification."""
+    _require_payload_pin(identity)
+    prepared = output.absolute() / identity / 'prepared'
+    try:
+        _ordinary_directory_path(prepared.parent, missing_ok=True)
+        try:
+            prepared.lstat()
+        except FileNotFoundError:
+            return dict(candidateId=identity, status='not-prepared')
+        _ordinary_directory_path(prepared)
+        receipt = prepared / 'preparation.json'
+        if not _launcher_module()._direct_regular_file(receipt.lstat()):
+            raise ValueError('Preparation record must be an ordinary single-link file')
+        record = json.loads(receipt.read_bytes())
+        if (not isinstance(record, dict)
+                or set(record) != {'candidateId', 'inputs', 'status', 'attempt', 'sealSha256'}
+                or record['candidateId'] != identity or record['status'] != 'prepared'
+                or not isinstance(record['inputs'], dict)
+                or hashlib.sha256(_candidate_json(record['inputs'])).hexdigest() != identity
+                or not isinstance(record['attempt'], str)
+                or not re.fullmatch(r'attempt-[a-z0-9_]+', record['attempt'])
+                or not isinstance(record['sealSha256'], str)):
+            raise ValueError('Preparation record does not bind the expected candidate')
+        seal = verify_payload_seal_file(prepared / 'bundle', prepared / 'payload-seal.json', record['sealSha256'])
+        _require_sealed_candidate(seal, identity)
+    except (ValueError, OSError) as exc:
+        raise CandidateStateUnconfirmed(f'Cannot confirm preparation at {prepared}: {exc}') from exc
+    return dict(record, path=str(prepared))
+
+
+def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, options: dict) -> dict:
+    """Prepare an exact sealed candidate; no qualification or activation is performed."""
+    if not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', commit):
+        raise ValueError('Source must be an exact lowercase Git commit ID')
+    output = output.absolute()
+    _committed_output_parent(repo, runtime, output)
+    evidence = options['runtime_evidence'].read_bytes()
+    builder = _local_builder_identity()
+    inputs = dict(schema='orche-candidate-inputs.v2', sourceCommit=commit, builder=builder,
+                  target=options['target'], release=options['release'],
+                  runtimeEvidenceSha256=hashlib.sha256(evidence).hexdigest(),
+                  nativePins={key: value for key, value in options.items()
+                              if key.endswith('_sha256') and value is not None})
+    identity = hashlib.sha256(_candidate_json(inputs)).hexdigest()
+    root = output / identity
+    _ordinary_directory_path(root, missing_ok=True)
+    root.mkdir(parents=True, exist_ok=True)
+    prepared = root / 'prepared'
+    if candidate_status(output, identity)['status'] == 'prepared':
+        raise FileExistsError(f'Candidate already prepared: {prepared}; qualify that exact output separately')
+
+    attempt = Path(tempfile.mkdtemp(prefix='attempt-', dir=root))
+    _write_candidate_record(attempt / 'started.json', dict(candidateId=identity, inputs=inputs))
+    stage = 'source-preparation'
+
+    def begin_assembly():
+        nonlocal stage
+        stage = 'assembly'
+
+    try:
+        with tempfile.TemporaryDirectory(prefix=f'.orche-{attempt.name}-', dir=output) as temp:
+            work = Path(temp)
+            # Keep the exact evidence used to identify the candidate, not a later read.
+            evidence_path = work / 'runtime-evidence.json'
+            evidence_path.write_bytes(evidence)
+            bundle = work / 'bundle'
+            _build_committed(repo, commit, runtime, bundle, dict(options, runtime_evidence=evidence_path),
+                             begin_assembly=begin_assembly)
+            stage = 'seal'
+            _write_candidate_record(bundle / CANDIDATE_INPUTS, inputs)
+            seal = payload_seal(bundle)
+            if _local_builder_identity() != builder:
+                raise ValueError('Builder identity changed during candidate preparation')
+            (work / 'payload-seal.json').write_bytes(seal)
+            record = dict(candidateId=identity, inputs=inputs, status='prepared', attempt=attempt.name,
+                          sealSha256=hashlib.sha256(seal).hexdigest())
+            _write_candidate_record(work / 'preparation.json', record)
+            evidence_path.unlink()
+            stage = 'commit-preparation'
+            work.rename(prepared)
+    except (ValueError, OSError, subprocess.CalledProcessError, tarfile.TarError, KeyboardInterrupt) as exc:
+        reason = 'Interrupted by operator' if isinstance(exc, KeyboardInterrupt) else str(exc)
+        if stage == 'commit-preparation':
+            try:
+                observed = candidate_status(output, identity)
+            except CandidateStateUnconfirmed as unconfirmed:
+                raise CandidateStateUnconfirmed(f'{unconfirmed}; commit diagnostic: {reason}') from exc
+            if observed.get('attempt') == attempt.name:
+                return observed
+        _record_candidate_failure(attempt, identity, stage, reason, exc)
+        raise
+    observed = candidate_status(output, identity)
+    if observed.get('attempt') != attempt.name:
+        raise CandidateStateUnconfirmed(f'Preparation commit could not be read back at {prepared}')
+    return observed
 
 
 def _seal_cli(argv: list[str]) -> bool:
@@ -676,15 +884,31 @@ def _seal_cli(argv: list[str]) -> bool:
             parser.add_argument('root', type=Path)
             parser.add_argument('seal', type=Path)
             parser.add_argument('sha256')
+            parser.add_argument('--candidate-id', help='Expected candidate identity from independent release inputs')
             args = parser.parse_args(argv[1:])
             try:
-                verify_payload_seal_file(args.root, args.seal, args.sha256)
+                seal = verify_payload_seal_file(args.root, args.seal, args.sha256)
+                if args.candidate_id is not None:
+                    _require_payload_pin(args.candidate_id)
+                    _require_sealed_candidate(seal, args.candidate_id)
             except ValueError as exc:
                 parser.exit(1, f'Orche: payload verification failed: {exc}\n')
             except OSError as exc:
                 reason = exc.strerror or type(exc).__name__
                 parser.exit(1, f'Orche: cannot read the bundle or detached seal: {reason}\n')
             print('Orche: full payload seal verified; no installation started.')
+        case ['inspect-candidate']:
+            parser = argparse.ArgumentParser(prog='build.py inspect-candidate')
+            parser.add_argument('output', type=Path, help='Candidate store')
+            parser.add_argument('candidate_id')
+            args = parser.parse_args(argv[1:])
+            try:
+                status = candidate_status(args.output, args.candidate_id)
+            except CandidateStateUnconfirmed as exc:
+                parser.exit(3, f'Orche: candidate state unconfirmed: {exc}\n')
+            except ValueError as exc:
+                parser.exit(2, f'Orche: invalid candidate identity: {exc}\n')
+            print(json.dumps(status, sort_keys=True))
         case _:
             return False
     return True
@@ -693,7 +917,12 @@ def _seal_cli(argv: list[str]) -> bool:
 def main() -> None:
     if _seal_cli(sys.argv[1:]):
         return
-    parser = argparse.ArgumentParser(description=__doc__)
+    prepare = sys.argv[1:2] == ['prepare-candidate']
+    parser = argparse.ArgumentParser(
+        description=__doc__, prog='build.py prepare-candidate' if prepare else None,
+        epilog=('Candidate preparation requires --source-commit and does not perform independent qualification.'
+                if prepare else 'Use prepare-candidate for a sealed, exact-commit preparation.'),
+    )
     parser.add_argument('--source', type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument('--source-commit', help='Build from this exact Git commit, not the checkout')
     parser.add_argument('--runtime', type=Path, required=True)
@@ -713,7 +942,7 @@ def main() -> None:
     parser.add_argument('--journal-build-sha256')
     parser.add_argument('--native-operations-assets', type=Path, help='Qualified Windows x64 retention only')
     parser.add_argument('--native-operations-build-sha256')
-    args = parser.parse_args()
+    args = parser.parse_args(sys.argv[2:] if prepare else None)
     options = dict(target=args.target, release=args.release,
                    runtime_evidence=args.runtime_evidence, publication_matcher=args.publication_matcher,
                    publication_matcher_sha256=args.publication_matcher_sha256,
@@ -725,44 +954,37 @@ def main() -> None:
                    journal_assets=args.journal_assets, journal_build_sha256=args.journal_build_sha256,
                    native_operations_assets=args.native_operations_assets,
                    native_operations_build_sha256=args.native_operations_build_sha256)
-    if args.source_commit is None:
+    if prepare:
+        if args.source_commit is None:
+            parser.error('candidate preparation requires --source-commit')
+        try:
+            result = prepare_candidate(args.source, args.source_commit, args.runtime, args.output, options)
+        except CandidateStateUnconfirmed as exc:
+            parser.exit(3, f'Orche: candidate state unconfirmed: {exc}\n'
+                           'No independent qualification was performed.\n')
+        except KeyboardInterrupt as exc:
+            parser.exit(130, 'Orche: candidate preparation interrupted.\n'
+                             'This preparation attempt did not perform independent qualification. '
+                             'The final candidate state was not confirmed.\n'
+                             + ''.join(f'{note}\n' for note in getattr(exc, '__notes__', ())))
+        except (ValueError, OSError, subprocess.CalledProcessError, tarfile.TarError) as exc:
+            parser.exit(1, f'Orche: candidate preparation error: {exc}\n'
+                           'This preparation attempt did not perform independent qualification. '
+                           'The exit status alone does not establish the final candidate state.\n'
+                           + ''.join(f'{note}\n' for note in getattr(exc, '__notes__', ())))
+        try:
+            print(json.dumps(result, sort_keys=True), flush=True)
+        except KeyboardInterrupt:
+            parser.exit(130, 'Orche: candidate result output interrupted.\n'
+                             'This command did not perform independent qualification; '
+                             'the exit status does not establish the final candidate state.\n')
+    elif args.source_commit is None:
         build(args.source, args.runtime, args.output, **options)
-        return
-
-    output = args.output.absolute()
-    if os.path.lexists(output):
-        raise FileExistsError(output)
-    _, info = _archive_repository_info(args.source)
-    common = Path(info('--path-format=absolute', '--git-common-dir'))
-    bare = info('--is-bare-repository')
-    if bare not in ('true', 'false'):
-        raise ValueError('Cannot identify the source repository root')
-    worktree = common if bare == 'true' else Path(info('--path-format=absolute', '--show-toplevel'))
-    runtime = args.runtime.absolute()
-    resolved_output = output.resolve(strict=False)
-    for input_root in (worktree, common, runtime):
-        _ordinary_directory_path(input_root)
-        if resolved_output.is_relative_to(input_root.resolve(strict=True)):
-            raise ValueError('Output must be outside the source repository and runtime')
-    staging_parent = _ordinary_directory_path(output.parent, missing_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".orche-build-", dir=staging_parent) as stage:
-        stage = Path(stage)
-        archive = stage / "source.tar"
-        source = stage / "source"
-        archive_committed_source(args.source, args.source_commit, archive)
-        with tarfile.open(archive, "r:") as admitted:
-            expected_paths = None
-            windows = args.target.startswith("windows-") or os.name == "nt"
-            macos = args.target.startswith("macos-") or sys.platform == "darwin"
-            if windows or macos:
-                expected_paths = _check_portable_archive_paths(admitted, windows=windows, macos=macos)
-            admitted.extractall(source, filter="data")
-        if expected_paths is not None:
-            observed_paths = {path.relative_to(source).as_posix() for path in source.rglob("*")}
-            if observed_paths != expected_paths:
-                raise ValueError("Extracted source paths differ from the admitted archive")
-        _verify_supplier_transport(source)
-        build(source, args.runtime, args.output, **options)
+    else:
+        try:
+            _build_committed(args.source, args.source_commit, args.runtime, args.output.absolute(), options)
+        except SourceTransportError as exc:
+            parser.exit(exc.status, f'{exc}\n')
 
 
 if __name__ == '__main__':

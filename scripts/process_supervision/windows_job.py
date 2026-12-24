@@ -298,6 +298,7 @@ class WindowsJobProcessV1:
         self._record_grace = False
         self.grace_observation: tuple[float, int] | None = None
         self._unconfirmed_handle_closes: set[str] = set()
+        self._unconfirmed_fd_closes: set[str] = set()
 
     @property
     def pid(self) -> int:
@@ -330,7 +331,26 @@ class WindowsJobProcessV1:
             self._issues.append("WJOB-HANDLE-CLOSE")
         return self.handle_closed(name)
 
+    def _close_fd(self, name: str) -> None:
+        fd = self._fds[name]
+        if fd is None or name in self._unconfirmed_fd_closes:
+            return
+        # Withdraw the ordinal before the CRT can release and reuse it.
+        self._unconfirmed_fd_closes.add(name)
+        self._fds[name] = None
+        try:
+            os.close(fd)
+        except OSError:
+            self._issues.append("WJOB-FD-CLOSE")
+        except BaseException:
+            self._issues.append("WJOB-FD-CLOSE")
+            raise
+        else:
+            self._unconfirmed_fd_closes.discard(name)
+
     def _take_fd(self, name: str) -> int | None:
+        if name in self._unconfirmed_fd_closes:
+            return None
         fd = self._fds[name]
         self._fds[name] = None
         return fd
@@ -460,15 +480,22 @@ class WindowsJobProcessV1:
             self.wait(deadline)
         except WindowsJobError as exc:
             self._issues.append(exc.failure_id)
-        for name, fd in self._fds.items():
-            if fd is not None:
-                try:
-                    os.close(fd)
-                except OSError:
-                    self._issues.append("WJOB-FD-CLOSE")
-                self._fds[name] = None
+        interrupted_close: BaseException | None = None
+
+        def close_distinct(close: Callable[[str], object], name: str) -> None:
+            nonlocal interrupted_close
+            try:
+                close(name)
+            except BaseException as exc:
+                # Never retry an uncertain close. Finish the other owned
+                # slots, including the last Job handle.
+                if interrupted_close is None:
+                    interrupted_close = exc
+
+        for name in self._fds:
+            close_distinct(self._close_fd, name)
         for name in ("thread", "process", "stdin_child", "stdin_parent", "stdout_child", "stdout_parent", "stderr_child", "stderr_parent"):
-            self._close_handle(name)
+            close_distinct(self._close_handle, name)
         if self._attribute_initialized and self._attribute_buffer is not None:
             try:
                 self._api.k32.DeleteProcThreadAttributeList(
@@ -477,15 +504,18 @@ class WindowsJobProcessV1:
             except BaseException:
                 self._issues.append("WJOB-ATTRIBUTE-CLOSE")
             self._attribute_initialized = False
-        self._close_handle("job")
+        close_distinct(self._close_handle, "job")
         self._closure = WindowsJobClosureV1(
             self._exit_code, self._exit_code is not None or self._pid == 0, active_zero,
             self._job_terminated,
-            all(self.handle_closed(name) for name in self._handles) and not any(self._fds.values()),
+            all(self.handle_closed(name) for name in self._handles)
+            and not self._unconfirmed_fd_closes and all(fd is None for fd in self._fds.values()),
             tuple(self._issues), stop_termination_failed=stop_termination_failed,
             primary_thread_closed=self.handle_closed("thread"),
             job_handle_closed=self.handle_closed("job"),
         )
+        if interrupted_close is not None:
+            raise interrupted_close
         return self._closure
 
     def finish(self) -> WindowsJobClosureV1:

@@ -41,13 +41,33 @@ what changed or remains unproven.
 | ID | Owner and scope | Evidence that settles the question |
 | --- | --- | --- |
 | A | Publication scanner, ProcessRunner and [installer](../scripts/distribution/README.md) | Check each independently: exact coverage at the receiving hook, the original failure distinct from cleanup, and a repeatable update that preserves unrelated state. |
-| B | [Workflow routing](../shared/references/subagent-operating-model.md) and [interface design](../shared/references/ui-transition-continuity.md) | Match the work to the affected contract. Check changed behavior in the relevant state; a screenshot alone cannot prove it. |
+| B | [Workflow routing](../shared/references/subagent-operating-model.md) and [interface design](../shared/references/ui-transition-continuity.md) | Match the work to the affected contract. Check changed behavior in the relevant state; a screenshot alone cannot prove it. Keep the selected context and last confirmed result visible. Show the target computer, working directory, last reported error (if any), and observation time; distinguish stale information from unknown status. |
 | C | [Role presets](agents-mode-reference.md) and [skill and model selection](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route) | Trace one caller from B's decision. Verify the worker can read the selected skill. Separately check the recommended model and effort against availability, permission and actual use. The factory-only Astra 6.3 migration shipped in [#105](https://github.com/applicate2628/Orche/pull/105); [#106](https://github.com/applicate2628/Orche/pull/106) preserves the linked preferences file during that update. The migration preserves user pins. Record installation under H; do not repeat the migration on resumption. The latest command-line client update is separate, not a release gate. |
-| D | [Review state](../scripts/review_loop_state.py) and independent reviewers | Recheck the correction against the original finding. A contradictory pass or exhausted attempts do not establish acceptance. |
-| E | [Work-item lifecycle](../scripts/mutate-work-item.py) and validation | Reconcile the board, journal and unsettled work at the intended root. Distinguish an agreed non-delivery outcome from shipment. |
-| F | [Native operations](native-operations-rust-project.md) and [SDK integration](sdk-execution.md) | Verify the selected implementation and its registration before activation. An optional native replacement does not hold up an unchanged, qualified route. |
+| D | [Review state](../scripts/review_loop_state.py) and independent reviewers | Recheck the correction against the original finding. A contradictory pass or exhausted attempts do not establish acceptance. Show the review outcome separately from check results for the selected revision. |
+| E | [Work-item lifecycle](../scripts/mutate-work-item.py) and validation | Reconcile the board, journal and unsettled work at the intended root. Distinguish an agreed non-delivery outcome from shipment. In an inert history fixture, a new Lead given only a symptom (no case ID or chat history) finds a similar recorded case, distinguishes rejected and accepted outcomes, and identifies its primary evidence. On reopen, the panel shows the state saved in the existing work item without making an old observation appear current. |
+| F | [Native operations](native-operations-rust-project.md) and [SDK integration](sdk-execution.md) | Verify the selected implementation and its registration before activation. An optional native replacement does not hold up an unchanged, qualified route. Show first-use SDK status separately from the configured SDK choice. |
 | G | [Shared rules](../shared/AGENTS.shared.md), project map and [dissertation review](../src.codex/skills/vak-dissertation-review/SKILL.md) | Check that the consumer and map reflect the owning rule. For material claims, match the document passage to its supporting source. |
-| H | Lead, independent quality assurance and [installation owners](../INSTALL.md) | Check the assembled revision against the affected contracts. Distinguish publication, local installation and observed use. Close each ticket against its own promise; a shared file is not a local receipt. |
+| H | Lead, independent quality assurance and [installation owners](../INSTALL.md) | Check the assembled revision against the affected contracts. Distinguish publication, local installation and observed use. Close each ticket against its own promise; a shared file is not a local receipt. Check accessibility after refresh, reconnect and reopen; measure list responsiveness when a delay is observed. |
+
+### December 22 delivery reconciliation
+
+- A/H — Distribution candidate preparation shipped in [PR #148](https://github.com/applicate2628/Orche/pull/148).
+  The merged tree matches reviewed revision `fb138d5b`; release tooling acceptance
+  is separate from qualification of the products it prepares.
+- A/H — Installer diagnostics are a separate follow-up (`6847bc88`, then
+  `ae230dd1`); publication is not yet confirmed. The upgrade owner must
+  preserve verified newer fixes and unrelated user state. The reported Lead
+  upgrade from `5ed5be3f` is installation evidence for that revision only.
+- E — [#116](https://github.com/applicate2628/Orche/issues/116) owns journal
+  write amplification. Migration, preview/replay savings and bounded reading
+  are distinct outcomes, not duplicate implementations of the new-event fix.
+- F — [#146](https://github.com/applicate2628/Orche/pull/146) remains a separate
+  SDK first-use delivery; the negative scenario in #148 does not ship it.
+  The Rust work and #121 retain their own owners and acceptance.
+- Historical work: reconcile useful changes with the corresponding owners
+  above. Confirm recoverability of commits, unique work and necessary
+  evidence from the authorized repository before disposing of a workspace.
+  Do not count a local merge, matching title or stale copy as delivery.
 
 The [outcome register](#outcome-register) tracks longer-term product work.
 The November delivery order and open-ticket table below are historical
@@ -492,6 +512,13 @@ of the admitted task, different methods and falsification without mandatory role
 provider-family quotas. Follow the [routing design](superpowers/specs/2026-09-04-adaptive-lead-model-routing-v2-design.md)
 for eligibility, uncertainty, evidence and accounting semantics.
 
+Deferred input: for otherwise suitable, already-authorized routes, consider
+fresh provider-reported subscription headroom and the operator's per-provider
+spend, balance, or conserve preference. Distinguish remaining allowance from API
+credit and recorded usage; retain the source, pool, unit and reset time when
+known. Stale or unavailable readings remain unknown; neither allowance nor
+preference authorizes a launch or changes spending limits.
+
 **Next decision and dependencies:** identify a real caller and walk its discovered
 options through Lead into the actual resolver. Accept evidence inputs and output
 consumer before coding. Prefer existing Lead judgment and its recorded rationale;
@@ -712,6 +739,9 @@ demonstrate these properties, not add another governance framework:
   unknown outcome must not become success.
 - Unrelated authorized work remains possible during a local blocker unless the actual
   dependency or containment boundary requires stopping it too.
+- In an inert work-item fixture, an independent authorized task starts while its
+  neighbor is blocked. A dependent task waits for acceptance, not merely a
+  completion report, and starts once after acceptance even on duplicate events.
 
 Test these properties with varied inputs and failure points at the actual owner,
 not only scripted happy paths. Retain domain-specific and integration checks; do not

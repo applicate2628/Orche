@@ -9,6 +9,14 @@ Loading instructions at startup does not establish SDK execution or full
 lifecycle support. A reference to Kimi or Grok in the documentation is
 not an execution-routing or credential grant.
 
+## Codex CLI
+
+When using Codex through a terminal, use the
+[OpenAI Codex CLI](https://learn.chatgpt.com/docs/codex/cli#getting-started).
+Its command is `codex`; its npm package is `@openai/codex`, not `codex`.
+If more than one program has that command name, check which installation
+your shell selects.
+
 ## Claude Code authentication
 
 A native interactive Claude Code session and an automated worker are different

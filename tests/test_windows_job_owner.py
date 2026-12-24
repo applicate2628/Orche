@@ -384,16 +384,79 @@ def test_interrupted_close_acknowledgment_does_not_reissue_native_handle():
             again.append(handle)
             return True
         handles_closed.append(handle)
-        raise abort
+        if handle == 22:
+            raise abort
+        return True
 
-    owner = j.WindowsJobProcessV1(SimpleNamespace(close=close_native))
-    owner._handles["thread"] = 22
+    def account(handle, kind, data, size, returned):
+        assert handle == 24 and kind == 1
+        data._obj.ActiveProcesses = 0
+        returned._obj.value = size
+        return True
+
+    api = SimpleNamespace(close=close_native, k32=SimpleNamespace(QueryInformationJobObject=account))
+    owner = j.WindowsJobProcessV1(api)
+    owner._handles.update(thread=22, process=23, stdin_child=25, job=24)
+    owner._pid, owner._exit_code = 777, 0  # Direct exit has already been observed.
     with pytest.raises(KeyboardInterrupt) as caught:
-        owner._close_handle("thread")
-    assert caught.value is abort and handles_closed == [22]
-    settled = owner._close_handle("thread")
-    assert not again, "must not reissue an uncertain native handle close"
-    assert not settled and not owner.handle_closed("thread")
+        owner.settle(time.monotonic() + 1)
+    assert caught.value is abort
+    assert handles_closed == [22, 23, 25, 24], "other owned handles must still close"
+    settled = owner.settle(time.monotonic() + 1)
+    assert not owner._close_handle("thread")
+    assert not again and handles_closed == [22, 23, 25, 24], "must not retry an uncertain close"
+    assert settled.direct_reaped and settled.active_zero and settled.job_handle_closed
+    assert not settled.complete and not settled.primary_thread_closed
+    assert settled.issues == ("WJOB-HANDLE-CLOSE",)
+
+
+@pytest.mark.parametrize("interrupt_first", [False, True], ids=["close-error", "interrupted-and-error"])
+def test_interrupted_crt_close_is_not_reissued_and_drains_native_owner(monkeypatch, interrupt_first):
+    from types import SimpleNamespace
+
+    j = importlib.import_module("scripts.process_supervision.windows_job")
+    interrupted = KeyboardInterrupt("CRT released fd 0 before acknowledgment")
+    closes = []
+
+    def close_fd(fd):
+        closes.append(("fd", fd))
+        if fd == 0 and interrupt_first:
+            raise interrupted
+        if fd == 31:
+            raise OSError("ordinary CRT close failure")
+
+    def close_handle(handle):
+        closes.append(("native", handle))
+        return True
+
+    def account(handle, kind, data, size, returned):
+        assert handle == 24 and kind == 1
+        data._obj.ActiveProcesses = 0
+        returned._obj.value = size
+        return True
+
+    api = SimpleNamespace(close=close_handle, k32=SimpleNamespace(QueryInformationJobObject=account))
+    owner = j.WindowsJobProcessV1(api)
+    owner._fds.update(stdin=0, stdout=31, stderr=32)
+    owner._handles.update(thread=22, process=23, job=24)
+    owner._pid, owner._exit_code = 777, 0  # Direct exit has already been observed.
+    monkeypatch.setattr(j, "os", SimpleNamespace(close=close_fd))
+    if interrupt_first:
+        with pytest.raises(KeyboardInterrupt) as caught:
+            owner.settle(time.monotonic() + 1)
+        assert caught.value is interrupted
+    else:
+        observed = owner.settle(time.monotonic() + 1)
+        assert not observed.handles_closed
+    expected = [("fd", 0), ("fd", 31), ("fd", 32), ("native", 22), ("native", 23), ("native", 24)]
+    assert closes == expected, "other owned handles must still close after CRT close failure"
+    assert owner.take_stdin_fd() is None
+    assert owner.take_stdout_fd() is None
+    settled = owner.settle(time.monotonic() + 1)
+    assert closes == expected, "must not close a potentially reused ordinal again"
+    assert settled.direct_reaped and settled.active_zero and settled.primary_thread_closed and settled.job_handle_closed
+    assert not settled.complete and not settled.handles_closed
+    assert settled.issues == ("WJOB-FD-CLOSE",) * (2 if interrupt_first else 1)
 
 
 @pytest.mark.parametrize("presentation", ["default", "hidden"])

@@ -2322,6 +2322,24 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], dict[str, Any]]] = {
 }
 
 
+def _prior_state_error_code(error: BaseException) -> str | None:
+    """Report only the code of a previous, visible typed error, never its detail."""
+    seen = {id(error)}
+    while True:
+        prior = error.__cause__
+        if prior is None and not error.__suppress_context__:
+            prior = error.__context__
+        if prior is None or id(prior) in seen:
+            return None
+        if isinstance(prior, StateError):
+            code = prior.failure_id
+            if isinstance(code, str) and re.fullmatch(r"RLSTATE_[A-Z0-9_]{1,64}", code):
+                return code
+            return "StateError"
+        seen.add(id(prior))
+        error = prior
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -2334,6 +2352,9 @@ def main(argv: list[str] | None = None) -> int:
             print(str(exc), file=sys.stderr)
         else:
             print(f"RLSTATE_INVALID: {type(exc).__name__}", file=sys.stderr)
+        prior_code = _prior_state_error_code(exc)
+        if prior_code is not None:
+            print(f"Earlier failure: {prior_code}", file=sys.stderr)
         return 1
     print(json.dumps(receipt, sort_keys=True, separators=(",", ":")))
     return 0

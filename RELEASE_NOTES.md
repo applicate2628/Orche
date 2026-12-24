@@ -5,9 +5,43 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-24
+
+- Windows Job settlement now continues closing distinct owned handles and file descriptors after a close interruption. A failed or unconfirmed close remains visible in the cleanup receipt, and a possibly reused handle or descriptor number is not closed again. The original interruption and independently observed child exit remain distinct.
+
+## 2026-12-22
+
+- Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
+
+- Distribution operators can prepare a separate sealed candidate from an exact source commit and target. After interruption, inspect the candidate store to distinguish a committed preparation from absent or unconfirmed output without rewriting prior results. Independent verification can require the exact candidate identity, so a valid earlier bundle cannot satisfy the new handoff. Existing source, runtime, installation and publication approvals still apply.
+
+## 2026-12-19
+
+- An unbound-publication refusal now names the pre-Git phase and makes clear that it sent nothing. Target reads and previews do not supply permission or scan evidence for a separate send.
+
+- On Windows, the installer now finds the project Git root without requesting a console window. It preserves Git output capture and the existing fallback when Git cannot find a repository.
+
+- Background source archive builds on Windows now launch Git helpers without requesting a console window. This prevents those helpers from interrupting a quiet packaging session with a console. Git arguments, archive bytes, and exit-code handling are unchanged.
+
+- Codex Lead guidance now distinguishes a new child's no-inheritance setting from the Lead's choice to hand off bounded approved context or continue with an admitted same-scope child. This keeps relevant context available without importing the parent conversation by default. An unverified full-history request is reported unavailable, not silently rerouted.
+
+- If the selected GitHub Copilot CLI executable is missing, the Copilot SDK command asks the operator to select an existing compatible installation or download and install the CLI on the target computer. It stops before launching a task, without changing authentication or interpreting an invalid path as a missing installation.
+
+- The explicit Copilot SDK command now reports `NOT_RUN` before reserving the task receipt when the Python SDK is confirmed absent from the selected worker environment. An inconclusive check or an incompatible package does not trigger installation advice. The message explains that setup needs separate confirmation; the diagnostic itself does not download or install anything or start Copilot.
+
+- On Windows x64, operators can preview the exact Python SDK and native runtime for a proposed Copilot environment as JSON before allowing any download. The preview makes no changes and does not treat a terminal response as permission to install or call a model.
+
+- The target-local publisher can check the intended platform and hostname before starting Git. Operators can stop a command sent to the wrong machine without changing existing session admission, publication checks, or the default local invocation.
+
 ## 2026-12-18
 
 - SDK requests that cannot fit the existing worker input limit now fail before a coordinator model call or recorded launch. The check leaves room for cancellation and, for Copilot, its first authorization reply. Shorten the task or the explicitly selected instructions and submit it again. Existing receipts remain readable.
+
+- The publication controller now recognizes target-local publisher requests as publication candidates. An unbound remote request is refused even when it asks for a preview. The narrow literal Git diagnostic and the normal checked local publisher retain their existing behavior.
+
+- Interrupting the target-local publication command no longer leaves its outcome implicit: a preview requested no ref update; after an interrupted send, verify the destination ref before retrying. Cancellation, permission checks, and Git's publication rules are unchanged.
+
+- The [target-local publication guide](docs/target-local-publication.md#transport-boundary) now distinguishes a controller refusal from a failed scan on the target and explains how to check an interrupted send without repeating it. Neither remote read access nor a successful preview grants permission to publish.
 
 ## 2026-12-17
 
