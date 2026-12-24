@@ -21863,6 +21863,8 @@ class _RetainedConsumerScanPreparation:
         self.acquired_input = acquired_input
         self._items: dict[Path, tuple[CapturedFileSnapshot, list[dict], list[dict[str, object]], tuple[str, ...]] | None | Exception] = {}
         self._retained_claim_targets: dict[Path, frozenset[str] | None] = {}
+        self._current_attachment_events: dict[Path, dict[str, int]] = {}
+        self.current_attachment_consumers: set[Path] = set()
 
     def validator(self):
         if self._validator is None:
@@ -21901,12 +21903,13 @@ class _RetainedConsumerScanPreparation:
         if item not in self._retained_claim_targets:
             self._retained_claim_targets[item] = None
             prepared = self.item(item)
+            self._current_attachment_events[item] = {}
             if prepared is None:
                 self._retained_claim_targets[item] = frozenset()
             else:
                 _carrier, events, _metadata, _diagnostics = prepared
                 targets: set[str] = set()
-                for event in events:
+                for ordinal, event in enumerate(events):
                     evidence = event.get("evidence")
                     if not isinstance(evidence, list):
                         continue
@@ -21922,11 +21925,22 @@ class _RetainedConsumerScanPreparation:
                         ref = entry.get("ref")
                         if isinstance(ref, str):
                             targets.add(ref)
+                            if (profile.get("purpose") == "retained-work-attachment"
+                                    and event.get("scope") == [ref]
+                                    and self.validator().retained_stewardship_event(event)):
+                                # Addressed assessments have a ledger order. The
+                                # last candidate still requires full authority,
+                                # current identity and relationship verification.
+                                self._current_attachment_events[item][ref] = ordinal
                         provenance = profile.get("provenance")
                         if isinstance(provenance, dict) and isinstance(provenance.get("snapshot"), str):
                             targets.add(provenance["snapshot"])
                 self._retained_claim_targets[item] = frozenset(targets)
         return self._retained_claim_targets[item]
+
+    def current_attachment_event(self, item: Path, relative: str) -> int | None:
+        self.retained_claim_targets(item)
+        return self._current_attachment_events.get(item, {}).get(relative)
 
 
 def _owned_work_item_input_location(
@@ -21965,25 +21979,38 @@ def _retained_preimage_consumer(
     relative = consumer.relative_to(item).as_posix()
     preparation = _RetainedConsumerScanPreparation(ledger_resource_budget=ledger_resource_budget) if scan_preparation is None else scan_preparation
     trees = preparation.retained_trees
-    if trees is not None:
-        for tree, (_, members) in trees.items():
-            if consumer.is_relative_to(tree) and consumer.relative_to(tree).as_posix() in members:
-                return True
     validator = preparation.validator()
     acquired_input = preparation.acquired_input
     selected_item = item if acquired_input is None else _call_acquired_input(acquired_input, "validator_path", item, validator)
     try:
+        current_attachment = preparation.current_attachment_event(item, relative)
+        if current_attachment is not None:
+            preparation.current_attachment_consumers.add(consumer)
+        elif trees is not None:
+            for tree, (_, members) in trees.items():
+                if consumer.is_relative_to(tree) and consumer.relative_to(tree).as_posix() in members:
+                    return True
         prepared = preparation.item(item)
         if prepared is None:
             return False
         carrier, events, metadata, _diagnostics = prepared
-        for event, identity in zip(events, metadata):
+        for ordinal, (event, identity) in enumerate(zip(events, metadata)):
+            if current_attachment is not None and ordinal != current_attachment:
+                continue
             profile_errors: list[str] = []
             profiles = validator.retained_preimage_profiles(event, selected_item, profile_errors)
             if profile_errors:
                 continue
+            if current_attachment is not None:
+                profiles = [(entry, profile) for entry, profile in profiles
+                            if entry["ref"] == relative and profile["purpose"] == "retained-work-attachment"]
+                if len(profiles) != 1:
+                    return False
             for entry, profile in profiles:
                 tree = profile["purpose"] == "legacy-package-tree"
+                if (profile["purpose"] == "retained-work-attachment" and relative == entry["ref"]
+                        and current_attachment is None):
+                    continue
                 if tree:
                     if (trees is None or acquired_input is not None
                         or not relative.startswith(entry["ref"] + "/")):
@@ -22030,6 +22057,8 @@ def _retained_preimage_consumer(
                     if consumer.relative_to(payload.path).as_posix() not in members:
                         continue
                     trees[payload.path] = (payload, members)
+                if current_attachment is not None:
+                    return validator.retained_work_attachment_body_non_applicable(provenance.data)
                 return True
     except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
         # Failed admission is not an exemption. The caller retains its existing
@@ -22235,8 +22264,18 @@ def _incoming_link_result(
             if ordinary_input_without_claim:
                 continue
             phase = "decode"
-            if consumer.suffix.lower() not in {".md", ".json", ".jsonl"} and _incoming_attachment_kind(consumer_bytes).admitted is not None:
-                continue
+            current_assessment = consumer in preparation.current_attachment_consumers
+            if current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}:
+                observed = _incoming_attachment_kind(consumer_bytes)
+                if current_assessment and observed.identity is not None:
+                    # A native container reader that cannot verify an applicable
+                    # relationship is not evidence for the body's current role.
+                    if strict_consumer_reads:
+                        raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY",
+                                             "current attachment relationship verification is incomplete")
+                    continue
+                if not current_assessment and observed.admitted is not None:
+                    continue
             text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
         except LifecycleError as exc:
             raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY", f"incoming consumer {consumer_rel}: {exc}") from exc

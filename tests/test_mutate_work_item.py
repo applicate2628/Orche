@@ -1775,15 +1775,15 @@ def test_retained_legacy_archive_custody_preserves_live_neighbor(tmp_path: Path,
     assert snapshot.read_bytes() == report.read_bytes()
 
 
-@pytest.mark.parametrize("applicability", ["non-applicable", "unresolved", "applicable"])
+@pytest.mark.parametrize("applicability", ["non-applicable", "unresolved", "applicable", "root"])
 def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicability: str):
     from io import BytesIO
     from zipfile import ZipFile, ZipInfo
 
     module, root, _bug, _status, item, _old, _data, report, profile = retained_preimage_fixture(tmp_path)
     # An ordinary, generated test-data snapshot kept at its original location.
-    payload = item / "retained-fixtures" / "sample.zip"
-    payload.parent.mkdir()
+    payload = item / "sample.zip" if applicability == "root" else item / "retained-fixtures" / "sample.zip"
+    payload.parent.mkdir(exist_ok=True)
     stream = BytesIO()
     with ZipFile(stream, "w") as archive:
         archive.writestr(ZipInfo("measurements.csv", (2020, 1, 1, 0, 0, 0)), "time,value\n0,1\n1,2\n")
@@ -1796,7 +1796,11 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
     descriptor = json.loads(profile["result"])
     descriptor.update(purpose="retained-work-attachment", byteCount=len(content),
                       sha256=hashlib.sha256(content).hexdigest())
-    report.write_text(json.dumps({
+    if applicability == "root":
+        # Ordinary repository-relative report awaiting custody publication.
+        report = root / "stewardship-root.json"
+        descriptor["provenance"]["ref"] = report.relative_to(root).as_posix()
+    assessment = {
         "schemaVersion": 1,
         "kind": "retained-work-attachment-assessment",
         "workItem": item.name,
@@ -1806,17 +1810,38 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
         "representation": "zip",
         "role": "retained-work-attachment",
         "relationshipScope": "incoming-consumer-body",
-        "relationshipApplicability": applicability,
+        "relationshipApplicability": "non-applicable",
         "applicableReading": "complete",
         "readingEvidence": "The synthetic producer's complete measurement archive was read.",
         "roleEvidence": "The fixture producer generated this preserved measurement input.",
         "relationshipEvidence": "The measurement snapshot is not a current navigation document.",
-    }), encoding="utf-8")
+    }
+    report.write_text(json.dumps(assessment), encoding="utf-8")
     report_hash = hashlib.sha256(report.read_bytes()).hexdigest()
     descriptor["provenance"].update(sha256=report_hash,
                                      snapshot=f"review-artifact-custody/{report_hash}")
     profile["result"] = json.dumps(descriptor)
     appended = retained_preimage_append(item, profile)
+    assert appended.returncode == 0, appended.stdout + appended.stderr
+    original_snapshot = item / descriptor["provenance"]["snapshot"]
+    original_report_bytes = report.read_bytes()
+    assert module._retained_preimage_consumer(payload, root / "work-items")
+    reassessed = applicability in {"applicable", "unresolved"}
+    if reassessed:
+        assessment["relationshipApplicability"] = applicability
+        assessment["relationshipEvidence"] = "The responsible steward's current relationship assessment differs."
+        current_report = item / "stewardship-current.json"
+        current_report.write_text(json.dumps(assessment), encoding="utf-8")
+        current_digest = hashlib.sha256(current_report.read_bytes()).hexdigest()
+        descriptor["provenance"] = {
+            "ref": current_report.name, "sha256": current_digest,
+            "snapshot": f"review-artifact-custody/{current_digest}",
+        }
+        profile["result"] = json.dumps(descriptor)
+        current = retained_preimage_append(item, profile, run_id="current-retained-assessment")
+        assert current.returncode == 0, current.stdout + current.stderr
+        assert original_snapshot.read_bytes() == original_report_bytes
+        assert not module._retained_preimage_consumer(payload, root / "work-items")
     target = "fixture-close-target"
     instant = "2026-10-05T00:00:00Z"
     seed_active(module, root, target)
@@ -1834,12 +1859,32 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
                                   "--closure-file", str(closure_file), "--terminal-instant", instant,
                                   "--transition-read-admission", "selected-native")
     assert payload.read_bytes() == content
-    if applicability != "non-applicable":
-        assert appended.returncode != 0
+    if reassessed:
         assert result.returncode != 0 and active.is_dir()
         assert consumer.read_bytes() == before
-        return
-    assert appended.returncode == 0, appended.stdout + appended.stderr
+        assert original_snapshot.read_bytes() == original_report_bytes
+        if applicability == "applicable":
+            return
+        # The same authorised owner resolves the temporary uncertainty; no
+        # sticky veto or change to the attachment is necessary.
+        assessment["relationshipApplicability"] = "non-applicable"
+        assessment["relationshipEvidence"] = "The steward resolved the uncertainty against the original retained input."
+        report = item / "stewardship-resolved.json"
+        report.write_text(json.dumps(assessment), encoding="utf-8")
+        resolved_digest = hashlib.sha256(report.read_bytes()).hexdigest()
+        descriptor["provenance"] = {
+            "ref": report.name, "sha256": resolved_digest,
+            "snapshot": f"review-artifact-custody/{resolved_digest}",
+        }
+        profile["result"] = json.dumps(descriptor)
+        resolved = retained_preimage_append(item, profile, run_id="resolved-retained-assessment")
+        assert resolved.returncode == 0, resolved.stdout + resolved.stderr
+        assert module._retained_preimage_consumer(payload, root / "work-items")
+        result = retained_preimage_cli(item, SCRIPT, "close", "--root", str(root), "--slug", target,
+                                      "--closure-file", str(closure_file), "--terminal-instant", instant,
+                                      "--transition-read-admission", "selected-native")
+        assert payload.read_bytes() == content
+        assert original_snapshot.read_bytes() == original_report_bytes
     assert result.returncode == 0, result.stdout + result.stderr
     assert not active.exists()
     archived = root / "work-items" / "archive" / "2026-10" / target

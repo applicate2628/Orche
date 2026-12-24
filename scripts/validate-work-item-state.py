@@ -1715,6 +1715,15 @@ def validate_evidence(evidence: object, run_id: object, errors: list[str], requi
             fail(errors, f"{run_id}: evidence[{index}].result must be a string")
 
 
+def retained_stewardship_event(event: Mapping[str, object]) -> bool:
+    """The existing standalone stewardship authority; not a verdict on any payload."""
+    return (event.get("schemaVersion") == 2 and event.get("role") == "knowledge-archivist"
+            and event.get("executionRole") == "internal"
+            and event.get("assignedRole", "knowledge-archivist") == "knowledge-archivist"
+            and event.get("eventKind") == "standalone" and event.get("status") == "completed"
+            and event.get("gate") == "PASS" and "closesRunIds" not in event)
+
+
 def retained_preimage_profiles(event: Mapping[str, object], item: Path, errors: list[str]) -> list[tuple[dict, dict]]:
     """One evidence codec; ordinary result prose remains ordinary evidence."""
     profiles: list[tuple[dict, dict]] = []
@@ -1740,8 +1749,9 @@ def retained_preimage_profiles(event: Mapping[str, object], item: Path, errors: 
                          "artifacts" if purpose in ("legacy-opaque-artifact", "legacy-package-tree") else None)
             ordinary_leaf = (isinstance(ref, str) and _safe_repo_relative(ref)
                              and not Path(ref).is_absolute() and not Path(ref).drive
-                             and len(PurePosixPath(ref).parts) >= 2)
+                             and bool(PurePosixPath(ref).parts))
             safe_ref = (namespace is not None and ordinary_leaf
+                        and len(PurePosixPath(ref).parts) >= 2
                         and PurePosixPath(ref).parts[0] == namespace)
             if purpose == "retained-work-attachment":
                 # Only the exact independently assessed ordinary attachment may
@@ -1768,10 +1778,7 @@ def retained_preimage_profiles(event: Mapping[str, object], item: Path, errors: 
                 or not isinstance(provenance.get("sha256"), str) or SHA256_RE.fullmatch(provenance["sha256"]) is None
                 or provenance.get("snapshot") != f"review-artifact-custody/{provenance['sha256']}"):
                 raise ValueError("descriptor fields, input namespace or provenance binding differ")
-            if (event.get("schemaVersion") != 2 or event.get("role") != "knowledge-archivist"
-                or event.get("executionRole") != "internal" or event.get("assignedRole", "knowledge-archivist") != "knowledge-archivist"
-                or event.get("eventKind") != "standalone" or event.get("status") != "completed" or event.get("gate") != "PASS"
-                or "closesRunIds" in event):
+            if not retained_stewardship_event(event):
                 raise ValueError("actual internal standalone stewardship PASS without closes is required")
             profiles.append((entry, profile))
         except ValueError as exc:
@@ -1888,16 +1895,26 @@ def _verify_retained_work_attachment(item, entry, profile, payload, report_data)
         "workItem": item.name, "ref": entry["ref"], "byteCount": profile["byteCount"],
         "sha256": profile["sha256"], "representation": representation,
         "role": "retained-work-attachment", "relationshipScope": "incoming-consumer-body",
-        "relationshipApplicability": "non-applicable", "applicableReading": "complete",
     }
     evidence_keys = {"roleEvidence", "relationshipEvidence", "readingEvidence"}
-    if (set(assessment) != set(expected) | evidence_keys
+    outcome_keys = {"relationshipApplicability", "applicableReading"}
+    if (set(assessment) != set(expected) | evidence_keys | outcome_keys
         or type(assessment.get("schemaVersion")) is not int
         or type(assessment.get("byteCount")) is not int
         or any(assessment.get(key) != value for key, value in expected.items())
+        or assessment.get("relationshipApplicability") not in ("non-applicable", "applicable", "unresolved")
+        or assessment.get("applicableReading") not in ("complete", "incomplete")
         or any(not isinstance(assessment.get(key), str) or not assessment[key].strip()
                for key in evidence_keys)):
         raise ValueError("WI-RETAINED-PREIMAGE: attachment role or relationship assessment incomplete")
+
+
+def retained_work_attachment_body_non_applicable(qualified_report: bytes) -> bool:
+    """Interpret only an already verified, exact, current stewardship report."""
+    assessment = decode_json_object(qualified_report, source="reviewed attachment assessment",
+                                    maximum_bytes=len(qualified_report))
+    return (assessment["relationshipApplicability"] == "non-applicable"
+            and assessment["applicableReading"] == "complete")
 
 
 def capture_retained_preimage_payload(item: Path, entry: Mapping[str, object], profile: Mapping[str, object], *, report_data=None):
@@ -5369,7 +5386,25 @@ def _validate_event_fields(
             if retained_payloads is not None and entry["ref"] not in retained_payloads:
                 continue
             try:
-                snapshot = (capture_retained_preimage_payload(item, entry, profile)
+                report_data = None
+                if (profile["purpose"] == "retained-work-attachment"
+                        and historical_pass_snapshot == profile["provenance"]["snapshot"]):
+                    # The append transaction already supplied and bound this
+                    # not-yet-published report. Do not look up an invented
+                    # item-relative path instead of the selected candidate.
+                    candidates = {
+                        predicate.expected_bytes
+                        for predicate in _inputs.historical_associations.get(historical_pass_snapshot, ())
+                        if predicate.kind == "candidate-custody" and predicate.accepted
+                        and predicate.item == item and predicate.locator == historical_pass_snapshot
+                        and predicate.digest == profile["provenance"]["sha256"]
+                        and isinstance(predicate.expected_bytes, bytes)
+                    }
+                    if len(candidates) > 1:
+                        raise ValueError("WI-RETAINED-PREIMAGE: ambiguous candidate assessment custody")
+                    if candidates:
+                        report_data = next(iter(candidates))
+                snapshot = (capture_retained_preimage_payload(item, entry, profile, report_data=report_data)
                             if retained_payloads is None else retained_payloads[entry["ref"]])
                 expected_path = item / entry["ref"]
                 if isinstance(expected_path, _CapturedHistoryPath):
