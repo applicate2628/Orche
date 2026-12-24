@@ -321,7 +321,9 @@ Open `/hooks` in interactive Codex to review and trust any new or changed Orches
 Untrusted entries are skipped. Declining those entries does not disable already-trusted hooks.
 Unchanged definitions do not require another review. Verify readiness using the host trust report.
 
-Afterward, verify the host sees every current entry as runnable: `python "$HOME/.agents/skills/lead/scripts/check-hook-health.py" --target "$HOME/.codex/hooks.json" --platform codex --codex-trust-mode require`.
+For an ordinary logical profile installation, verify the host sees every current entry as runnable: `python "$HOME/.agents/skills/lead/scripts/check-hook-health.py" --target "$HOME/.codex/hooks.json" --platform codex --codex-trust-mode require`.
+
+For a linked registration owned by a retained release, use the hook-health owner of the independently verified package and the selected client profile and working directory. A copied logical Lead helper alone does not establish that retained package binding. If the retained-package selection or adjacent bundle marker is unavailable, report the package-selection or inventory discrepancy separately from native trust and ask the existing installation owner to establish the selection. Do not infer the package from registered commands or use another route to evade a refusal. Apply the same complete inventory and native trust checks; a trusted inventory does not prove that a callback ran.
 
 #### Trust identity
 

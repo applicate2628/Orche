@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- Codex hook-health guidance distinguishes ordinary profile installations from linked registrations owned by a verified retained release. Operators select the existing package owner before the same inventory and native trust checks; missing package-binding evidence is reported separately from trust or actual callback execution.
+
 - External task and SDK instruction projections now include the same canonical Remote execution rule as the full shared policy. Clients retain the existing target-shell and host verification guidance even when ambient instructions are not loaded; authorization and publication checks are unchanged.
 
 - The installer recognizes redirected Windows NUL input as noninteractive, even when the runtime reports it as a character device. Its menu supplies the existing explicit-client guidance before copying or dispatching a bundle. Interactive console selection, explicit noninteractive client commands, previews, help and standalone retention retain their existing rules.
