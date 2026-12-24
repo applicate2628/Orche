@@ -1209,7 +1209,23 @@ The current official Python distribution is `microsoft-copilot-sdk`, imported as
 `copilot`; the setup plan links to the [official Python SDK documentation](https://github.com/microsoft/copilot-sdk/blob/main/python/README.md).
 Printing a setup plan does not install the package, start a runtime or invoke a
 model. Package installation is distinct from runtime provisioning and native
-acceptance. The vendor documents automatic runtime download on first use;
+acceptance.
+
+For an existing isolated Windows worker environment and local matching wheel
+files, use the ordinary SDK installer with
+`--sdk-setup copilot --sdk-venv PATH --sdk-artifacts PATH`. The artifacts path
+is a wheel directory or a JSON object mapping exact artifact filenames to
+absolute local paths. It cannot supply hashes, release selections or authority.
+The selected compatible Python target, SDK and wheel closure come from the
+installer-owned local lock data. Preview is the default; explicit `--apply`
+checks local distribution metadata and installs only missing exact wheels
+through pip with no index and required hashes. Existing matching distributions
+stay in place; an incompatible installed dependency stops this local operation
+without replacing it. A fully matching environment needs no wheel files.
+An optional matching runtime archive is checked as data only, not extracted or
+executed, and does not change the existing CLI selection. Ordinary online SDK
+setup without `--sdk-artifacts` remains available. The local metadata lock is
+not a native SDK/runtime compatibility verdict or a maximum supported version. The vendor documents automatic runtime download on first use;
 `COPILOT_SKIP_CLI_DOWNLOAD=1` disables that download, and `COPILOT_CLI_PATH` selects
 an already provisioned binary. Setup alone neither activates the executor nor
 qualifies an installed SDK/runtime.

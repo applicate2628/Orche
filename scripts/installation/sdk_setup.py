@@ -6,6 +6,7 @@ rewrite their metadata, remove dependencies, or redistribute their binaries.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
 import hashlib
 import json
@@ -202,6 +203,11 @@ def validate_copilot_setup_assets(
     No code or archive member is executed.
     """
     _validate_copilot_setup_pins(approved)
+    _check_copilot_setup_asset_bytes(approved, opened)
+
+
+def _check_copilot_setup_asset_bytes(approved, opened):
+    """Check only bytes for a source-owner-selected inventory."""
     descriptors = dict(opened)
     if descriptors.keys() != {pin.name for pin in approved}:
         raise CopilotSetupAssetError("copilot_setup_archive_set")
@@ -573,6 +579,7 @@ _PACKAGE_UNKNOWN = 2
 _PRESENCE_PROBE = r"""
 from email.parser import Parser
 from pathlib import Path
+import json
 import re
 import stat
 import sys
@@ -589,7 +596,6 @@ def local_mode(path):
 
 def probe():
     root = Path(sys.argv[1]).resolve(strict=True)
-    want = normalize(sys.argv[2])
     paths = sysconfig.get_paths("venv", vars={"base": str(root), "platbase": str(root)})
     scripts = Path(paths["scripts"]).resolve(strict=True)
     if not scripts.is_relative_to(root) or not Path(sys.executable).parent.samefile(scripts):
@@ -604,43 +610,66 @@ def probe():
     if entries != ["false"]:
         return 2
     sites = set()
-    matches = []
     for key in ("purelib", "platlib"):
         path = Path(paths[key]).resolve()
         if not path.is_relative_to(root):
             return 2
-        if path in sites:
-            continue
         sites.add(path)
-        try:
-            entries = list(path.iterdir())
-        except FileNotFoundError:
-            continue
-        for entry in entries:
-            suffix = entry.suffix.lower()
-            if suffix not in {".dist-info", ".egg-info"} or (
-                    normalize(entry.stem.partition("-")[0]) != want and normalize(entry.stem) != want):
+
+    def version_for(want):
+        matches = []
+        for path in sites:
+            try:
+                entries = list(path.iterdir())
+            except FileNotFoundError:
                 continue
-            mode = local_mode(entry)
-            if stat.S_ISDIR(mode):
-                leaf = entry / ("METADATA" if suffix == ".dist-info" else "PKG-INFO")
-            elif suffix == ".egg-info" and stat.S_ISREG(mode):
-                leaf = entry
-            else:
-                return 2
-            if not stat.S_ISREG(local_mode(leaf)):
-                return 2
-            matches.append(leaf)
-    if not matches:
-        return 10
-    if len(matches) != 1:
+            for entry in entries:
+                suffix = entry.suffix.lower()
+                if suffix not in {".dist-info", ".egg-info"} or (
+                        normalize(entry.stem.partition("-")[0]) != want and normalize(entry.stem) != want):
+                    continue
+                mode = local_mode(entry)
+                if stat.S_ISDIR(mode):
+                    leaf = entry / ("METADATA" if suffix == ".dist-info" else "PKG-INFO")
+                elif suffix == ".egg-info" and stat.S_ISREG(mode):
+                    leaf = entry
+                else:
+                    raise ValueError("ambiguous metadata entry")
+                if not stat.S_ISREG(local_mode(leaf)):
+                    raise ValueError("nonordinary metadata leaf")
+                matches.append(leaf)
+        if not matches:
+            return None
+        if len(matches) != 1:
+            raise ValueError("ambiguous installed distribution")
+        # Read only the checked leaf, not a provider or site startup hook.
+        info = Parser().parsestr(matches[0].read_text(encoding="utf-8"), headersonly=True)
+        names, versions = info.get_all("Name") or [], info.get_all("Version") or []
+        if len(names) != 1 or len(versions) != 1 or normalize(names[0]) != want or not versions[0].strip():
+            raise ValueError("invalid installed distribution metadata")
+        return versions[0].strip()
+
+    if sys.argv[2] != "--copilot-local-lock":
+        return 0 if version_for(normalize(sys.argv[2])) is not None else 10
+    lock = json.loads(sys.argv[3])
+    target = lock["target"]
+    actual = list(sys.version_info[:3])
+    if (sys.platform != "win32" or sys.implementation.name != "cpython"
+            or actual != target["version"] or sys.version_info.releaselevel != "final"
+            or target["abi"] != f"cp{actual[0]}{actual[1]}"
+            or sysconfig.get_platform().replace("-", "_") != target["platform"]
+            or sysconfig.get_config_var("Py_GIL_DISABLED") not in (None, 0)
+            or sysconfig.get_config_var("Py_DEBUG") not in (None, 0)):
         return 2
-    # Read only the checked leaf: distribution metadata fallback may probe
-    # additional paths and follow a link even under an ordinary directory.
-    info = Parser().parsestr(matches[0].read_text(encoding="utf-8"), headersonly=True)
-    names, versions = info.get_all("Name") or [], info.get_all("Version") or []
-    return 0 if (len(names) == len(versions) == 1 and normalize(names[0]) == want
-                 and versions[0].strip()) else 2
+    missing = []
+    for project, wanted in lock["versions"].items():
+        installed = version_for(normalize(project))
+        if installed is None:
+            missing.append(project)
+        elif installed != wanted:
+            return 2  # Never replace an existing distribution in the selected venv.
+    print(json.dumps(missing))
+    return 0
 
 try:
     result = probe()
@@ -660,11 +689,97 @@ def environment_argument_outcome(provider: str, directory: str, *, apply: bool):
     return None
 
 
-def setup_environment(provider: str, directory: str, *, apply: bool = False) -> int:
+def _read_owned_copilot_local_lock():
+    """Read installer-owned metadata selection; a local artifact path is not a pin."""
+    source = Path(__file__).with_name("copilot-locks") / "windows-x64.json"
+    return json.loads(source.read_text(encoding="utf-8"))
+
+
+def _local_copilot_lock_data(lock):
+    if lock["schema"] != "orche.copilot-local-install-lock.v1":
+        raise ValueError("Unknown installer-owned Copilot lock.")
+    wheels, runtime = lock["wheels"], lock["runtime"]
+    sdk, = [row for row in wheels if row["project"] == "microsoft-copilot-sdk"]
+    release = CopilotFirstUseRelease(
+        FirstUseArtifact(sdk["name"], sdk["sha256"],
+                         f"https://pypi.org/project/microsoft-copilot-sdk/{lock['sdkVersion']}/", sdk["size"]),
+        FirstUseArtifact(runtime["name"], runtime["sha256"],
+                         f"https://github.com/github/copilot-cli/releases/tag/v{lock['runtimeVersion']}", runtime["size"]),
+    )
+    _selected_release_version(release)
+    pins = tuple(CopilotSetupAssetPin(row["name"], row["size"], row["sha256"])
+                 for row in wheels + [runtime])
+    _check_copilot_setup_pin_composition(pins, (_artifact_pin(release.wheel), _artifact_pin(release.runtime)))
+    versions = {row["project"]: row["version"] for row in wheels}
+    if len(versions) != len(wheels) or versions["microsoft-copilot-sdk"] != lock["sdkVersion"]:
+        raise ValueError("Ambiguous source-owned Copilot wheel closure.")
+    return wheels, runtime, pins, {"target": lock["target"], "versions": versions}
+
+
+def _local_copilot_wheel_selection(artifact_source, data, missing):
+    """Locations only; verify just the source-owned bytes actually needed."""
+    wheels, runtime, pins, _ = data
+    expected = {row["name"] for row in wheels}
+    needed = {row["name"] for row in wheels if row["project"] in missing}
+    if type(artifact_source) is not str or not artifact_source.strip() or any(c in artifact_source for c in "\r\n\0"):
+        raise ValueError("Specify a local directory or a JSON name-to-path inventory.")
+    location = Path(artifact_source).expanduser().absolute()
+    if location.is_dir():
+        artifacts = {name: location / name for name in needed}
+        if (location / runtime["name"]).is_file():
+            artifacts[runtime["name"]] = location / runtime["name"]
+    elif not location.exists() and not needed:
+        # Already-matching selected venv: no wheel or runtime is needed.
+        artifacts = {}
+    else:
+        # This file contains only names and paths, not release data or pins.
+        artifacts = json.loads(location.read_text(encoding="utf-8"))
+    if (type(artifacts) is not dict or not needed <= set(artifacts)
+            or not set(artifacts) <= expected | {runtime["name"]}):
+        raise ValueError("Select the missing exact local SDK wheels; no substitute or extra artifact.")
+    paths = {name: Path(path) for name, path in artifacts.items()
+             if name in needed or name == runtime["name"]}
+    if any(not path.is_absolute() or path.name != name for name, path in paths.items()):
+        raise ValueError("Local Copilot assets require exact absolute file locations.")
+    with ExitStack() as opened:
+        descriptors = {name: opened.enter_context(paths[name].open("rb")).fileno() for name in needed}
+        _check_copilot_setup_asset_bytes(tuple(pin for pin in pins if pin.name in needed), descriptors)
+    runtime_checked = False
+    if runtime["name"] in paths:
+        try:
+            with paths[runtime["name"]].open("rb") as stream:
+                _check_copilot_setup_asset_bytes(tuple(pin for pin in pins if pin.name == runtime["name"]),
+                                                 {runtime["name"]: stream.fileno()})
+            runtime_checked = True
+        except (OSError, CopilotSetupAssetError):
+            print("Local runtime archive was not verified; SDK-only setup is independent.", file=sys.stderr)
+    return paths, runtime_checked
+
+
+def _missing_copilot_wheels(python, target, locked, environment):
+    probe = [str(python), "-I", "-S", "-B", "-c", _PRESENCE_PROBE,
+             str(target), "--copilot-local-lock", json.dumps(locked)]
+    result = subprocess.run(probe, env=environment, check=False, capture_output=True, text=True)
+    if result.returncode:
+        return None
+    try:
+        names = json.loads(result.stdout)
+        if (type(names) is not list or not all(type(name) is str for name in names)
+                or len(names) != len(set(names)) or not set(names) <= set(locked["versions"])):
+            return None
+        return set(names)
+    except (TypeError, ValueError):
+        return None
+
+
+def setup_environment(provider: str, directory: str, *, apply: bool = False,
+                      artifacts: str | None = None) -> int:
     """Preview or apply an explicitly selected official package installation.
 
     An existing venv is an explicit user selection, not an Orchestrarium-owned
     installation. Its unrelated contents are retained; never upgrade an existing SDK.
+    The local-artifact option uses installer-owned pins for an existing
+    isolated venv. It does not accept a caller-supplied lock or provision a CLI.
     No worker, authentication or model call is started here.
     """
     spec = SDK_PROVIDERS[provider]
@@ -680,23 +795,45 @@ def setup_environment(provider: str, directory: str, *, apply: bool = False) -> 
     existing = target.exists()
     if existing and (not target.is_dir() or not (target / "pyvenv.cfg").is_file() or not python.is_file()):
         raise ValueError("Selected existing directory is not a complete Python venv; it was not modified. Repair it explicitly or select a new environment directory.")
-    print(setup_guidance(provider, str(python)), flush=True)
-    print("Base Python for a new environment: " + sys.executable, flush=True)
-    print("This uses the current installer Python, not an automatic Python upgrade.", flush=True)
-    print("The selected venv is reused; an existing SDK is never upgraded." if existing
-          else "A new isolated Python venv will be created at: " + str(target), flush=True)
+    local_data = None
+    if artifacts is not None:
+        if provider != "copilot" or not existing:
+            raise ValueError("Exact local Copilot setup requires a selected existing isolated venv.")
+        if type(artifacts) is not str or not artifacts.strip() or any(c in artifacts for c in "\r\n\0"):
+            raise ValueError("Specify a local directory or a JSON name-to-path inventory.")
+        try:
+            local_lock = _read_owned_copilot_local_lock()
+            local_data = _local_copilot_lock_data(local_lock)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"Installer-owned SDK lock unavailable: {exc}", file=sys.stderr)
+            return 2
+        print(f"Selected local SDK {local_lock['sdkVersion']} package setup in {target}. ", flush=True)
+        print(f"Installer-owned lock: {len(local_data[0])} wheels; selected files: {artifacts}.", flush=True)
+        print("No runtime or model will be started; only missing exact wheels can be installed.", flush=True)
+        if not apply:
+            print("Preview only. No local archives or environment changes applied.", flush=True)
+            return 0
+    if artifacts is None:
+        print(setup_guidance(provider, str(python)), flush=True)
+        print("Base Python for a new environment: " + sys.executable, flush=True)
+        print("This uses the current installer Python, not an automatic Python upgrade.", flush=True)
+        print("The selected venv is reused; an existing SDK is never upgraded." if existing
+              else "A new isolated Python venv will be created at: " + str(target), flush=True)
     create = [sys.executable, "-I", "-m", "venv", str(target)]
     probe = [str(python), "-I", "-S", "-B", "-c", _PRESENCE_PROBE, str(target), spec["package"]]
     install = [str(python), "-I", "-m", "pip", "--isolated", "install", "--no-cache-dir",
                "--disable-pip-version-check", "--index-url", "https://pypi.org/simple", spec["package"]]
     check = [str(python), "-I", "-m", "pip", "--isolated", "check"]
-    print("Selected operation plan:", flush=True)
-    if not existing:
-        print(_command(create, windows=os.name == "nt"), flush=True)
-    print("Check official package metadata in the selected venv without importing the provider.", flush=True)
-    print("Only if missing:", flush=True)
-    for command in (install, check):
-        print(_command(command, windows=os.name == "nt"), flush=True)
+    if artifacts is None:
+        print("Selected operation plan:", flush=True)
+        if not existing:
+            print(_command(create, windows=os.name == "nt"), flush=True)
+        print("Check official package metadata in the selected venv without importing the provider.", flush=True)
+        print("Only if missing:", flush=True)
+        for command in (install, check):
+            print(_command(command, windows=os.name == "nt"), flush=True)
+    else:
+        print("Match the installer-owned lock and selected venv metadata; install only missing exact local wheels.", flush=True)
     if not apply:
         print("Preview only. Add --apply to check presence and install only if absent.", flush=True)
         return 0
@@ -723,6 +860,41 @@ def setup_environment(provider: str, directory: str, *, apply: bool = False) -> 
         return result
 
     try:
+        if artifacts is not None:
+            data = local_data
+            wheels, _, _, locked = data
+            missing = _missing_copilot_wheels(python, target, locked, environment)
+            if missing is None:
+                print("Selected venv metadata or target does not match the exact local SDK lock; nothing installed.",
+                      file=sys.stderr)
+                return 2
+            try:
+                paths, runtime_checked = _local_copilot_wheel_selection(artifacts, data, missing)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"Exact local SDK assets could not be verified: {exc}", file=sys.stderr)
+                return 2
+            if missing:
+                temporary = prepare_temporary()
+                requirements = temporary / "copilot-local-requirements.txt"
+                # pip consumes only exact local wheel paths and verifies hashes
+                # again at consumption; no registry, dependency resolution or upgrade.
+                requirements.write_text("".join(
+                    f"{row['project']} @ {paths[row['name']].as_uri()} --hash=sha256:{row['sha256']}\n"
+                    for row in wheels if row["project"] in missing), encoding="utf-8")
+                local_install = [str(python), "-I", "-m", "pip", "--isolated", "install",
+                                 "--disable-pip-version-check", "--no-cache-dir", "--no-index",
+                                 "--no-deps", "--require-hashes", "-r", str(requirements)]
+                for command in (local_install, check):
+                    if (result := status(command)):
+                        return report_failure(result)
+                if _missing_copilot_wheels(python, target, locked, environment) != set():
+                    return report_failure(_PACKAGE_UNKNOWN)
+            success = True
+            print("Exact local SDK package metadata present; existing matching distributions retained.", flush=True)
+            if runtime_checked:
+                print("Matching pinned runtime archive bytes verified; not unpacked or executed.", flush=True)
+            print("CLI selection unchanged. Native runtime and adapter compatibility remain separate.", flush=True)
+            return 0
         if not existing:
             temporary = prepare_temporary()
             if (result := status(create)):

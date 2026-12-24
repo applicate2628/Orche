@@ -93,6 +93,7 @@ def _argument_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
                         help="Describe the qualified Copilot SDK/runtime for the selected venv; never applies.")
     parser.add_argument("--sdk-python", help="Python executable in the selected worker environment; used only in guidance.")
     parser.add_argument("--sdk-venv", help="Selected isolated SDK environment; preview by default, --apply installs normally through pip.")
+    parser.add_argument("--sdk-artifacts", help="Copilot exact local SDK setup for an existing isolated venv: a directory or JSON map of artifact names to absolute paths. Only installer-owned pins are used.")
     return parser
 
 
@@ -101,7 +102,8 @@ def _selection(argv: list[str], *, prog: str | None = None):
     options, forwarded = parser.parse_known_args(argv)
     if options.first_use_plan:
         if (options.sdk_setup != "copilot" or not options.sdk_venv or options.sdk_python is not None
-                or options.clients is not None or options.list_clients or forwarded):
+                or options.sdk_artifacts is not None or options.clients is not None
+                or options.list_clients or forwarded):
             parser.error("--first-use-plan requires only --sdk-setup copilot --sdk-venv PATH; it cannot apply.")
         from installation.sdk_setup import copilot_first_use_plan
         try:
@@ -115,9 +117,13 @@ def _selection(argv: list[str], *, prog: str | None = None):
             parser.error("Choose --sdk-venv for managed setup or --sdk-python for commands only, not both.")
         if forwarded and options.sdk_venv is None:
             parser.error("SDK --apply requires an explicit --sdk-venv directory.")
+        if options.sdk_artifacts is not None and (
+                options.sdk_setup != "copilot" or options.sdk_venv is None
+                or not options.sdk_artifacts.strip() or any(c in options.sdk_artifacts for c in "\r\n\0")):
+            parser.error("--sdk-artifacts requires Copilot and an explicit --sdk-venv directory.")
         return parser, options, forwarded, "sdk", ()
-    if options.sdk_python is not None or options.sdk_venv is not None:
-        parser.error("--sdk-python and --sdk-venv require --sdk-setup.")
+    if options.sdk_python is not None or options.sdk_venv is not None or options.sdk_artifacts is not None:
+        parser.error("--sdk-python, --sdk-venv and --sdk-artifacts require --sdk-setup.")
     if any(arg.partition("=")[0] in {"--reviewed-codex-documents",
            "--reviewed-codex-documents-selection"} for arg in forwarded):
         if options.list_clients or options.clients != ["codex"]:
@@ -250,6 +256,9 @@ def main(argv: list[str] | None = None) -> int:
     if mode == "sdk":
         try:
             if options.sdk_venv is not None:
+                if options.sdk_artifacts is not None:
+                    return setup_environment(options.sdk_setup, options.sdk_venv, apply=bool(forwarded),
+                                             artifacts=options.sdk_artifacts)
                 return setup_environment(options.sdk_setup, options.sdk_venv, apply=bool(forwarded))
             print(setup_guidance(options.sdk_setup, options.sdk_python))
         except ValueError as exc:

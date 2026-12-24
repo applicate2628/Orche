@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- Ordinary Copilot SDK setup can use an installer-owned exact local wheel lock
+  through `--sdk-artifacts PATH` for an existing selected isolated Python
+  environment. Explicit SDK apply installs only missing matching wheels offline
+  and preserves existing distributions and CLI selection. A complete matching
+  environment needs no download or package changes; an optional CLI archive is
+  verified as data, not provisioned or run. Normal online setup remains available.
+
 - The exact Copilot first-use review now binds the selected existing Python
   base's complete runtime/notice evidence and bundled bootstrap wheel, as well
   as the interpreter and SDK dependency inventory. The private installer
