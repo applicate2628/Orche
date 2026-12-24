@@ -9,6 +9,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Review-loop validation now shows the recorded review status and its latest artifact revision separately from a successful ledger check. A valid record may still describe unfinished work or a deadlock; validation alone is not review acceptance.
 
+- Review validation now reads existing UTF-8 ledgers with or without a leading byte-order mark, including JSON saved by Windows PowerShell. Validation does not rewrite the file. Explicit migration of a valid legacy ledger still requires a revision for each round and preserves its original bytes for rollback.
+
 ## 2026-12-22
 
 - Distribution candidates now bind the builder version as well as the source and release inputs. Changing the builder creates a separate candidate rather than reusing earlier evidence. If the diagnostic store fails, the preparation command reports that secondary error without losing the original refusal.
