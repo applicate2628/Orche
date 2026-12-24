@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- Copilot runtime setup reports the exact existing compatibility executable
+  from its selected cache as a candidate for explicit `COPILOT_CLI_PATH`
+  selection, after a complete cache hit or successful provisioning readback.
+  It does not select or run the CLI, claim native compatibility, or override an
+  existing CLI selection. Incomplete or failed setup does not report a candidate.
+
 - Copilot runtime-only provisioning no longer requires the offline wheel
   lock's Python patch and dependency versions: it verifies the selected SDK
   release, declared runtime pin, supported host and local dependency metadata.

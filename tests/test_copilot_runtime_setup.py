@@ -1,4 +1,6 @@
 """Ordinary runtime provisioning is separate from SDK apply; no real vendor code."""
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import os
 import sys
@@ -26,6 +28,17 @@ class CopilotRuntimeSetupTests(TestCase):
         self.base = self.target / ".orche" / "runtime" / self.lock["runtimeVersion"]
         self.pair = self.base / "prebuilds" / "win32-x64"
 
+    def runtime_result(self, *, apply=False):
+        with redirect_stdout(StringIO()) as output:
+            result = sdk_setup.setup_copilot_runtime(str(self.target), apply=apply)
+        return result, output.getvalue()
+
+    def assert_cli_candidate(self, text, path):
+        self.assertIn("COPILOT_CLI_PATH", text)
+        self.assertIn(str(path), text.splitlines())
+        self.assertIn("native compatibility", text.lower())
+        self.assertNotIn("COPILOT_CLI_PATH", os.environ)
+
     def test_separate_runtime_apply_uses_public_vendor_owner_and_readback(self):
         def execute(command, *, env, check):
             self.assertEqual(command[:5], [str(self.python), "-I", "-B", "-m", "copilot"])
@@ -42,12 +55,19 @@ class CopilotRuntimeSetupTests(TestCase):
         with patch.dict(os.environ, {"LOCALAPPDATA": str(self.target / "unused"), "COPILOT_GITHUB_TOKEN": "fixture"}, clear=True), \
              patch.object(sdk_setup, "_copilot_runtime_eligible", return_value=True), \
              patch("subprocess.run", side_effect=execute) as run:
-            self.assertEqual(sdk_setup.setup_copilot_runtime(str(self.target)), 0)
+            result, text = self.runtime_result()
+            self.assertEqual(result, 0)
+            self.assertNotIn("COPILOT_CLI_PATH", text)
             run.assert_not_called()
-            self.assertEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
+            result, text = self.runtime_result(apply=True)
+            self.assertEqual(result, 0)
+            self.assert_cli_candidate(text, self.pair / "copilot.exe")
             run.assert_called_once()
-            # A complete selected bundle is reused; no forced repeat download.
-            self.assertEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
+            # A complete selected bundle is reused; report the same existing
+            # executable without provisioning again or changing selection.
+            result, text = self.runtime_result(apply=True)
+            self.assertEqual(result, 0)
+            self.assert_cli_candidate(text, self.pair / "copilot.exe")
             run.assert_called_once()
         self.assertTrue((self.pair / "copilot.exe").is_file())
 
@@ -56,7 +76,10 @@ class CopilotRuntimeSetupTests(TestCase):
         selected.write_text("user choice", encoding="utf-8")
         with patch.dict(os.environ, {"COPILOT_CLI_PATH": str(selected)}, clear=True), \
              patch("subprocess.run", side_effect=AssertionError("explicit selection unchanged")):
-            self.assertEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
+            result, text = self.runtime_result(apply=True)
+            self.assertEqual(result, 0)
+            self.assertNotIn("COPILOT_CLI_PATH", text)
+            self.assertEqual(os.environ["COPILOT_CLI_PATH"], str(selected))
         self.assertEqual(selected.read_text(encoding="utf-8"), "user choice")
         self.pair.mkdir(parents=True)
         marker = self.pair / "unrelated"
@@ -74,12 +97,23 @@ class CopilotRuntimeSetupTests(TestCase):
             (cached / name).write_text("inert fixture", encoding="utf-8")
         with patch.dict(os.environ, {"LOCALAPPDATA": str(local)}, clear=True), \
              patch("subprocess.run", side_effect=AssertionError("reuse current SDK cache")):
-            self.assertEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
+            result, text = self.runtime_result(apply=True)
+            self.assertEqual(result, 0)
+            self.assert_cli_candidate(text, cached / "copilot.exe")
+            self.assertFalse(self.base.exists())
+        with patch.dict(os.environ, {"COPILOT_CLI_EXTRACT_DIR": str(cached.parent.parent),
+                                    "LOCALAPPDATA": str(self.target / "unused")}, clear=True), \
+             patch("subprocess.run", side_effect=AssertionError("reuse explicit SDK cache")):
+            result, text = self.runtime_result()
+            self.assertEqual(result, 0)
+            self.assert_cli_candidate(text, cached / "copilot.exe")
             self.assertFalse(self.base.exists())
         with patch.dict(os.environ, {"LOCALAPPDATA": str(self.target / "unused")}, clear=True), \
              patch.object(sdk_setup, "_copilot_runtime_eligible", return_value=True), \
              patch("subprocess.run", return_value=SimpleNamespace(returncode=0)):
-            self.assertNotEqual(sdk_setup.setup_copilot_runtime(str(self.target), apply=True), 0)
+            result, text = self.runtime_result(apply=True)
+            self.assertNotEqual(result, 0)
+            self.assertNotIn("COPILOT_CLI_PATH", text)
 
     def test_cli_keeps_runtime_only_action_separate_from_sdk_apply(self):
         import importlib.util

@@ -1249,7 +1249,12 @@ runtime-only operation consumes no wheel files and is not tied to the
 offline lock's Python patch or exact dependency versions. The SDK public
 utility owns its actual import/operation capability; no package is changed.
 Its success is followed by a non-executing check of the expected bundle
-components. Neither that receipt nor a cache hit establishes native
+components. For a complete existing cache or successful component readback
+after provisioning, the same owner prints the absolute path of the selected
+release's compatibility executable as a candidate for explicit
+`COPILOT_CLI_PATH` selection. It does not print a candidate for an absent
+bundle or unsuccessful readback, and preserves any existing explicit CLI
+selection. Neither that receipt nor a cache hit establishes native
 SDK/CLI compatibility, authenticates or starts a model, or changes CLI
 selection. Preview is the default for both SDK and runtime operations.
 

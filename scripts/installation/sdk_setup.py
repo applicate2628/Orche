@@ -1006,12 +1006,24 @@ def _runtime_projection_matches(destination: Path, projection, *, skip=None) -> 
         return False
 
 
+def _runtime_compatibility_alias(components) -> str:
+    alias, = set(components["complete"]) - set(components["wrapper"])
+    return alias
+
+
+def _print_runtime_cli_candidate(destination: Path, components) -> None:
+    # This is the vendor cache's compatibility executable, not a new CLI
+    # selection or an assertion of native SDK/runtime compatibility.
+    print("CLI executable candidate (COPILOT_CLI_PATH; not configured, native compatibility unverified):")
+    print(destination.absolute() / _runtime_compatibility_alias(components))
+
+
 def _verified_runtime_alias_resume(destination: Path, lock) -> bool:
     # The reviewed vendor utility can add a missing compatibility alias
     # without replacing its fully materialized base. Verify the complete
     # selected projection first; never let it overwrite an existing alias.
     components = lock["runtimeComponents"]
-    alias, = set(components["complete"]) - set(components["wrapper"])
+    alias = _runtime_compatibility_alias(components)
     wrapper, = [name for name in components["wrapper"] if name.endswith(".exe")]
     projection = lock["runtimeProjection"]
     try:
@@ -1072,6 +1084,7 @@ def setup_copilot_runtime(directory: str, *, apply: bool = False) -> int:
         if _runtime_components_present(pair(candidate), components["complete"]):
             print(f"Existing SDK runtime cache components present: {pair(candidate)}.")
             print("No runtime provisioning or selection change. Native compatibility remains separate.")
+            _print_runtime_cli_candidate(pair(candidate), components)
             return 0
     if base != private:
         print("Explicit external runtime cache is incomplete; unchanged. Select a private cache or repair it explicitly.",
@@ -1133,4 +1146,5 @@ def setup_copilot_runtime(directory: str, *, apply: bool = False) -> int:
         return 2
     print(f"Official runtime utility completed and cache components are present: {destination}.")
     print("No model, login or CLI selection change; native SDK/runtime compatibility remains separate.")
+    _print_runtime_cli_candidate(destination, components)
     return 0
