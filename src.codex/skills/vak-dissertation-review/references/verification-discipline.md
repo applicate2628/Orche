@@ -315,6 +315,17 @@ sufficient.
   splits/merges, instead of assuming an old point maps to the same ordinal in a revised work.
   Reuse this matrix for finding/evidence/current-status/affected-output links; apply the single
   register and scoped correction loop in `deliverables-and-pipeline.md`, without a parallel ledger.
+- **Prove explicitly requested full paired coverage by identity, not totals.** In the existing
+  census and correspondence matrix, compare the distinct reviewed physical page identities for
+  each exact document version with an independent page inventory, including unnumbered pages.
+  Separately reconcile the reviewed object identities on each page of the agreed abstract against
+  an independently acquired visual inventory for that page, including unnumbered or raster-only
+  objects. A duplicate review does not fill a missing page or object, and page coverage alone
+  does not prove object coverage. Record missing or unresolved identities, and link each relevant
+  checked object to the matching dissertation anchor or state why none was established. An anchor
+  or full coverage does not confirm a scientific claim unless the evidence supports it in its
+  stated conditions; report mismatched and unavailable evidence separately, neither as confirmation.
+  Incomplete coverage does not prevent a scoped finding.
 - **Rereview against the current evidence.** Link each real prior expert comment to its old source
   and any current corresponding claim(s); record resolved, persists, changed, or not checked, with
   the new decisive evidence or the reason verification is unavailable. A comment is not resolved
