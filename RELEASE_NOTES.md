@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-25
 
+- Extend the opt-in native copy fixture to check that an edited source with
+  an unchanged file identity, size and modification time is refused on resume
+  without changing the verified copy or journal. Runtime behavior is unchanged;
+  the scenario still requires a dedicated synthetic test environment.
+
 - Retain-only launcher failures now report a fixed, path-free reason category for permission, existing or missing file, encoding, validation or other I/O errors after bundle admission. The existing refusal status, no-installation guarantee and partial-output handling remain unchanged.
 
 - Optional skill catalog metadata received as JSON on standard input now uses strict UTF-8 regardless of the console encoding. Non-ASCII skill names, sources and identifiers are preserved; malformed input retains the existing unavailable-catalog result. Selection and authorization rules are unchanged.
