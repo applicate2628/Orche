@@ -122,13 +122,15 @@ def test_development_preview_replaces_only_sessionstart_reminder(payload, combin
     specs = installer._hook_specs("codex", app / lead)
     groups = {"SessionStart": [{"hooks": [{"type": "command", "command": "foreign-user-handler"}]}]}
     for stem, script, event, matcher in specs:
-        entries = groups.setdefault(event, [])
+        # Preserve the admitted spelling of an unrelated stock sibling.
+        entries = groups.setdefault("stop" if stem == "check-passive-polling-stop" else event, [])
         if stem == marker:
             assert (event, matcher) == ("SessionStart", None)
             slot = len(entries)
         target = HELPER.resolve_hook_target(str(script), "windows", "codex")
         entries.append(HELPER.build_codex_entry(target, "windows", event, matcher,
                                                 installer._CODEX_HOOK_STATUS_MESSAGES[stem]))
+    assert len(groups["stop"]) == 1
     profile = tmp_path / "home/.codex"
     shared = tmp_path / "shared/hooks.json"
     shared.parent.mkdir()
