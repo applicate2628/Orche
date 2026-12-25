@@ -561,9 +561,25 @@ Put the lifetime option before installer arguments. For a command that can
 apply changes, `--retain-to` copies the bundle and restarts through the
 retained Python. Both copy modes require an absolute destination that does
 not yet exist. Existing releases are never replaced or automatically removed.
-For a bundle already in place, use `--permanent-runtime` instead. Commands
-that can apply changes, including an interactive menu, require either
-`--retain-to` or `--permanent-runtime`.
+For a bundle already in place, use `--permanent-runtime` instead.
+
+On Windows, an ordinary client pack installation with explicit client
+selection from a prepared bundle
+defaults to the user's LocalAppData Known Folder under
+`Programs/Orche/releases/<candidate-id>`. For example:
+
+```powershell
+.\orche.ps1 --clients codex --global
+.\orche.ps1 --runtime-scope machine --clients codex --global
+```
+
+The second command explicitly selects the machine-wide Program Files Known
+Folder. The launcher does not elevate, change access permissions or fall back
+to another owner. The scope selects only the retained runtime; provider global,
+repo and target installation scopes are unchanged. Other lifecycle operations,
+interactive menus, shared hooks, unprepared bundles and non-Windows applies still require
+`--retain-to ABSOLUTE_DIRECTORY` or `--permanent-runtime`. See the
+[distribution guide](scripts/distribution/README.md) for the placement contract.
 
 Help, client listing and ordinary read-only previews need no lifetime option
 and create no copy even with a valid `--retain-to` destination. A shared-hook
@@ -574,9 +590,10 @@ alone does not confirm successful readback.
 
 Moving/deleting a retained location after apply requires
 explicit re-registration; relative archive paths alone do not make that safe.
-Automatic retained-release placement, remote authenticity verification and npm/irm
-acquisition are not implemented. Do not use this as an authenticated internet
-bootstrap.
+Automatic retained-release placement is supported for explicit ordinary Windows
+client installation from a prepared bundle as described above. Remote authenticity
+verification and npm/irm acquisition are not implemented. Do not use this as an
+authenticated internet bootstrap.
 
 See the [distribution guide](scripts/distribution/README.md) for assembly from
 a committed source, independent payload verification, and the optional Windows

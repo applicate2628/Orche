@@ -136,7 +136,21 @@ Launch the bundle with its generated shell or PowerShell entry. The launcher
 checks bundle-relative identity and evidence consistency before passing arguments
 to the existing installer. POSIX replaces the launcher process. Windows uses
 an argument sequence without a shell, waits, and returns the child exit status.
-Applying an installation requires explicit
+On Windows, a prepared bundle's ordinary pack apply with explicit client selection defaults to the native
+LocalAppData Known Folder, under `Programs/Orche/releases/<candidate-id>`.
+A leading `--runtime-scope machine` selects the native Program Files Known
+Folder under `Orche/releases/<candidate-id>` instead; `--runtime-scope user`
+selects the default explicitly. The scope is mutually exclusive with
+explicit runtime lifetime options and selects no provider scope or authority.
+The version directory uses the exact prepared candidate inputs SHA-256, not
+a display release label. It remains a placement identity, not a replacement
+for authenticating and verifying the released package. An absent or malformed
+candidate record, unavailable Known Folder, or failed retention does not
+start the installer or select another location. Existing releases are never
+adopted, overwritten or removed by automatic placement. There is no automatic
+elevation or change to access permissions.
+Other applies, including separate maintenance and SDK operations, shared
+hook registration, unprepared bundles and non-Windows hosts, require explicit
 --retain-to ABSOLUTE_DIRECTORY or --permanent-runtime; retain the selected
 interpreter while installed hooks reference it. For a prepared candidate, retention
 preserves the original sealed candidate-inputs record so the same independent
@@ -144,8 +158,9 @@ candidate identity and payload seal remain applicable to the retained copy.
 A read-only request (including help, client listing and explicitly selected
 lifecycle previews) needs no runtime lifetime and never creates a retained
 copy, even when given a retention destination. Invalid installer arguments are
-reported before retention or dispatch. An interactive menu can apply after preview and still requires
-an explicit runtime lifetime. For shared-hook previews, use
+reported before retention or dispatch. An interactive menu requires an
+explicit runtime lifetime, since it may cancel after preview. For shared-hook
+previews, use
 --permanent-runtime as described below.
 
 ### Detached payload seal

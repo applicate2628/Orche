@@ -620,9 +620,101 @@ def _selected_commit_journal_factory(root: Path, digest: str):
     return create
 
 
+def _windows_known_folder(scope: str) -> Path:
+    """Resolve the selected Windows installation owner's native folder."""
+    import ctypes
+    import uuid
+
+    folder_id = {
+        'user': 'f1b32785-6fba-4fcf-9d55-7b8e7f157091',  # LocalAppData
+        'machine': '905e63b6-c1bf-494e-b29c-65b732d3d21a',  # ProgramFiles
+    }[scope]
+    folder = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(folder_id).bytes_le)
+    try:
+        get_path = ctypes.WinDLL('shell32').SHGetKnownFolderPath
+        free = ctypes.WinDLL('ole32').CoTaskMemFree
+    except (OSError, AttributeError) as error:
+        raise ValueError('Windows runtime folder is unavailable') from error
+    get_path.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p,
+                        ctypes.POINTER(ctypes.c_wchar_p)]
+    get_path.restype = ctypes.c_long
+    free.argtypes = [ctypes.c_void_p]
+    free.restype = None
+    result = ctypes.c_wchar_p()
+    try:
+        if get_path(ctypes.byref(folder), 0, None, ctypes.byref(result)) != 0 or not result.value:
+            raise ValueError('Windows runtime folder is unavailable')
+        path = Path(result.value)
+        if not path.is_absolute():
+            raise ValueError('Windows runtime folder is not absolute')
+        return path
+    finally:
+        free(ctypes.cast(result, ctypes.c_void_p))
+
+
+def _default_retained_destination(root: Path, scope: str) -> Path:
+    """Name a retained release by its prepared candidate, not a release label."""
+    candidate = _member(root, 'candidate-inputs.json')
+    if not _direct_regular_file(candidate.lstat()):
+        raise ValueError('Candidate inputs are not an ordinary file')
+    with candidate.open('rb') as stream:
+        raw = stream.read(16385)
+    if len(raw) > 16384:
+        raise ValueError('Candidate inputs exceed their size limit')
+    data = json.loads(raw)
+    manifest = _manifest(root)
+    if (type(data) is not dict
+            or set(data) != {'schema', 'sourceCommit', 'builder', 'target', 'release',
+                             'runtimeEvidenceSha256', 'nativePins'}
+            or data['schema'] != 'orche-candidate-inputs.v2'
+            or type(data['sourceCommit']) is not str
+            or re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', data['sourceCommit']) is None
+            or type(data['builder']) is not dict or type(data['nativePins']) is not dict
+            or set(data['builder']) != {'filesSha256', 'python', 'git'}
+            or type(data['builder']['filesSha256']) is not dict
+            or not data['builder']['filesSha256']
+            or any(type(data['builder'][field]) is not str for field in ('python', 'git'))
+            or any(type(pin) is not str or re.fullmatch(r'[0-9a-f]{64}', pin) is None
+                   for pin in (*data['builder']['filesSha256'].values(), *data['nativePins'].values()))
+            or any(data[field] != manifest[field] for field in
+                   ('target', 'release', 'runtimeEvidenceSha256'))
+            or (json.dumps(data, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii') != raw):
+        raise ValueError('Candidate inputs do not identify the selected bundle')
+    # This content identity only names the destination. It does not establish
+    # publisher authentication or independently qualify a transferred payload.
+    base = _windows_known_folder(scope)
+    if not base.is_absolute():
+        raise ValueError('Windows runtime folder is not absolute')
+    if scope == 'user':
+        base = base / 'Programs'
+    return base / 'Orche' / 'releases' / hashlib.sha256(raw).hexdigest()
+
+
+def _ordinary_pack_install(args: list[str]) -> bool:
+    # Argument validity remains with the existing installer-intent owner.
+    # Only ordinary pack selection and options gain an implicit lifetime.
+    ordinary = {'--clients', '--global', '-Global', '--target', '-Target',
+                '--allow-unsafe-target', '-AllowUnsafeTarget', '--force', '-Force',
+                '--no-hypothesis-hook', '-NoHypothesisHook', '--standalone-instructions'}
+    # A menu may cancel after preview; do not implicitly retain before selection.
+    flags = {arg.partition('=')[0] for arg in args if arg.startswith('-')}
+    return '--clients' in flags and flags <= ordinary
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    scope = None
+    if args and args[0] == '--runtime-scope':
+        if len(args) < 2 or args[1] not in ('user', 'machine') or sys.platform != 'win32':
+            print('Orche: --runtime-scope requires user or machine on Windows.', file=sys.stderr)
+            return 2
+        scope, args = args[1], args[2:]
     lifetime = args[0] if args else None
+    lifetime_flags = ('--retain-only', '--retain-to', '--permanent-runtime', '--retain-private-slot')
+    if ('--runtime-scope' in args or any(value.startswith('--runtime-scope=') for value in args)
+            or (scope is not None and any(flag in args for flag in lifetime_flags))):
+        print('Orche: select one runtime placement before installer options.', file=sys.stderr)
+        return 2
     admitted = False
     try:
         root = Path(__file__).resolve().parent
@@ -683,8 +775,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             destination = Path(args[1])
             args = args[2:]
-        if any(flag in args for flag in ('--retain-only', '--retain-to', '--permanent-runtime',
-                                        '--retain-private-slot')):
+        if any(flag in args for flag in lifetime_flags):
             print('Orche: specify one runtime lifetime option before installer options.', file=sys.stderr)
             return 2
         help_requested = '--help' in args or '-h' in args
@@ -717,6 +808,15 @@ def main(argv: list[str] | None = None) -> int:
                 print('Orche: --shared-hook-runtime requires a pack installation with '
                       '--retain-to ABSOLUTE_DIRECTORY or --permanent-runtime.', file=sys.stderr)
                 return 2
+        if not permanent and not read_only and sys.platform == 'win32' and _ordinary_pack_install(args):
+            if (root / 'candidate-inputs.json').exists():
+                try:
+                    destination = _default_retained_destination(root, scope or 'user')
+                except (OSError, ValueError, UnicodeError):
+                    print('Orche: automatic runtime placement could not be resolved. '
+                          'No pack installation started.', file=sys.stderr)
+                    return 2
+                permanent = True
         if not permanent and not read_only:
             print('Orche: apply requires --retain-to ABSOLUTE_DIRECTORY or '
                   '--permanent-runtime. Keep the selected runtime while installed hooks use it.',

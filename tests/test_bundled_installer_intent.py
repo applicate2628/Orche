@@ -300,3 +300,99 @@ class BundleIntentTests(unittest.TestCase):
                 self.assertEqual(dispatch.call_count, 1)
                 self.assertEqual(create.call_args.args[1], "a" * 64)
                 self.assertIs(sink.call_args.kwargs["selected_commit_journal_factory"], create.return_value)
+
+
+    def prepared_windows_launch(self, args, *, malformed=False, retention_error=None):
+        """Exercise the real installer argument owner without installing a profile."""
+        import hashlib
+        import json
+        import tempfile
+
+        launcher = self.launcher
+        exe, entry = Path(sys.executable), ROOT / "install.py"
+        manifest = {"release": "development", "target": "windows-x64",
+                    "runtimeEvidenceSha256": "b" * 64}
+        inputs = dict(schema="orche-candidate-inputs.v2", sourceCommit="a" * 40,
+                      builder={"filesSha256": {"scripts/distribution/build.py": "c" * 64},
+                               "python": "test", "git": "test"},
+                      nativePins={}, **manifest)
+        raw = (json.dumps(inputs, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+        if malformed:
+            raw = b"not candidate metadata"
+        identity = hashlib.sha256(raw).hexdigest()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "bundle"
+            root.mkdir()
+            (root / "candidate-inputs.json").write_bytes(raw)
+            user, machine = root.parent / "user", root.parent / "machine"
+            err, out = io.StringIO(), io.StringIO()
+            with (patch.object(launcher, "__file__", str(root / "launch.py")),
+                  patch.object(launcher, "resolve_launch", return_value=(exe, entry)),
+                  patch.object(launcher, "_manifest", return_value=manifest),
+                  patch.object(launcher, "current_target", return_value="windows-x64"),
+                  patch.object(launcher, "_distribution_module", return_value=self.installer),
+                  patch.object(launcher, "_windows_known_folder",
+                               side_effect=lambda scope: user if scope == "user" else machine,
+                               create=True) as folder,
+                  patch.object(launcher, "retain_bundle", return_value=(exe, entry),
+                               side_effect=retention_error) as retain,
+                  patch.object(launcher, "_exec_child", return_value=0) as dispatch,
+                  redirect_stderr(err), redirect_stdout(out)):
+                status = launcher.main(args)
+            return (status, [call.args[1] for call in retain.call_args_list],
+                    dispatch.call_count, [call.args[0] for call in folder.call_args_list],
+                    user / "Programs/Orche/releases" / identity,
+                    machine / "Orche/releases" / identity, err.getvalue())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_ordinary_apply_uses_runtime_scope(self):
+        for args, scope in ((["--clients", "codex", "--global"], "user"),
+                            (["--clients", "codex"], "user"),
+                            (["--clients", "codex", "--target", str(ROOT / "never-created"),
+                              "--allow-unsafe-target"], "user"),
+                            (["--runtime-scope", "user", "--clients", "codex"], "user"),
+                            (["--runtime-scope", "machine", "--clients", "codex", "--global"], "machine")):
+            with self.subTest(args=args):
+                rc, retained, dispatched, scopes, user, machine, err = self.prepared_windows_launch(args)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual((retained, dispatched, scopes),
+                                 ([user if scope == "user" else machine], 1, [scope]))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_preview_scope_and_legacy_lifetimes(self):
+        for tail in (["--help"], ["--list-clients"], ["--clients", "codex", "--dry-run"]):
+            for prefix in ([], ["--runtime-scope", "machine"]):
+                with self.subTest(args=prefix + tail):
+                    rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(prefix + tail)
+                    self.assertEqual((rc, retained, dispatched, scopes), (0, [], 1, []))
+        explicit = ROOT / "never-created"
+        rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(
+            ["--retain-to", str(explicit), "--clients", "codex", "--global"])
+        self.assertEqual((rc, retained, dispatched, scopes), (0, [explicit], 1, []))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_scope_refusals_do_not_dispatch(self):
+        ordinary = ["--clients", "codex", "--global"]
+        for args in (["--runtime-scope", "other", *ordinary],
+                     ["--runtime-scope", "user", "--runtime-scope", "machine", *ordinary],
+                     ["--runtime-scope", "machine", "--retain-to", str(ROOT / "never-created"), *ordinary],
+                     [*ordinary, "--shared-hook-runtime"],
+                     [*ordinary, "--uninstall", "--apply"]):
+            with self.subTest(args=args):
+                rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(args)
+                self.assertNotEqual(rc, 0)
+                self.assertEqual((retained, dispatched, scopes), ([], 0, []))
+        rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(ordinary, malformed=True)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual((retained, dispatched, scopes), ([], 0, []))
+        with patch.object(self.installer, "_has_menu_terminal", return_value=True):
+            rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(["--global"])
+            self.assertEqual((rc, retained, dispatched, scopes), (2, [], 0, []))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_default_retention_failure_does_not_dispatch(self):
+        for error in (PermissionError("fixture"), FileExistsError("fixture")):
+            with self.subTest(error=error):
+                rc, retained, dispatched, scopes, user, _, _ = self.prepared_windows_launch(
+                    ["--clients", "codex", "--global"], retention_error=error)
+                self.assertEqual((rc, retained, dispatched, scopes), (2, [user], 0, ["user"]))
