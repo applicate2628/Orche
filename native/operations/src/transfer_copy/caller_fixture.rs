@@ -204,6 +204,40 @@ fn provisioned_caller_is_copy_only_and_preserves_outcome() {
         let after = OpenOptions::new().read(true).open(&sample).unwrap();
         assert_eq!(id_for(&after).unwrap(), original_id);
         assert_eq!(after.metadata().unwrap().last_write_time(), original_mtime);
+
+        // A source can change without a new identity, size or modification time.
+        if suffix == "locked-before-rename" {
+            let before = after.metadata().unwrap();
+            drop(after);
+            OpenOptions::new()
+                .write(true)
+                .open(&sample)
+                .unwrap()
+                .write_all(b"X")
+                .unwrap();
+            OpenOptions::new()
+                .write(true)
+                .open(&sample)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(before.modified().unwrap()))
+                .unwrap();
+            let changed = file_state(&sample);
+            let changed_metadata = fs::metadata(&sample).unwrap();
+            assert_eq!(changed.0, original_id);
+            assert_eq!(changed_metadata.len(), before.len());
+            assert_eq!(changed_metadata.last_write_time(), original_mtime);
+            assert_eq!(
+                changed.1.as_slice(),
+                b"Xutput owned by this fixture producer"
+            );
+
+            assert!(matches!(run(CopyMode::Resume), Err(Stop::SourceChanged)));
+            assert_eq!(file_state(&sample), changed);
+            assert_eq!(id_for(&attr_pin(&final_tree).unwrap()).unwrap(), id);
+            assert_eq!(file_state(&published_path), published);
+            assert_eq!(file_state(&journal_path), record);
+            println!("ORCHE_CALLER_PASS changed_source_content");
+        }
         println!("ORCHE_CALLER_PASS {suffix}");
     }
     println!("ORCHE_CALLER_PASS private_existing_leaf_does_not_confer_authority");
