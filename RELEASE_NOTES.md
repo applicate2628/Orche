@@ -5,6 +5,10 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-25
+
+- Target-local publication guidance clarifies that the invoking platform owns execution authorization and its session lifecycle; Orche adds no separate session confirmation. Existing target and publication checks and tool-platform permissions are unchanged.
+
 ## 2026-12-24
 
 - The agents-mode resolver now explains Copilot route selection when rejecting an unsupported managed provider. Separately approved Software Development Kit (SDK) assignments use the explicit Copilot entrypoint and binding; direct Command-Line Interface (CLI) Bring Your Own Key (BYOK) work is not managed by this resolver or qualified by SDK evidence. Existing refusals remain in force: no automatic route or profile fallback.
