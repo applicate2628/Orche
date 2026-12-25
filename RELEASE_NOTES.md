@@ -17,6 +17,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Clarify four publication connection and settlement states in the documentation
   so an unknown response is not mistaken for an actual refusal.
 
+- Target-local publication guidance clarifies that the invoking platform owns execution authorization and its session lifecycle; Orche adds no separate session confirmation. Existing target and publication checks and tool-platform permissions are unchanged.
+
 ## 2026-12-24
 
 - Publication finding refusals now tell operators to preserve the candidate and refusal receipt and seek the existing authorized review owner's scoped confidential disposition. Redacted aggregate findings remain insufficient to identify a safe correction; publication checks, refusal outcomes and disclosure boundaries are unchanged.
