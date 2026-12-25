@@ -300,3 +300,194 @@ class BundleIntentTests(unittest.TestCase):
                 self.assertEqual(dispatch.call_count, 1)
                 self.assertEqual(create.call_args.args[1], "a" * 64)
                 self.assertIs(sink.call_args.kwargs["selected_commit_journal_factory"], create.return_value)
+
+
+    @staticmethod
+    def prepared_windows_metadata(malformed=False):
+        import hashlib
+        import json
+        manifest = {"release": "development", "target": "windows-x64",
+                    "runtimeEvidenceSha256": "b" * 64}
+        inputs = dict(schema="orche-candidate-inputs.v2", sourceCommit="a" * 40,
+                      builder={"filesSha256": {"scripts/distribution/build.py": "c" * 64},
+                               "python": "test", "git": "test"},
+                      nativePins={}, **manifest)
+        raw = (json.dumps(inputs, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+        if malformed:
+            raw = b"not candidate metadata"
+        return manifest, raw, hashlib.sha256(raw).hexdigest()
+
+    def prepared_windows_launch(self, args, *, malformed=False, retention_error=None, occupied=None):
+        """Exercise the real installer argument owner without installing a profile."""
+        import tempfile
+
+        launcher = self.launcher
+        exe, entry = Path(sys.executable), ROOT / "install.py"
+        manifest, raw, identity = self.prepared_windows_metadata(malformed)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "bundle"
+            root.mkdir()
+            (root / "candidate-inputs.json").write_bytes(raw)
+            user, machine = root.parent / "user", root.parent / "machine"
+            if occupied:
+                existing = (machine / "Orche/releases" if args[:2] == ["--runtime-scope", "machine"]
+                            else user / "Programs/Orche/releases") / identity
+                existing.parent.mkdir(parents=True)
+                if occupied == "file":
+                    existing.write_bytes(b"foreign owner")
+                    marker = existing
+                else:
+                    existing.mkdir()
+                    marker = existing / "partial-or-unknown"
+                    marker.write_bytes(b"preserve")
+                before = marker.read_bytes()
+                retention_error = FileExistsError("fixture")
+            err, out = io.StringIO(), io.StringIO()
+            with (patch.object(launcher, "__file__", str(root / "launch.py")),
+                  patch.object(launcher, "resolve_launch", return_value=(exe, entry)),
+                  patch.object(launcher, "_manifest", return_value=manifest),
+                  patch.object(launcher, "current_target", return_value="windows-x64"),
+                  patch.object(launcher, "_distribution_module", return_value=self.installer),
+                  patch.object(launcher, "_windows_known_folder",
+                               side_effect=lambda scope: user if scope == "user" else machine,
+                               create=True) as folder,
+                  patch.object(launcher, "retain_bundle", return_value=(exe, entry),
+                               side_effect=retention_error) as retain,
+                  patch.object(launcher, "_exec_child", return_value=0) as dispatch,
+                  redirect_stderr(err), redirect_stdout(out)):
+                status = launcher.main(args)
+            if occupied:
+                self.assertEqual(marker.read_bytes(), before)
+                if occupied != "file":
+                    self.assertEqual(list(existing.iterdir()), [marker])
+            return (status, [call.args[1] for call in retain.call_args_list],
+                    dispatch.call_count, [call.args[0] for call in folder.call_args_list],
+                    user / "Programs/Orche/releases" / identity,
+                    machine / "Orche/releases" / identity, err.getvalue())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_ordinary_apply_uses_runtime_scope(self):
+        for args, scope in ((["--clients", "codex", "--global"], "user"),
+                            (["--clients", "codex"], "user"),
+                            (["--clients", "codex", "--target", str(ROOT / "never-created"),
+                              "--allow-unsafe-target"], "user"),
+                            (["--runtime-scope", "user", "--clients", "codex"], "user"),
+                            (["--runtime-scope", "machine", "--clients", "codex", "--global"], "machine")):
+            with self.subTest(args=args):
+                rc, retained, dispatched, scopes, user, machine, err = self.prepared_windows_launch(args)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual((retained, dispatched, scopes),
+                                 ([user if scope == "user" else machine], 1, [scope]))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_preview_scope_and_legacy_lifetimes(self):
+        for tail in (["--help"], ["--list-clients"], ["--clients", "codex", "--dry-run"]):
+            for prefix in ([], ["--runtime-scope", "machine"]):
+                with self.subTest(args=prefix + tail):
+                    rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(prefix + tail)
+                    self.assertEqual((rc, retained, dispatched, scopes), (0, [], 1, []))
+        explicit = ROOT / "never-created"
+        rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(
+            ["--retain-to", str(explicit), "--clients", "codex", "--global"])
+        self.assertEqual((rc, retained, dispatched, scopes), (0, [explicit], 1, []))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_scope_refusals_do_not_dispatch(self):
+        ordinary = ["--clients", "codex", "--global"]
+        for args in (["--runtime-scope", "other", *ordinary],
+                     ["--runtime-scope", "user", "--runtime-scope", "machine", *ordinary],
+                     ["--runtime-scope", "machine", "--retain-to", str(ROOT / "never-created"), *ordinary],
+                     [*ordinary, "--shared-hook-runtime"],
+                     [*ordinary, "--uninstall", "--apply"]):
+            with self.subTest(args=args):
+                rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(args)
+                self.assertNotEqual(rc, 0)
+                self.assertEqual((retained, dispatched, scopes), ([], 0, []))
+        rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(ordinary, malformed=True)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual((retained, dispatched, scopes), ([], 0, []))
+        with patch.object(self.installer, "_has_menu_terminal", return_value=True):
+            rc, retained, dispatched, scopes, *_ = self.prepared_windows_launch(["--global"])
+            self.assertEqual((rc, retained, dispatched, scopes), (2, [], 0, []))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_default_retention_failure_does_not_dispatch(self):
+        for error in (PermissionError("fixture"), FileExistsError("fixture")):
+            with self.subTest(error=error):
+                rc, retained, dispatched, scopes, user, _, _ = self.prepared_windows_launch(
+                    ["--clients", "codex", "--global"], retention_error=error)
+                self.assertEqual((rc, retained, dispatched, scopes), (2, [user], 0, ["user"]))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_occupied_default_guides_verified_retained_route(self):
+        ordinary = ["--clients", "codex", "--global"]
+        for scope, prefix in (("user", []), ("machine", ["--runtime-scope", "machine"])):
+            for occupied in ("file", "partial-or-unknown"):
+                with self.subTest(scope=scope, occupied=occupied):
+                    rc, retained, dispatched, scopes, _, _, message = self.prepared_windows_launch(
+                        [*prefix, *ordinary], occupied=occupied)
+                    self.assertEqual((rc, retained, dispatched, scopes), (2, [], 0, [scope]))
+                    self.assertIn("default retained release is occupied", message)
+                    self.assertIn("Independently verify", message)
+                    self.assertIn("original trusted seal", message)
+                    self.assertIn("--permanent-runtime", message)
+                    self.assertNotIn(str(ROOT), message)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime placement")
+    def test_prepared_windows_retry_and_other_client_from_retained_runtime_never_recopies(self):
+        import tempfile
+
+        launcher = self.launcher
+        manifest, raw, identity = self.prepared_windows_metadata()
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root, user = base / "bundle", base / "user"
+            root.mkdir()
+            (root / "candidate-inputs.json").write_bytes(raw)
+            destination = user / "Programs/Orche/releases" / identity
+            retained_python = destination / "python/python.exe"
+            retained_launcher = destination / "launch.py"
+            retained_entry = destination / "app/install.py"
+
+            def retain(source, target):
+                self.assertEqual((source, target), (root, destination))
+                target.mkdir(parents=True)
+                (target / "candidate-inputs.json").write_bytes(raw)
+                return retained_python, retained_launcher
+
+            def resolve(source, executable, *_):
+                if source == root:
+                    return Path(sys.executable), ROOT / "install.py"
+                self.assertEqual(source, destination)
+                return retained_python, retained_entry
+
+            ordinary = ["--clients", "codex", "--global"]
+            project = ["--clients", "claude", "--target", str(base / "project"),
+                       "--allow-unsafe-target"]
+            err, out = io.StringIO(), io.StringIO()
+            with (patch.object(launcher, "__file__", str(root / "launch.py")),
+                  patch.object(launcher, "resolve_launch", side_effect=resolve),
+                  patch.object(launcher, "_manifest", return_value=manifest),
+                  patch.object(launcher, "_distribution_module", return_value=self.installer),
+                  patch.object(launcher, "_windows_known_folder", return_value=user) as folder,
+                  patch.object(launcher, "retain_bundle", side_effect=retain) as copy,
+                  patch.object(launcher, "_exec_child", side_effect=(7, 0, 19)) as dispatch,
+                  redirect_stderr(err), redirect_stdout(out)):
+                self.assertEqual(launcher.main(ordinary), 7)
+                self.assertEqual(dispatch.call_args.args[1],
+                                 [str(retained_python), "-I", "-B", str(retained_launcher),
+                                  "--permanent-runtime", *ordinary])
+                # The known failed dispatch left a complete retained fixture.
+                # The operator independently verifies that actual candidate before this route.
+                with patch.object(launcher, "__file__", str(retained_launcher)):
+                    self.assertEqual(launcher.main(["--permanent-runtime", *ordinary]), 0)
+                    self.assertEqual(dispatch.call_args.args[1],
+                                     [str(retained_python), "-I", "-B", str(retained_entry), *ordinary])
+                    self.assertEqual(launcher.main(["--permanent-runtime", *project]), 19)
+                    self.assertEqual(dispatch.call_args.args[1],
+                                     [str(retained_python), "-I", "-B", str(retained_entry), *project])
+                self.assertEqual(copy.call_count, 1)
+                self.assertEqual(folder.call_count, 1)
+                self.assertEqual(dispatch.call_count, 3)
+            self.assertEqual((destination / "candidate-inputs.json").read_bytes(), raw)
+            self.assertEqual(list(destination.iterdir()), [destination / "candidate-inputs.json"])

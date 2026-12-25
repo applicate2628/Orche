@@ -480,3 +480,31 @@ def test_preview_executes_real_entry_without_bundle_bytecode(launcher, tmp_path,
     after = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
     assert after == before
     assert list(home.iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows runtime placement")
+def test_default_retained_destination_uses_prepared_identity(launcher, tmp_path, monkeypatch):
+    root, _, manifest = bundle(tmp_path, launcher)
+    data = dict(schema="orche-candidate-inputs.v2", sourceCommit="a" * 40,
+                builder={"filesSha256": {"scripts/distribution/build.py": "b" * 64},
+                         "python": "test", "git": "test"},
+                nativePins={}, release=manifest["release"], target=manifest["target"],
+                runtimeEvidenceSha256=manifest["runtimeEvidenceSha256"])
+    def write_candidate():
+        raw = (json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+        (root / "candidate-inputs.json").write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+    base = tmp_path / "known folder"
+    monkeypatch.setattr(launcher, "_windows_known_folder", lambda scope: base, raising=False)
+    identity = write_candidate()
+    assert launcher._default_retained_destination(root, "user") == base / "Programs/Orche/releases" / identity
+    assert launcher._default_retained_destination(root, "machine") == base / "Orche/releases" / identity
+    data["sourceCommit"] = "c" * 40
+    other = write_candidate()
+    assert other != identity
+    assert launcher._default_retained_destination(root, "user").name == other
+    data["release"] = "../escape"
+    write_candidate()
+    with pytest.raises(ValueError):
+        launcher._default_retained_destination(root, "user")
+    assert not base.exists()

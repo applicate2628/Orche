@@ -8,6 +8,8 @@ Orche helps you assign independent tasks to different agents and have a second a
 
 [Preview the install](INSTALL.md#quick-install)
 
+The Windows prepared bundle selects a permanent [runtime placement](scripts/distribution/README.md), separate from the provider profile.
+
 ## Feature status
 
 **Available** ships through the setups that support it. **Preview** is opt-in or only verified for the documented scenarios. **Planned** is on the roadmap, not part of the current setup.
