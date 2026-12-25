@@ -652,8 +652,22 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             try:
                 retain_bundle(root, Path(args[1]))
-            except (OSError, ValueError, UnicodeError):
+            except (OSError, ValueError, UnicodeError) as error:
+                # Report only a fixed category; exception details may contain private paths.
+                if isinstance(error, PermissionError):
+                    category = 'permission denied'
+                elif isinstance(error, FileExistsError):
+                    category = 'file already exists'
+                elif isinstance(error, FileNotFoundError):
+                    category = 'file not found'
+                elif isinstance(error, UnicodeError):
+                    category = 'invalid text encoding'
+                elif isinstance(error, ValueError):
+                    category = 'invalid bundle or destination data'
+                else:
+                    category = 'I/O failure'
                 print('Orche: retain-only copy, assembly or readback not confirmed. '
+                      f'Reason category: {category}. '
                       'No pack installation started; an incomplete retained copy may remain.', file=sys.stderr)
                 return 2
             print('Orche: bundle retained; no pack installation started.')
