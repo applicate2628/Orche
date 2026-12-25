@@ -227,12 +227,17 @@ def test_retention_failure_does_not_start_installer(launcher,tmp_path,monkeypatc
     assert calls==[]
 
 
-@pytest.mark.parametrize(('phase', 'diagnostic'), [
-    ('admission', 'retain-only bundle or runner admission failed'),
-    ('copy', 'retain-only copy, assembly or readback not confirmed'),
+@pytest.mark.parametrize(('phase', 'failure', 'category'), [
+    ('admission', OSError, None),
+    ('copy', PermissionError, 'permission denied'),
+    ('copy', FileExistsError, 'file already exists'),
+    ('copy', FileNotFoundError, 'file not found'),
+    ('copy', UnicodeError, 'invalid text encoding'),
+    ('copy', ValueError, 'invalid bundle or destination data'),
+    ('copy', OSError, 'I/O failure'),
 ])
 def test_retain_only_failure_identifies_phase_without_disclosing_paths(
-    launcher, tmp_path, monkeypatch, capsys, phase, diagnostic,
+    launcher, tmp_path, monkeypatch, capsys, phase, failure, category,
 ):
     root, exe, _ = bundle(tmp_path, launcher)
     destination = tmp_path / 'new retained output'
@@ -247,7 +252,7 @@ def test_retain_only_failure_identifies_phase_without_disclosing_paths(
 
     def refuse_copy(source, target):
         copies.append((source, target))
-        raise OSError(private)
+        raise failure(private)
 
     if phase == 'admission':
         monkeypatch.setattr(launcher, 'resolve_launch', refuse_admission)
@@ -262,7 +267,11 @@ def test_retain_only_failure_identifies_phase_without_disclosing_paths(
     assert 'No pack installation started' in output.err
     assert copies == ([(root, destination)] if phase == 'copy' else [])
     assert not destination.exists()
-    assert diagnostic in output.err
+    if phase == 'admission':
+        assert 'retain-only bundle or runner admission failed' in output.err
+    else:
+        assert 'retain-only copy, assembly or readback not confirmed' in output.err
+        assert f'Reason category: {category}.' in output.err
 
 
 def test_manifest_symlink_outside_bundle_refused(launcher,tmp_path):
