@@ -306,9 +306,16 @@ def _format_scanner_refusal(exc: PrRouteDenied) -> str:
     if type(exc) is _NativeScanProvenanceDenied:
         detail = exc.source_detail.format() if type(exc.source_detail) is _SourceCaptureDiagnostic else ""
         return f" Capture step: {exc.step}." + detail
-    if type(exc) is _ScannerFindingDenied and exc.sample:
-        counts = "; ".join(f"{kind} {category}={count}" for kind, category, count in exc.sample)
-        return f" Scanner finding sample: {counts}."
+    if type(exc) is _ScannerFindingDenied:
+        sample = ""
+        if exc.sample:
+            counts = "; ".join(f"{kind} {category}={count}" for kind, category, count in exc.sample)
+            sample = f" Scanner finding sample: {counts}."
+        return (
+            sample + " Keep the candidate and refusal receipt. This aggregate diagnostic alone "
+            "cannot identify a safe correction; request a confidential scoped disposition "
+            "from the existing authorized publication review owner."
+        )
     if type(exc) is _ScannerRefusalDenied and exc.scanner_id in _ScannerRefusalDenied._IDS:
         return f" Scanner diagnostic: id={exc.scanner_id}." + exc.detail
     return ""

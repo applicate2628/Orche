@@ -304,9 +304,18 @@ class TestRefusalDiagnostics(unittest.TestCase):
                     self.assertEqual(pending.state, g.PendingState.FAILED)
                     self.assertIsNone(pending.consumption_id)
                     if code == 1:
-                        self.assertEqual(g._format_scanner_refusal(exc),
+                        sample = (
                             " Scanner finding sample: commit-message machine-path=1; history-blob other=1; other-object other=1."
                             if output == findings else "")
+                        expected = sample + (
+                            " Keep the candidate and refusal receipt. This aggregate diagnostic alone "
+                            "cannot identify a safe correction; request a confidential scoped disposition "
+                            "from the existing authorized publication review owner."
+                        )
+                        detail = g._format_scanner_refusal(exc)
+                        self.assertEqual(detail, expected)
+                        self.assertNotIn("generic-secret", detail)
+                        self.assertNotIn("private", detail)
                         self.assertNotIn("generic-secret", repr(exc.__dict__))
                     self.assertNotIn("private", repr(exc.__dict__))
 
