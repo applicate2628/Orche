@@ -7,6 +7,7 @@ import argparse
 import copy
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -3145,7 +3146,9 @@ def _parse_worker_skill_selection(raw: str) -> dict[str, Any]:
 
 def _read_skill_catalog_stdin() -> Any:
     try:
-        return json.load(sys.stdin, object_pairs_hook=_skill_catalog_object)
+        stream = getattr(sys.stdin, "buffer", None)
+        text = io.StringIO(stream.read().decode("utf-8")) if stream is not None else sys.stdin
+        return json.load(text, object_pairs_hook=_skill_catalog_object)
     except (ValueError, OSError, RecursionError):
         return None
 

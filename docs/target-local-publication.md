@@ -92,6 +92,12 @@ the actual dispatch of a particular publication request.
 
 ### Where did this attempt stop?
 
+- If the connection failed and the command is known not to have been
+  dispatched, record that it was not dispatched. A timeout or disconnect alone
+  does not establish a refusal or a change in permission. Restored connectivity
+  alone establishes neither authorization nor successful execution. Continue
+  through the existing authorized workflow with all applicable checks. If
+  dispatch cannot be ruled out, treat the result as unconfirmed below.
 - The current client transport-dependent refusal stops before dispatch:
   content check not run for that invocation; target-local pre-push callback
   not run; Git transfer not started. This is not a target scanner failure,
@@ -113,6 +119,9 @@ the actual dispatch of a particular publication request.
   unreadable, record that result. Compare it with the pre-send observation
   if available. Do not infer a rollback or retry until the first operation
   is settled and the intended update is still authorized.
+- Record confirmed success only with the actual successful publisher result,
+  the corresponding required native checks and exact receiver readback.
+  See the verification evidence below.
 
 ## Verification evidence
 
