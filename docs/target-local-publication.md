@@ -35,15 +35,17 @@ The universal source is `scripts/universal-hooks/scripts/`. Run the existing `sc
 
 The product requirement is the same target-local Git qualification and
 mandatory native pre-push callback for an authorized publication, regardless
-of how the selected target is reached. Orche does not require a separate
-transport-specific session permission as a product requirement. Actual
-tool-platform permissions remain separate and unchanged.
+of how the selected target is reached. The invoking platform owns its session
+lifecycle and its access and authorization requirements; Orche adds no
+separate session confirmation. Orche validates the intended target,
+repository and exact transfer through its existing target-local checks.
+Actual tool-platform permissions remain applicable and unchanged.
 
 The current Orche client preflight implementation has a transport-dependent
 refusal: `PGG-REMOTE-EXECUTION-UNBOUND` can stop a recognized remote
 publication request, including the fixed publisher's entry, before dispatch.
-This is a limitation of the current client rule, not evidence of a missing
-target-session permission or a failure of target Git. This diagnostic change
+This is a limitation of the current client rule, not evidence that the
+invoking platform denied access or that target Git failed. This diagnostic change
 does not remove the existing refusal or change the mandatory target checks;
 the transport-neutral owner integration remains unresolved.
 
@@ -95,8 +97,8 @@ the actual dispatch of a particular publication request.
 - The current client transport-dependent refusal stops before dispatch:
   content check not run for that invocation; target-local pre-push callback
   not run; Git transfer not started. This is not a target scanner failure,
-  evidence of disconnected access or evidence of a missing target-session
-  permission. Tool-platform permissions are not assessed by this result.
+  evidence of disconnected access or evidence that the invoking platform
+  denied access. Tool-platform permissions are not assessed by this result.
   Record the actual returned code. A separate read-only check may still report
   content findings for the same immutable inputs and policy, but neither that
   result nor a connection authorizes a send.
