@@ -19,6 +19,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-24
 
+- Publication finding refusals now tell operators to preserve the candidate and refusal receipt and seek the existing authorized review owner's scoped confidential disposition. Redacted aggregate findings remain insufficient to identify a safe correction; publication checks, refusal outcomes and disclosure boundaries are unchanged.
+
 - The agents-mode resolver now explains Copilot route selection when rejecting an unsupported managed provider. Separately approved Software Development Kit (SDK) assignments use the explicit Copilot entrypoint and binding; direct Command-Line Interface (CLI) Bring Your Own Key (BYOK) work is not managed by this resolver or qualified by SDK evidence. Existing refusals remain in force: no automatic route or profile fallback.
 
 - Codex hook-health guidance distinguishes ordinary profile installations from linked registrations owned by a verified retained release. Operators select the existing package owner before the same inventory and native trust checks; missing package-binding evidence is reported separately from trust or actual callback execution.
