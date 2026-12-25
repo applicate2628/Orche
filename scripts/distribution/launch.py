@@ -405,7 +405,8 @@ def _prepare_windows_shared_runtime(destination: Path) -> Path:
     """Provision only the explicit common-folder Orche release layout."""
     if sys.platform != 'win32':
         return destination
-    if (destination.parent.name.casefold() != 'releases'
+    if (not destination.name or destination.name == '..' or ntpath.isreserved(destination.name)
+            or destination.parent.name.casefold() != 'releases'
             or destination.parent.parent.name.casefold() != 'orche'):
         return destination
     try:

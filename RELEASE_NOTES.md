@@ -20,6 +20,9 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   operator-managed root. Explicit destinations retain their original path
   spelling; noncanonical paths are not silently reclassified.
 
+- Only ordinary release names trigger new ProgramData shared-root provisioning.
+  Other destination names are passed unchanged to the existing retention path.
+
 ## 2026-12-25
 
 - Extend the opt-in native copy fixture to check that an edited source with

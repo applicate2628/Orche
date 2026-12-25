@@ -508,6 +508,27 @@ class WindowsTreeSecurityPreservationTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "Windows managed runtime ownership")
 class ManagedProgramDataRetentionTests(unittest.TestCase):
+    def test_shared_runtime_provisioning_requires_ordinary_release_leaf(self):
+        from distribution import launch
+
+        common = Path(r"C:\fixture")
+        releases = common / "Orche" / "releases"
+        with (
+            mock.patch.object(launch, "_windows_known_folder", return_value=common),
+            mock.patch.object(launch.os.path, "lexists", return_value=False),
+            mock.patch.object(launch, "_windows_create_shared_runtime_root") as create,
+        ):
+            for leaf in ("..", "reserved.", "CON"):
+                with self.subTest(leaf=leaf):
+                    destination = releases / leaf
+                    self.assertIs(launch._prepare_windows_shared_runtime(destination), destination)
+                    create.assert_not_called()
+                    create.reset_mock()
+            destination = releases / "release-2026.12"
+            self.assertIs(launch._prepare_windows_shared_runtime(destination), destination)
+            create.assert_called_once_with(common, common / "Orche")
+
+
     def test_new_managed_root_and_next_release_preserve_owner_policy(self):
         import csv
         import io
