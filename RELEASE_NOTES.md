@@ -5,6 +5,15 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-26
+
+- Explicit Windows shared runtime retention in the native ProgramData Orche
+  release layout now provisions an initially absent Orche root for the current
+  local installation account, preserving ordinary local read and execute
+  access. Existing roots retain their operator-managed directory contract and
+  permissions are never changed. The per-user and machine defaults and other
+  explicit retention paths remain unchanged; existing OS access rules apply.
+
 ## 2026-12-25
 
 - Extend the opt-in native copy fixture to check that an edited source with

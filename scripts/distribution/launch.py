@@ -397,6 +397,181 @@ def _assemble_retained_bundle(root, destination, data, builder=None):
                                 **helper_options)
 
 
+class _SharedRuntimeOwnerError(ValueError):
+    """The local shared-runtime directory is not safely managed by this owner."""
+
+
+def _prepare_windows_shared_runtime(destination: Path) -> Path:
+    """Provision only the explicit common-folder Orche release layout."""
+    if sys.platform != 'win32':
+        return destination
+    selected = Path(os.path.abspath(destination))
+    if (selected.parent.name.casefold() != 'releases'
+            or selected.parent.parent.name.casefold() != 'orche'):
+        return destination
+    try:
+        common = _windows_known_folder('shared')
+    except (OSError, ValueError):
+        # No authoritative classification: preserve the existing explicit
+        # owner-managed directory contract, not a new placement claim.
+        return destination
+    if selected.parent != common / 'Orche' / 'releases':
+        return destination
+    shared = common / 'Orche'
+    if os.path.lexists(shared):
+        # Existing locations are neither resecured nor owner-qualified here.
+        return destination
+    _windows_create_shared_runtime_root(common, shared)
+    return selected
+
+
+def _windows_create_shared_runtime_root(common: Path, shared: Path) -> None:
+    """Exclusively create a new managed root; never change existing ACLs."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    advapi = ctypes.WinDLL('advapi32', use_last_error=True)
+
+    def bind(dll, name, args, result=wintypes.BOOL):
+        function = getattr(dll, name)
+        function.argtypes, function.restype = args, result
+        return function
+
+    pointer = ctypes.c_void_p
+    handle = wintypes.HANDLE
+    dword = wintypes.DWORD
+    boolean = wintypes.BOOL
+    p_pointer, p_dword = ctypes.POINTER(pointer), ctypes.POINTER(dword)
+    process = bind(kernel, 'GetCurrentProcess', [], handle)
+    close = bind(kernel, 'CloseHandle', [handle])
+    free = bind(kernel, 'LocalFree', [pointer], pointer)
+    open_token = bind(advapi, 'OpenProcessToken', [handle, dword, ctypes.POINTER(handle)])
+    token_info = bind(advapi, 'GetTokenInformation', [handle, dword, pointer, dword, p_dword])
+    sid_text = bind(advapi, 'ConvertSidToStringSidW', [pointer, ctypes.POINTER(wintypes.LPWSTR)])
+    convert = bind(advapi, 'ConvertStringSecurityDescriptorToSecurityDescriptorW',
+                   [wintypes.LPCWSTR, dword, p_pointer, p_dword])
+    render = bind(advapi, 'ConvertSecurityDescriptorToStringSecurityDescriptorW',
+                  [pointer, dword, dword, ctypes.POINTER(wintypes.LPWSTR), p_dword])
+    get_security = bind(advapi, 'GetFileSecurityW',
+                        [wintypes.LPCWSTR, dword, pointer, dword, p_dword])
+    get_owner = bind(advapi, 'GetSecurityDescriptorOwner',
+                     [pointer, p_pointer, ctypes.POINTER(boolean)])
+    get_dacl = bind(advapi, 'GetSecurityDescriptorDacl',
+                    [pointer, ctypes.POINTER(boolean), p_pointer, ctypes.POINTER(boolean)])
+    get_ace = bind(advapi, 'GetAce', [pointer, dword, p_pointer])
+
+    def check(success):
+        if not success:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def as_sid(value):
+        output = wintypes.LPWSTR()
+        check(sid_text(value, ctypes.byref(output)))
+        try:
+            return output.value
+        finally:
+            free(output)
+
+    token = handle()
+    check(open_token(process(), 0x0008, ctypes.byref(token)))  # TOKEN_QUERY
+    try:
+        required = dword()
+        token_info(token, 1, None, 0, ctypes.byref(required))  # TokenUser
+        if not required.value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        buffer = ctypes.create_string_buffer(required.value)
+        check(token_info(token, 1, buffer, required, ctypes.byref(required)))
+        user = as_sid(ctypes.cast(buffer, ctypes.POINTER(pointer)).contents)
+    finally:
+        check(close(token))
+
+    owner_dacl = 5  # OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
+    descriptor = pointer()
+    # The actual token user, not its possibly elevated default owner, manages
+    # the tree. Other ordinary local users retain read and execute.
+    sddl = (f'O:{user}D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)'
+            '(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)')
+    check(convert(sddl, 1, ctypes.byref(descriptor), None))
+
+    def ordinary(path):
+        metadata = path.lstat()
+        if (not stat.S_ISDIR(metadata.st_mode)
+                or getattr(metadata, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise _SharedRuntimeOwnerError('Shared runtime ancestor is not an ordinary directory')
+
+    def security(path):
+        ordinary(path)
+        required = dword()
+        get_security(str(path), owner_dacl, None, 0, ctypes.byref(required))
+        if not required.value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        value = ctypes.create_string_buffer(required.value)
+        check(get_security(str(path), owner_dacl, value, required, ctypes.byref(required)))
+        return value
+
+    def canonical(value):
+        output = wintypes.LPWSTR()
+        check(render(value, 1, owner_dacl, ctypes.byref(output), None))
+        try:
+            return output.value
+        finally:
+            free(output)
+
+    def verify_parent_authority(value):
+        # A protected child still depends on the parent's replacement authority.
+        # Handle the ordinary Windows folder ACL (allow/deny ACEs), not a new
+        # general-purpose access-policy interpreter.
+        owner, acl = pointer(), pointer()
+        present, defaulted = boolean(), boolean()
+        check(get_owner(value, ctypes.byref(owner), ctypes.byref(defaulted)))
+        check(get_dacl(value, ctypes.byref(present), ctypes.byref(acl), ctypes.byref(defaulted)))
+        trusted = {user, 'S-1-5-18', 'S-1-5-32-544'}  # account, SYSTEM, Administrators
+        if not owner or as_sid(owner) not in trusted or not present.value or not acl:
+            raise _SharedRuntimeOwnerError('Shared runtime parent is not owner-controlled')
+        class AclSizeInformation(ctypes.Structure):
+            _fields_ = [('count', dword), ('used', dword), ('free', dword)]
+
+        class AccessAllowedAce(ctypes.Structure):
+            _fields_ = [('kind', ctypes.c_ubyte), ('flags', ctypes.c_ubyte),
+                        ('size', ctypes.c_ushort), ('mask', dword), ('sid_start', dword)]
+
+        get_acl = bind(advapi, 'GetAclInformation', [pointer, pointer, dword, dword])
+        size = AclSizeInformation()
+        check(get_acl(acl, ctypes.byref(size), ctypes.sizeof(size), 2))
+        for index in range(size.count):
+            ace = pointer()
+            check(get_ace(acl, index, ctypes.byref(ace)))
+            entry = AccessAllowedAce.from_address(ace.value)
+            if entry.kind == 1 or entry.flags & 0x08:
+                continue  # Deny or inheritance-only ACEs do not grant replacement here.
+            if entry.kind != 0:
+                raise _SharedRuntimeOwnerError('Shared runtime parent has an unsupported access policy')
+            # DELETE_CHILD, DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_ALL.
+            if entry.mask & 0x100d0040:
+                sid = as_sid(pointer(ace.value + AccessAllowedAce.sid_start.offset))
+                if sid not in trusted and sid != 'S-1-3-4':
+                    raise _SharedRuntimeOwnerError('Shared runtime parent permits replacement by another owner')
+
+    class SecurityAttributes(ctypes.Structure):
+        _fields_ = [('length', dword), ('descriptor', pointer), ('inherit', boolean)]
+
+    create = bind(kernel, 'CreateDirectoryW', [wintypes.LPCWSTR, ctypes.POINTER(SecurityAttributes)])
+    try:
+        for ancestor in common.parents:
+            ordinary(ancestor)
+        verify_parent_authority(security(common))
+        expected = canonical(descriptor)
+        attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
+        # CreateDirectoryW is exclusive. A concurrent collision is refused,
+        # not adopted or resecured. The assembler still creates each release.
+        check(create(str(shared), ctypes.byref(attributes)))
+        if canonical(security(shared)) != expected:
+            raise _SharedRuntimeOwnerError('New shared runtime directory has an unexpected owner policy')
+    finally:
+        free(descriptor)
+
+
 def retain_bundle(root: Path, destination: Path) -> tuple[Path, Path]:
     """Copy into an explicitly selected permanent location before pack effects.
 
@@ -628,6 +803,7 @@ def _windows_known_folder(scope: str) -> Path:
     folder_id = {
         'user': 'f1b32785-6fba-4fcf-9d55-7b8e7f157091',  # LocalAppData
         'machine': '905e63b6-c1bf-494e-b29c-65b732d3d21a',  # ProgramFiles
+        'shared': '62ab5d82-fdc1-4dc3-a9dd-070d1d495d97',  # ProgramData
     }[scope]
     folder = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(folder_id).bytes_le)
     try:
@@ -743,10 +919,12 @@ def main(argv: list[str] | None = None) -> int:
                       file=sys.stderr)
                 return 2
             try:
-                retain_bundle(root, Path(args[1]))
+                retain_bundle(root, _prepare_windows_shared_runtime(Path(args[1])))
             except (OSError, ValueError, UnicodeError) as error:
                 # Report only a fixed category; exception details may contain private paths.
-                if isinstance(error, PermissionError):
+                if isinstance(error, _SharedRuntimeOwnerError):
+                    category = 'shared runtime owner policy not established'
+                elif isinstance(error, PermissionError):
                     category = 'permission denied'
                 elif isinstance(error, FileExistsError):
                     category = 'file already exists'
@@ -834,6 +1012,8 @@ def main(argv: list[str] | None = None) -> int:
         if destination is not None and read_only:
             print('Orche: read-only command; bundle not retained.', file=sys.stderr)
         elif destination is not None:
+            if lifetime == '--retain-to':
+                destination = _prepare_windows_shared_runtime(destination)
             python, entry = retain_bundle(root, destination)
             # Explicit retention is the lifetime decision for the retained launch.
             args = ['--permanent-runtime', *args]
@@ -852,6 +1032,10 @@ def main(argv: list[str] | None = None) -> int:
                 return operation(_selected_commit_journal_factory(root, qualified_journal['librarySha256']))
         return _exec_child(str(python), [str(python), '-I', '-B', str(entry), *args],
                            child_environment(dict(os.environ)))
+    except _SharedRuntimeOwnerError:
+        print('Orche: shared runtime owner policy not established. No pack installation started.',
+              file=sys.stderr)
+        return 2
     except (OSError, ValueError, UnicodeError):
         if lifetime == '--retain-only' and not admitted:
             print('Orche: retain-only bundle or runner admission failed before copying. '
