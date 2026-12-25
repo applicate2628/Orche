@@ -14,6 +14,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   permissions are never changed. The per-user and machine defaults and other
   explicit retention paths remain unchanged; existing OS access rules apply.
 
+- Verify an initially new ProgramData Orche root under a noncanonical name
+  before exclusive same-parent promotion. A failed check leaves only diagnostic
+  custody, so a retry cannot mistake unverified creation for an existing
+  operator-managed root. Explicit destinations retain their original path
+  spelling; noncanonical paths are not silently reclassified.
+
 ## 2026-12-25
 
 - Extend the opt-in native copy fixture to check that an edited source with

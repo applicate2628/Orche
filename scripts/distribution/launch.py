@@ -405,9 +405,8 @@ def _prepare_windows_shared_runtime(destination: Path) -> Path:
     """Provision only the explicit common-folder Orche release layout."""
     if sys.platform != 'win32':
         return destination
-    selected = Path(os.path.abspath(destination))
-    if (selected.parent.name.casefold() != 'releases'
-            or selected.parent.parent.name.casefold() != 'orche'):
+    if (destination.parent.name.casefold() != 'releases'
+            or destination.parent.parent.name.casefold() != 'orche'):
         return destination
     try:
         common = _windows_known_folder('shared')
@@ -415,20 +414,21 @@ def _prepare_windows_shared_runtime(destination: Path) -> Path:
         # No authoritative classification: preserve the existing explicit
         # owner-managed directory contract, not a new placement claim.
         return destination
-    if selected.parent != common / 'Orche' / 'releases':
+    if destination.parent != common / 'Orche' / 'releases':
         return destination
     shared = common / 'Orche'
     if os.path.lexists(shared):
         # Existing locations are neither resecured nor owner-qualified here.
         return destination
     _windows_create_shared_runtime_root(common, shared)
-    return selected
+    return destination
 
 
 def _windows_create_shared_runtime_root(common: Path, shared: Path) -> None:
-    """Exclusively create a new managed root; never change existing ACLs."""
+    """Create and verify a new root before exclusive promotion; no existing ACL edits."""
     import ctypes
     from ctypes import wintypes
+    import uuid
 
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     advapi = ctypes.WinDLL('advapi32', use_last_error=True)
@@ -563,11 +563,15 @@ def _windows_create_shared_runtime_root(common: Path, shared: Path) -> None:
         verify_parent_authority(security(common))
         expected = canonical(descriptor)
         attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
-        # CreateDirectoryW is exclusive. A concurrent collision is refused,
-        # not adopted or resecured. The assembler still creates each release.
-        check(create(str(shared), ctypes.byref(attributes)))
-        if canonical(security(shared)) != expected:
+        # Verify the exclusively created object before publishing its canonical
+        # name. On failure keep only noncanonical diagnostic custody. A Windows
+        # same-parent rename preserves the object's security and never replaces
+        # an occupied destination. The assembler still creates each release.
+        staging = common / ('.Orche-retain-' + uuid.uuid4().hex)
+        check(create(str(staging), ctypes.byref(attributes)))
+        if canonical(security(staging)) != expected:
             raise _SharedRuntimeOwnerError('New shared runtime directory has an unexpected owner policy')
+        staging.rename(shared)
     finally:
         free(descriptor)
 

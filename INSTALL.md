@@ -565,8 +565,10 @@ not yet exist. Existing releases are never replaced or automatically removed.
 For explicit Windows shared placement under the positively identified native
 ProgramData Known Folder at Orche/releases/<release>, the launcher provisions
 a new Orche root with the local installation account's ownership and inheritable
-write access. Local users retain read and execute access. A parent that permits
-replacement by an unrelated owner prevents this initial provisioning. Existing
+write access. Local users retain read and execute access. The new root is
+verified before exclusive same-parent promotion; failed verification retains
+only a noncanonical diagnostic directory. A parent that permits replacement by
+an unrelated owner prevents this initial provisioning. Existing
 roots and other explicit paths retain the prior operator-managed directory
 contract; this operation does not qualify existing ownership or change ACLs.
 The existing user and machine defaults are unchanged.

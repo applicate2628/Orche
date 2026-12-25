@@ -619,6 +619,42 @@ class ManagedProgramDataRetentionTests(unittest.TestCase):
                 self.assertFalse((replacement_parent / "Orche").exists())
                 self.assertEqual(_security(replacement_parent), parent_before)
 
+                with self.subTest("initial readback failure and retry"):
+                    failed_parent = root / "failed-readback-parent"
+                    _create_protected(failed_parent, directory=True, sddl=expected)
+                    failed_release = failed_parent / "Orche/releases/one"
+                    observed = []
+                    native_lstat = Path.lstat
+
+                    def fail_created_root_readback(path, *args, **kwargs):
+                        result = native_lstat(path, *args, **kwargs)
+                        if path.parent == failed_parent and not observed:
+                            observed.append(path)
+                            raise OSError("synthetic root readback failure")
+                        return result
+
+                    with mock.patch.object(launch, "_windows_known_folder", return_value=failed_parent):
+                        with mock.patch.object(Path, "lstat", autospec=True,
+                                               side_effect=fail_created_root_readback):
+                            self.assertEqual(retain_only(failed_release)[0], 2)
+                        self.assertEqual(len(observed), 1)
+                        self.assertTrue(observed[0].is_dir())
+                        self.assertFalse((failed_parent / "Orche").exists())
+                        self.assertEqual(retain_only(failed_release), (0, ""))
+                    self.assertTrue(observed[0].is_dir())  # Noncanonical diagnostic custody.
+                    self.assertEqual(_security(failed_parent / "Orche"), _security(reference))
+                    self.assertEqual(_security(failed_release), _security(reference_release))
+
+                with self.subTest("noncanonical explicit destination"):
+                    lexical_parent = root / "lexical-parent"
+                    _create_protected(lexical_parent, directory=True, sddl=expected)
+                    (lexical_parent / "detour").mkdir()
+                    lexical_destination = lexical_parent / "detour/../Orche/releases/new"
+                    with mock.patch.object(launch, "_windows_known_folder", return_value=lexical_parent):
+                        self.assertEqual(launch._prepare_windows_shared_runtime(lexical_destination),
+                                         lexical_destination)
+                    self.assertFalse((lexical_parent / "Orche").exists())
+
                 # Discovery failure does not block unrelated explicit layouts.
                 with mock.patch.object(launch, "_windows_known_folder",
                                        side_effect=ValueError("unavailable")):
