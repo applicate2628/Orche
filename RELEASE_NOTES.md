@@ -5,6 +5,16 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-25
+
+- Optional skill catalog metadata received as JSON on standard input now uses strict UTF-8 regardless of the console encoding. Non-ASCII skill names, sources and identifiers are preserved; malformed input retains the existing unavailable-catalog result. Selection and authorization rules are unchanged.
+- Avoid repeated immutable ledger-candidate materialization without changing
+  persisted data, write behavior or validation.
+- Consolidate duplicate installer dispatcher calls while preserving arguments,
+  output and exit-code behavior.
+- Clarify four publication connection and settlement states in the documentation
+  so an unknown response is not mistaken for an actual refusal.
+
 ## 2026-12-24
 
 - The agents-mode resolver now explains Copilot route selection when rejecting an unsupported managed provider. Separately approved Software Development Kit (SDK) assignments use the explicit Copilot entrypoint and binding; direct Command-Line Interface (CLI) Bring Your Own Key (BYOK) work is not managed by this resolver or qualified by SDK evidence. Existing refusals remain in force: no automatic route or profile fallback.

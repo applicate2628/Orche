@@ -314,10 +314,8 @@ def main(argv: list[str] | None = None) -> int:
     if mode == "list":
         _show_clients()
         return 0
-    if mode == "owned":
-        return _run_selected(selected, forwarded, owned_skill_update=True)
-    if mode == "clients":
-        return _run_selected(selected, forwarded)
+    if mode in ("owned", "clients"):
+        return _run_selected(selected, forwarded, owned_skill_update=mode == "owned")
     if diagnostic := _menu_terminal_refusal():
         print(diagnostic, file=sys.stderr)
         return 2

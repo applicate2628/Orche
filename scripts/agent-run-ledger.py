@@ -1813,7 +1813,8 @@ def _append_event_transaction(
                 previous_bytes, preview, (event,))
             del preview, states
         with lifecycle.qualified_ledger_publication(ledger_path, original) as publication:
-            record = publication.create_qualified_candidate(candidate, _append_candidate_bytes(previous_bytes, event))
+            expected_candidate = _append_candidate_bytes(previous_bytes, event)
+            record = publication.create_qualified_candidate(candidate, expected_candidate)
             # The logical writer qualifies this actual native object exactly once.
             custody_args = {"historical_pass_custody_blobs": candidate_custody_blobs} if candidate_custody_blobs is not None else {}
             states, acquisition = [], []
@@ -1822,7 +1823,7 @@ def _append_event_transaction(
                 transition_resource_budget=transition_resource_budget,
                 obligation_state_out=states, ledger_acquisition_complete_out=acquisition)
             result, _positions = _receive_append_operation(item, validator, states, acquisition, errors,
-                previous_bytes, _append_candidate_bytes(previous_bytes, event), (event,))
+                previous_bytes, expected_candidate, (event,))
             resource_inputs = (*resource_inputs, *_review_receiving_predicates(validator, result, (event,)))
             for observation in result.closure_diagnostics:
                 print(f"OBSERVATION: {observation}")

@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -66,6 +67,24 @@ class SkillChoicesTests(unittest.TestCase):
     def test_unknown_and_unavailable_catalog_are_distinct(self):
         self.assertEqual(run("--skill-query", "nonexistent")["skills"], [])
         self.assertEqual(run("--skill-query", "review", catalog=None)["status"], "unavailable")
+
+    def test_wire_catalog_is_utf8_independent_of_console_encoding(self):
+        row = {**ENTRIES[1], "id": "plugin:r\u00e9vision", "name": "r\u00e9vision",
+               "source": "biblioth\u00e8que"}
+        hit = {key: value for key, value in row.items() if key != "available"}
+        wire = json.dumps([row], ensure_ascii=False).encode("utf-8")
+        malformed = json.dumps([row]).encode("ascii").replace(b"Architecture", b"Arch\xfftecture")
+        for payload, expected in (
+            (wire, {"status": "available", "skills": [hit]}),
+            (malformed, {"status": "unavailable", "skills": []}),
+        ):
+            with self.subTest(payload=payload):
+                proc = subprocess.run([*CLI, "--skill-query", "review"], input=payload,
+                                      cwd=ROOT, capture_output=True,
+                                      env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stderr, b"")
+                self.assertEqual(json.loads(proc.stdout), expected)
 
     def test_selection_changes_only_that_invocation(self):
         base = run(*RESOLVE)
