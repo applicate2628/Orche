@@ -3,8 +3,8 @@
 This reference is the sole normative source for Orchestrarium's platform-neutral
 continuity contract for dynamic user-interface transitions. It governs the
 observable result of a transition, not a framework application programming
-interface (API) or rendering technique. The Russian file at
-`ru/ui-transition-continuity.md` is a required non-authoritative operator mirror.
+interface (API) or rendering technique. The required Russian translation for operators is on GitHub:
+[Русская версия](https://github.com/applicate2628/Orche/blob/main/shared/references/ru/ui-transition-continuity.md). It follows `main` and may differ from the installed version. Only the English contract is authoritative.
 
 ## Normative invariant
 
