@@ -252,7 +252,17 @@ exact assembled bundle or a working profile.
 Use this only when multiple global Codex profiles already link to a synchronized
 `hooks.json`. Keep the bundle local, in the same absolute directory on each host
 of the same platform. Select an ordinary, permanent directory managed by the
-local installation owner, not a synchronized folder or an arbitrary workspace.
+local installation owner, not a synchronized folder or an arbitrary workspace. For explicit Windows shared
+retention under the positively identified native ProgramData Known Folder at
+Orche/releases/<release>, the launcher creates a new Orche root using the actual
+installation account's policy at creation and verifies it before exclusive
+same-parent promotion. A failed verification leaves only its noncanonical
+diagnostic directory. The standard assembler exclusively creates each release
+under that inheritable policy. A replaceable parent prevents
+initial managed provisioning. Existing roots retain the prior owner-managed
+contract; the launcher does not independently qualify or change their ownership
+or permissions.
+
 On Windows the selected directory must satisfy the installer’s direct-command
 path grammar. No interpreter is found through `PATH`.
 

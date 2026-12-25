@@ -506,5 +506,181 @@ class WindowsTreeSecurityPreservationTests(unittest.TestCase):
             transaction.commit()
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows managed runtime ownership")
+class ManagedProgramDataRetentionTests(unittest.TestCase):
+    def test_shared_runtime_provisioning_requires_ordinary_release_leaf(self):
+        from distribution import launch
+
+        common = Path(r"C:\fixture")
+        releases = common / "Orche" / "releases"
+        with (
+            mock.patch.object(launch, "_windows_known_folder", return_value=common),
+            mock.patch.object(launch.os.path, "lexists", return_value=False),
+            mock.patch.object(launch, "_windows_create_shared_runtime_root") as create,
+        ):
+            for leaf in ("..", "reserved.", "CON"):
+                with self.subTest(leaf=leaf):
+                    destination = releases / leaf
+                    self.assertIs(launch._prepare_windows_shared_runtime(destination), destination)
+                    create.assert_not_called()
+                    create.reset_mock()
+            destination = releases / "release-2026.12"
+            self.assertIs(launch._prepare_windows_shared_runtime(destination), destination)
+            create.assert_called_once_with(common, common / "Orche")
+
+
+    def test_new_managed_root_and_next_release_preserve_owner_policy(self):
+        import csv
+        import io
+        import subprocess
+        from contextlib import redirect_stderr, redirect_stdout
+        from distribution import launch
+
+        # Independent identity observation; never derive authority from an account display name.
+        identity = subprocess.check_output(
+            [str(Path(os.environ["SystemRoot"]) / "System32/whoami.exe"),
+             "/user", "/fo", "csv", "/nh"],
+            text=True, timeout=15,
+        )
+        sid = next(csv.reader(identity.splitlines()))[1]
+        expected = (f"O:{sid}D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)"
+                    "(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            common = root / "common"
+            # Representative folder permission: Users can add subdirectories.
+            # Every fixture object is new and disposable.
+            _create_protected(common, directory=True,
+                              sddl=f"D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)"
+                                   "(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)(A;CI;FW;;;BU)")
+            reference = common / "reference"
+            _create_protected(reference, directory=True, sddl=expected)
+            reference_releases = reference / "releases"
+            reference_releases.mkdir()
+            reference_release = reference_releases / "one"
+            reference_release.mkdir()
+            (reference_release / "marker").write_text("fixture", encoding="utf-8")
+            old_common = _security(common)
+
+            origin = root / "origin"
+            origin.mkdir()
+            shared = common / "Orche"
+            data = {"schemaVersion": 3, "target": "windows-x64", "python": "python.exe"}
+            def assemble(_source, destination, _data):
+                destination.mkdir(parents=True, exist_ok=False)
+                for member in ("python.exe", "launch.py", "marker"):
+                    (destination / member).write_text("fixture", encoding="utf-8")
+                return destination
+
+            def retain_only(destination):
+                errors = io.StringIO()
+                with redirect_stderr(errors), redirect_stdout(io.StringIO()):
+                    rc = launch.main(["--retain-only", str(destination)])
+                return rc, errors.getvalue()
+
+            with (
+                mock.patch.object(launch, "__file__", str(origin / "launch.py")),
+                mock.patch.object(launch, "resolve_launch",
+                                  return_value=(origin / "python.exe", origin / "app/install.py")),
+                mock.patch.object(launch, "_windows_known_folder", return_value=common),
+                mock.patch.object(launch, "_manifest", return_value=data),
+                mock.patch.object(launch, "_assemble_retained_bundle", side_effect=assemble),
+                mock.patch.object(launch, "publication_matcher", return_value=None),
+            ):
+                first = shared / "releases/one"
+                self.assertEqual(retain_only(first), (0, ""))
+                self.assertEqual(_security(shared), _security(reference))
+                self.assertEqual(_security(first.parent), _security(reference_releases))
+                self.assertEqual(_security(first), _security(reference_release))
+                self.assertEqual(_security(first / "marker"), _security(reference_release / "marker"))
+                original = (_security(shared), _security(first.parent), _security(first),
+                            (first / "marker").read_bytes())
+                self.assertEqual(_security(common), old_common)
+                second = shared / "releases/two"
+                self.assertEqual(retain_only(second), (0, ""))
+                self.assertEqual(_security(second), _security(reference_release))
+                self.assertEqual(retain_only(first)[0], 2)
+                self.assertEqual(original, (_security(shared), _security(first.parent),
+                                           _security(first), (first / "marker").read_bytes()))
+                self.assertEqual(_security(common), old_common)
+
+                other_common = root / "other-common"
+                _create_protected(other_common, directory=True,
+                                  sddl=expected + "(A;CI;FW;;;BU)")
+                foreign = other_common / "Orche"
+                foreign.mkdir()
+                foreign_before = _security(foreign)
+                # The new-root helper does not provision or qualify an existing tree.
+                with mock.patch.object(launch, "_windows_known_folder", return_value=other_common):
+                    selected = foreign / "releases/new"
+                    self.assertEqual(launch._prepare_windows_shared_runtime(selected), selected)
+                self.assertFalse((foreign / "releases").exists())
+                self.assertEqual(_security(foreign), foreign_before)
+
+                preprovisioned = root / "preprovisioned"
+                _create_protected(preprovisioned, directory=True, sddl=expected)
+                managed = preprovisioned / "Orche"
+                alternative = (f"O:{sid}D:P(A;OICI;FA;;;SY)(A;OICI;FRFX;;;BU)"
+                               f"(A;OICI;FA;;;BA)(A;OICI;FA;;;{sid})")
+                _create_protected(managed, directory=True, sddl=alternative)
+                _create_protected(managed / "releases", directory=True, sddl=alternative)
+                before = (_security(managed), _security(managed / "releases"))
+                with mock.patch.object(launch, "_windows_known_folder", return_value=preprovisioned):
+                    self.assertEqual(retain_only(managed / "releases/new"), (0, ""))
+                self.assertEqual(before, (_security(managed), _security(managed / "releases")))
+
+                replacement_parent = root / "replacement-parent"
+                _create_protected(replacement_parent, directory=True,
+                                  sddl=expected + "(A;;0x40;;;BU)")
+                parent_before = _security(replacement_parent)
+                with mock.patch.object(launch, "_windows_known_folder", return_value=replacement_parent):
+                    rc, diagnostic = retain_only(replacement_parent / "Orche/releases/new")
+                    self.assertEqual(rc, 2)
+                    self.assertIn("shared runtime owner policy not established", diagnostic)
+                self.assertFalse((replacement_parent / "Orche").exists())
+                self.assertEqual(_security(replacement_parent), parent_before)
+
+                with self.subTest("initial readback failure and retry"):
+                    failed_parent = root / "failed-readback-parent"
+                    _create_protected(failed_parent, directory=True, sddl=expected)
+                    failed_release = failed_parent / "Orche/releases/one"
+                    observed = []
+                    native_lstat = Path.lstat
+
+                    def fail_created_root_readback(path, *args, **kwargs):
+                        result = native_lstat(path, *args, **kwargs)
+                        if path.parent == failed_parent and not observed:
+                            observed.append(path)
+                            raise OSError("synthetic root readback failure")
+                        return result
+
+                    with mock.patch.object(launch, "_windows_known_folder", return_value=failed_parent):
+                        with mock.patch.object(Path, "lstat", autospec=True,
+                                               side_effect=fail_created_root_readback):
+                            self.assertEqual(retain_only(failed_release)[0], 2)
+                        self.assertEqual(len(observed), 1)
+                        self.assertTrue(observed[0].is_dir())
+                        self.assertFalse((failed_parent / "Orche").exists())
+                        self.assertEqual(retain_only(failed_release), (0, ""))
+                    self.assertTrue(observed[0].is_dir())  # Noncanonical diagnostic custody.
+                    self.assertEqual(_security(failed_parent / "Orche"), _security(reference))
+                    self.assertEqual(_security(failed_release), _security(reference_release))
+
+                with self.subTest("noncanonical explicit destination"):
+                    lexical_parent = root / "lexical-parent"
+                    _create_protected(lexical_parent, directory=True, sddl=expected)
+                    (lexical_parent / "detour").mkdir()
+                    lexical_destination = lexical_parent / "detour/../Orche/releases/new"
+                    with mock.patch.object(launch, "_windows_known_folder", return_value=lexical_parent):
+                        self.assertEqual(launch._prepare_windows_shared_runtime(lexical_destination),
+                                         lexical_destination)
+                    self.assertFalse((lexical_parent / "Orche").exists())
+
+                # Discovery failure does not block unrelated explicit layouts.
+                with mock.patch.object(launch, "_windows_known_folder",
+                                       side_effect=ValueError("unavailable")):
+                    self.assertEqual(retain_only(root / "arbitrary/Orche/releases/new"), (0, ""))
+
+
 if __name__ == "__main__":
     unittest.main()
