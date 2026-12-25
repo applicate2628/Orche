@@ -1263,6 +1263,15 @@ The vendor documents automatic runtime download on first use;
 an already provisioned binary. Setup alone neither activates the executor nor
 qualifies an installed SDK/runtime.
 
+**Observed on 2026-12-24 ([#146](https://github.com/applicate2628/Orche/pull/146)).**
+On Windows x64, an isolated CPython 3.15.2 imported all seven tested public
+symbols from Copilot SDK 2.0.16. A separate run completed one protocol-4
+handshake with CLI 1.0.129 and shut it down normally (CLI exit 0). The
+probe exited 2: its Windows audit observer expected an argument list but
+received a command-line string, so the exact arguments were not verified.
+The probe did not request a model or login. It did not measure network
+traffic or qualify BYOK or a working installation.
+
 The private first-use preview accepts an independently selected release
 descriptor with the exact official SDK wheel and its declared matching runtime,
 each identified by name, size, source and SHA-256. Its bound inventory must

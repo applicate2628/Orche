@@ -21,6 +21,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Ordinary Windows pack installs from prepared bundles now retain the runtime in the user's LocalAppData Programs directory by exact candidate identity. Machine-wide placement is explicit. An occupied default directory is not adopted or recopied; verify the retained candidate and use its permanent-runtime launcher for subsequent clients or projects. Preview, existing lifetime options, provider scopes, shared-hook requirements and permission checks are unchanged.
 
+- Native Codex role preflight reuses the existing parsed configuration when its in-memory bytes are unchanged, avoiding a redundant TOML parse. Independent configuration reads, final validation and role registration behavior remain unchanged.
+
+- Document the observed isolated Windows Copilot SDK import and protocol-4 CLI startup, distinguishing the successful handshake from the unqualified argument observer, network behavior and working installation.
+
 ## 2026-12-24
 
 - Publication finding refusals now tell operators to preserve the candidate and refusal receipt and seek the existing authorized review owner's scoped confidential disposition. Redacted aggregate findings remain insufficient to identify a safe correction; publication checks, refusal outcomes and disclosure boundaries are unchanged.

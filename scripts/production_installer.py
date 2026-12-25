@@ -10474,7 +10474,9 @@ def _preflight_codex_native_roles(
             raise ValueError(f"E_CREATE_ONLY_COLLISION: {legacy_relative}")
         payload = _remove_frozen_legacy_luna_block(payload)
 
-    parsed_payload = tomllib.loads(payload.decode("utf-8"))
+    parsed_payload = (
+        parsed if payload == original_config else tomllib.loads(payload.decode("utf-8"))
+    )
     missing = tuple(
         registration
         for registration in registrations
