@@ -19,7 +19,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - Target-local publication guidance clarifies that the invoking platform owns execution authorization and its session lifecycle; Orche adds no separate session confirmation. Existing target and publication checks and tool-platform permissions are unchanged.
 
-- Ordinary Windows pack installs from prepared bundles now retain the runtime in the user's LocalAppData Programs directory by exact candidate identity. Machine-wide placement is explicit; preview, existing lifetime options, provider scopes, shared-hook requirements and permission checks are unchanged.
+- Ordinary Windows pack installs from prepared bundles now retain the runtime in the user's LocalAppData Programs directory by exact candidate identity. Machine-wide placement is explicit. An occupied default directory is not adopted or recopied; verify the retained candidate and use its permanent-runtime launcher for subsequent clients or projects. Preview, existing lifetime options, provider scopes, shared-hook requirements and permission checks are unchanged.
 
 ## 2026-12-24
 

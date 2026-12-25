@@ -581,6 +581,23 @@ interactive menus, shared hooks, unprepared bundles and non-Windows applies stil
 `--retain-to ABSOLUTE_DIRECTORY` or `--permanent-runtime`. See the
 [distribution guide](scripts/distribution/README.md) for the placement contract.
 
+The first ordinary apply retains a new runtime once. For another client or
+project, or retrying a confirmed failed installer dispatch, independently verify
+the existing retained payload and candidate against the original trusted seal
+and expected digest, confirm its local owner, then use the retained bundle's
+launcher with `--permanent-runtime` and the intended installer options. For
+example, from that verified retained release:
+
+```powershell
+.\orche.ps1 --permanent-runtime --clients claude --global
+```
+
+This route does not copy the runtime again. An occupied default destination
+from the original prepared bundle is not evidence of successful retention;
+the launcher reports it without adopting or overwriting it. Preserve the
+directory if verification fails. Do not replay an installer invocation whose
+effects are still unknown.
+
 Help, client listing and ordinary read-only previews need no lifetime option
 and create no copy even with a valid `--retain-to` destination. A shared-hook
 preview requires `--permanent-runtime` and rejects `--retain-to`.

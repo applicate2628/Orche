@@ -816,6 +816,15 @@ def main(argv: list[str] | None = None) -> int:
                     print('Orche: automatic runtime placement could not be resolved. '
                           'No pack installation started.', file=sys.stderr)
                     return 2
+                if os.path.lexists(destination):
+                    print('Orche: default retained release is occupied. '
+                          'Nothing adopted or overwritten; no pack installation started. '
+                          'Independently verify the existing payload and candidate against '
+                          'the original trusted seal and expected digest, and confirm '
+                          'its local owner before using its launcher with --permanent-runtime. '
+                          'Otherwise preserve it and select a new absolute directory with --retain-to.',
+                          file=sys.stderr)
+                    return 2
                 permanent = True
         if not permanent and not read_only:
             print('Orche: apply requires --retain-to ABSOLUTE_DIRECTORY or '

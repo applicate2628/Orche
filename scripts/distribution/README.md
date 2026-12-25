@@ -147,7 +147,15 @@ a display release label. It remains a placement identity, not a replacement
 for authenticating and verifying the released package. An absent or malformed
 candidate record, unavailable Known Folder, or failed retention does not
 start the installer or select another location. Existing releases are never
-adopted, overwritten or removed by automatic placement. There is no automatic
+adopted, overwritten or removed by automatic placement. This is initial
+placement, not automatic reuse: after independently verifying the retained
+candidate against the original trusted seal and confirming its local owner,
+start its launcher with `--permanent-runtime` for subsequent ordinary client
+or project installs, and for retry after a known failed installer dispatch.
+That route does not copy the runtime. An occupied default directory results
+in actionable guidance, not a claim that the existing tree was verified.
+Preserve unknown or incomplete copies; settle uncertain installer effects
+before retrying. There is no automatic
 elevation or change to access permissions.
 Other applies, including separate maintenance and SDK operations, shared
 hook registration, unprepared bundles and non-Windows hosts, require explicit
