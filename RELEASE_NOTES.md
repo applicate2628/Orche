@@ -23,6 +23,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Only ordinary release names trigger new ProgramData shared-root provisioning.
   Other destination names are passed unchanged to the existing retention path.
 
+- Model selection for supported Astra Medium, High and Extra high now follows
+  the ordinary family rules without a separate model-choice confirmation
+  within an already authorized task and spending scope. Max still needs
+  exact-attempt approval; provider, host, task and cost limits remain in force.
+
 ## 2026-12-25
 
 - Extend the opt-in native copy fixture to check that an edited source with

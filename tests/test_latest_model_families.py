@@ -30,13 +30,16 @@ class LatestFamiliesTests(unittest.TestCase):
                     self.assertIn(default, admitted)
                     self.assertTrue(set(admitted) & set(role["allowedProfiles"]))
 
-    def test_new_astra_keeps_the_effective_approval_and_effort_boundary(self):
-        model = "gpt-6.3-astra"
-        for effort in ("medium", "high", "xhigh", "max"):
-            self.assertEqual(qualify_launch("codex", model, effort), "individual-launch-approval-required")
-            self.assertIsNone(qualify_launch("codex", model, effort, user_approved_launch=True))
-        for effort in ("low", "ultra", "persistent", "MAX", "unexpected"):
-            self.assertIsNotNone(qualify_launch("codex", model, effort, user_approved_launch=True))
+    def test_astra_ordinary_efforts_have_the_same_selection_approval_as_other_families(self):
+        for model in ("gpt-6.2-astra", "gpt-6.3-astra"):
+            for effort in ("medium", "high", "xhigh"):
+                with self.subTest(model=model, effort=effort):
+                    self.assertIsNone(qualify_launch("codex", model, effort))
+            self.assertEqual(qualify_launch("codex", model, "max"), "individual-launch-approval-required")
+            self.assertIsNone(qualify_launch("codex", model, "max", user_approved_launch=True))
+            self.assertIsNone(qualify_launch("codex", model, "max", user_approved_max=True))
+            for effort in ("low", "ultra", "persistent", "MAX", "unexpected"):
+                self.assertIsNotNone(qualify_launch("codex", model, effort, user_approved_launch=True))
 
     def test_old_or_unconfirmed_generation_cannot_be_approved_back_in(self):
         retired = ("gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "GPT-5.6-sol", "gpt-5.4", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol",

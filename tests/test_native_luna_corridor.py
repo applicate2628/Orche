@@ -447,7 +447,7 @@ def test_nrc_configured_all_roles_keep_owned_profession_and_factory_identity(tmp
             assert description["status"] == "available", description
             result = resolver.resolve_ordinary_native_dispatch(description, caller_rationale="synthetic configured role", approved_execution_scope={"read": True})
             preferred = policy["profiles"][policy["roles"][role]["defaultProfile"]]
-            if preferred["codexModel"] == "gpt-6.3-astra":
+            if preferred["effort"] == "max":
                 assert result["status"] == "denied"
                 assert result["configurationDiagnostic"]["reason"] == "individual-launch-approval-required"
                 result = resolver.resolve_ordinary_native_dispatch(

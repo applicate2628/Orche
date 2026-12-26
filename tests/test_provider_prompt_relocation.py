@@ -513,7 +513,7 @@ def test_canonical_scope_preserves_ordinary_descendant_guard(tmp_path, monkeypat
 
 @pytest.mark.parametrize("provider,model,effort,allowed,needs", [
     ("codex", "gpt-6.1-terra", "medium", True, False),
-    ("codex", "gpt-6.2-astra", "high", True, True),
+    ("codex", "gpt-6.2-astra", "high", True, False),
     ("codex", "gpt-6.2-astra", "max", True, True),
     ("claude", "opus", "max", True, True),
     ("kimi", "kimi-code/k3", "max", True, True),
@@ -528,8 +528,8 @@ def test_shared_model_launch_requirements_and_single_assertion(provider, model, 
     assert required is needs
     assert (policy.qualify_launch(provider, model, effort, user_approved_launch=True) is None) is allowed
     assert (policy.qualify_launch(provider, model, effort) is None) is (allowed and not needs)
-    if provider == "codex" and model == "gpt-6.2-astra" and effort == "high":
-        assert policy.qualify_launch(provider, model, effort, user_approved_max=True) is not None
+    if provider == "codex" and model == "gpt-6.2-astra" and effort == "max":
+        assert policy.qualify_launch(provider, model, effort, user_approved_max=True) is None
 
 
 @pytest.mark.parametrize("approved", [False, True])
@@ -537,7 +537,7 @@ def test_actual_managed_launch_guard_precedes_receipt_and_keeps_control_local(mo
     owner = _load_owner(ROOT_OWNER, "managed_actual_launch_guard")
     flags = ["--user-approved-launch"] if approved else []
     argv = ["fixture", "--terminal-receipt", "synthetic-receipt.json", "--ledger-role", "backend-engineer", *flags,
-            "--", "--model", "gpt-6.2-astra", "-c", "model_reasoning_effort=high"]
+            "--", "--model", "gpt-6.2-astra", "-c", "model_reasoning_effort=max"]
     messages = []
     class ReachedReceipt(Exception): pass
     def reserve(*args): raise ReachedReceipt()
@@ -636,7 +636,7 @@ def test_real_public_launcher_import_reaches_shared_guard_in_selected_namespace(
             pytest.skip("Owned file link unavailable: " + type(error).__name__)
     assert not (logical / "resolve-agents-mode.py").exists()
     receipt = tmp_path / "receipt.json"
-    flags = (["--model", "gpt-6.2-astra", "-c", "model_reasoning_effort=high"] if provider == "codex"
+    flags = (["--model", "gpt-6.2-astra", "-c", "model_reasoning_effort=max"] if provider == "codex"
              else ["-p", "--output-format", "text", "--model", "opus", "--effort", "max"])
     result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(wrapper), "fixture",
         "--terminal-receipt", str(receipt), "--ledger-role", "backend-engineer", "--", *flags],
@@ -688,7 +688,7 @@ def test_policy_route_is_current_before_captured_payload_executes(tmp_path, monk
             "scientific-software-engineer", "engineering",
             {"explicitModelControl": True, "explicitReasoningEffortControl": True}, repo_root=ROOT)
         assert description["status"] == "available"
-        inputs = dict(requested_model="gpt-6.3-astra", requested_effort="high",
+        inputs = dict(requested_model="gpt-6.3-astra", requested_effort="max",
             caller_rationale="Synthetic selected-route/currentness probe; no actual model launch.",
             preference_deviation_reason="Exercise an admitted nondefault profile at the selected policy boundary.",
             approved_execution_scope={"scope": "owned fixture only"})
@@ -697,7 +697,7 @@ def test_policy_route_is_current_before_captured_payload_executes(tmp_path, monk
         monkeypatch.setattr(owner, "fail", lambda message: messages.append(message) or 1)
         argv = ["fixture", "--terminal-receipt", str(tmp_path / "unused-receipt.json"),
             "--ledger-role", "backend-engineer", "--", "--model", "gpt-6.2-astra",
-            "-c", "model_reasoning_effort=high"]
+            "-c", "model_reasoning_effort=max"]
     with monkeypatch.context() as seam:
         if retarget:
             seam.setattr(Path, "resolve", resolve_at_first_acquisition)
