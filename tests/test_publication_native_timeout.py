@@ -5,9 +5,12 @@ publication run. The gate supervisor and scanner object-reader ownership are rea
 """
 from __future__ import annotations
 
+import asyncio
+from contextlib import chdir, redirect_stderr
 import ctypes
 from ctypes import wintypes
 import importlib.util
+import io
 import hashlib
 import json
 import os
@@ -53,10 +56,10 @@ asyncio.run(run())
 """
 
 
-def load_gate():
+def load_gate(path=OWNER):
     sys.path.insert(0, str(OWNER.parent))
     try:
-        spec = importlib.util.spec_from_file_location("native_timeout_gate", OWNER)
+        spec = importlib.util.spec_from_file_location("native_timeout_" + path.stem, path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
@@ -85,6 +88,59 @@ def process_has_exited(pid):
         return result == 0
     finally:
         kernel.CloseHandle(handle)
+
+
+class PriorRootProgressTests(unittest.TestCase):
+    def test_only_verified_distinct_roots_keep_live_git_and_supervisor_working(self):
+        scanner = load_gate(OWNER.with_name("check-publication-safety.py"))
+        gate = load_gate()
+        scratch = ROOT / ".scratch"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="prior-roots-", dir=scratch) as repo, chdir(repo):
+            subprocess.run(["git", "init", "--bare", "--object-format=sha1", "-q"], check=True)
+            roots = tuple(subprocess.check_output(
+                ["git", "hash-object", "-w", "--stdin"], input=value,
+            ).decode().strip() for value in (b"first", b"second", b"third"))
+            original = scanner._AsyncGitObjectReader.classify
+            for distinct in (True, False):
+                with self.subTest(distinct=distinct):
+                    sequence = roots if distinct else (roots[0],) * len(roots)
+                    clock = [0]
+                    budget = scanner._ScanInactivity(10, 10, clock=lambda: clock[0], warn=True)
+                    children, advances = [], []
+                    attempt = "1" * 32
+                    frames = gate._ScanProgressFrames(attempt, on_advance=lambda: advances.append(clock[0]))
+
+                    async def classify(reader, *args, **kwargs):
+                        children.append(reader)
+                        clock[0] += 6
+                        return await original(reader, *args, **kwargs)
+
+                    def emit(phase, count):
+                        wire = f"\x1eORCHE-SCAN-PROGRESS-V1 {attempt} {phase} {count}\n".encode("ascii")
+                        self.assertEqual(frames.feed(wire), b"")
+
+                    errors = io.StringIO()
+                    with redirect_stderr(errors), mock.patch.object(scanner._AsyncGitObjectReader, "classify", classify), \
+                            mock.patch.object(scanner, "__injected_verified_completion__", emit, create=True):
+                        actual = asyncio.run(scanner._local_remote_commit_tip_oids(
+                            tuple(scanner.RemoteRefTip(b"", oid) for oid in sequence), deadline=budget,
+                            object_format=scanner._SHA1_OBJECT_FORMAT, include_object_roots=True))
+                    self.assertEqual(len(set(children)), 1)
+                    self.assertTrue(children[0].reap_certificate.complete)
+                    self.assertIsNotNone(children[0].reap_certificate.returncode)
+                    if distinct:
+                        self.assertEqual(actual, roots)
+                    else:
+                        self.assertEqual(actual.failure_id, "PS-MSG-READ-TIMEOUT")
+                    expected = 3 if distinct else 1
+                    self.assertEqual(frames.phase_counts, (("receiver-roots", expected),))
+                    self.assertEqual(len(advances), expected)
+                    self.assertEqual(frames.completed, 0)  # selection is not content coverage
+                    if distinct:
+                        self.assertIn("verified work continues", errors.getvalue())
+                        emit("range-selection", 1)
+                        self.assertEqual(frames.phase_counts[-1], ("range-selection", 1))
 
 
 @unittest.skipUnless(os.name == "nt", "Windows Job receiving")
