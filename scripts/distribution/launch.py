@@ -768,11 +768,13 @@ def child_environment(source: dict[str, str]) -> dict[str, str]:
     return result
 
 
-def _exec_child(python: str, args: list[str], env: dict[str, str]) -> int:
+def _exec_child(python: str, args: list[str], env: dict[str, str],
+                windows_options: dict | None = None) -> int:
     if sys.platform == 'win32':
         # Windows execve does not provide POSIX replacement/argv semantics.
-        # A sequence without a shell preserves quoting and waits for the result.
-        return subprocess.run(args, env=env).returncode
+        if windows_options is None:
+            raise ValueError('Missing bundled installer child options')
+        return subprocess.run(args, env=env, **windows_options).returncode
     os.execve(python, args, env)
     return 0
 
@@ -1014,6 +1016,16 @@ def main(argv: list[str] | None = None) -> int:
                   '--permanent-runtime. Keep the selected runtime while installed hooks use it.',
                   file=sys.stderr)
             return 2
+        windows_options = None
+        if sys.platform == 'win32':
+            try:
+                windows_options = installer.installer_child_options(require_known_attachment=True)
+                if not isinstance(windows_options, dict):
+                    raise ValueError('Invalid bundled installer child options')
+            except (AttributeError, ImportError, OSError, TypeError, ValueError):
+                print('Orche: Windows child launch could not be prepared; '
+                      'nothing retained or started.', file=sys.stderr)
+                return 2
         if destination is not None and read_only:
             print('Orche: read-only command; bundle not retained.', file=sys.stderr)
         elif destination is not None:
@@ -1033,10 +1045,10 @@ def main(argv: list[str] | None = None) -> int:
                 clean_env = child_environment(source_env)
                 if not sys.flags.isolated or not sys.dont_write_bytecode or source_env != clean_env:
                     return _exec_child(str(python), [str(python), '-I', '-B', str(root / 'launch.py'),
-                                           '--permanent-runtime', *args], clean_env)
+                                           '--permanent-runtime', *args], clean_env, windows_options)
                 return operation(_selected_commit_journal_factory(root, qualified_journal['librarySha256']))
         return _exec_child(str(python), [str(python), '-I', '-B', str(entry), *args],
-                           child_environment(dict(os.environ)))
+                           child_environment(dict(os.environ)), windows_options)
     except _SharedRuntimeOwnerError:
         print('Orche: shared runtime owner policy not established. No pack installation started.',
               file=sys.stderr)

@@ -102,6 +102,44 @@ class ProducerIntegrationTests(unittest.TestCase):
         self.assertFalse(list(self.root.rglob(".orchestrarium-retained-*")))
         self.assertFalse(list(self.root.rglob(".orchestrarium-migration-retention-*")))
 
+    def test_direct_installer_helpers_preserve_failures_without_extra_consoles(self):
+        arguments = ["install-hypothesis-hook.py", "--validate-only"]
+        command = [sys.executable, *arguments]
+        status = "child status \u0436\n"
+        diagnostic = "child failed \u044f\n"
+        stdout = io.BytesIO()
+        stderr = io.StringIO()
+
+        def fail(args, **kwargs):
+            if args != command:
+                return subprocess.CompletedProcess(args, 23, stdout="", stderr="child failed")
+            captured = kwargs["capture_output"]
+            return subprocess.CompletedProcess(
+                args, 23, stdout=status.encode("utf-8") if captured else None,
+                stderr=diagnostic.encode("utf-8") if captured else None,
+            )
+
+        with (
+            patch.object(PI.subprocess, "run", side_effect=fail) as launch,
+            contextlib.redirect_stdout(io.TextIOWrapper(stdout, encoding="ascii")),
+            contextlib.redirect_stderr(stderr),
+        ):
+            self.assertEqual(PI._git_root(), Path.cwd().resolve())
+            result = PI._run(arguments, self.source)
+            stdout_content = stdout.getvalue()
+            if os.name == "nt":
+                with self.assertRaisesRegex(OSError, "child failed"):
+                    PI._create_directory_projection(self.source, self.target / "link", prefer_junction=True)
+
+        self.assertEqual((result.args, result.returncode, result.stdout, result.stderr), (command, 23, None, None))
+        self.assertEqual(stdout_content, status.encode("utf-8") if os.name == "nt" else b"")
+        self.assertEqual(stderr.getvalue(), diagnostic if os.name == "nt" else "")
+        self.assertEqual(launch.call_count, 3 if os.name == "nt" else 2)
+        expected = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        for call in launch.call_args_list:
+            with self.subTest(program=call.args[0][0]):
+                self.assertEqual(call.kwargs.get("creationflags", 0), expected)
+
     def test_runtime_reminder_cache_preserves_seals_and_rollback_custody(self):
         """RC1-RC3: actual reminder imports, settled warm replacement and readback."""
         inputs = ("hooks/check-parallel-mcp-momentum.py", "scripts/agents_mode_runtime.py", "scripts/hook_common.py")

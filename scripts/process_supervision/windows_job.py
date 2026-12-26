@@ -728,7 +728,7 @@ class WindowsJobOwnerV1:
                             process._api.CREATE_SUSPENDED
                             | process._api.CREATE_UNICODE_ENVIRONMENT
                             | process._api.EXTENDED_STARTUPINFO_PRESENT
-                            | (process._api.CREATE_NO_WINDOW if no_console else 0),
+                            | (process._api.CREATE_NO_WINDOW if (no_console or not inherit_stdio) else 0),
                             env_block, cwd, ctypes.byref(startup.StartupInfo), ctypes.byref(pending_creation),
                         ))
                         if created:

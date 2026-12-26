@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-26
 
+- Background workers, Git checks, hook health probes and installer helpers on
+  Windows no longer allocate a console window. Commands that explicitly
+  inherit the operator's terminal are unchanged, and captured diagnostics are
+  preserved.
+
 - Codex publication guidance now points to the selected installation's standard
   branch publisher and matching guide. It explains why a missing permanent hook
   file does not establish a failed check and distinguishes preview, observed refusal and

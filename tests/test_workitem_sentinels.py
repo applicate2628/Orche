@@ -915,6 +915,36 @@ class TestG16T18HookCommonCurrentTurnOwnership(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, f"{suite} failed:\n{result.stdout}\n{result.stderr}")
 
 
+@pytest.mark.parametrize("host", ("nt", "posix"))
+def test_periodic_git_probe_does_not_open_console_on_windows(monkeypatch, host):
+    from types import SimpleNamespace
+    from unittest.mock import call, patch
+
+    hidden = 0x08000000  # Windows CREATE_NO_WINDOW, also simulated on POSIX.
+    monkeypatch.setattr(sentinels, "os", SimpleNamespace(name=host), raising=False)
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", hidden, raising=False)
+    args = ["ls-tree", "-d", "--name-only", "HEAD:work-items/active"]
+    command = ["git", "-C", str(REPO_ROOT), *args]
+    timeouts = set()
+    with patch.object(subprocess, "run", side_effect=[
+        subprocess.CompletedProcess(command, 0, "known-item\n", ""),
+        subprocess.CompletedProcess(command, 128, "", "missing tree"),
+        FileNotFoundError("git"),
+        subprocess.TimeoutExpired(command, 15),
+    ]) as run:
+        assert sentinels._run_git(REPO_ROOT, args, timeouts, "active") == (0, "known-item\n")
+        assert sentinels._run_git(REPO_ROOT, args, timeouts, "active") == (128, "")
+        assert sentinels._run_git(REPO_ROOT, args, timeouts, "active") == (1, "")
+        assert not timeouts
+        assert sentinels._run_git(REPO_ROOT, args, timeouts, "active") == (1, "")
+        assert timeouts == {"active"}
+
+    options = dict(capture_output=True, text=True, timeout=15)
+    if host == "nt":
+        options["creationflags"] = hidden
+    assert run.call_args_list == [call(command, **options)] * 4
+
+
 @pytest.mark.parametrize(
     "stage, target",
     [

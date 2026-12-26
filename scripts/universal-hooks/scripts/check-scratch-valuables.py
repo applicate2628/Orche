@@ -488,6 +488,7 @@ def _run_git_stdin_batch(
         return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
     payload = "\n".join(lines) + "\n"
     encoding = locale.getpreferredencoding(False)
+    window_options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
         with tempfile.TemporaryDirectory(prefix="scratch-valuables-") as tmp_dir:
             stdin_path = Path(tmp_dir) / "paths.txt"
@@ -499,6 +500,7 @@ def _run_git_stdin_batch(
                     capture_output=True,
                     text=True,
                     timeout=min(timeout_seconds, GIT_TIMEOUT_SECONDS),
+                    **window_options,
                 )
     except (OSError, subprocess.SubprocessError):
         return None

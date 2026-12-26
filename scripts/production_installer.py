@@ -933,6 +933,10 @@ def _repo_root(script: Path) -> Path:
     return script.resolve().parent.parent
 
 
+# Only noninteractive installer helpers; the user's terminal remains the caller's.
+_INSTALLER_CHILD_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+
+
 def _git_root() -> Path:
     proc = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
@@ -13071,15 +13075,33 @@ def _installer_child_environment() -> dict[str, str]:
 
 def _run(arguments: list[str], cwd: Path, *, capture: bool = False) -> subprocess.CompletedProcess:
     env = _installer_child_environment()
-    return subprocess.run(
+    # The hidden Windows helper cannot write to inherited console handles.
+    # Relay its UTF-8 output without changing the uncaptured result contract.
+    relay_output = bool(_INSTALLER_CHILD_FLAGS) and not capture
+    result = subprocess.run(
         [sys.executable, *arguments],
+        creationflags=_INSTALLER_CHILD_FLAGS,
         cwd=cwd,
         env=env,
-        capture_output=capture,
+        capture_output=capture or relay_output,
         text=capture,
         encoding="utf-8" if capture else None,
         errors="replace" if capture else None,
     )
+    if not relay_output:
+        return result
+    for stream, output in ((sys.stdout, result.stdout), (sys.stderr, result.stderr)):
+        if stream is None or not output:
+            continue
+        binary = getattr(stream, "buffer", None)
+        if binary is None:
+            stream.write(output.decode("utf-8", errors="replace"))
+            stream.flush()
+        else:
+            stream.flush()
+            binary.write(output)
+            binary.flush()
+    return subprocess.CompletedProcess(result.args, result.returncode)
 
 
 _HOOK_HEALTH_FAILURE_BYTES = 4096

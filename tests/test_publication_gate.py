@@ -9,8 +9,11 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+
+from _module_loading_support import load_module
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,6 +101,53 @@ def test_scanner_failure_precedes_exemption_and_notes(repo: Path) -> None:
     scanner = repo / "src.codex/skills/lead/scripts/check-publication-safety.py"
     scanner.write_text("raise SystemExit(7)\n", encoding="utf-8")
     assert _gate(repo, "--release-notes-exempt", "reviewed local hygiene").returncode == 7
+
+
+@pytest.mark.parametrize(("runtime", "attached"), [
+    ("nt", False),
+    ("nt", True),
+    ("posix", False),
+])
+def test_direct_gate_preserves_scanner_output_and_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsysbinary, runtime: str, attached: bool,
+) -> None:
+    gate = load_module(GATE, "direct_publication_gate_io_test")
+    monkeypatch.setattr(gate, "os", SimpleNamespace(name=runtime), raising=False)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: attached)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
+    no_window = 0x08000000
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", no_window, raising=False)
+    scanner = tmp_path / "src.codex/skills/lead/scripts/check-publication-safety.py"
+    diagnostics = (b"scanner stdout \xc3\xa9\n", b"scanner stderr \xff\n")
+    argv = []
+
+    def fake_run(command, **options):
+        argv.append(command)
+        if command[0] == "git":
+            assert command == ["git", "rev-parse", "--show-toplevel"]
+            assert options["capture_output"] and options["text"]
+            if runtime == "nt":
+                assert options["creationflags"] == no_window
+                assert options["stdin"] == subprocess.DEVNULL
+            else:
+                assert "creationflags" not in options
+            return subprocess.CompletedProcess(command, 0, str(tmp_path) + "\n", "")
+        assert command == [sys.executable, str(scanner)]
+        assert options["cwd"] == tmp_path
+        if runtime == "nt" and not attached:
+            assert options["creationflags"] == no_window
+            assert options["stdin"] == subprocess.DEVNULL
+            assert options["capture_output"] and not options["text"]
+            return subprocess.CompletedProcess(command, 7, *diagnostics)
+        assert options == {"cwd": tmp_path}
+        sys.stdout.buffer.write(diagnostics[0])
+        sys.stderr.buffer.write(diagnostics[1])
+        return subprocess.CompletedProcess(command, 7)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert gate.main(["--release-notes-exempt", "reviewed fixture"]) == 7
+    assert len(argv) == 2  # A scanner refusal never reaches staged-path policy.
+    assert tuple(capsysbinary.readouterr()) == diagnostics
 
 
 def test_no_staged_paths(repo: Path) -> None:

@@ -25,6 +25,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from _module_loading_support import load_module
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HOOKS = (
@@ -120,6 +125,38 @@ def test_framed_patch_invocation_variants_share_code_guard() -> None:
                     result = subprocess.run([sys.executable, "-B", str(script)], input=json.dumps(envelope),
                                             capture_output=True, text=True, encoding="utf-8")
                     assert result.returncode == 0 and denies(result) and result.stderr == ""
+
+
+@pytest.mark.parametrize("platform", ["nt", "posix"])
+def test_local_exclusion_probe_uses_windows_console_policy(tmp_path, monkeypatch, platform) -> None:
+    canon = REPO_ROOT / "scripts/universal-hooks/scripts/check-bugfix-discipline.py"
+    monkeypatch.syspath_prepend(str(canon.parent))
+    hook = load_module(canon, "bugfix_discipline_probe")
+    local_exclude = tmp_path / ".git" / "info" / "exclude"
+    local_exclude.parent.mkdir(parents=True)
+    local_exclude.touch()
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, f"true\n{local_exclude}\n"))
+    process = SimpleNamespace(
+        run=run, DEVNULL=subprocess.DEVNULL, PIPE=subprocess.PIPE,
+        SubprocessError=subprocess.SubprocessError, CREATE_NO_WINDOW=0x08000000,
+    )
+    monkeypatch.setattr(hook, "subprocess", process)
+    monkeypatch.setattr(hook, "os", SimpleNamespace(
+        name=platform, get_exec_path=lambda: [str(tmp_path)], environ={},
+    ))
+    monkeypatch.setattr(hook, "shutil", SimpleNamespace(which=lambda path: path))
+
+    assert hook._is_repository_exclusion(str(tmp_path), (str(local_exclude),))
+    run.assert_called_once()
+    assert run.call_args.kwargs["timeout"] == 2
+    assert run.call_args.kwargs.get("creationflags", 0) == (
+        process.CREATE_NO_WINDOW if platform == "nt" else 0
+    )
+
+    run.return_value.returncode = 1
+    assert not hook._is_repository_exclusion(str(tmp_path), (str(local_exclude),))
+    run.side_effect = subprocess.TimeoutExpired([], 2)
+    assert not hook._is_repository_exclusion(str(tmp_path), (str(local_exclude),))
 
 
 def test_repository_local_exclusion_is_not_a_code_fix(tmp_path, monkeypatch) -> None:

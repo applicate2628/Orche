@@ -1947,6 +1947,63 @@ class TestPublicationSafetyTrustedScanR3(unittest.TestCase):
             interpreter, tuple(argv), object(), captured_review,
         )
 
+    def test_background_process_launches_preserve_streams_and_refusals(self) -> None:
+        module = self._module("background_process_launches")
+        expected_flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        workdir = str(REPO_ROOT)
+        for scan in (False, True):
+            with self.subTest(scan=scan):
+                error = OSError("fixture spawn failure")
+                with mock.patch.object(module.subprocess, "Popen", side_effect=error) as popen:
+                    if scan:
+                        binding = module.PushScanBinding("generic", "origin", "main", "a" * 40, "b" * 40)
+                        pending = self._pending(module, binding, (sys.executable, "-B"))
+                        with self.assertRaises(module.PrRouteDenied) as refused:
+                            module._run_snapshot_child(pending, b"", workdir)
+                        self.assertEqual(refused.exception.failure_id, "PGG-SCAN-EXECUTION")
+                        self.assertIs(refused.exception.__cause__, error)
+                        self.assertIs(pending.state, module.PendingState.FAILED)
+                        expected_stdin = subprocess.PIPE
+                    else:
+                        with self.assertRaises(OSError) as refused:
+                            module._run_process(["git", "rev-parse", "--show-toplevel"], 3, workdir)
+                        self.assertIs(refused.exception, error)
+                        metadata, _outcome = module._safe_process_failure(error)
+                        self.assertEqual(metadata["kind"], "spawn-oserror")
+                        expected_stdin = subprocess.DEVNULL
+                popen.assert_called_once()
+                options = popen.call_args.kwargs
+                self.assertEqual(options.get("creationflags", 0), expected_flags)
+                self.assertEqual(options["cwd"], workdir)
+                self.assertEqual(options["stdin"], expected_stdin)
+                self.assertEqual((options["stdout"], options["stderr"]), (subprocess.PIPE, subprocess.PIPE))
+
+    def test_background_scope_probes_preserve_exact_binding(self) -> None:
+        module = self._module("background_scope_probes")
+        expected_flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        source, head = "a" * 40, "b" * 40
+        responses = [SimpleNamespace(returncode=0, stdout=value + "\n") for value in (source, "commit", head)]
+        workdir = str(REPO_ROOT)
+        with mock.patch.object(module, "_detect_git_object_format", return_value=module._SHA1_OBJECT_FORMAT), \
+             mock.patch.object(module.subprocess, "run", side_effect=responses) as run:
+            binding = module._resolve_generic_scan_binding("origin", "main", "topic", workdir, "git")
+        self.assertEqual(binding, module.PushScanBinding("generic", "origin", "main", source, head))
+        arguments = [
+            ["git", "rev-parse", "--verify", "topic"],
+            ["git", "cat-file", "-t", source],
+            ["git", "rev-parse", "--verify", "HEAD^{commit}"],
+        ]
+        self.assertEqual(run.call_count, len(arguments))
+        for call, argv in zip(run.call_args_list, arguments):
+            with self.subTest(argv=argv):
+                self.assertEqual(call.args, (argv,))
+                options = call.kwargs
+                self.assertEqual(options.get("creationflags", 0), expected_flags)
+                self.assertEqual(options["cwd"], workdir)
+                self.assertTrue(options["capture_output"])
+                self.assertTrue(options["text"])
+                self.assertEqual((options["encoding"], options["errors"]), ("utf-8", "strict"))
+
     def test_r3_worker_start_failure_reaps_every_partial_start(self) -> None:
         module = self._module("worker_start")
         binding = module.PushScanBinding(

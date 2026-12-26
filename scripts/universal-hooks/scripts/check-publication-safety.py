@@ -997,6 +997,7 @@ def _run_git(
     return subprocess.run(
         [_GIT_EXECUTABLE, *args],
         capture_output=True,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         text=text,
         encoding="utf-8" if text else None,
         errors="replace" if text else None,

@@ -82,6 +82,38 @@ def custody_append(item: Path, source: Path, key: str, target_sha: str, worktree
     )
 
 
+@pytest.mark.parametrize("platform", ["nt", "posix"])
+def test_git_custody_probe_preserves_capture_without_console(monkeypatch, platform):
+    from types import SimpleNamespace
+    from unittest.mock import Mock, call
+
+    ledger = load_ledger_module()
+    root = Path("linked worktree")
+    arguments = ("--path-format=absolute", "--git-common-dir")
+    command = ["git", "-C", str(root), "rev-parse", *arguments]
+    errors = (
+        subprocess.CalledProcessError(128, command),
+        subprocess.TimeoutExpired(command, 10),
+        FileNotFoundError("git"),
+    )
+    check_output = Mock(side_effect=["  git-directory\r\n", *errors])
+    api = SimpleNamespace(check_output=check_output, PIPE=subprocess.PIPE,
+                          SubprocessError=subprocess.SubprocessError)
+    options = {"text": True, "stderr": subprocess.PIPE, "timeout": 10}
+    if platform == "nt":
+        api.CREATE_NO_WINDOW = 0x08000000
+        options["creationflags"] = api.CREATE_NO_WINDOW
+    monkeypatch.setattr(ledger, "os", SimpleNamespace(name=platform))
+    monkeypatch.setattr(ledger, "subprocess", api)
+
+    assert ledger._git_custody_value(root, *arguments) == "git-directory"
+    for error in errors:
+        with pytest.raises(ValueError, match="WI-LEDGER-CUSTODY-SOURCE-DRIFT") as caught:
+            ledger._git_custody_value(root, *arguments)
+        assert caught.value.__cause__ is error
+    assert check_output.call_args_list == [call(command, **options)] * (1 + len(errors))
+
+
 def test_custody_uses_approved_w_bytes_not_parent_archive(tmp_path: Path) -> None:
     item, source, key, target_sha, worktree_id = custody_fixture(tmp_path)
     approved = (source / key).read_bytes()

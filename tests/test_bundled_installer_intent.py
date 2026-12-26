@@ -144,6 +144,7 @@ class BundleIntentTests(unittest.TestCase):
             self.assertEqual(self.launch(["--global", "--clients", "codex"], self.lifetimes[1])[:3], (0, 1, 1))
 
     def test_potential_writes_still_require_explicit_lifetime(self):
+        self.enterContext(patch.object(sys.stdin, "isatty", return_value=True))
         for args in (["--clients", "codex", "--target=--uninstall"],
                      ["--clients", "codex", "--global", "--uninstall", "--apply"],
                      ["--global", "--uninstall"],
@@ -245,6 +246,32 @@ class BundleIntentTests(unittest.TestCase):
                     self.assertEqual((code, retained, dispatched), (expected, 0, 0))
                     self.assertIn(reason, err)
 
+    def test_windows_child_setup_failure_and_missing_menu_refuse_before_retention(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        err = io.StringIO()
+        windows_sys = SimpleNamespace(executable=sys.executable, platform="win32",
+                                      stdin=None, stderr=err)
+        lifetime = self.lifetimes[1]
+        with patch.object(self.launcher, "sys", windows_sys):
+            for options in (None, Mock(side_effect=OSError("fixture probe refusal"))):
+                with self.subTest(options=options), patch.object(self.installer, "installer_child_options", options):
+                    status, retained, dispatched, _ = self.launch(
+                        ["--clients", "codex", "--global"], lifetime)
+                    self.assertEqual((status, retained, dispatched), (2, 0, 0))
+                    self.assertIn("Windows child launch could not be prepared", err.getvalue())
+                    err.seek(0)
+                    err.truncate()
+            with patch.object(self.installer, "sys", windows_sys):
+                for args in (["--global"], ["--global", "--dry-run"]):
+                    with self.subTest(args=args):
+                        status, retained, dispatched, _ = self.launch(args, lifetime)
+                        self.assertEqual((status, retained, dispatched), (2, 0, 0))
+                        self.assertIn("No interactive terminal: specify --clients", err.getvalue())
+                        err.seek(0)
+                        err.truncate()
+
     def test_qualified_selected_argument_uses_same_backend_and_only_passes_factory(self):
         from production_installer import _repo_root
         import production_installer as backend
@@ -279,7 +306,7 @@ class BundleIntentTests(unittest.TestCase):
             return exe, entry
 
         local_sys = SimpleNamespace(executable=str(exe), flags=SimpleNamespace(isolated=True),
-                                    dont_write_bytecode=True, stderr=sys.stderr)
+                                    dont_write_bytecode=True, stderr=sys.stderr, platform=sys.platform)
         env = launcher.child_environment(dict(os.environ))
         with (patch.object(launcher, "resolve_launch", resolved),
               patch.object(launcher, "_distribution_module", return_value=installer),
@@ -288,7 +315,8 @@ class BundleIntentTests(unittest.TestCase):
               patch.object(launcher, "_selected_commit_journal_factory") as create):
             with patch.dict(os.environ, {**env, "PYTHONPATH": "not-an-approved-module"}, clear=True):
                 self.assertEqual(launcher.main(args), 11)
-                child_exe, child_args, child_env = dispatch.call_args.args
+                child_exe, child_args, child_env, options = dispatch.call_args.args
+                self.assertEqual(options, installer.installer_child_options() if sys.platform == "win32" else None)
                 self.assertEqual(child_exe, str(exe))
                 self.assertEqual(child_args, [str(exe), "-I", "-B", str(Path(launcher.__file__)), *args])
                 self.assertNotIn("PYTHONPATH", child_env)
