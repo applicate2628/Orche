@@ -28,7 +28,7 @@ The shell-observation publication guard abstains when its analysis is incomplete
 Remote process diagnostics may run one literal `git push --dry-run` to a
 named remote, with an explicit known shell and no other operation. This
 does not update a ref, qualify publication, or replace a fresh pre-push
-scan. A send-capable request still needs target-local admission.
+scan. A send-capable request still needs [target-local technical qualification](../../docs/target-local-publication.md#scope), not a separate Orche session confirmation. Actual platform permissions and preflight remain applicable.
 
 The parser admits one supported direct push from its actual tool envelope. A literal absolute Git application **A** and `-C` repository **R** may select a root independently of execution directory **E**. Valid E may differ from R; absent E is allowed only when the existing literal A/R proof is sufficient. Invalid-present metadata refuses. No process cwd or guessed repository fills missing input. The pre-tool gate qualifies the command and native Git callback; Git supplies its actual updates to that callback, which performs the fresh scans and rechecks the technical target. The approved source may differ from HEAD; the scan and command must still refer to that exact source.
 

@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-26
 
+- Codex publication guidance now points to the selected installation's standard
+  branch publisher and matching guide. It explains why a missing permanent hook
+  file does not establish a failed check and distinguishes preview, observed refusal and
+  confirmed publication without changing existing authorization or checks.
+
 - Explicit Windows shared runtime retention in the native ProgramData Orche
   release layout now provisions an initially absent Orche root for the current
   local installation account, preserving ordinary local read and execute
