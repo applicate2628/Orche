@@ -1,0 +1,11 @@
+[package]
+name = "orche-windows-entry-contract"
+version = "0.1.0"
+edition = "2024"
+publish = false
+autobins = false
+autoexamples = false
+autobenches = false
+
+[lib]
+path = "src/lib.rs"
