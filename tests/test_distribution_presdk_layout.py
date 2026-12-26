@@ -120,12 +120,12 @@ class SdkDistributionTests(unittest.TestCase):
         backend.write_text("independently admitted standard library backend")
         return source, runtime, output, notices, backend
 
-    def _profile_record(self, runtime, notices, path):
-        evidence = {"schemaVersion": 2, "target": "linux-x64",
+    def _profile_record(self, runtime, notices, path, *, target="linux-x64"):
+        evidence = {"schemaVersion": 2, "target": target,
                     "runtimeProfile": "cpython-stdlib-only",
                     "runtime": self.builder._payload_inventory(runtime),
                     "notices": self.builder._payload_inventory(
-                        notices, self.builder._notice_selection(notices, "linux-x64")
+                        notices, self.builder._notice_selection(notices, target)
                     )}
         raw = json.dumps(evidence, indent=2).encode() + b"\r\n"
         path.write_bytes(raw)
@@ -678,32 +678,59 @@ class SdkDistributionTests(unittest.TestCase):
                     stage.assert_not_called()
 
     def test_prepared_candidate_retains_exact_independent_seal(self):
+        for target, interpreter, public_entry in (
+                ("linux-x64", "bin/python3", "orche"), ("windows-x64", "python.exe", "orche.ps1")):
+            with self.subTest(target=target):
+                self._check_prepared_candidate_seal(target, interpreter, public_entry)
+
+    def _check_prepared_candidate_seal(self, target, interpreter, public_entry):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve(strict=True)
             source, runtime, output, notices, _ = self._bundle_inputs(root)
+            if target == "windows-x64":
+                runtime = root / "windows-runtime"
+                runtime.mkdir()
+                (runtime / "python.exe").write_bytes(b"inert fixture, never executed")
             evidence = root / "evidence.json"
-            self._profile_record(runtime, notices, evidence)
+            self._profile_record(runtime, notices, evidence, target=target)
             self._supplier_sources(source)
             env = self._supplier_environment(root)
             commit = self._supplier_commit(source, env, initialize=True)
             prepared = self.builder.prepare_candidate(
                 source, commit, runtime, output,
-                dict(runtime_evidence=evidence, target="linux-x64", release="candidate-fixture"),
+                dict(runtime_evidence=evidence, target=target, release="candidate-fixture"),
             )
             path = Path(prepared["path"])
             origin = path / "bundle"
             inputs = (origin / "candidate-inputs.json").read_bytes()
             self.assertEqual(hashlib.sha256(inputs).hexdigest(), prepared["candidateId"])
 
+            def verify(tree):
+                seal = self.builder.verify_payload_seal_file(
+                    tree, path / "payload-seal.json", prepared["sealSha256"])
+                self.builder._require_sealed_candidate(seal, prepared["candidateId"])
+                self.assertEqual((tree / "candidate-inputs.json").read_bytes(), inputs)
+
+            verify(origin)
             retained = root / "retained"
-            with patch.object(self.launcher, "current_target", return_value="linux-x64"):
+            with patch.object(self.launcher, "current_target", return_value=target):
                 self.assertEqual(self.launcher.retain_bundle(origin, retained),
-                                 (retained / "python/bin/python3", retained / "launch.py"))
-            seal = self.builder.verify_payload_seal_file(
-                retained, path / "payload-seal.json", prepared["sealSha256"])
-            self.builder._require_sealed_candidate(seal, prepared["candidateId"])
-            self.assertEqual((retained / "candidate-inputs.json").read_bytes(), inputs)
-            self.assertEqual((origin / "candidate-inputs.json").read_bytes(), inputs)
+                                 (retained / "python" / interpreter, retained / "launch.py"))
+            verify(retained)
+
+            # The ordinary public entry is regenerated on retention. A good copy
+            # on one side is not evidence for the other, even with the same ID.
+            received_entry = origin / public_entry
+            original = received_entry.read_bytes()
+            received_entry.write_bytes(b"\0" * len(original))
+            with self.assertRaisesRegex(ValueError, "differs from the independently pinned seal"):
+                verify(origin)
+            verify(retained)
+            received_entry.write_bytes(original)
+            (retained / public_entry).unlink()
+            with self.assertRaisesRegex(ValueError, "differs from the independently pinned seal"):
+                verify(retained)
+            verify(origin)
 
     def test_bundle_retains_exact_standard_library_and_only_qualified_notices(self):
         with tempfile.TemporaryDirectory() as temporary:
