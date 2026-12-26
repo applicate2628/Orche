@@ -116,4 +116,4 @@ If the project root `AGENTS.md` lacks `## Project policies`, or if no `.agents-m
 
 For repo-local installs, run `bash .agents/skills/lead/scripts/check-publication-safety.sh` from Git Bash / macOS / Linux, or `python .agents/skills/lead/scripts/check-publication-safety.py` from Windows PowerShell. For global installs, use the same sibling entrypoints under `$HOME/.agents/skills/lead/scripts/` (`python "$HOME/.agents/skills/lead/scripts/check-publication-safety.py"` in PowerShell).
 
-The default command is the pre-commit staged-blob check only. A manual range invocation is diagnostic; at push evaluation the gate runs its own fresh canonical sibling range scan. Human review and explicit user publication approval remain separate requirements.
+The default command is the pre-commit staged-blob check only. A manual range invocation is diagnostic; at push evaluation the gate runs its own fresh canonical sibling range scan. Human review and explicit user publication approval remain separate requirements. For an authorized branch publication, read **Target-local branch publication** in the selected Lead role's sibling `operating-model.md`.
