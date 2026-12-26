@@ -5,6 +5,13 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-27
+
+- History checks count each distinct, verified receiver root as progress. Long
+  selections can finish with a warning instead of timing out while Git is
+  still confirming new roots. Repeated or unverified roots do not extend the
+  inactivity window, and an incomplete scan still cannot authorize a push.
+
 ## 2026-12-26
 
 - Codex publication guidance now points to the selected installation's standard

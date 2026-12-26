@@ -4142,6 +4142,7 @@ async def _local_remote_commit_tip_oids(
     pending: tuple[str, ...] | Refusal | None = None
     commits: list[str] = []
     seen_commits: set[str] = set()
+    progress = _VerifiedWorkPhase("receiver-roots", budget=deadline)
     try:
         start_refusal = await reader.start()
         if start_refusal is not None:
@@ -4176,11 +4177,10 @@ async def _local_remote_commit_tip_oids(
                         if isinstance(classified, Refusal):
                             pending = classified
                             break
-                    if classified.returned_oid is not None and classified.returned_oid not in seen_commits:
-                        seen_commits.add(classified.returned_oid)
-                        commits.append(classified.returned_oid)
-                    continue
-                if classified.returned_oid is None:
+                    if classified.returned_oid is None:
+                        continue
+                    commit_oid = classified.returned_oid
+                elif classified.returned_oid is None:
                     if remote_ref.peeled_oid is None:
                         # Neither the remote ref object nor an authoritative
                         # peel can name a locally available commit exclusion.
@@ -4230,7 +4230,9 @@ async def _local_remote_commit_tip_oids(
                 if commit_oid not in seen_commits:
                     seen_commits.add(commit_oid)
                     commits.append(commit_oid)
+                    progress.step()
             if pending is None:
+                progress.finish()
                 pending = tuple(commits)
     except asyncio.CancelledError:
         pending = _refusal("PS-MSG-READ", "cancelled")
