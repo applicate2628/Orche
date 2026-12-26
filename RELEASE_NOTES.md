@@ -28,6 +28,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   within an already authorized task and spending scope. Max still needs
   exact-attempt approval; provider, host, task and cost limits remain in force.
 
+- Preserve the exact task and model restrictions when optional legacy Astra
+  task-scope evidence is supplied to the native selector or managed adapter.
+  A mismatched or malformed grant refuses that attempt rather than being
+  carried as authority for a different model or task. An already authorized
+  ordinary non-Max choice without such evidence needs no additional grant;
+  Max approval and genuine authorization boundaries remain independent.
+
 ## 2026-12-25
 
 - Extend the opt-in native copy fixture to check that an edited source with

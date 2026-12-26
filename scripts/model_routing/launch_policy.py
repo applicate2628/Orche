@@ -94,11 +94,25 @@ def qualify_launch(provider: str, model: str, effort: str, *,
     reason, needs_agreement = launch_requirements(provider, model, effort, native_models=native_models)
     if reason is not None:
         return reason
-    # Keep caller-carried task_class and astra_task_authorization compatible.
-    # They are scope evidence, not model-choice approval or authority to launch.
-    # Genuine task, provider, platform and spending permissions remain caller-owned.
     if needs_agreement and not (
         user_approved_launch is True or (effort == "max" and user_approved_max is True)
     ):
         return "individual-launch-approval-required"
+    # Optional legacy evidence is never required merely to choose an ordinary
+    # model, and its presence never creates authority. Honor the actual model
+    # and task boundary when provided; a separate effort approval is not a
+    # substitute for renewed scope. Other permissions remain caller-owned.
+    if provider == "codex" and model.endswith("-astra") and astra_task_authorization is not None:
+        grant = astra_task_authorization
+        if not (
+            type(grant) is dict
+            and type(task_class) is str
+            and task_class in {"critical-design", "critical-security", "review"}
+            and type(granted_model := grant.get("model", "gpt-6.2-astra")) is str
+            and granted_model == model
+            and grant.get("taskClass") == task_class
+            and all(type(grant.get(key)) is str and grant[key].strip()
+                    for key in ("scope", "approvalReference"))
+        ):
+            return "astra-task-authorization-mismatch"
     return None

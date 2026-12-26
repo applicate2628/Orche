@@ -86,8 +86,9 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.assertEqual(desc["defaultModel"], NEXT)
         prior_scope = {**GRANT, "model": CURRENT}
         carried = self.resolve(desc, astra_task_authorization=prior_scope)
-        self.assertEqual(carried["invocation"]["model"], NEXT)
-        self.assertEqual(carried["astraTaskAuthorization"], prior_scope)
+        self.assertEqual(carried["status"], "denied")
+        self.assertNotIn("invocation", carried)
+        self.assertEqual(carried["configurationDiagnostic"]["reason"], "astra-task-authorization-mismatch")
         self.assertEqual(carried["fallback"], "none")
         unobserved = self.describe()
         self.assertEqual(unobserved["defaultModel"], CURRENT)
