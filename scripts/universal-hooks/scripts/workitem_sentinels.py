@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -137,11 +138,14 @@ GIT_TIMEOUT_SECONDS = 15
 
 def _run_git(root: Path, args: list[str], timeouts: set[str], scope: str) -> tuple[int, str]:
     try:
+        # Periodic captured probes must not ask Windows to create a console.
+        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         result = subprocess.run(
             ["git", "-C", str(root), *args],
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_SECONDS,
+            **options,
         )
     except subprocess.TimeoutExpired:
         timeouts.add(scope)

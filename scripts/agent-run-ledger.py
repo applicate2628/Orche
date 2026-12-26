@@ -1852,10 +1852,11 @@ def _append_event_transaction(
 
 
 def _git_custody_value(root: Path, *arguments: str) -> str:
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
         return subprocess.check_output(
             ["git", "-C", str(root), "rev-parse", *arguments],
-            text=True, stderr=subprocess.PIPE, timeout=10,
+            text=True, stderr=subprocess.PIPE, timeout=10, **options,
         ).strip()
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError("WI-LEDGER-CUSTODY-SOURCE-DRIFT: Git worktree identity unavailable") from exc

@@ -77,6 +77,8 @@ from git_push_gate_preflight import (
 PROCESS_OUTPUT_BYTE_CAP = 256 * 1024
 PROCESS_TIMEOUT_SECONDS = 8.0
 ORACLE_TIMEOUT_SECONDS = 45.0
+# Background probes and the scanner child use pipes, not an interactive console.
+_BACKGROUND_CREATION_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 SCAN_SNAPSHOT_BYTE_CAP = 1024 * 1024
 SCAN_OUTPUT_BYTE_CAP = 256 * 1024
 # Isolated Python ignores PYTHONDONTWRITEBYTECODE; keep bundled stdlib read-only.
@@ -1376,6 +1378,7 @@ def _run_process(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
+            creationflags=_BACKGROUND_CREATION_FLAGS,
             cwd=repository_workdir,
         )
     except OSError as error:
@@ -3363,6 +3366,7 @@ def _run_snapshot_child(
         process = subprocess.Popen(
             list(pending.exact_argv), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, shell=False,
+            creationflags=_BACKGROUND_CREATION_FLAGS,
             cwd=repository_workdir,
         )
         supervisor.adopt_process(process)
@@ -3984,6 +3988,7 @@ def _resolve_generic_scan_binding(
     source_proc = subprocess.run(
         [git_exe, "rev-parse", "--verify", source],
         capture_output=True, text=True, encoding="utf-8", errors="strict",
+        creationflags=_BACKGROUND_CREATION_FLAGS,
         cwd=repository_workdir,
     )
     source_rows = source_proc.stdout.splitlines()
@@ -3997,6 +4002,7 @@ def _resolve_generic_scan_binding(
     type_proc = subprocess.run(
         [git_exe, "cat-file", "-t", source_oid],
         capture_output=True, text=True, encoding="utf-8", errors="strict",
+        creationflags=_BACKGROUND_CREATION_FLAGS,
         cwd=repository_workdir,
     )
     if type_proc.returncode or type_proc.stdout.strip() != "commit":
@@ -4004,6 +4010,7 @@ def _resolve_generic_scan_binding(
     head_proc = subprocess.run(
         [git_exe, "rev-parse", "--verify", "HEAD^{commit}"],
         capture_output=True, text=True, encoding="utf-8", errors="strict",
+        creationflags=_BACKGROUND_CREATION_FLAGS,
         cwd=repository_workdir,
     )
     head_rows = head_proc.stdout.splitlines()

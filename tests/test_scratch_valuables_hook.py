@@ -20,6 +20,7 @@ import sys
 import time
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -217,6 +218,29 @@ def test_main_is_silent_for_a_dispatched_subagent(tmp_path: Path, monkeypatch, c
 # Light regression pass over the mirrored scan (drift check against
 # scripts/maintenance/cleanup.py's algorithm)
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("runtime", ["nt", "posix"])
+def test_captured_git_batch_has_no_windows_console(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime: str,
+) -> None:
+    monkeypatch.setattr(hook, "os", SimpleNamespace(name=runtime))
+    no_window = 0x08000000
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", no_window, raising=False)
+    expected = {"creationflags": no_window} if runtime == "nt" else {}
+    git_args = ["cat-file", "--batch-check"]
+
+    def fake_run(command, *, stdin, capture_output, text, timeout, **options):
+        assert command == ["git", "-C", str(tmp_path), *git_args]
+        assert options == expected
+        assert capture_output and text
+        assert timeout == min(7, hook.GIT_TIMEOUT_SECONDS)
+        assert stdin.read() == "candidate\n"
+        return subprocess.CompletedProcess(command, 0, "candidate missing\n", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    proc = hook._run_git_stdin_batch(tmp_path, git_args, ["candidate"], 7)
+    assert proc is not None and proc.stdout == "candidate missing\n"
 
 
 def test_scan_git_uniqueness_predicate_matches_cleanup_engine_shape(tmp_path: Path):

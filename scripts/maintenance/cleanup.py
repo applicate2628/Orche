@@ -824,17 +824,24 @@ def _find_git_root(start: Path) -> Path | None:
         current = current.parent
 
 
+def _run_git_probe(git_root: Path, *args: str, timeout: float, **stdio) -> subprocess.CompletedProcess[str]:
+    """Run a captured local Git query without creating a console on Windows."""
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    return subprocess.run(
+        ["git", "-c", "core.longpaths=true", "--no-replace-objects", "--no-lazy-fetch", "-C", str(git_root), *args],
+        capture_output=True, text=True, timeout=timeout, **stdio, **options,
+    )
+
+
 def _hash_object_batch(git_root: Path, paths: list[Path]) -> dict[Path, str] | None:
     """Hash current raw bytes, without clean filters, writes or stale stat caching."""
     if not paths:
         return {}
     payload = "\n".join(json.dumps(str(path), ensure_ascii=False) for path in paths) + "\n"
     try:
-        proc = subprocess.run(
-            ["git", "-c", "core.longpaths=true", "--no-replace-objects", "--no-lazy-fetch", "-C", str(git_root),
-             "hash-object", "--no-filters", "--stdin-paths"],
-            input=payload, capture_output=True, text=True, encoding="utf-8",
-            timeout=_GIT_TIMEOUT_SECONDS,
+        proc = _run_git_probe(
+            git_root, "hash-object", "--no-filters", "--stdin-paths",
+            input=payload, encoding="utf-8", timeout=_GIT_TIMEOUT_SECONDS,
         )
     except (OSError, UnicodeError, subprocess.SubprocessError):
         return None
@@ -857,12 +864,8 @@ def inspect_git_object_set(git_root: Path, shas: set[str]) -> set[str] | None:
         return set()
     stdin_payload = "\n".join(sorted(shas)) + "\n"
     try:
-        proc = subprocess.run(
-            ["git", "-c", "core.longpaths=true", "--no-replace-objects", "--no-lazy-fetch", "-C", str(git_root), "cat-file", "--batch-check"],
-            input=stdin_payload,
-            capture_output=True,
-            text=True,
-            timeout=_GIT_TIMEOUT_SECONDS,
+        proc = _run_git_probe(
+            git_root, "cat-file", "--batch-check", input=stdin_payload, timeout=_GIT_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -962,10 +965,8 @@ def _durable_git_unique_paths(git_root: Path, paths: list[Path]) -> set[Path] | 
         if remaining <= 0:
             return None
         try:
-            result = subprocess.run(
-                ["git", "-c", "core.longpaths=true", "--no-replace-objects", "--no-lazy-fetch", "-C", str(git_root), *args],
-                stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                encoding="utf-8", timeout=remaining,
+            result = _run_git_probe(
+                git_root, *args, stdin=subprocess.DEVNULL, encoding="utf-8", timeout=remaining,
             )
         except (OSError, UnicodeError, subprocess.SubprocessError):
             return None

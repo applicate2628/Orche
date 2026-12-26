@@ -242,11 +242,14 @@ def test_hook_health_rejects_invalid_mcp_positive_probe(
     monkeypatch.setattr(
         CHECKER, "_manifest_stems", lambda _root, _platform: {"check-mcp-momentum"}
     )
-    monkeypatch.setattr(
-        CHECKER.subprocess,
-        "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, stdout, ""),
-    )
+    def fake_run(command, **kwargs):
+        if os.name == "nt":
+            assert kwargs["creationflags"] == subprocess.CREATE_NO_WINDOW
+        else:
+            assert "creationflags" not in kwargs
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    monkeypatch.setattr(CHECKER.subprocess, "run", fake_run)
     with pytest.raises(ValueError, match="check-mcp-momentum.*decision"):
         CHECKER.verify_config(
             target=target,
@@ -1023,9 +1026,13 @@ def test_app_server_stderr_reader_failure_rejects_trust_result_without_detail(
     assert "synthetic sensitive provider detail" not in str(failure.value)
 
 
+@pytest.mark.parametrize("runtime", ["nt", "posix"])
 def test_inventory_probe_uses_exact_scope_and_excludes_sentinels(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime: str
 ) -> None:
+    from types import SimpleNamespace
+    monkeypatch.setattr(CHECKER, "os", SimpleNamespace(name=runtime, environ=os.environ))
+    monkeypatch.setattr(CHECKER.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
     process = _FakeAppServer('{"id":1,"result":{}}\n{"id":2,"result":{"data":[]}}\n')
     captured = {}
     def fake_popen(arguments, **kwargs):
@@ -1038,7 +1045,14 @@ def test_inventory_probe_uses_exact_scope_and_excludes_sentinels(
     assert CHECKER._codex_hooks_list(
         codex_command=command, codex_home=home, query_cwd=cwd
     ) == []
-    assert captured["arguments"][:2] == command
+    assert captured["arguments"] == [*command, "app-server", "--listen", "stdio://"]
+    assert all(captured[key] == subprocess.PIPE for key in ("stdin", "stdout", "stderr"))
+    if runtime == "nt":
+        assert captured["creationflags"] == subprocess.CREATE_NO_WINDOW
+        assert "start_new_session" not in captured
+    else:
+        assert captured["start_new_session"] is True
+        assert "creationflags" not in captured
     assert captured["cwd"] == cwd and captured["env"]["CODEX_HOME"] == str(home)
     serialized = json.dumps(captured, default=str)
     assert "credential-sentinel" not in serialized and "prompt-sentinel" not in serialized

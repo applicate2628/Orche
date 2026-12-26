@@ -6851,6 +6851,25 @@ def test_windows_scanner_keeps_pending_launch_owner_for_both_callers(monkeypatch
     assert not retries
 
 
+@pytest.mark.parametrize("platform, flags", [("nt", 0x08000000), ("posix", 0)])
+def test_direct_git_probe_preserves_output_without_opening_a_console(monkeypatch, platform, flags):
+    scanner = _load_canonical_scanner("_direct_git_probe")
+    run = mock.Mock()
+    monkeypatch.setattr(scanner, "os", SimpleNamespace(name=platform))
+    monkeypatch.setattr(scanner, "subprocess", SimpleNamespace(run=run, CREATE_NO_WINDOW=0x08000000))
+    args = ["rev-parse", "--show-toplevel"]
+    result = subprocess.CompletedProcess(args, 128, stdout="", stderr="not a repository")
+    run.return_value = result
+    assert scanner._run_git(args, text=True, timeout=3) is result
+    assert run.call_args.args == ([scanner._GIT_EXECUTABLE, *args],)
+    options = run.call_args.kwargs
+    assert options.get("creationflags", 0) == flags
+    assert options["capture_output"] and options["text"] and options["timeout"] == 3
+    run.side_effect = subprocess.TimeoutExpired(args, 3)
+    with pytest.raises(subprocess.TimeoutExpired):
+        scanner._run_git(args, timeout=3)
+
+
 def test_standalone_history_diagnostic_retains_verified_inactivity_budget(monkeypatch, capsys):
     scanner = _load_canonical_scanner("_orche_standalone_inactivity_test")
     root = Path("ordinary-diagnostic-fixture")

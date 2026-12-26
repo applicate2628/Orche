@@ -977,6 +977,14 @@ def _load_v2(state: Path, root: Path, reviews: Path) -> dict[str, Any]:
     return data
 
 
+def _git_probe(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        text=True, capture_output=True, check=False, **options,
+    )
+
+
 def _verify_artifacts(data: dict[str, Any], root: Path) -> None:
     for rnd in data["rounds"]:
         artifact = rnd["artifact"]
@@ -987,10 +995,7 @@ def _verify_artifacts(data: dict[str, Any], root: Path) -> None:
                 raise StateError("RLSTATE_ARTIFACT_MUTATED", f"round={rnd['round']}")
         else:
             object_id = revision.removeprefix("git:")
-            check = subprocess.run(
-                ["git", "-C", str(root), "cat-file", "-t", object_id],
-                text=True, capture_output=True, check=False,
-            )
+            check = _git_probe(root, "cat-file", "-t", object_id)
             if check.returncode != 0 or check.stdout.strip() != "commit":
                 raise StateError("RLSTATE_ARTIFACT_MUTATED", f"round={rnd['round']}")
 
@@ -1356,10 +1361,7 @@ def _freeze_snapshot(source_arg: str | Path, root: Path, reviews: Path, loop_id:
 
 
 def _freeze_git(revision_arg: str, root: Path) -> dict[str, Any]:
-    result = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--verify", f"{revision_arg}^{{commit}}"],
-        text=True, capture_output=True, check=False,
-    )
+    result = _git_probe(root, "rev-parse", "--verify", f"{revision_arg}^{{commit}}")
     object_id = result.stdout.strip().casefold()
     if result.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", object_id):
         raise StateError("RLSTATE_INVALID", "git revision does not resolve to a commit")

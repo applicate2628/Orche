@@ -23,12 +23,17 @@ from installation.sdk_setup import SDK_PROVIDERS, setup_guidance, setup_environm
 ensure_supported_python(str(Path(__file__).resolve()))
 
 
+# The bootstrap is the single owner of Windows attachment and child streams.
+from python_installer_bootstrap import installer_child_options
+
+
 def _run_production(name: str, forwarded: list[str]) -> int:
     # Bundled launchers disable bytecode; the Python child does not inherit -B.
     python = [sys.executable, "-B"] if sys.dont_write_bytecode else [sys.executable]
     return subprocess.run(
         [*python, str(ROOT / "scripts" / "install-client.py"), "--client", name, *forwarded],
         # Keep caller cwd: the existing installer owns project-root discovery.
+        **installer_child_options(),
     ).returncode
 
 
@@ -186,6 +191,7 @@ def _selection(argv: list[str], *, prog: str | None = None):
         return parser, options, forwarded, "clients", ("codex",)
     selected = tuple(name for name, _ in CLIENTS if options.clients is None or name in options.clients)
     return parser, options, forwarded, ("menu" if options.clients is None else "clients"), selected
+
 
 
 class BundleIntent(NamedTuple):

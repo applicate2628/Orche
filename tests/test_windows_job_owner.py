@@ -80,6 +80,40 @@ def test_direct_environment_states_and_exact_native_child_strings(
         process.close()
 
 
+@pytest.mark.parametrize("streams", [
+    ("pipe", "pipe", "pipe"), ("null", "pipe", "pipe"),
+    ("null", "null", "null"), ("inherit", "inherit", "inherit"),
+])
+def test_job_console_policy_at_creation(monkeypatch, streams):
+    """Observe the native call without ever creating a child or a window."""
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    api = job.WindowsKernelV1()
+    observed = []
+
+    def refuse_creation(*args):
+        startup = args[8]._obj
+        observed.append((args[5], args[4], startup.dwFlags))
+        return False
+
+    monkeypatch.setattr(api.k32, "CreateProcessW", refuse_creation)
+    with pytest.raises(job.WindowsJobError) as caught:
+        job.WindowsJobOwnerV1.launch(
+            executable=sys.executable, argv=(sys.executable,), cwd=None, environment=None,
+            stdin=streams[0], stdout=streams[1], stderr=streams[2], api=api,
+        )
+    assert caught.value.failure_id == "WJOB-PROCESS-CREATE"
+    assert caught.value.windows_job_closure.complete
+    assert len(observed) == 1
+    flags, inherit_handles, startup_flags = observed[0]
+    redirected = streams[0] != "inherit"
+    required = api.CREATE_SUSPENDED | api.CREATE_UNICODE_ENVIRONMENT | api.EXTENDED_STARTUPINFO_PRESENT
+    assert flags & required == required
+    assert not flags & (subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS)
+    assert bool(flags & subprocess.CREATE_NO_WINDOW) is redirected
+    assert inherit_handles is redirected
+    assert bool(startup_flags & api.STARTF_USESTDHANDLES) is redirected
+
+
 def test_native_environment_comparator_failure_closes_prepared_resources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -310,7 +344,7 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     for name in ("GENERIC_READ GENERIC_WRITE FILE_SHARE_READ FILE_SHARE_WRITE OPEN_EXISTING "
                  "FILE_ATTRIBUTE_NORMAL INVALID_HANDLE_VALUE PROC_THREAD_ATTRIBUTE_JOB_LIST "
                  "PROC_THREAD_ATTRIBUTE_HANDLE_LIST STARTF_USESTDHANDLES HANDLE_FLAG_INHERIT "
-                 "CREATE_SUSPENDED CREATE_UNICODE_ENVIRONMENT EXTENDED_STARTUPINFO_PRESENT").split():
+                 "CREATE_SUSPENDED CREATE_UNICODE_ENVIRONMENT EXTENDED_STARTUPINFO_PRESENT CREATE_NO_WINDOW").split():
         setattr(api, name, getattr(j.WindowsKernelV1, name))
     def stop(*_):
         raise primary
