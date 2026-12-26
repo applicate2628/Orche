@@ -54,7 +54,7 @@ class InstalledRootIdentityTests(unittest.TestCase):
             ordinary = ["--ordinary-native-action", "resolve", "--task-class", "engineering",
                         "--role", "worker", "--host-controls", "explicit", "--caller-rationale", "test",
                         "--approved-scope-json", '{"write":true}', "--requested-model", "gpt-6.3-astra",
-                        "--requested-effort", "high"]
+                        "--requested-effort", "max"]
             decision = call("codex", ordinary)
             self.assertEqual(decision["status"], "denied", decision)
             self.assertEqual(decision["stableId"], "E_ORDINARY_NATIVE_SELECTION_INVALID")

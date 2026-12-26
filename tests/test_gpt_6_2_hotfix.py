@@ -8,11 +8,12 @@ from scripts import provider_prompt
 ROOT = Path(__file__).resolve().parents[1]
 
 class GPT62Tests(unittest.TestCase):
-    def test_astra_requires_agreement_at_every_admitted_effort(self):
+    def test_astra_ordinary_efforts_and_max_agreement(self):
         for model in ("gpt-6.2-astra",):
             for effort in ("medium", "high", "xhigh", "max"):
                 with self.subTest(model=model, effort=effort):
-                    self.assertEqual(qualify_launch("codex", model, effort), "individual-launch-approval-required")
+                    self.assertEqual(qualify_launch("codex", model, effort),
+                                     "individual-launch-approval-required" if effort == "max" else None)
                     self.assertIsNone(qualify_launch("codex", model, effort, user_approved_launch=True))
 
     def test_factory_profiles_use_current_generation(self):

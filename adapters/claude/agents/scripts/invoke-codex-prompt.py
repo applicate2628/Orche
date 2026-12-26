@@ -18,7 +18,7 @@ options:
   --prompt-file PATH             read the prompt from PATH
   -PromptFile PATH               legacy spelling for --prompt-file
   --terminal-receipt PATH        write the required terminal receipt to PATH
-  --user-approved-launch         caller asserts genuine agreement for this one managed Astra/Max attempt
+  --user-approved-launch         caller asserts genuine agreement for this one managed Max attempt
   --ledger PATH                  append the optional terminal ledger event
   -Ledger PATH                   legacy spelling for --ledger
   --ledger-role ROLE             record the ledger execution role

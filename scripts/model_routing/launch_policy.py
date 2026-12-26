@@ -81,7 +81,7 @@ def launch_requirements(provider: str, model: str, effort: str, *,
         return "luna-minimum-high", False
     if family == "terra" and effort not in {"medium", "high", "xhigh", "max"}:
         return "terra-minimum-medium", False
-    return None, family == "astra" or effort == "max"
+    return None, effort == "max"
 
 
 def qualify_launch(provider: str, model: str, effort: str, *,
@@ -94,24 +94,25 @@ def qualify_launch(provider: str, model: str, effort: str, *,
     reason, needs_agreement = launch_requirements(provider, model, effort, native_models=native_models)
     if reason is not None:
         return reason
-    # This is caller-carried evidence of an existing task grant, not permission
-    # minted by a flag. An unbound legacy grant covered only Astra 6.2.
-    # Outer provider/quota permissions remain with their owner.
-    scoped_astra = (
-        provider == "codex" and model.endswith("-astra") and needs_agreement
-        and effort in {"high", "xhigh"}
-        and task_class in {"critical-design", "critical-security", "review"}
-        and type(astra_task_authorization) is dict
-        and type(granted_model := astra_task_authorization.get("model", "gpt-6.2-astra")) is str
-        and granted_model == model
-        and astra_task_authorization.get("taskClass") == task_class
-        and all(type(astra_task_authorization.get(key)) is str
-                and astra_task_authorization[key].strip()
-                for key in ("scope", "approvalReference"))
-    )
     if needs_agreement and not (
-        scoped_astra or
         user_approved_launch is True or (effort == "max" and user_approved_max is True)
     ):
         return "individual-launch-approval-required"
+    # Optional legacy evidence is never required merely to choose an ordinary
+    # model, and its presence never creates authority. Honor the actual model
+    # and task boundary when provided; a separate effort approval is not a
+    # substitute for renewed scope. Other permissions remain caller-owned.
+    if provider == "codex" and model.endswith("-astra") and astra_task_authorization is not None:
+        grant = astra_task_authorization
+        if not (
+            type(grant) is dict
+            and type(task_class) is str
+            and task_class in {"critical-design", "critical-security", "review"}
+            and type(granted_model := grant.get("model", "gpt-6.2-astra")) is str
+            and granted_model == model
+            and grant.get("taskClass") == task_class
+            and all(type(grant.get(key)) is str and grant[key].strip()
+                    for key in ("scope", "approvalReference"))
+        ):
+            return "astra-task-authorization-mismatch"
     return None

@@ -178,8 +178,9 @@ def test_sdk_incomplete_diagnostic_write_reports_retained_directory(tmp_path, mo
 
 
 @pytest.mark.parametrize("model,effort,approved,denial", [
-    ("gpt-6.2-astra", "high", False, "individual-launch-approval-required"),
-    ("gpt-6.2-astra", "high", True, None),
+    ("gpt-6.2-astra", "high", False, None),
+    ("gpt-6.2-astra", "max", False, "individual-launch-approval-required"),
+    ("gpt-6.2-astra", "max", True, None),
     ("gpt-6-astra", "high", True, "model-generation-not-admitted"),
     ("gpt-6.1-terra", "max", False, "individual-launch-approval-required"),
     ("gpt-6.1-terra", "high", False, None),

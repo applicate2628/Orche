@@ -1,4 +1,4 @@
-"""Offline task-scoped Astra admission; no model calls."""
+"""Offline Astra model choice and legacy task-scope evidence; no model calls."""
 import json
 import unittest
 from scripts.model_routing.launch_policy import qualify_launch
@@ -21,38 +21,53 @@ class ScopedAstraTests(unittest.TestCase):
                     self.assertIsNone(self.qualify(grant, task, effort))
             self.assertEqual(grant, self.grant(task))
 
-    def test_scope_must_be_complete_and_match_selected_class(self):
-        for grant in (None, True, {}, [], self.grant("engineering"),
+    def test_scope_evidence_is_optional_but_supplied_evidence_must_match(self):
+        self.assertIsNone(self.qualify(None))
+        self.assertIsNone(self.qualify(None, task="engineering"))
+        for grant in (True, {}, [], self.grant("engineering"),
                       dict(self.grant(), scope=" "),
                       dict(self.grant(), approvalReference=""),
                       dict(self.grant(), approvalReference=True)):
-            self.assertEqual(self.qualify(grant), "individual-launch-approval-required")
-        self.assertIsNotNone(self.qualify(self.grant("engineering"), "engineering"))
+            with self.subTest(grant=grant):
+                self.assertEqual(self.qualify(grant), "astra-task-authorization-mismatch")
+                self.assertEqual(self.qualify(grant, effort="max"), "individual-launch-approval-required")
+        self.assertEqual(self.qualify(self.grant("engineering"), "engineering"),
+                         "astra-task-authorization-mismatch")
 
-    def test_scoped_grant_is_bound_to_its_astra_generation(self):
+    def test_scope_evidence_preserves_exact_model_and_task_independently_of_effort_agreement(self):
         old, new = "gpt-6.2-astra", "gpt-6.3-astra"
         grant = self.grant()
-        cases = ((grant, {old}), (dict(grant, model=old), {old}), (dict(grant, model=new), {new}),
-                 *((dict(grant, model=value), set())
+        cases = (grant, dict(grant, model=old), dict(grant, model=new),
+                 *(dict(grant, model=value)
                    for value in (None, "", True, new.upper(), [new])))
-        for scope, allowed in cases:
+        for scope in cases:
             for model in (old, new):
-                for effort in ("high", "xhigh", "max"):
+                for effort in ("medium", "high", "xhigh", "max"):
                     with self.subTest(scope=scope, model=model, effort=effort):
-                        expected = None if model in allowed and effort != "max" else "individual-launch-approval-required"
+                        matches = scope.get("model", old) == model
+                        expected = ("individual-launch-approval-required" if effort == "max"
+                                    else None if matches else "astra-task-authorization-mismatch")
                         self.assertEqual(self.qualify(scope, model=model, effort=effort), expected)
-        self.assertIsNone(qualify_launch("codex", new, "high", user_approved_launch=True,
-                                        astra_task_authorization=grant))
+        self.assertEqual(self.qualify(grant, task="review"), "astra-task-authorization-mismatch")
+        self.assertEqual(qualify_launch("codex", new, "high", user_approved_launch=True,
+                                       task_class="critical-design", astra_task_authorization=grant),
+                         "astra-task-authorization-mismatch")
+        self.assertEqual(qualify_launch("codex", new, "max", user_approved_max=True,
+                                       task_class="critical-design", astra_task_authorization=grant),
+                         "astra-task-authorization-mismatch")
         self.assertIsNone(qualify_launch("codex", new, "max", user_approved_max=True))
+        self.assertIsNone(qualify_launch("codex", new, "max", user_approved_max=True,
+                                        task_class="critical-design",
+                                        astra_task_authorization=dict(grant, model=new)))
 
     def test_scope_does_not_admit_max_or_legacy_astra(self):
-        for effort in ("medium", "max"):
-            self.assertIsNotNone(self.qualify(self.grant(), effort=effort))
+        self.assertIsNone(self.qualify(self.grant(), effort="medium"))
+        self.assertEqual(self.qualify(self.grant(), effort="max"), "individual-launch-approval-required")
         self.assertIsNotNone(self.qualify(self.grant(), model="gpt-6-astra"))
         self.assertIsNone(qualify_launch("codex", "gpt-6.2-astra", "max",
                                         user_approved_max=True))
 
-    def test_actual_managed_guard_uses_scoped_grant(self):
+    def test_actual_managed_guard_ordinary_choice_without_extra_grant(self):
         control = provider_prompt.Control()
         control.task_class = "review"
         control.astra_task_authorization = self.grant("review")
@@ -60,21 +75,34 @@ class ScopedAstraTests(unittest.TestCase):
             control, "audit", (), "gpt-6.2-astra", "high",
             provider_prompt.ExternalRoleProvenance("architecture-reviewer", "external-reviewer"), None)
         provider_prompt._qualify_managed_model_launch("codex", selected)
-        control.task_class = "engineering"
+        control.astra_task_authorization = None
+        provider_prompt._qualify_managed_model_launch("codex", selected)
+        maximum = provider_prompt.PolicyBoundLaunch(
+            control, "audit", (), "gpt-6.2-astra", "max",
+            provider_prompt.ExternalRoleProvenance("architecture-reviewer", "external-reviewer"), None)
         with self.assertRaisesRegex(ValueError, "individual-launch-approval-required"):
-            provider_prompt._qualify_managed_model_launch("codex", selected)
+            provider_prompt._qualify_managed_model_launch("codex", maximum)
 
-    def test_managed_launch_does_not_reuse_legacy_grant_on_new_generation(self):
+    def test_managed_model_choice_does_not_promote_task_scope_to_max_approval(self):
         control = provider_prompt.Control()
         control.task_class = "review"
         control.astra_task_authorization = self.grant("review")
         selected = provider_prompt.PolicyBoundLaunch(
             control, "audit", (), "gpt-6.3-astra", "high",
             provider_prompt.ExternalRoleProvenance("architecture-reviewer", "external-reviewer"), None)
-        with self.assertRaisesRegex(ValueError, "individual-launch-approval-required"):
+        with self.assertRaisesRegex(ValueError, "astra-task-authorization-mismatch"):
             provider_prompt._qualify_managed_model_launch("codex", selected)
         control.astra_task_authorization = dict(self.grant("review"), model=selected.model)
         provider_prompt._qualify_managed_model_launch("codex", selected)
+        control.astra_task_authorization = None
+        provider_prompt._qualify_managed_model_launch("codex", selected)
+        maximum = provider_prompt.PolicyBoundLaunch(
+            control, "audit", (), "gpt-6.3-astra", "max",
+            provider_prompt.ExternalRoleProvenance("architecture-reviewer", "external-reviewer"), None)
+        for grant in (self.grant("review"), dict(self.grant("review"), model=selected.model)):
+            control.astra_task_authorization = grant
+            with self.assertRaisesRegex(ValueError, "individual-launch-approval-required"):
+                provider_prompt._qualify_managed_model_launch("codex", maximum)
 
     def test_unbound_astra_selector_cannot_inherit_native_task_approval(self):
         model = "gpt-6.3-astra"
@@ -111,6 +139,20 @@ class ScopedAstraTests(unittest.TestCase):
         decision = resolver.resolve_ordinary_native_dispatch(description, **args)
         self.assertEqual(decision["status"], "resolved", decision)
         self.assertEqual(decision["astraTaskAuthorization"], grant)
+        mismatch = resolver.resolve_ordinary_native_dispatch(
+            description, **{**args, "astra_task_authorization": dict(grant, taskClass="critical-design")})
+        self.assertEqual(mismatch["status"], "denied")
+        self.assertEqual(mismatch["configurationDiagnostic"]["reason"], "astra-task-authorization-mismatch")
+        self.assertNotIn("invocation", mismatch)
+        ordinary = resolver.resolve_ordinary_native_dispatch(
+            description, **{**args, "astra_task_authorization": None})
+        self.assertEqual(ordinary["status"], "resolved", ordinary)
+        self.assertIsNone(ordinary["astraTaskAuthorization"])
+        self.assertEqual(ordinary["approvedExecutionScope"], {"read": True})
+        missing_scope = resolver.resolve_ordinary_native_dispatch(
+            description, **{**args, "approved_execution_scope": {}, "astra_task_authorization": None})
+        self.assertEqual(missing_scope["status"], "denied")
+        self.assertNotIn("invocation", missing_scope)
         args["requested_effort"] = "max"
         self.assertEqual(resolver.resolve_ordinary_native_dispatch(description, **args)["status"], "denied")
 

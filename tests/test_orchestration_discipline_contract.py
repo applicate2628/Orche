@@ -670,7 +670,7 @@ def native_route_duties(text: str) -> dict[str, bool]:
         "custom-pin-local-conflict": "a known conflicting pin is a configuration conflict for that invocation, not universal model unavailability",
         "complete-custom-controls": (
             "Genuine custom controls must form a complete configured tuple under existing task/role/profile "
-            "and applicable task-scoped Astra High/Extra high or exact-launch approval"
+            "and applicable genuine task/spending authorization and Max exact-attempt approval"
         ),
         "partial-controls-unresolved": "partial controls remain unresolved rather than being filled from factory defaults",
         "custom-bytes-preserved": "The user owns compatible configuration bytes and descriptions, which the installer preserves without reserializing TOML",
@@ -711,7 +711,7 @@ def native_consumer_duties(text: str, section: str, marker: str, *, referral_onl
         duties = relationships(unit, {
             "actual-override-evidence": "Record the route rationale in the existing launch event and actual reported identity in the terminal event",
             "profile-policy-owner": "Role policy owns exact profile membership",
-            "scoped-vs-exact-approval": "Genuine task-scoped Astra High/Extra high authorization may cover repeated attempts within unchanged bounds; Max remains exact-attempt approved",
+            "scoped-vs-exact-approval": "Supported Astra Medium, High and Extra high require no separate model-choice agreement within authorized task and spending bounds; Max remains exact-attempt approved",
             "authoritative-referral": "Use the sibling Native Astra task-dependent route procedure for native-host selection",
         })
     else:

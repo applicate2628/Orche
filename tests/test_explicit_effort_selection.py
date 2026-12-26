@@ -119,10 +119,13 @@ class ExplicitSelectionTests(unittest.TestCase):
         self.assertEqual(set(rows[old]["benchmarkByProfile"]), {"astra-xhigh"})
         self.assertIn("terminal", rows[new]["benchmarkByProfile"]["astra-high"]["taskScores"])
         grant = {"taskClass": "critical-design", "scope": "verify mesh", "approvalReference": "user-task"}
-        self.assertEqual(self.select(desc)["status"], "denied")
-        rejected = self.select(desc, astra_task_authorization=grant)
-        self.assertEqual(rejected["status"], "denied")
-        self.assertNotIn("invocation", rejected)
+        plain = self.select(desc)
+        self.assertEqual(plain["resolvedModel"], new)
+        self.assertIsNone(plain["astraTaskAuthorization"])
+        carried = self.select(desc, astra_task_authorization=grant)
+        self.assertEqual(carried["status"], "denied")
+        self.assertNotIn("invocation", carried)
+        self.assertEqual(carried["configurationDiagnostic"]["reason"], "astra-task-authorization-mismatch")
         matching_grant = dict(grant, model=new)
         admitted = self.select(desc, astra_task_authorization=matching_grant)
         self.assertEqual(admitted["resolvedModel"], new)
@@ -130,7 +133,7 @@ class ExplicitSelectionTests(unittest.TestCase):
         self.assertEqual(self.select(desc, user_approved_launch=True)["resolvedModel"], new)
         reason = {"preference_deviation_reason": CHOICE_REASON}
         self.assertEqual(self.select(desc, old, "xhigh", astra_task_authorization=grant, **reason)["resolvedModel"], old)
-        self.assertEqual(self.select(desc, old, "xhigh", astra_task_authorization=matching_grant, **reason)["status"], "denied")
+        self.assertEqual(self.select(desc, old, "xhigh", **reason)["resolvedModel"], old)
         kwargs = dict(astra_task_authorization=matching_grant, **reason)
         self.assertEqual(self.select(desc, new, "max", **kwargs)["status"], "denied")
         self.assertEqual(self.select(desc, new, "xhigh", user_approved_launch=True, **kwargs)["status"], "denied")
@@ -156,13 +159,12 @@ class ExplicitSelectionTests(unittest.TestCase):
         self.assertEqual(self.select(only_max, new, "max", user_approved_max=True,
                                      preference_deviation_reason=CHOICE_REASON)["resolvedModel"], new)
 
-    def test_explicit_compatibility_model_needs_the_reported_pair_and_approval(self):
+    def test_explicit_compatibility_model_needs_the_reported_pair(self):
         old, new = "gpt-6.2-astra", "gpt-6.3-astra"
         host = {**HOST, "reportedModelEfforts": {old: ["high"], new: ["high", "max"]}}
         desc = self.describe("algorithm-scientist", "critical-design", host)
         self.assertEqual(self.select(desc, user_approved_launch=True)["resolvedModel"], new)
-        self.assertEqual(self.select(desc, old, "high", preference_deviation_reason=CHOICE_REASON)["status"], "denied")
-        chosen = self.select(desc, old, "high", user_approved_launch=True, preference_deviation_reason=CHOICE_REASON)
+        chosen = self.select(desc, old, "high", preference_deviation_reason=CHOICE_REASON)
         self.assertEqual(chosen["resolvedModel"], old)
         self.assertEqual(chosen["invocation"]["model"], old)
         self.assertEqual(chosen["preferenceDeviation"]["preferredModel"], new)
@@ -249,11 +251,11 @@ class ExplicitSelectionTests(unittest.TestCase):
         self.assertEqual(self.select(described, "gpt-6.1-terra", "xhigh",
                                      preference_deviation_reason=CHOICE_REASON)["status"], "denied")
         self.assertEqual(options["gpt-6.2-astra", "high"], "reported")
-        denied = self.select(described, "gpt-6.2-astra", "high",
+        chosen = self.select(described, "gpt-6.2-astra", "high",
                              preference_deviation_reason=CHOICE_REASON)
-        self.assertEqual(denied["status"], "denied")
-        self.assertEqual(denied["configurationDiagnostic"],
-                         {"stage": "model-launch-policy", "reason": "individual-launch-approval-required"})
+        self.assertEqual(chosen["resolvedModel"], "gpt-6.2-astra")
+        self.assertEqual(chosen["resolvedEffort"], "high")
+        self.assertIsNone(chosen["astraTaskAuthorization"])
 
     def test_omitted_choice_uses_recommendation_and_partial_pair_is_denied(self):
         desc = self.describe()
@@ -284,7 +286,9 @@ class ExplicitSelectionTests(unittest.TestCase):
         self.assertEqual(self.select(no_controls, "gpt-6.1-terra", "high")["stableId"], "E_ORDINARY_NATIVE_CONTROLS_UNAVAILABLE")
         filtered = self.describe(host={**HOST, "reportedModels": ["gpt-6.2-sol"], "reportedEfforts": ["high"]})
         self.assertEqual(self.select(filtered, "gpt-6.1-terra", "high")["status"], "denied")
-        for model, effort in (("gpt-6.3-astra", "high"), ("gpt-6.1-terra", "max")):
+        ordinary = self.select(desc, "gpt-6.3-astra", "high", preference_deviation_reason=CHOICE_REASON)
+        self.assertEqual(ordinary["status"], "resolved", ordinary)
+        for model, effort in (("gpt-6.3-astra", "max"), ("gpt-6.1-terra", "max")):
             denied = self.select(desc, model, effort, preference_deviation_reason=CHOICE_REASON)
             self.assertEqual(denied["status"], "denied")
             self.assertEqual(denied["configurationDiagnostic"]["reason"], "individual-launch-approval-required")

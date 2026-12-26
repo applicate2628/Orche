@@ -4,7 +4,7 @@
   "files": {
     "model_routing/launch_policy.py": {
       "source": "scripts/model_routing/launch_policy.py",
-      "sha256": "54f4618e58912cfedd3183a0fea9bbcd910b742d1eb107866018d532be2b90ca",
+      "sha256": "5b13bb86bef137d49cd0ad78684f78839b45ed0778580630ea5d315b77a57bcb",
       "destination": "scripts/model_routing/launch_policy.py"
     },
     "provider_prompt.py": {
@@ -19,7 +19,7 @@
     },
     "invoke-codex-prompt.py": {
       "source": "scripts/invoke-codex-prompt.py",
-      "sha256": "25985ea0dacdbae5bb2246775f1724eb03c947893f5bfccd0cc3a339bd12c34d",
+      "sha256": "2c9f52a6ebdf485760a697dacc272c19bb647578f3c2ac3390df246e76682dbb",
       "destination": "scripts/invoke-codex-prompt.py"
     },
     "invoke-claude-prompt.py": {

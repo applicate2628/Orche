@@ -23,9 +23,9 @@ options:
   --terminal-receipt PATH        write the required terminal receipt to PATH
   --sdk-review-binding PATH      opt into bounded Windows SDK review; no CLI fallback
 
-  --user-approved-launch         caller asserts genuine agreement for this one managed Astra/Max attempt
-  --astra-task-authorization-json <json>  existing Astra high/xhigh task grant (taskClass, scope, approvalReference, model)
-                                          selected model must match the grant; omitted model covers gpt-6.2-astra only
+  --user-approved-launch         caller asserts genuine agreement for this one managed Max attempt
+  --astra-task-authorization-json <json>  optional legacy Astra task-scope evidence (taskClass, scope, approvalReference, model)
+                                          honor genuine restrictions; not model-choice or Max approval
   --ledger PATH                  append the optional terminal ledger event
   -Ledger PATH                   legacy spelling for --ledger
   --ledger-role ROLE             record the ledger execution role

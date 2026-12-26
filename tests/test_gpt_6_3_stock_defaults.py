@@ -62,6 +62,10 @@ class AstraStockDefaultsTests(unittest.TestCase):
         legacy = self.resolve(desc, astra_task_authorization=AUTH)
         self.assertEqual(legacy["status"], "denied")
         self.assertNotIn("invocation", legacy)
+        self.assertEqual(legacy["configurationDiagnostic"]["reason"], "astra-task-authorization-mismatch")
+        ordinary = self.resolve(desc)
+        self.assertEqual(ordinary["invocation"]["model"], CURRENT)
+        self.assertIsNone(ordinary["astraTaskAuthorization"])
         current = self.resolve(desc, astra_task_authorization={**AUTH, "model": CURRENT})
         self.assertEqual(current["invocation"]["model"], CURRENT)
         explicit = self.resolve(desc, requested_model=OLD, requested_effort="high",

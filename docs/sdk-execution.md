@@ -2141,8 +2141,10 @@ controls refuse rather than upgrading an existing operation's authority.
 Lower-level `run_admitted_review` and coordinator APIs still require the Host's
 explicit current policy owner. Such callers must enforce the shared
 `model_routing/launch_policy.py` requirements, including genuine per-attempt
-Astra/Max agreement, for outer and inner requests separately. These APIs do not
-infer that agreement from a model name, ledger, binding file or earlier run.
+Max agreement, for outer and inner requests separately. Supported Astra Medium,
+High and Extra high need no separate model-choice agreement within already
+authorized task and spending scope. These APIs do not infer genuine task,
+spending or Max consent from a model name, ledger, binding file or earlier run.
 The retained historical example remains limited to its exact Luna/high pair;
 its historical qualification is not a new qualification of arbitrary profiles.
 

@@ -42,8 +42,8 @@ class CodexNativeInstructionKernelTests(unittest.TestCase):
     def test_kernel_keeps_consent_and_nonauthority(self):
         self.require(section(read(KERNEL), "Native dispatch kernel"),
             "Every model Max still needs separate exact-attempt approval",
-            "A genuine task-scoped user authorization may cover Astra High/Extra high",
-            "unchanged scope, route, allowed efforts and spending bounds",
+            "supported Astra Medium, High and Extra high need no separate model-choice or cost confirmation",
+            "Genuine task-scoped authorizations retain their actual scope, route, allowed efforts, spending bounds and revocation",
             "Low is excluded on every model",
             "copied flags do not create launch or spending authority",
             "Current user configuration and parent permissions remain binding",
@@ -90,7 +90,8 @@ class CodexNativeInstructionKernelTests(unittest.TestCase):
                      "capture_codex_model_list", "--host-model-list-json", "both `describe` and `resolve`",
                      "--worker-skill-id", "gpt-6.3-astra", "gpt-6.2-astra",
                      "require an explicit null `nextCursor` on the last result",
-                     "requires `model: gpt-6.3-astra` in the grant; an omitted `model` is legacy 6.2 only")
+                     "A genuine task or spending authorization restricted to 6.2 does not cover 6.3; an omitted `model` in legacy Astra task-scope evidence referred to 6.2",
+                     "Do not infer authority for a different model from that evidence")
         for path in ("src.codex/skills/lead/SKILL.md", "src.codex/skills/lead/external-dispatch.md",
                      "src.codex/skills/consultant/SKILL.md", "references-codex/subagent-operating-model.md"):
             with self.subTest(caller=path):
