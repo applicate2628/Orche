@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- **Keep scientific conclusions checkable across formats.** The common `$scientific-exposition` skill helps authors and reviewers trace a result back to its evidence and preserve decisive assumptions when adapting a detailed report to slides. A change of presentation can otherwise hide the conditions under which the result holds.
+
 - History checks count each distinct, verified receiver root as progress. Long
   selections can finish with a warning instead of timing out while Git is
   still confirming new roots. Repeated or unverified roots do not extend the

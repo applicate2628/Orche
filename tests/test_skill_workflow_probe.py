@@ -248,6 +248,12 @@ class SkillWorkflowProbeTests(unittest.TestCase):
             saved = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(saved["arms"]["workflow"]["verdict"], "ungraded")
 
+    def test_scientific_transfer_is_offered_by_the_live_catalog(self):
+        case = probe.load_cases()["scientific-transfer"]
+        rows, _ = probe.pack_catalog()
+        offered = probe.resolve(["--skill-query", case["query"]], rows)["skills"]
+        self.assertIn("pack:" + case["skill"], {row["id"] for row in offered})
+
     def test_confirmed_case_requires_actual_read_and_excludes_rubric(self):
         case = probe.load_cases()["mesh-importer"]
         target = "pack:" + case["skill"]
