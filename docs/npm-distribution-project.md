@@ -79,9 +79,37 @@ All channels must:
    No automatic elevation, execution-policy changes, certificate bypass or
    provider activation is permitted.
 
-PowerShell serves Windows; a thin POSIX entry serves Linux and macOS. The requested
-`irm` convenience is an acquisition surface, not a trust mechanism. Instructions
-must not require blindly executing unverified downloaded code.
+The existing standalone bundle uses PowerShell on Windows and a thin POSIX entry
+on Linux and macOS. The requested `irm` convenience is an acquisition surface,
+not a trust mechanism. Instructions must not require blindly executing
+unverified downloaded code.
+
+### Planned native Windows entry
+
+A future official Windows release should provide one signed, bundle-relative
+native executable for first-time retention and subsequent ordinary global,
+local and project pack operations, without a shell-based public entry dependency.
+It is a distribution entry, not a second installer or policy owner: the existing
+builder owns assembly and the current launcher and installer own retention,
+selection, transactions and rollback.
+The PowerShell compatibility entry and other platforms remain unchanged.
+
+The release owner supplies the independently qualified final signed executable
+as an immutable, target-specific assembly input. The prepared candidate's
+detached payload seal covers that file; retained assembly must preserve the
+exact qualified bytes and their identity, not rebuild or re-sign them.
+The authenticated release record also binds the exact source, target, candidate,
+signed member, complete detached seal and archive. A valid executable signature
+alone does not authenticate its neighboring runtime or resources. Authenticate
+the complete release before executing bundled code, and preserve existing
+ownership and retained-state checks on subsequent use.
+
+This is a design requirement, not a current installation route. A trusted
+publisher and approved signing workflow, exact final release artifact and
+independent clean Windows acceptance are prerequisites; their availability and
+qualification are not established here. No automatic elevation, change to OS
+policy or trust, alternative authorization or fallback around a refusal is
+permitted. Current installed releases are not modified by this plan.
 
 ## npm channel
 
@@ -133,6 +161,13 @@ registration evidence, not guessed reference counts or a new daemon.
   mixed versions, missing dependencies, invalid targets and failed verification.
 - Compare npm, PowerShell and POSIX delivery by payload identity, arguments, exit
   status and installed effects, not only matching command names.
+- Qualify the planned native Windows entry separately on a clean, already
+  permitted target. Compare received and retained signed member bytes and the
+  original independently pinned payload seal; exercise first retention and
+  subsequent use of the retained entry, preview, exact arguments and exit status,
+  interruption, replacement, rollback and uninstall. A corrupt or mismatched
+  payload must not start installation; actual OS refusal remains a refusal.
+  Validate equivalent owned effects without changes to security controls.
 - macOS: documentation/static review only until a real macOS runner is available.
   Never report Windows/Linux results as macOS execution evidence.
 - Architecture and operating-system tuples are qualification candidates, not a
