@@ -2657,12 +2657,18 @@ schema; scalar `value` follows the actual public schema, without fallback retry.
 ## MiniMax Code ACP addition
 
 MiniMax Code (`mcode`, published as `@minimax-ai/code`) is the coding agent,
-not the separate `mmx-cli` platform client. Its public `mcode acp` entry point
-is the selected integration target. The SDK request provider identity is
-`minimax`; this does not activate installed routing or alias a Codex/Claude
-runtime selection.
+not the separate `mmx-cli` platform client. Orche's existing adapter targets
+its Agent Client Protocol (ACP) entry point, `mcode acp`. Its request provider
+identity is `minimax`; this does not activate installed routing or alias a
+Codex/Claude runtime selection.
 
-The optional adapter uses the official Python `agent-client-protocol` public
+MiniMax's [Python SDK](https://github.com/MiniMax-AI/minimax-code/blob/3c21163c85a9684030cb147bfef48c6284fa3c46/packages/code-sdk-python/README.md)
+(`minimax-code-sdk`, imported as `minimax_code`) uses a different interface.
+Version 0.1.1 runs `mcode exec --output-format=stream-json` per turn and
+requires `mcode` 0.6.3 or newer. Orche's ACP fixtures do not qualify the
+Python SDK or direct CLI execution, or establish subscription entitlement.
+
+The ACP adapter uses the `agent-client-protocol` Python SDK's public
 connection API (`acp`) behind an explicitly borrowed client boundary. It does
 not introduce a second JSON-RPC implementation, subprocess supervisor, credential
 store, model API client or ledger. Dependencies are not installed automatically.

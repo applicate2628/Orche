@@ -14,6 +14,7 @@
 | **Antigravity** — native app/CLI or official ACP editor connection, personal login | Supported in documented use | Unclear for external SDK/ACP orchestration; consumer CLI wrapper restricted | Direct scripts/CI and ACP editors are documented. They do not settle every external orchestrator arrangement. [FAQ][agy-faq] · [ACP][agy-acp] · [Terms §6][agy-terms] |
 | **Kimi Code** — official client or supported coding tool, membership | Supported for interactive coding | Depends on actual use; one-off cross-agent delegation not expressly classified | Agent-driven requests are not automatically forbidden. Non-interactive batches/pipelines are restricted; no universal human-presence or approval-click threshold is defined. [Guidelines][kimi-guidelines] · [Codex][kimi-codex] · [Hermes][kimi-hermes] |
 | **Grok Build** — official CLI / ACP, eligible subscription entitlement | Supported | Supported | Scripts, automation and orchestration apps are explicitly documented. Preserve account entitlement and limits. [Announcement][grok-build] · [Current guide][grok-headless] · [Terms][grok-terms] |
+| **Muse Code** — native CLI, eligible personal subscription | Supported in documented native use | Unclear for external SDK use of the subscription | Interactive and headless CLI operation are documented; authentication guidance directs scripts and CI to API keys. The subscription credential stays within Muse Code and its allowance. [CLI][muse-code] · [Headless][muse-extending] · [Subscriptions][muse-subscriptions] · [Terms §3.2][muse-terms] |
 
 ## 2. API / cloud developer access
 
@@ -27,6 +28,7 @@
 | **Antigravity** — official SDK with Gemini API key or eligible Google Cloud auth | Supported | Supported | Uses the selected API/cloud entitlement and service terms, not assumed personal-plan quota. [SDK][agy-sdk] · [Auth][agy-auth] · [Terms scope][agy-terms] |
 | **Kimi Platform** — platform-issued key, separate API billing | Documented; contractual check incomplete | Documented; contractual check incomplete | Model API for your own agent loop, not a built-in agent runtime. Developer integration is documented; the applicable platform agreement has not been fully verified in this audit. [Quickstart][kimi-platform] · [Product distinction][kimi-comparison] |
 | **Grok API** — API key, separate API account/billing | Supported | Supported | Model API for your own agent loop. API agreement explicitly covers integrations into your products/services. [Developer terms §1.1][grok-api-terms] · [API guide][grok-api] |
+| **Muse Code SDK / Meta Model API** — eligible API account or documented cloud credentials | Supported | Supported for permitted integrations | The official SDK drives Muse Code sessions; the direct Model API serves your own agent loop. Use separate API billing or supported Google Cloud/Azure billing, not subscription quota. [SDK][muse-sdk] · [Auth and billing][muse-auth] · [Terms §§1, 10][muse-terms] |
 
 ## Important distinctions
 
@@ -35,10 +37,13 @@
 - **Claude:** the unchanged-client hosting exception is not blanket permission to collect tokens or offer a third-party Claude.ai login. Consumer automation restrictions retain expressly permitted exceptions. [Conditions][claude-legal] · [Consumer Terms §3(7)][claude-consumer]
 - **AGY:** broad Terms §6/FAQ wording is in tension with the explicit ACP editor guide. Documented product support is not a legal amendment inferred here. Python SDK inclusion in Individual plans does not resolve external consumer-quota orchestration. ACP partner-model availability also varies by client. [Terms][agy-terms] · [ACP][agy-acp] · [Plans][agy-pricing]
 - **Kimi:** assess the workflow, not the label “worker”. Interactive coding through other agent tools is documented; unattended batch pipelines are a different use. Overseas and mainland terms differ. [Guidelines][kimi-guidelines] · [Overseas Terms §2][kimi-terms]
+- **Muse Code (checked 2026-12-25):** Same-user subscription access to the native CLI and official headless operation are documented separately. This does not settle a third-party desktop app driving that signed-in harness via the SDK: [issue #167][muse-sdk-subscription] has no published answer as of this check. Do not extract, share or reuse subscription credentials outside the official Muse Code host, or route through an unauthorized standalone aggregator. The [auth guide][muse-auth] specifies API keys for CI. API and authorized cloud integrations have their own billing and eligibility. Subscription accounts default to Contributor Services; never submit private code or other confidential, sensitive or personal information there. Verify the applicable account setting and data-use authority before sending project content. Account, model, age and jurisdiction eligibility remain binding; Russia is restricted under the current [geographic policy][muse-geo], and geographic controls must not be bypassed. [Subscriptions][muse-subscriptions] · [Terms §§1, 3.2–3.3, 6, 10][muse-terms]
+
+**Muse in Orche: planned only.** The provider is not selectable for SDK setup or dispatch. To qualify protocol compatibility without a model call, use the [official Python preview SDK][muse-python] with a separately installed `muse serve` host. Record the selected SDK and binary versions, the server version and `schema.fingerprint` reported by [initialization][muse-handshake], and a clean host shutdown. No session or model turn is needed for that check. A successful handshake does not establish subscription billing or access to any model.
 
 The [SDK plan](sdk-execution.md#approved-roleaccess-acceptance-scope) owns implementation scope. Its selected routes are project choices, not universal provider bans. Recheck the relevant row when the account, region, contract, billing or use changes. This is a dated source reference, not account-specific legal advice.
 
-**Terms checked:** OpenAI consumer terms effective 2026-01-01; Anthropic consumer 2025-10-08 and commercial 2025-06-17; Google universal terms US version 2026-07-30 plus AGY additional terms; Kimi overseas 2026-11-05; xAI consumer/API terms updated 2026-10-27. Regional and separately signed agreements may differ. [Google universal terms][google-terms] · [xAI AUP][grok-aup]
+**Terms checked:** OpenAI consumer terms effective 2026-01-01; Anthropic consumer 2025-10-08 and commercial 2025-06-17; Google universal terms US version 2026-07-30 plus AGY additional terms; Kimi overseas 2026-11-05; xAI consumer/API terms updated 2026-10-27; Meta Model API terms updated 2026-12-02 and geographic policy updated 2026-12-17 (Muse only, checked 2026-12-25). Regional and separately signed agreements may differ. [Google universal terms][google-terms] · [xAI AUP][grok-aup]
 
 **Abbreviations:** SDK = software development kit; ACP = Agent Client Protocol; CLI = command-line interface; API = application programming interface.
 
@@ -75,3 +80,13 @@ The [SDK plan](sdk-execution.md#approved-roleaccess-acceptance-scope) owns imple
 [copilot-terms]: https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#github-copilot
 [copilot-api-terms]: https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#h-api-terms
 [copilot-org]: https://docs.github.com/en/enterprise-cloud@latest/copilot/how-tos/administer-copilot/manage-for-organization/manage-app-copilot-access
+[muse-code]: https://dev.meta.ai/docs/muse-code
+[muse-extending]: https://dev.meta.ai/docs/muse-code/extending
+[muse-auth]: https://dev.meta.ai/docs/muse-code/auth
+[muse-subscriptions]: https://dev.meta.ai/docs/muse-code/subscriptions
+[muse-terms]: https://dev.meta.ai/legal/terms-of-service
+[muse-geo]: https://dev.meta.ai/legal/geographic-use-policy
+[muse-sdk]: https://github.com/meta-models/muse-code-sdk
+[muse-sdk-subscription]: https://github.com/meta-models/muse-code-sdk/issues/167
+[muse-python]: https://pypi.org/project/muse-code-sdk/1.5.5/
+[muse-handshake]: https://meta-models.github.io/muse-code-sdk/next/guides/quickstart/#2-check-who-answered
