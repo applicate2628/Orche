@@ -7,6 +7,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- Ledger recovery and legacy migration no longer write full temporary
+  journal copies just to validate a candidate: mixed-recovery previews and
+  exact replays validate the captured bytes in memory, existing staging is
+  still qualified exactly and rechecked before a receipt is restored, and
+  applying or revoking a legacy obligation migration validates in memory
+  before atomic publication. The run-journal byte limit is also applied
+  before opening the file, including limits inherited from the surrounding
+  operation.
+
 - History checks count each distinct, verified receiver root as progress. Long
   selections can finish with a warning instead of timing out while Git is
   still confirming new roots. Repeated or unverified roots do not extend the
