@@ -11,6 +11,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   just because it decodes as UTF-8. A missing navigation assessment points to
   the attachment owner's ledger without bypassing review or changing the ZIP.
 
+- Existing synchronized Windows Codex installations can [select their independently
+  verified retained runtime](scripts/distribution/README.md#select-a-verified-runtime-for-shared-codex-hooks)
+  locally without rewriting shared registration. Normal launch and read-only
+  diagnostics resolve the same selected package regardless of project directory;
+  the existing native trust check is unchanged. Source-level fixture verification
+  is not acceptance of an actual installed runtime.
+
+- Ordinary Codex launches preserve the selected linked home for hook checks
+  without changing prior explicit physical-home resolution.
+  A synchronized owned Lead must receive its updated runtime helpers before
+  local selection; the shared hooks-only update does not project them.
+
 - Maintainers can [compare existing Codex and Claude Code preferences](docs/agents-mode-reference.md)
   from a source checkout without writing settings. The comparison reports known
   effective and shadowed keys, provenance and reference preset expansions while

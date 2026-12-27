@@ -247,8 +247,8 @@ def test_python_production_installer_owns_ordered_hook_transaction() -> None:
 def test_hook_health_runtime_and_inventory_are_codex_only() -> None:
     assert "check-hook-health.py" not in PRODUCTION_INSTALLER.RUNTIME_HELPERS
     assert PRODUCTION_INSTALLER.CODEX_RUNTIME_HELPERS == (
-        "check-hook-health.py",
-        "universal_hooks_manifest.py",
+        "check-hook-health.py", "universal_hooks_manifest.py", "retained_hook_selection.py",
+        "distribution/build.py", "distribution/launch.py",
     )
     source = inspect.getsource(PRODUCTION_INSTALLER.install)
     assert 'if provider == "codex":' in source

@@ -5411,3 +5411,39 @@ def test_parent_preserves_hook_alias_for_inventory(tmp_path, monkeypatch):
 
     monkeypatch.setattr(owner, "run_support_command", support)
     assert owner.require_codex_hook_trust(object(), ["fixture-codex"], home, tmp_path) == 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlink parent traversal semantics")
+def test_explicit_codex_home_link_parent_preserves_prior_physical_route(
+    tmp_path, monkeypatch, capsys
+):
+    linked_parent = tmp_path / "physical" / "nested"
+    linked_parent.mkdir(parents=True)
+    prior_home = linked_parent.parent / "home"
+    prior_home.mkdir()
+    logical_parent = tmp_path / "logical"
+    logical_parent.mkdir()
+    (logical_parent / "home").mkdir()
+    alias = logical_parent / "alias"
+    alias.symlink_to(linked_parent, target_is_directory=True)
+    configured = alias / ".." / "home"
+    assert configured.resolve() == prior_home
+    assert Path(os.path.abspath(configured)).resolve() != prior_home
+
+    monkeypatch.setattr(owner.os, "environ", {
+        "HOME": str(tmp_path), "CODEX_HOME": str(configured),
+    })
+    monkeypatch.setattr(owner, "resolve_provider_command",
+                        lambda _provider: _resolved_command(sys.executable, str(MODULE)))
+    monkeypatch.setattr(owner, "prompt_bytes", lambda *_args, **_kwargs: b"fixture")
+    homes = []
+    monkeypatch.setattr(owner, "require_codex_hook_trust",
+                        lambda _runner, _command, home, _cwd: homes.append(home) or 1)
+    monkeypatch.setattr(owner.RunCaptureLifecycle, "_acquire",
+                        lambda *_args, **_kwargs: pytest.fail("refused trust must not capture"))
+    monkeypatch.setattr(owner, "run_provider_process",
+                        lambda *_args, **_kwargs: pytest.fail("refused trust must not launch"))
+
+    assert owner.launch("codex", ["explicit-home", *_terminal_receipt_args(tmp_path, "explicit-home")]) != 0
+    assert homes == [prior_home]
+    assert "E_EXTERNAL_PROVIDER_HOOK_TRUST" in capsys.readouterr().err

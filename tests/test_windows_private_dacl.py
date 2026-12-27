@@ -57,6 +57,25 @@ def api(monkeypatch):
                            freed=freed, output=output, render=render, storage=(sid, rendered, descriptor))
 
 
+def test_fresh_private_descriptor_pins_token_user_even_if_default_owner_is_administrators(api):
+    convert = api.advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    previous = convert.side_effect
+    requested = []
+
+    def new_owner(text, revision, output, size):
+        requested.append(text)
+        return previous(text.removeprefix("O:S-1-5-18"), revision, output, size)
+
+    convert.side_effect = new_owner
+    from scripts.private_object_namespace import WindowsPrivateObjectOwnerV1 as NamespaceOwner
+    descriptor, expected = NamespaceOwner.current_user_security_descriptor(for_creation=True)
+    try:
+        assert requested == ["O:S-1-5-18D:P(A;;FA;;;S-1-5-18)"]
+        assert expected == "D:P(A;;FA;;;SY)"
+    finally:
+        api.kernel.LocalFree(descriptor)
+
+
 def test_expected_identity_uses_rendered_alias_and_transfers_descriptor(api):
     descriptor, expected = Owner.current_user_security_descriptor()
     assert expected == "D:P(A;;FA;;;SY)"

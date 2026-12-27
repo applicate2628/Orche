@@ -180,7 +180,7 @@ def _selection(argv: list[str], *, prog: str | None = None):
             parser.error("A reviewed Claude transport selection requires explicit --clients claude.")
     if options.list_clients:
         return parser, options, forwarded, "list", ()
-    if "--shared-hook-runtime" in forwarded:
+    if "--shared-hook-runtime" in forwarded or "--select-shared-hook-runtime" in forwarded:
         if options.clients is not None and set(options.clients) != {"codex"}:
             parser.error("Shared hook runtime is a Codex-only installation.")
         return parser, options, forwarded, "clients", ("codex",)
