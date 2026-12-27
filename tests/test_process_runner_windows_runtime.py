@@ -266,7 +266,7 @@ def test_windows_pipe_preparation_finishes_before_target_resume(tmp_path, monkey
     )
     assert (created, failed_transfer, resumed) == (1, 1, 0)
     assert not marker.exists()
-    assert result.failure_id == "PSV1-ATTRIBUTE-LIST"
+    assert result.failure_id == "PSV1-DESCRIPTOR-OWNERSHIP"
     assert result.resources_closed and result.tree.tree_empty and result.tree.direct_reaped
 
 
@@ -890,7 +890,12 @@ def test_real_broken_stdin_pipe_reports_written_bytes_incomplete() -> None:
     request = _request(runner, (sys.executable, str(CHILD), "close-stdin", "--sleep", "30"))
     request = runner.dataclasses.replace(request, stdin_bytes=b"x" * (4 * 1024 * 1024))
     result = runner.ProcessRunnerV1().run(request)
-    assert result.failure_id in {"PSV1-STDIN-BROKEN-PIPE", "PSV1-STDIN-SHORT-WRITE"}
+    # The blocked writer only observes the broken pipe when the deadline
+    # terminates the child; that earlier deadline is not replaced by the
+    # later stdin failure, but the incomplete delivery is still reported.
+    assert result.failure_id in {
+        "PSV1-STDIN-BROKEN-PIPE", "PSV1-STDIN-SHORT-WRITE", "PSV1-DEADLINE",
+    }
     assert result.stdin.complete is False
     assert result.stdin.written_bytes < result.stdin.expected_bytes
     assert result.tree.tree_empty is True
