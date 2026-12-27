@@ -28,7 +28,9 @@ class CodexSelectedGlobalPolicyTests(unittest.TestCase):
         self.scope = {"dataclass": dataclass, "hashlib": hashlib, "Path": Path, "os": os,
             "_admitted_mutation_image": lambda tx, p: {p: self.node}}
         names = {"_SelectedSource", "_SelectedGlobalPolicy", "_SelectedReplacement",
-                 "_assert_selected_sources", "_assert_selected_replacement", "_apply_selected_replacement", "_selected_error", "_codex_instruction_pack"}
+                 "_assert_selected_sources", "_assert_selected_replacement", "_apply_selected_replacement",
+                 "_selected_error", "_codex_instruction_pack", "_capture_codex_global_policy",
+                 "_codex_global_policy_is_current"}
         nodes = [n for n in ast.parse(SOURCE.read_bytes()).body
                  if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name in names]
         module = ast.fix_missing_locations(ast.Module(body=[ast.ImportFrom(

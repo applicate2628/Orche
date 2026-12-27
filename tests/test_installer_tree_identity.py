@@ -1,12 +1,73 @@
 """Tree identity keeps structural boundaries and native rollback ownership."""
 import hashlib
+import os
+import stat
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import production_installer as installer
+
+
+@pytest.mark.parametrize("case", (
+    "ordinary-file", "directory", "parent-lost", "parent-moved", "late-parent-moved", "leaf-moved",
+))
+def test_snapshot_selects_relative_leaf_from_physical_parent(tmp_path: Path, monkeypatch, case) -> None:
+    # A virtual directory alias makes lexical ".." differ from the link's real parent.
+    logical_parent = tmp_path / "workspace" / "alias"
+    physical_parent = tmp_path / "storage" / "nested"
+    logical = logical_parent / "preferences.yaml"
+    physical_link = physical_parent / logical.name
+    actual = physical_parent.parent / logical.name
+    decoy = logical_parent.parent / logical.name
+    nodes = {
+        logical: (stat.S_IFLNK, 2),
+        physical_link: (stat.S_IFLNK, 3 if case == "leaf-moved" else 2),
+        actual: (stat.S_IFDIR if case == "directory" else stat.S_IFREG, 4),
+        decoy: (stat.S_IFDIR if case == "ordinary-file" else stat.S_IFREG, 5),
+    }
+    parent_reads = 0
+
+    def lstat(path):
+        mode, inode = nodes[path]
+        return SimpleNamespace(st_mode=mode, st_ino=inode, st_dev=1)
+
+    def parent_stat(path):
+        nonlocal parent_reads
+        if path == logical_parent:
+            parent_reads += 1
+            moved = case == "late-parent-moved" and parent_reads > 1
+        else:
+            assert path == physical_parent
+            moved = case == "parent-moved"
+        return SimpleNamespace(st_mode=stat.S_IFDIR, st_ino=7 if moved else 6, st_dev=1)
+
+    def readlink(path):
+        assert path in (logical, physical_link)
+        return str(Path("..") / logical.name)
+
+    def resolve_parent(path, *, strict):
+        assert path == logical_parent and strict
+        if case == "parent-lost":
+            raise FileNotFoundError("synthetic parent changed")
+        return physical_parent
+
+    with monkeypatch.context() as local:
+        local.setattr(Path, "lstat", lstat)
+        local.setattr(Path, "stat", parent_stat)
+        local.setattr(Path, "resolve", resolve_parent)
+        local.setattr(os, "readlink", readlink)
+        if case == "ordinary-file":
+            assert set(installer._transaction_snapshot_paths((logical,))) == {logical, actual}
+        else:
+            message = {"directory": "resolves to a directory", "parent-lost": "synthetic parent changed"}.get(
+                case, "transaction symlink parent or leaf changed",
+            )
+            with pytest.raises(ValueError, match=message):
+                installer._transaction_snapshot_paths((logical,))
 
 
 def test_tree_identity_separates_legacy_stream_twins(tmp_path: Path) -> None:

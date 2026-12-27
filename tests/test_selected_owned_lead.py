@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -177,6 +178,69 @@ def test_missing_aggregate_is_not_a_fallback_for_unverified_state(state, monkeyp
             scoped.setattr(Path, "lstat", denied)
         assert impl.install("codex", ["--global", "--update-owned-lead"]) == 1
     assert _bytes_tree(state.home) == before
+@pytest.mark.parametrize(("candidate", "status", "diagnostic"), [
+    ("current", 0, "already current."),
+    ("pending", 1, "E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED"),
+    ("receipt-drift", 1, "E_CANONICAL_SKILLS_RECEIPT_DRIFT"),
+])
+def test_missing_posix_xattrs_admits_only_current_owned_lead(state, monkeypatch, capsys, candidate, status, diagnostic):
+    impl, home = state.installer, state.home
+    codec = impl._provider_ownership_module(ROOT)
+    target = home / ".codex"
+    target.mkdir()
+    leaf = state.lead / "SKILL.md"
+    original = leaf.read_bytes()
+    if candidate == "pending":
+        leaf.write_bytes(original + b"\nSynthetic older Lead.\n")
+    manifest = impl._stage_tree_manifest(state.lead, ignore_runtime_cache=True)
+    canonical = impl._lead_receipt_bytes(impl._tree_manifest_sha256(manifest))
+    state.receipt.write_bytes(canonical)
+    key = state.lead.relative_to(home).as_posix()
+    record = target / codec.RECEIPT_NAME
+    files = {f"{key}/{path}": sha for path, sha in manifest if sha != "directory"}
+    files[state.receipt.relative_to(home).as_posix()] = digest(canonical)
+    directories = [key, *(f"{key}/{path}" for path, sha in manifest if sha == "directory")]
+    record.write_bytes(codec.encode_record(files, "codex", "global", directories=directories))
+    if candidate == "receipt-drift":
+        leaf.write_bytes(original + b"\nUnreceipted fixture drift.\n")
+
+    # Exercise policy in the installer module while keeping the native Windows
+    # filesystem and ordinary, private fixture paths. This is not macOS acceptance.
+    actual_os = impl.os
+    posix = SimpleNamespace(**(vars(actual_os) | {
+        "name": "posix", "listxattr": None,
+        "supports_dir_fd": {actual_os.open, actual_os.mkdir, actual_os.stat},
+        "O_DIRECTORY": 0, "O_NOFOLLOW": 0, "fchmod": None,
+    }))
+    monkeypatch.setattr(impl, "os", posix)
+    effects = []
+
+    def unexpected_effect(*_args, **_kwargs):
+        effects.append("installed write phase")
+        raise AssertionError(effects[-1])
+
+    for name in ("_install_receipt_writers", "_preflight_directory_move_capabilities", "_apply_canonical_skills_plan"):
+        monkeypatch.setattr(impl, name, unexpected_effect)
+    before = _bytes_tree(home)
+    staged = tuple(state.temporary.iterdir())
+
+    def witness():
+        return tuple((metadata.st_ino, metadata.st_mode, metadata.st_mtime_ns)
+                     for path in (state.lead, leaf, state.receipt, record)
+                     for metadata in (path.lstat(),))
+
+    before_identity = witness()
+    args = ["--global", "--update-owned-lead"]
+    assert impl.install("codex", args) == status
+    output = capsys.readouterr()
+    assert diagnostic in output.out + output.err
+    assert not effects
+    assert witness() == before_identity
+    assert _bytes_tree(home) == before and tuple(state.temporary.iterdir()) == staged
+    # An argument-only bundle preflight cannot prove a no-op or authorize retention.
+    intent, bundle_status, detail = impl.classify_client_arguments("codex", args)
+    assert (intent, bundle_status) == ("invalid", 1)
+    assert "E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED" in detail
 
 
 def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(state, monkeypatch, capsys):

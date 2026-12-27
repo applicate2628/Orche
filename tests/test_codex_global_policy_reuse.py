@@ -145,9 +145,12 @@ def test_preview_preserves_both_instruction_files(policy_case):
     assert (global_doc.read_bytes(), local.read_bytes()) == before
 
 
-def test_project_install_records_and_uninstalls_global_backed_block(policy_case):
+def test_project_install_records_and_uninstalls_global_backed_block(policy_case, monkeypatch):
     backend, global_doc, local, shared = policy_case
     before_global = global_doc.read_bytes()
+    step = global_doc.parent / "existing-component"
+    step.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(step / ".."))
     arguments = ["--target", str(local.parent), "--allow-unsafe-target", "--no-hypothesis-hook"]
     assert backend.install("codex", arguments) == 0
     text = local.read_text(encoding="utf-8")
@@ -164,6 +167,87 @@ def test_project_install_records_and_uninstalls_global_backed_block(policy_case)
     assert backend.CODEX_BEGIN not in local.read_text(encoding="utf-8")
     assert extra.read_bytes() == b"protected operator content\n"
     assert global_doc.read_bytes() == before_global
+
+
+@pytest.mark.parametrize(
+    ("phase", "change", "existing_receipt"),
+    [
+        pytest.param("prepared", "override", False, id="prepared-shadow"),
+        pytest.param("before-receipt", "bytes", False, id="pre-receipt-bytes"),
+        pytest.param("after-receipt", "override", False, id="post-receipt-shadow-fresh"),
+        pytest.param("after-receipt", "identity", True, id="post-receipt-identity-owned"),
+    ],
+)
+def test_ordinary_project_install_refuses_global_policy_drift(
+    policy_case, monkeypatch, capsys, phase, change, existing_receipt,
+):
+    backend, global_doc, local, _shared = policy_case
+    global_before = global_doc.read_bytes()
+    override = global_doc.with_name("AGENTS.override.md")
+    other_policy = b"Operator selected another global policy.\n"
+    global_after = global_before + (b"\nOperator note outside the managed rules.\n" if change == "bytes" else b"")
+    receipt = local.parent / ".codex" / backend._PROVIDER_RECEIPT_NAME
+    args = ["--target", str(local.parent), "--allow-unsafe-target", "--no-hypothesis-hook"]
+    if existing_receipt:
+        assert backend.install("codex", args + ["--standalone-instructions"]) == 0
+    receipt_before = receipt.read_bytes() if existing_receipt else None
+    project_before = local.read_bytes()
+    injected = False
+
+    def change_policy():
+        nonlocal injected
+        if change == "override":
+            override.write_bytes(other_policy)
+        elif change == "bytes":
+            global_doc.write_bytes(global_after)
+        else:
+            replacement = global_doc.with_name("replacement.md")
+            replacement.write_bytes(global_before)
+            replacement.replace(global_doc)
+        injected = True
+
+    if phase == "prepared":
+        prepare = backend._prepare_ordinary_documents
+
+        def change_after_plan(*args, **kwargs):
+            plan = prepare(*args, **kwargs)
+            assert b"Installation mode: global-backed." in plan["AGENTS.md"].proposed.after
+            change_policy()
+            return plan
+
+        monkeypatch.setattr(backend, "_prepare_ordinary_documents", change_after_plan)
+    elif phase == "before-receipt":
+        record = backend._record_provider_install
+
+        def change_before_receipt(*args, **kwargs):
+            assert b"Installation mode: global-backed." in local.read_bytes()
+            change_policy()
+            return record(*args, **kwargs)
+
+        monkeypatch.setattr(backend, "_record_provider_install", change_before_receipt)
+    else:
+        owner_type = backend._CreateOnlyMutablePath
+        operation = "replace_file_atomic" if existing_receipt else "create_file"
+        write = getattr(owner_type, operation)
+
+        def change_after_receipt(owner, relative, *args, **kwargs):
+            result = write(owner, relative, *args, **kwargs)
+            if owner.anchor / relative == receipt and not injected:
+                assert b"Installation mode: global-backed." in local.read_bytes()
+                assert receipt.read_bytes() != receipt_before
+                change_policy()
+            return result
+
+        monkeypatch.setattr(owner_type, operation, change_after_receipt)
+
+    assert backend.install("codex", args) != 0
+    captured = capsys.readouterr()
+    assert injected
+    assert "E_CODEX_DOCUMENT_SELECTION_DRIFT | context=route-selection" in captured.err
+    assert local.read_bytes() == project_before
+    assert global_doc.read_bytes() == global_after
+    assert (override.read_bytes() if override.exists() else None) == (other_policy if change == "override" else None)
+    assert (receipt.read_bytes() if receipt.exists() else None) == receipt_before
 
 
 @pytest.mark.parametrize("kind", ["directory", "fifo"])
