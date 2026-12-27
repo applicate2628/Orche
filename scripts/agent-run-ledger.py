@@ -566,16 +566,18 @@ def restore_ledger(path: Path, previous: str | None) -> None:
         path.write_text(previous, encoding="utf-8")
 
 
-def _read_ledger(item: Path, validator: Any | None = None, *, ledger_resource_budget=None) -> tuple[list[dict[str, Any]], int]:
+def _read_ledger(item: Path, validator: Any | None = None, *, ledger_resource_budget=None,
+                 source_bytes: bytes | None = None) -> tuple[list[dict[str, Any]], int]:
     """Return (events, malformed_line_count). A corrupt or non-object JSONL line
     is skipped but COUNTED so the rollup can surface it — an audit surface
     (evidence coverage) must not silently under-count corrupt input."""
     ledger = item / "agent-runs.jsonl"
-    if not ledger.exists():
+    if source_bytes is None and not ledger.exists():
         return [], 0
     validator = validator or load_validator()
     errors: list[str] = []
-    events = validator.load_jsonl(ledger, errors, ledger_resource_budget=ledger_resource_budget)
+    events = validator.load_jsonl(ledger, errors, source_bytes=source_bytes,
+                                  ledger_resource_budget=ledger_resource_budget)
     resource_errors = [error for error in errors if "WI-LEDGER-RESOURCE-" in error]
     if resource_errors:
         raise ValueError("; ".join(resource_errors))
@@ -1593,8 +1595,12 @@ def _append_candidate_bytes(previous: bytes, event: dict[str, Any]) -> bytes:
 def _capture_ledger_preimage(path: Path, validator: Any, ledger_resource_budget=None):
     """Retain identity and bytes from the very same original reader acquisition."""
     owner = validator.load_lifecycle_owner()
-    if not os.path.lexists(path):
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
         return owner, None, b""
+    except OSError as error:
+        raise ValueError(f"WI-LEDGER-RESOURCE-DRIFT: cannot inspect ledger ({type(error).__name__})") from error
     try:
         snapshot = owner._capture_file_snapshot(path, failure_id="WI-LEDGER-RESOURCE-DRIFT",
             maximum_bytes=None, ledger_resource_budget=ledger_resource_budget)
@@ -2521,7 +2527,8 @@ def _fmt_counts(counts: dict[str, int]) -> str:
     return ", ".join(f"{key}={value}" for key, value in sorted(counts.items())) or "(none)"
 
 
-def command_rollup(args: argparse.Namespace, *, ledger_resource_budget=None, transition_resource_budget=None) -> int:
+def command_rollup(args: argparse.Namespace, *, ledger_resource_budget=None, transition_resource_budget=None,
+                   validator=None) -> int:
     """Aggregate agent-runs.jsonl events for one work-item (--work-item) or across
     all active items (--root). Read-only summary; never mutates a ledger."""
     if args.work_item is not None:
@@ -2539,16 +2546,29 @@ def command_rollup(args: argparse.Namespace, *, ledger_resource_budget=None, tra
     with_evidence = 0
     per_item: list[tuple[str, int]] = []
 
-    validator = load_validator()
+    validator = validator or load_validator()
     for item in items:
-        events, malformed = _read_ledger(item, validator, ledger_resource_budget=ledger_resource_budget)
+        # Count and validate the same bounded image. Recheck the original
+        # identity and bytes before reporting even a partial observation.
+        owner, snapshot, data = _capture_ledger_preimage(
+            item / "agent-runs.jsonl", validator, ledger_resource_budget)
+        if snapshot is None:
+            per_item.append((item.name, 0))
+            continue
+        events, malformed = _read_ledger(item, validator, source_bytes=data,
+                                         ledger_resource_budget=ledger_resource_budget)
         if events and not malformed:
             validation_errors = validator.validate_work_item(
-                item, strict_revise=False, ledger_resource_budget=ledger_resource_budget,
+                item, strict_revise=False, selected_ledger_bytes=data,
+                ledger_resource_budget=ledger_resource_budget,
                 transition_resource_budget=transition_resource_budget,
             )
             if validation_errors:
                 raise ValueError("; ".join(validation_errors))
+        try:
+            owner._verify_captured_file(snapshot, "WI-LEDGER-RESOURCE-DRIFT")
+        except owner.LifecycleError as exc:
+            raise ValueError(f"{exc.failure_id}: {exc}") from exc
         malformed_total += malformed
         item_runs = 0
         for event in events:
@@ -2819,6 +2839,8 @@ def main(argv: list[str], *, settlement_output=None) -> int:
             transition_resource_budget = transition_inputs.acquisition
         output_options = ({"output_stream": settlement_output}
                           if args.command == "settle-launch" else {})
+        if args.command == "rollup":
+            output_options["validator"] = validator
         result = args.func(args, ledger_resource_budget=ledger_resource_budget,
             transition_resource_budget=transition_resource_budget, **output_options)
         if transition_inputs is not None:

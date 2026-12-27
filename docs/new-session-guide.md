@@ -93,6 +93,41 @@ Run the smallest useful check first, then the affected pack checks.
 | Diff hygiene | `git diff --check` |
 | Publication safety before push/release | `python scripts/check-publication-gate.py` or `bash scripts/check-publication-gate.sh` |
 
+### Combining development checks
+
+Use the [plan](orchestrarium-2.0-plan.md#december-27-implementation-and-remaining-effort)
+to select compatible work. In the full Git checkout, use the project's Python
+environment and run from the repository root. Put test reports outside the tree.
+
+```sh
+python -B scripts/maintenance/task_checks.py --brief CFG1 CFG2 CFG3
+python -B scripts/maintenance/task_checks.py CFG1 CFG2 CFG3
+python -B scripts/maintenance/task_checks.py --run CFG1 CFG2 CFG3
+python -B scripts/maintenance/validate_source_packs.py
+```
+
+The first command prints owners, dependencies, deliverables and acceptance
+from the task sheet. Add the actual revision, target, changed inputs and
+unresolved findings when handing off. Send only the delta when inherited
+context is known to be current. The second command joins the historical
+task and requirement tables, preserving indirect and missing evidence.
+Only `--run` launches pytest. It exercises the current checkout once per
+distinct selector with all its parameters. Remove collection-only and
+filtering options from `PYTEST_ADDOPTS`. Check actual case identities,
+failures and skips. Cover unmapped cases and changed neighbors separately.
+A historical task can still be selected for regression checks.
+
+The last command runs four matching repository checks once and reports
+each client's own checks separately. Require all three results. Both
+execution commands reject detected changes to tracked or nonignored files
+or the environment between entry and exit. This comparison cannot lock the
+tree or cover ignored inputs. Use separate runs for different revisions,
+targets, credentials, deadlines, environments or isolation requirements.
+Keep independent pack, detached, installed, recovery and release checks.
+Reuse review evidence only for an unaffected passed lane on a traceable
+revision. Inspect an existing [build candidate](../scripts/distribution/README.md#assembly-and-use)
+before rebuilding it. A changed input invalidates the affected evidence.
+
 ## Do Not
 
 - Do not patch only `~/.codex/`, `~/.claude/`, `.agents/`, or `.claude/` for behavior that belongs to Orchestrarium source.

@@ -1,6 +1,7 @@
 # Orche 2.0 product plan
 
-Status: See the [active delivery queue](#active-delivery-queue) for current owners.
+**Current Windows scope** · [37 tasks and 133–240 person-days](#december-27-implementation-and-remaining-effort)
+after closing FIX1–5. See the [active delivery queue](#active-delivery-queue) for owners.
 
 November 24 source and receiving checkpoints. The earlier audit used
 main `14a4e74a` and the peeled pre-SDK tag `3d8ac64b`. SDK checkpoint `e8edb957`
@@ -20,6 +21,7 @@ or merges.
   - [Requirements reconciliation](#december-27-requirements-reconciliation) · [All 1,060 IDs](orche-2.0-requirements.csv) · [Test results](#verification-and-failures) · [Work by slice](#work-to-add-to-the-existing-slices)
   - [Work packages and effort](#december-27-work-packages-and-effort) · [Task sheet](orche-2.0-work.csv) · [Windows delivery](#windows-cost-and-delivery-order) · [Additional scope](#scope-beyond-the-windows-candidate)
   - [Development workflow audit](#december-27-development-workflow-audit) · [Timings](#what-the-checks-cost) · [Actions by owner](#where-to-remove-repeated-work) · [Revised estimates](#revised-effort-and-acceptance)
+  - [Implementation and remaining effort](#december-27-implementation-and-remaining-effort) · [Measurements](#measured-results) · [Results](#quality-checks) · [Current estimates](#remaining-delivery-options)
   - [Route and configuration redesign](#december-27-route-and-configuration-redesign)
     - [Decisions](#decisions-and-boundaries) · [Execution](#resolution-and-execution) · [Migration](#retiring-agents-mode) · [Delivery](#delivery-slices-and-evidence)
     - [Desktop client](#desktop-client-and-acceptance) · [Window and controls](#desktop-window-and-controls) · [Acceptance scenarios](#desktop-acceptance-scenarios)
@@ -184,7 +186,7 @@ updated tree. Every met row has its cited check passing on the updated tree.
 Windows-only, optional SDK and live-only skips remain open. A passed source test does
 not establish that a deployed client has applied the behavior.
 
-Table 3 groups the failing cases. These include existing test expectations that conflict
+Table 3 groups the original failures. See [Table 14](#quality-checks) for the follow-up. These include existing test expectations that conflict
 with current behavior. Keep failures visible even when the likely repair
 is in a fixture. A failure before an assertion gives no evidence for it.
 
@@ -237,13 +239,15 @@ and named preferences need an actual consumer before new infrastructure.
 [Filter the task sheet](orche-2.0-work.csv) · [Look up evidence by ID](orche-2.0-requirements.csv) ·
 [Delivery contracts](#delivery-slices-and-evidence) · [Desktop scenarios](#desktop-acceptance-scenarios)
 
-**Windows baseline for 42 tasks on provisioned hosts** — 137.5–249.5 person-days.
+[Current remaining scope](#remaining-delivery-options) supersedes the following estimates for scheduling.
+
+**Original Windows baseline for 42 tasks on provisioned hosts** — 137.5–249.5 person-days.
 The [targeted verification pilot](#revised-effort-and-acceptance) would
 bring this to **133.5–242.3** if it meets its net savings target.
 The first useful delivery is a read-only overview in **12–20 days**.
-In parallel, address the 16 failing cases in [Table 3](#verification-and-failures)
-through five tasks costing **4.5–9.5 days**. Together these two independent
-results cost **16.5–29.5 days**. Keep this work in the existing A–H queue.
+The five tasks for the 16 failures in [Table 3](#verification-and-failures)
+were estimated at **4.5–9.5 days**. Together these two independent
+results were estimated at **16.5–29.5 days**. Keep this work in the existing A–H queue.
 
 The baseline estimate uses the [reconciled main tree](https://github.com/applicate2628/Orche/tree/d7028d7771362221c13baec5809e69c469fa1dce).
 That tree preserves the product revision used for the requirements reconciliation.
@@ -419,7 +423,10 @@ is insufficient or the access route changes.
 [Task estimates](orche-2.0-work.csv) · [Evidence and timing](#what-the-checks-cost) ·
 [Changes by owner](#where-to-remove-repeated-work) · [Effort scenarios](#revised-effort-and-acceptance)
 
-**Start with two groups of tasks.** One covers ownership and configuration.
+The [implementation results](#december-27-implementation-and-remaining-effort) update this audit.
+Tables 9–12 preserve the original comparison.
+
+**The proposed trial used two groups of tasks.** One covers ownership and configuration.
 The other covers routing, funding and tools. These 15 tasks carry 20–36
 person-days of verification.
 If they save 20% of that effort after setup, the same 42 Windows tasks cost
@@ -475,7 +482,7 @@ FIX3 and five to FIX4 in [Table 3](#verification-and-failures).
 Outside the timings, 17 more checks passed and the other seven Table 3
 failures reproduced. Across both selections that gives **215 distinct
 cases, 199 passed and 16 failed**, counting each variant once. The failing
-identities match the historical set. FIX1–5 stay open. This focused run does
+identities match the historical set. FIX1–5 were open at that point. This focused run does
 not refresh every historical result.
 
 <details>
@@ -537,8 +544,8 @@ by owner and refresh the affected checks after integration. Record time
 waiting for access or a reviewer separately. Parallel execution can reduce
 elapsed time without reducing person-days.
 
-**Two implementation opportunities need separate proof.** Neither is a
-credit in the estimate.
+**Two implementation opportunities identified in the audit.** Table 13
+reports the subsequent measurements.
 
 - On the [single-item fixture](../tests/test_agent_run_ledger.py#L1021)
   with one synthetic event, tracing `command_rollup` counted two calls to
@@ -564,7 +571,7 @@ credit in the estimate.
 
 | Net reduction in eligible checks | Days saved | Checks and review | Total | Share for checks |
 | --- | ---: | ---: | ---: | ---: |
-| Current budget | 0 | 67–121.5 | 137.5–249.5 | 48.7% |
+| Original budget | 0 | 67–121.5 | 137.5–249.5 | 48.7% |
 | 20% on the selected 15 tasks | 4–7.2 | 63–114.3 | **133.5–242.3** | 47.2% |
 | 20% on all 35 engineering tasks | 9.6–17.4 | 57.4–104.1 | 127.9–232.1 | 44.9% |
 | 25% on all 35 engineering tasks | 12–21.75 | 55–99.75 | 125.5–227.75 | 43.8% |
@@ -606,6 +613,187 @@ order dependence, shared state or any missed acceptance obligation. Restore
 isolation for the affected subset. Only extend a measured net saving to
 comparable work after independent review. If labor records are unavailable
 or inconclusive, keep the original budget.
+
+### December 27 implementation and remaining effort
+
+**37 Windows tasks remain, estimated at 133–240 person-days.** The five
+repair tasks in [Table 3](#verification-and-failures) passed their source
+acceptance. Their 4.5–9.5 days leave the outstanding budget. That is the
+former allowance for completed scope. We have no matched record of the
+human time spent or saved. Keep the original task sheet and requirement
+assessments as the audit trail.
+
+[Measured results](#measured-results) · [Quality checks](#quality-checks) ·
+[Remaining delivery options](#remaining-delivery-options) ·
+[Commands](new-session-guide.md#combining-development-checks)
+
+#### Measured results
+
+**Table 13. Local elapsed time and retained results**
+
+| Comparison | Separate or earlier | Combined or revised | Reduction | Result checked |
+| --- | ---: | ---: | ---: | --- |
+| CFG1–3, three processes to one | 9.23 s | 6.20 s | 32.8% | 29 case executions to 23 distinct passes |
+| ROU1–3, BIL1–2 and MCP1–3, eight processes to one | 60.11 s | 39.48 s | 34.3% | 197 to 187 distinct cases, 177 passed and the same 10 required Windows |
+| [Antigravity bridge](../tests/test_antigravity_sdk_bridge_e2e.py) | 90.21 s | 31.70 s | 64.9% | 8 of 8 passed in both modes and in reverse order at 32.56 s |
+| [Source pack preflight](../scripts/maintenance/validate_source_packs.py) | 30.739 s | 16.139 s | 47.5% | Same 585 Codex and 556 Claude results including multiplicities |
+| [Journal summary](../scripts/agent-run-ledger.py), warm, 1 event | 1.415 s | 1.002 s | 29.2% | Identical output and untouched input |
+| Warm, 128 events | 0.941 s | 0.745 s | 20.7% | Same checks |
+| Cold, 1 event | 7.562 s | 5.204 s | 31.2% | Same checks |
+| Cold, 128 events | 4.912 s | 3.452 s | 29.7% | Same checks |
+| [Shared operating model](../scripts/skill_pack_validator_runtime.py), Codex | 8.09 ms | 4.13 ms | 49.0% | All 30 assertions matched |
+| Same input, Claude | 9.37 ms | 5.16 ms | 44.9% | All 30 assertions matched |
+
+Do not sum the rows. They overlap and use different units and denominators.
+These are local Linux measurements with Python 3.12.16 and pytest 8.4.2.
+The machine also ran other jobs. Use elapsed reductions as samples,
+especially for the single comparisons. No throughput or human effort
+coefficient follows from these numbers.
+
+**Installation controls, reported separately.** OWN1–4 took 946.01 s in
+four baseline runs and 503.55 s in one grouped run on frozen revised
+inputs. All 48 distinct cases passed in both, with 58 executions reduced
+to 48. The 442.46 s difference is descriptive. The source and host
+load differed. Both timings predate the input guard. We excluded an initial
+grouped run with two failures
+during concurrent edits, in a Claude update and a repeated skill install.
+The rerun on a frozen checkout passed both. These observations motivated the
+before and after input check on grouped runs. Discard the comparison on
+detected drift. The check cannot prevent concurrent writes.
+
+<details>
+<summary>How to reproduce Table 13 and interpret the checks</summary>
+
+Use the [starting tree](https://github.com/applicate2628/Orche/tree/1b0e6d62d881d60addc18d919c10e3db9f4ecbf2)
+for the original journal, text and bridge implementations. Follow the
+[earlier environment setup](#what-the-checks-cost). Measure each command
+from a parent monotonic clock through exit. Reduction is one minus the
+ratio of revised to original duration. Use separate report paths.
+
+- For each of the first two rows, run pytest once per task with its distinct
+  linked selectors in requirement order. Compare their sequential sum with
+  [one grouped invocation](../scripts/maintenance/task_checks.py) on the
+  same inputs. Include startup, input checks and report writing. Compare
+  module, class, function, parameter, outcome and skip reason in the XML
+  reports. Collapse only identical repeats across tasks. Use the medians
+  of A, B, B, A, A, B with the final input guard. Configuration samples
+  for A and B were 8.460, 9.901, 9.231 s and 7.453, 6.200, 5.614 s.
+  Routing samples were 67.270, 55.432, 60.111 s and 39.790, 39.479, 38.123 s.
+  Discard earlier exploratory timings without the guard.
+  The pilot still lacks linked tests for CFG-005, TEST-MP-006 and MPR-026.
+- Run the bridge module against the original and with only its fixture
+  changed. Eight installations became two. One cold test remains. Seven
+  fresh copies use the original absolute path, each with its own files.
+  Verify neighboring files, installed module cleanup and the separate
+  streaming case. Native provider execution was simulated.
+- Run both standalone source validators sequentially and compare with
+  the paired command on the same corrected code. Three trials per arm in
+  order A, B, B, A, A, B. Medians of 30.739, 28.325, 31.545 s and
+  16.139, 17.299, 13.158 s. Compare each multiset of successful checks
+  with the four shared and 581 or 552 client checks. The four identical
+  actions launch six subprocesses once instead of twice. A common failure
+  invalidates both results. Keep independent qualification.
+- On the [synthetic history](../tests/test_ledger_resource_budget.py)
+  use `fixture(path, count)` and invoke
+  `python -B scripts/agent-run-ledger.py --work-item ITEM rollup --json`.
+  Use the same six-run order and medians, with separate prefilled and
+  empty bytecode caches. One bounded acquisition now serves both parsers.
+  One final verification remains. This saves one acquisition and one
+  validator load per single-item invocation. A changed or inaccessible
+  journal fails. Append costs under [#116](https://github.com/applicate2628/Orche/issues/116)
+  remain separate.
+- For the last two rows, isolate the 30 applicable actions on
+  `@ROOT/shared/references/subagent-operating-model.md` in each client's
+  `validate_pack`. Alternate order over 21 pairs of ten calls per side
+  and take the median time per call. Count file opens separately. Thirty
+  became two, one capture and one identity and byte check. Repeated inputs
+  are held in memory for one validation only. These times exclude the
+  rest of the pack.
+
+</details>
+
+#### Quality checks
+
+The [215-case control](#what-the-checks-cost) moved from **199 passes and
+16 failures to 215 passes**, without skips. The rerun comprised 212 checks
+plus the three isolated Claude installations. The XML comparison matched
+214 exact case names. The remaining SDK case retained its provider, model,
+effort and approval input. Its final parameter, the expected refusal,
+changed from true to false under the existing [launch policy](../scripts/model_routing/launch_policy.py).
+This reaches a test double at binding. It authorizes no actual execution.
+
+**Table 14. Completed acceptance in the [task sheet](orche-2.0-work.csv)**
+
+| Task | Former failures | Evidence and boundary |
+| --- | ---: | --- |
+| FIX1 | 2 | [Review](../scripts/review_loop_state.py) compares the prior revision before staging and binds staged bytes to the request. Repeating an unchanged 2 MiB file formerly left a second 2,097,152-byte snapshot. Now refusal leaves the review tree unchanged. Recovery rejects a linked candidate and preserves uncertain files. |
+| FIX2 | 1 | [The five-item trial](../scripts/mutate-work-item.py) checks four open rows and one unverified archive entry. A conflicting completion in the index cannot change the canonical board on rendering or refresh. |
+| FIX3 | 5 | [Critical review](../tests/test_critical_review_trigger.py), native routing and SDK checks distinguish in-scope High and Extra high from Max. Retain denial for missing scope, unavailable routes, mismatched permission or unapproved Max. Three additional preference cases outside the 215 were repaired. |
+| FIX4 | 5 | [Client membership](../tests/test_common_skill_parity.py) accepts changed descriptive labels and rejects role, client and destination changes. Each mutation starts from a passing fixture. |
+| FIX5 | 3 | [Claude setup](../tests/test_claude_main_agent_binding.py) preserves settings bytes and identity on install and reinstall for absent, operator and Lead choices. An unclaimed block missing its companion fails before apply. |
+
+Three stale validator expectations on the starting tree were matched to
+the already accepted Codex model addendum and shared interface reference.
+Keep exact content checks and substitution tests. The validator runtime
+passed 233 cases. Nine separate command tests cover selection, individual
+failure and drift. Review and diagnostics passed 185 cases with two Windows
+junction skips. Ledger resource tests had 16 passes, one platform skip and
+one 30-second child timeout under load. The timed-out case passed on its
+own with the unchanged limit. These selections overlap. They do not qualify
+a Windows desktop, live billing or an installed release.
+
+#### Remaining delivery options
+
+**Table 15. Remaining Windows effort by type, person-days**
+
+| Work | Tasks | Changes | Checks and review | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Behavior | 17 | 39–69 | 25–44 | 64–113 |
+| Integration | 12 | 22.5–43 | 18.5–34 | 41–77 |
+| Refactoring | 4 | 7.5–13 | 3.5–7 | 11–20 |
+| Dedicated verification | 4 | 0 | 17–30 | 17–30 |
+| **Windows** | **37** | **69–125** | **64–115** | **133–240** |
+
+Filter the task sheet to Windows, exclude FIX1–5 and sum each endpoint
+as in [Table 5](#windows-cost-and-delivery-order). The remaining rows
+carry 299 of the 308 original Windows ID assignments. Keep the nine
+references on completed rows for traceability. Their wider obligations,
+including registry meaning, runtime observation and other client policies,
+still need the relevant receiving evidence. Retain QA1 at 6–10 days.
+Checks account for 48.1% at the low endpoint and 47.9% at the high one.
+
+**Table 16. Cumulative remaining work in the order of Tables 7 and 8**
+
+| Result | Remaining tasks | Person-days |
+| --- | ---: | ---: |
+| RUN4, GUI1 and GUI0 read-only overview | 3 | 12–20 |
+| Route explanations and settings sources | 12 | 40–68 |
+| Fresh Codex and Claude sessions and handoff | 20 | 63–113 |
+| Reversible settings | 26 | 91–161 |
+| Windows tray and review | 29 | 104–185 |
+| Copilot and two bounded submodel trials | 33 | 115–207 |
+| Combined Windows acceptance | 37 | 133–240 |
+| Include operations | 42 | 159–292 |
+| Include the matrix and 52 platform checks | 49 plus 52 units | 246–468 |
+| All bounded work with those 52 checks | 72 plus 52 units | 413–797 |
+
+Add the 52 checks only if admitted, at 0.5–1 day each. The other
+[scope limits](#scope-beyond-the-windows-candidate) remain. The 15 pilot
+tasks still carry 20–36 days of verification. Only a measured 20% net
+saving in active effort through acceptance would reduce the Windows
+scenario to **129–232.8 days**. Record setup, waits, rework, review and
+hands-on time separately in EVA2. No further discount for partial RUN4,
+shared packaging, context, concurrent execution or draft integration.
+
+**Next work.** Start RUN4 alongside CFG1, OWN1, ROU1 and EVA1. Use
+RUN4's known events for GUI1 and independent GUI0 expectations. The
+longest remaining dependency chain through CFG1, CFG2, OWN4, CFG3,
+GUI3, GUI5 and QA1 still totals 35–62 days before waiting. Keep the
+seven drafts in Table 8 separate. When reconciling [#181](https://github.com/applicate2628/Orche/pull/181),
+retain the inaccessible-file refusal at the shared journal reader.
+Recheck [#175](https://github.com/applicate2628/Orche/pull/175) on the
+review and journal paths and [#182](https://github.com/applicate2628/Orche/pull/182)
+on the bridge fixture. No combined draft result is claimed.
 
 ### December 27 route and configuration redesign
 

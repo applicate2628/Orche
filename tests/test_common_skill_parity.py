@@ -113,12 +113,21 @@ def _assert_authoritative_status(root: Path = ROOT) -> None:
     section = readme.partition(f"\n{header}\n")[2]
     table = [header, *section.partition("\n\n")[0].splitlines()]
     assert table[1:2] == ["| --- | --- |"]
-    expected = (
-        "| Antigravity | [Native startup](INSTALL.md#antigravity-native-startup) |",
-        "| Claude Code | [Install](INSTALL.md#claude-code-install-details) |",
-        "| Codex | [Install](INSTALL.md#codex-install-details) |",
-    )
-    assert sorted(table[2:]) == sorted(expected), "README client membership drifted"
+    expected = {
+        "Antigravity": "INSTALL.md#antigravity-native-startup",
+        "Claude Code": "INSTALL.md#claude-code-install-details",
+        "Codex": "INSTALL.md#codex-install-details",
+    }
+    for row in table[2:]:
+        match = re.fullmatch(r"\| ([^|]+) \| \[([^\[\]|]+)\]\(([^()|]+)\) \|", row)
+        assert match, f"README client membership drifted: {row}"
+        client, label, destination = match.groups()
+        assert expected.pop(client, None) == destination, f"README client membership drifted: {row}"
+        # Setup copy can vary, but it must not assign a primary role.
+        assert label.strip() and not re.search(r"\bprimary\b", label, re.I), (
+            f"README client membership drifted: {row}"
+        )
+    assert not expected, f"README client membership drifted: missing {sorted(expected)}"
     for heading in ("Quick install", "Antigravity native startup", "Claude Code install details", "Codex install details"):
         assert f"## {heading}" in install.splitlines(), f"missing INSTALL destination: {heading}"
     assert _runtime().installer_choices_are_supported_production_packs(root), (
@@ -366,6 +375,13 @@ def test_authoritative_status_mutation_does_not_redefine_production_membership(
     root = _copy_contract_tree(tmp_path)
     path = root / relative_path
     text = path.read_text(encoding="utf-8")
+    if relative_path == "README.md":
+        # Give these mutation fixtures stable labels independent of current copy.
+        for client, label in (("Antigravity", "Native startup"), ("Claude Code", "Install"), ("Codex", "Install")):
+            text, count = re.subn(rf"^\| {client} \| \[[^\]]+\]", f"| {client} | [{label}]", text, flags=re.M)
+            assert count == 1
+        path.write_text(text, encoding="utf-8")
+    _assert_authoritative_status(root)
     assert needle in text
     path.write_text(text.replace(needle, replacement, 1), encoding="utf-8")
     with pytest.raises(AssertionError, match=failure):

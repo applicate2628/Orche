@@ -26083,25 +26083,72 @@ def _trial_expected_files(fixture: dict) -> set[str]:
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("slug"), str):
             raise LifecycleError("WI-TRIAL-FIXTURE", "trial item requires a slug")
-        slug = item["slug"]
-        _validate_slug(slug)
-        kind = item.get("kind")
-        if kind in {"active", "blocked"}:
-            expected.add(f"work-items/active/{slug}/status.md")
-        elif kind == "backlog":
-            expected.add(f"work-items/backlog/{slug}.md")
-        elif kind == "roadmap":
-            expected.add(f"work-items/roadmaps/{slug}.md")
-        elif kind == "archived":
-            closed = item.get("closed")
-            if not isinstance(closed, str):
-                raise LifecycleError("WI-TRIAL-FIXTURE", "archived item requires Closed")
-            expected.add(
-                f"work-items/archive/{archive_month(closed)}/{slug}/closure.md"
-            )
-        else:
-            raise LifecycleError("WI-TRIAL-FIXTURE", f"unknown trial kind: {kind}")
+        _validate_slug(item["slug"])
+        _, destination = _trial_destination(item)
+        expected.add(f"work-items/{destination}")
     return expected
+
+
+def _trial_destination(item: dict) -> tuple[str, str]:
+    """Expected section and link from the fixture, independent of the renderer."""
+    slug, kind = item["slug"], item.get("kind")
+    if kind in {"active", "blocked"}:
+        if item.get("status") != kind:
+            raise LifecycleError("WI-TRIAL-FIXTURE", f"status differs from {kind}: {slug}")
+        section = "Blockers" if kind == "blocked" else "Current focus"
+        return section, f"active/{slug}/status.md"
+    if kind == "backlog":
+        return "Next actions", f"backlog/{slug}.md"
+    if kind == "roadmap":
+        return "Roadmap and milestones", f"roadmaps/{slug}.md"
+    if kind == "archived":
+        closed = item.get("closed")
+        if not isinstance(closed, str):
+            raise LifecycleError("WI-TRIAL-FIXTURE", "archived item requires Closed")
+        # The trial writes an unstamped closure without proof of completion.
+        return "Archive metadata", f"archive/{archive_month(closed)}/{slug}/closure.md"
+    raise LifecycleError("WI-TRIAL-FIXTURE", f"unknown trial kind: {kind}")
+
+
+def _check_trial_board(text: str, items: list[dict]) -> None:
+    expected = {_trial_destination(item): item for item in items}
+    sections = README_SECTIONS
+    if any(item["kind"] == "archived" for item in items):
+        sections += ("Archive metadata",)
+    board = text.partition(README_BEGIN)[2].partition(README_END)[0].splitlines()
+    if tuple(line[3:] for line in board if line.startswith("## ")) != sections:
+        raise LifecycleError("WI-TRIAL-SECTIONS", "README sections or order differ")
+    if len(expected) != 5 or sum(line.startswith("- ") for line in board) != 5:
+        raise LifecycleError("WI-TRIAL-COUNT", "trial requires five distinct board rows")
+    section = ""
+    progressive = set()
+    for line in board:
+        if line.startswith("## "):
+            section = line[3:]
+        if not line.startswith("- "):
+            continue
+        links = [(link.label, link.href) for link in _markdown_local_links(line)]
+        item = expected.pop((section, links[0][1]), None) if links else None
+        if item is None:
+            raise LifecycleError("WI-TRIAL-LINKS", f"unexpected or repeated row in {section}")
+        label, target = links[0]
+        if item["kind"] == "archived":
+            if (not line.startswith(f"- [{item['slug']}]({target})")
+                    or LEGACY_READ_CLASSIFICATION not in line or "completion not verified" not in line):
+                raise LifecycleError("WI-TRIAL-COUNT", "historical row must remain unverified")
+        elif not line.startswith(f"- [ ] [{label}]({target})"):
+            raise LifecycleError("WI-TRIAL-COUNT", f"expected an open row in {section}")
+        trail = []
+        if item["kind"] in {"active", "blocked"}:
+            for key in ("roadmap", "epic"):
+                if item.get(key):
+                    trail.append((key, f"{key}s/{item[key]}.md"))
+                    progressive.add(key)
+            trail.append(("work item", target))
+        if links[1:] != trail:
+            raise LifecycleError("WI-TRIAL-LINKS", f"progressive links differ in {section}")
+    if progressive != {"roadmap", "epic"}:
+        raise LifecycleError("WI-TRIAL-LINKS", "progressive links are incomplete")
 
 
 def _trial_expected_directories(files: set[str]) -> set[str]:
@@ -26300,17 +26347,7 @@ def run_trial(root: Path, fixture_path: Path, *, ledger_resource_budget=None) ->
     second_bytes = (work_items / "README.md").read_bytes()
     if first != second or first_bytes != second_bytes:
         raise LifecycleError("WI-README-NONDETERMINISTIC", "repeat render differs")
-    text = second_bytes.decode("utf-8")
-    checkbox_lines = [line for line in text.splitlines() if line.startswith("- [")]
-    if len(checkbox_lines) != 5 or any(
-        not (line.startswith("- [ ]") or line.startswith("- [x]")) for line in checkbox_lines
-    ):
-        raise LifecycleError("WI-TRIAL-COUNT", "trial did not render five canonical checkboxes")
-    positions = [text.index(f"## {section}") for section in README_SECTIONS]
-    if positions != sorted(positions):
-        raise LifecycleError("WI-TRIAL-SECTIONS", "README section order differs")
-    if not all(token in text for token in ("[roadmap](", "[epic](", "[work item](")):
-        raise LifecycleError("WI-TRIAL-LINKS", "progressive links are incomplete")
+    _check_trial_board(second_bytes.decode("utf-8"), items)
     _write_trial_receipt(root, fixture_bytes, expected_files)
     return first, second
 

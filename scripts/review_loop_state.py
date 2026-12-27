@@ -1283,7 +1283,10 @@ def _commit_operation(
     return receipt
 
 
-def _freeze_snapshot(source_arg: str | Path, root: Path, reviews: Path, loop_id: str, round_number: int) -> dict[str, Any]:
+def _freeze_snapshot(
+    source_arg: str | Path, root: Path, reviews: Path, loop_id: str, round_number: int,
+    *, expected_digest: str,
+) -> dict[str, Any]:
     source_raw = Path(source_arg)
     source = source_raw if source_raw.is_absolute() else root / source_raw
     source = _require_local_path(source, root, root)
@@ -1304,6 +1307,8 @@ def _freeze_snapshot(source_arg: str | Path, root: Path, reviews: Path, loop_id:
             outgoing.flush()
             os.fsync(outgoing.fileno())
         digest = _sha256(temp)
+        if digest != expected_digest:
+            raise StateError("RLSTATE_REVISION_MISMATCH", "source changed since operation fingerprinting")
         destination = _require_local_path(
             artifact_dir / f"round-{round_number}-{digest}.snapshot",
             root,
@@ -1490,7 +1495,10 @@ def command_begin(args: argparse.Namespace) -> dict[str, Any]:
                 return replay
             raise StateError("RLSTATE_OPERATION_CONFLICT", "state already exists")
         if args.artifact_file:
-            artifact = _freeze_snapshot(args.artifact_file, root, reviews, args.loop_id, 1)
+            artifact = _freeze_snapshot(
+                args.artifact_file, root, reviews, args.loop_id, 1,
+                expected_digest=source_identity["artifact_file"],
+            )
         else:
             artifact = _freeze_git(args.git_revision, root)
         rnd = _new_round(1, anchors.pop("diff"), artifact)
@@ -1649,14 +1657,21 @@ def command_next_round(args: argparse.Namespace) -> dict[str, Any]:
         if number > REVIEW_LOOP_ROUND_CAP:
             raise StateError("RLSTATE_INVALID", "round cap exceeded")
         if args.artifact_file:
-            artifact = _freeze_snapshot(args.artifact_file, root, reviews, data["loop_id"], number)
+            # Compare the already fingerprinted bytes before staging any file.
+            revision = "sha256:" + source_identity["artifact_file"]
         else:
             artifact = _freeze_git(args.git_revision, root)
-        if artifact["revision"] == prior["artifact"]["revision"]:
+            revision = artifact["revision"]
+        if revision == prior["artifact"]["revision"]:
             raise StateError("RLSTATE_INVALID", "next round requires a changed artifact revision")
         if requested:
             _verify_current_verdict_closures(data, root, prior["round"] - 1,
                                              tuple(lane for lane in VERDICT_LANES if lane not in requested))
+        if args.artifact_file:
+            artifact = _freeze_snapshot(
+                args.artifact_file, root, reviews, data["loop_id"], number,
+                expected_digest=source_identity["artifact_file"],
+            )
         rnd = _new_round(number, diff, artifact, prior=prior if requested else None, affected_lanes=requested or None)
         data["rounds"].append(rnd)
         errors = validate_v2(data)
