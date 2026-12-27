@@ -80,7 +80,7 @@
     "sdk_execution/copilot.py": {
       "source": "scripts/sdk_execution/copilot.py",
       "destination": "scripts/sdk_execution/copilot.py",
-      "sha256": "dfde28b06613200c6281f83dd4787eaa048406f8b3d5035c5c86005684c578c8"
+      "sha256": "b4e64b93e5798dee41daa0e672f232c2e97f9236c0b1e033d243f7eda31c9523"
     },
     "sdk_execution/codex.py": {
       "source": "scripts/sdk_execution/codex.py",
@@ -104,7 +104,7 @@
     },
     "sdk_execution/coordinator.py": {
       "source": "scripts/sdk_execution/coordinator.py",
-      "sha256": "5179d39aea998ef6839fe3a58c599270841d0ac16d974740815f27c89516346e",
+      "sha256": "8c3f47eeb620c80300d8297bfd9e608b93d99dc5becd2900eb940d486c8f3f3c",
       "destination": "scripts/sdk_execution/coordinator.py"
     },
     "sdk_execution/coordination.py": {
@@ -155,7 +155,7 @@
     "sdk_execution/runtime.py": {
       "source": "scripts/sdk_execution/runtime.py",
       "destination": "scripts/sdk_execution/runtime.py",
-      "sha256": "c50c564a63e6820098104042fd0751ce13250a31a2633832213e734593fa03de"
+      "sha256": "415e4219960941241baf45e4f8c6dfdccd79fcd9eb9e411681f4a1292800144a"
     },
     "sdk_execution/worker.py": {
       "source": "scripts/sdk_execution/worker.py",

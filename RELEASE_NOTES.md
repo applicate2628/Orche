@@ -16,6 +16,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   No preset is applied, no provider or model is invoked, and no model ranking
   is established.
 
+- When a child executor fails and the first check for its receipt also fails,
+  the coordinator raises the original error without retrying the operation.
+  A caller's cancellation also stays a cancellation if settling the selected
+  child fails. Both paths record the secondary step and error type without
+  copying private error text into the diagnostic.
+
+- Copilot request selection and prepared Host profile checks now share the
+  existing runtime request owner, removing its dependency on the Copilot
+  adapter. Existing request values, authorization checks and SDK paths are
+  unchanged. This source refactor is not live Copilot qualification.
+
 - The [Orche 2.0 plan](docs/orchestrarium-2.0-plan.md#december-27-approved-desktop-and-optional-mcphub)
   now includes an [offline desktop walkthrough](assets/orche-desktop-workbench.html).
   Reviewers can follow one worker through a tool grant and a lost reply,
