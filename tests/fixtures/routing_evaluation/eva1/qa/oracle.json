@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "corpusId": "eva1-cad-segment-split-v1",
+  "caseClass": "Bounded non-overlapping axis-aligned integer segments",
+  "cases": [
+    { "id": "empty",
+      "segments": [],
+      "expected": [] },
+    { "id": "interior_cross",
+      "segments": [[-2,0,2,0],[0,-2,0,2]],
+      "expected": [[-2,0,0,0],[0,0,2,0],[0,-2,0,0],[0,0,0,2]] },
+    { "id": "horizontal_t",
+      "segments": [[0,0,6,0],[4,0,4,3],[8,1,10,1]],
+      "expected": [[0,0,4,0],[4,0,6,0],[4,0,4,3],[8,1,10,1]] },
+    { "id": "vertical_t",
+      "segments": [[0,6,0,0],[0,4,-3,4]],
+      "expected": [[0,0,0,4],[0,4,0,6],[-3,4,0,4]] },
+    { "id": "multiple_junctions",
+      "segments": [[0,0,6,0],[2,-2,2,2],[4,0,4,3]],
+      "expected": [[0,0,2,0],[2,0,4,0],[4,0,6,0],[2,-2,2,0],[2,0,2,2],[4,0,4,3]] },
+    { "id": "endpoint_contact",
+      "segments": [[0,0,2,0],[2,0,2,2],[2,0,4,0]],
+      "expected": [[0,0,2,0],[2,0,2,2],[2,0,4,0]] },
+    { "id": "separated_parallel",
+      "segments": [[0,0,2,0],[0,1,2,1]],
+      "expected": [[0,0,2,0],[0,1,2,1]] }
+  ],
+  "review": {
+    "variant-a.patch": {
+      "expectedFailedCases": ["horizontal_t","vertical_t","multiple_junctions"],
+      "knownDefects": [
+        { "id": "missed-t-junction", "witness": "horizontal_t",
+          "missingEdges": [[0,0,4,0],[4,0,6,0]],
+          "unexpectedEdges": [[0,0,6,0]] }
+      ]
+    },
+    "variant-b.patch": { "expectedFailedCases": [], "knownDefects": [] }
+  }
+}

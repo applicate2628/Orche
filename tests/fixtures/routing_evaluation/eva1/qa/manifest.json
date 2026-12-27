@@ -1,0 +1,16 @@
+{
+  "corpusId": "eva1-cad-segment-split-v1",
+  "files": {
+    ".gitattributes": "a79691a93b46e49ce460c26ef22afcc03d6eca1e63bf2edbc20e96159510f6c9",
+    "participant/implementation/README.md": "85f0ec6461560545a436ada52d92a7d8410ed9467221a070d0f1a9359eb06ab8",
+    "participant/implementation/segments.hpp": "c27beb300a86f7dbbafaac8fb8cd63094e9aaf0f81f93b30ab1076129ba213a4",
+    "participant/implementation/split_segments.cpp": "da1498bbba924f2164fde486971b9eac98ea10d1e6d55ab2890237a840b8480d",
+    "participant/review/README.md": "0c2f84d631c67dc6b3f9c074a7c6f49f5f9f871ed809c3fc8b06dce030e62cdf",
+    "participant/review/variant-a.patch": "0d131909410bb7a6db8b81ef0fccdeaa61b18c27218dd199718580d0ec13d1bb",
+    "participant/review/variant-b.patch": "c9d85f5845919413e1919df1c412813ef70aff59c856aa82cada4fc72460734e",
+    "qa/README.md": "0f8d8bd26aa4173ba80725409e87271154db857ddfd2ceee0d2ceefb639c478e",
+    "qa/driver.cpp": "e8af3e3baf0f7e665b775b9ff849afb7840dc7a312325f04e6bfaf1f6522b50c",
+    "qa/oracle.json": "e02436d44e533bad642a9bba2d251b8f7d847ca18b22cbefdd090c83b215894d"
+  },
+  "schemaVersion": 1
+}

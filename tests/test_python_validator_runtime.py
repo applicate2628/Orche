@@ -1428,6 +1428,52 @@ def test_manual_transfer_standalone_checks_local_skill_only(
         assert "local skill missing or frontmatter invalid" in output
 
 
+@pytest.mark.parametrize("changed_view", [None, "path", "handle"])
+def test_repeated_text_requires_stable_ctime_per_view(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed_view: str | None,
+) -> None:
+    runtime = _load(RUNTIME, "validator_stable_stat_views")
+    source = tmp_path / "contract.md"
+    source.write_bytes(b"first\r\nsecond\r\nthird\r\n")
+    path_stat = source.stat()
+    real_fstat = os.fstat
+    real_stat = Path.stat
+    drift = None
+
+    def observed(info, view):
+        if not os.path.samestat(info, path_stat):
+            return info
+        # Windows can report two different but individually stable ctimes.
+        ctime = path_stat.st_ctime_ns + (view == "handle") + 2 * (drift == view)
+        return SimpleNamespace(
+            st_dev=info.st_dev, st_ino=info.st_ino, st_size=info.st_size,
+            st_mtime_ns=info.st_mtime_ns, st_ctime_ns=ctime, st_mode=info.st_mode,
+        )
+
+    monkeypatch.setattr(os, "fstat", lambda fd: observed(real_fstat(fd), "handle"))
+    monkeypatch.setattr(Path, "stat", lambda self, **kw: observed(real_stat(self, **kw), "path"))
+    original_ok = runtime.Validator.ok
+
+    def after_check(validator, label):
+        nonlocal drift
+        original_ok(validator, label)
+        if label == "first":
+            drift = changed_view
+
+    monkeypatch.setattr(runtime.Validator, "ok", after_check)
+    result = runtime.validate_pack(
+        script=VALIDATORS[0], provider="codex", root=ROOT,
+        actions=tuple(("check_contains", str(source), word, word)
+                      for word in ("first", "second", "third")),
+        maintainer_only_shared_reference_names=frozenset(),
+        utility_skills=frozenset(), curated_role_skills=frozenset(),
+    )
+    if changed_view is None:
+        assert result.passed == 3 and result.errors == 0
+    else:
+        assert result.errors, "changed ctime was ignored despite a new observation"
+
+
 @pytest.mark.parametrize("replace_file", [False, True], ids=["edit", "replace"])
 def test_repeated_text_checks_reject_mixed_source_generations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace_file: bool,

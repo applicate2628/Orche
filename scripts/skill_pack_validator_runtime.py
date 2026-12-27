@@ -522,31 +522,51 @@ def _text_identity(info: os.stat_result) -> tuple[int, ...]:
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
+_TextStamps = tuple[tuple[int, ...], tuple[int, ...]]
+
+
+def _text_stamps(path: Path, fd: int) -> _TextStamps | None:
+    opened = _text_identity(os.fstat(fd))
+    try:
+        named = _text_identity(path.stat())
+    except OSError:
+        return None
+    # Windows can report different ctimes for a stable path and open handle.
+    # Bind their common fields and retain each view's ctime for later checks.
+    return (named, opened) if named[:-1] == opened[:-1] else None
+
+
 @dataclass(frozen=True)
 class _CheckedText:
-    identity: tuple[int, ...]
+    stamps: _TextStamps | None
     content: bytes
     text: str
 
     @classmethod
     def capture(cls, path: Path) -> _CheckedText:
         with path.open("rb") as stream:
-            identity = _text_identity(os.fstat(stream.fileno()))
+            fd = stream.fileno()
+            stamps = _text_stamps(path, fd)
+            if stamps is None:
+                return cls(None, b"", "")
             content = stream.read()
+            if _text_stamps(path, fd) != stamps:
+                stamps = None
         # Match _read's universal newlines and replacement decoding. Compare
         # original bytes on readback even when distinct inputs decode alike.
         text = content.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-        return cls(identity, content, text)
+        return cls(stamps, content, text)
 
     def still_current(self, path: Path) -> bool:
         try:
-            if _text_identity(path.stat()) != self.identity:
+            if self.stamps is None or _text_identity(path.stat()) != self.stamps[0]:
                 return False
             with path.open("rb") as stream:
+                fd = stream.fileno()
                 return (
-                    _text_identity(os.fstat(stream.fileno())) == self.identity
+                    _text_identity(os.fstat(fd)) == self.stamps[1]
                     and stream.read(len(self.content) + 1) == self.content
-                    and _text_identity(path.stat()) == self.identity
+                    and _text_stamps(path, fd) == self.stamps
                 )
         except OSError:
             return False

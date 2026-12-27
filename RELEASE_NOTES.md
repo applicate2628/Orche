@@ -7,6 +7,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- Maintainers can [compare existing Codex and Claude Code preferences](docs/agents-mode-reference.md)
+  from a source checkout without writing settings. The comparison reports known
+  effective and shadowed keys, provenance and reference preset expansions while
+  redacting arbitrary input values. Defaults come directly from the shared
+  template even when a stale scratch file exists. An offline routing evaluation
+  corpus adds implementation and review tasks with separate QA oracle fixtures.
+  No preset is applied, no provider or model is invoked, and no model ranking
+  is established.
+
 - When a child executor fails and the first check for its receipt also fails,
   the coordinator raises the original error without retrying the operation.
   A caller's cancellation also stays a cancellation if settling the selected
@@ -43,6 +52,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   The board trial keeps unverified history separate from completed work.
   Isolated Antigravity profiles and repaired policy, client and installation
   checks support the [updated delivery estimate](docs/orchestrarium-2.0-plan.md#december-27-implementation-and-remaining-effort).
+
+- Source-pack validation now accepts an unchanged file when Windows reports
+  different timestamps through its path and its open handle. Real edits and
+  replacements still invalidate the result.
 
 - The [development workflow audit](docs/orchestrarium-2.0-plan.md#december-27-development-workflow-audit)
   identifies where maintainers can group compatible checks and where
