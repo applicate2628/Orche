@@ -250,6 +250,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - A Lead can record the fingerprint of a receipt from an independently observed source without treating it as a task run, required artifact, or review verdict. A repeat of the same source and receipt ID is refused before writing a temporary copy of the entire run ledger. New entries still use the normal validation and atomic replacement; launch settlement and acceptance are unchanged.
 
 - An explicitly cancelled work item stays archived but no longer unblocks work that depends on it. Incomplete or contradictory cancellation evidence also cannot make the item appear completed or release its dependents. Revise the dependency only when the original result is no longer needed or an accepted replacement is available.
+
 ## 2026-12-17
 
 - Windows Job regression coverage now requires immediate termination after a fresh positive accounting check at the grace guard, with or without the count diagnostic. Equal counts across samples are not treated as proof of process identity. Runtime behavior is unchanged.
@@ -273,6 +274,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Copilot now reserves capture space for each scoped file tool's reply and completion observation before writing or editing, even when another operation has the same status text. If either budget is already too small, the tool refuses without modifying the file or creating directories.
 
 - The optional SDK coordinator now refuses a missing or changed selected worker executable before it requests a model turn. This avoids spending a model call on work that cannot start. The worker still performs its own runtime and provider checks.
+
 - On a failed Windows launch before resume, if process creation is confirmed but its exit is still unknown, Orche checks the original process handle again after its Job handle closes. The check uses the existing cleanup deadline, preserves the launch error, and leaves cleanup unresolved if no exit is confirmed.
 
 ## 2026-12-15
@@ -293,6 +295,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - The distribution guide lists the target-specific macOS x64 notices alongside Linux and Windows. Notice coverage alone does not qualify a runtime or an installation.
 
 - Task closure and related archive operations recognize JPEG attachments by their container bytes, not their name. An unrelated screenshot no longer blocks archival, and the shared incoming-link scan still checks real text records and rejects unclassified inputs where required.
+
 - Windows process supervision now reports partial input delivery and failures observed when its I/O workers finish, without replacing an earlier cancellation or deadline.
 
 - Windows process supervision and publication checks now keep one owner for each transferred pipe. Interrupted handoffs no longer strand or close a descriptor twice, and cancellation waits for active I/O to release the pipe before closing it.
