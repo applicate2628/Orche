@@ -1,8 +1,8 @@
 # Orche 2.0 product plan
 
-**Windows delivery** · [38 tasks and 139–254 person-days alone, 41 and 148–272 with optional MCPHub](#desktop-delivery-order).
+**Current plan** · [Rust core](#rust-core-and-compact-instructions) · [Owners](#operation-owners) · [AGENTS.md](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence)
 [Approved desktop](#approved-workbench) · [Interactive mockup](../assets/orche-desktop-workbench.html) ·
-[Hub audit](#mcphub-source-audit) · [Owners](#active-delivery-queue)
+[Hub audit](#mcphub-source-audit) · [Workstreams](#active-delivery-queue)
 
 November 24 source and receiving checkpoints. The earlier audit used
 main `14a4e74a` and the peeled pre-SDK tag `3d8ac64b`. SDK checkpoint `e8edb957`
@@ -19,13 +19,15 @@ or merges.
 ## Contents
 
 - [Active delivery queue](#active-delivery-queue)
-  - [Four parallel starts](#four-parallel-starts) · [Product boundaries](#gaps-and-ownership) · [Draft reconciliation](#draft-integration-order)
+  - [Rust core and compact instructions](#rust-core-and-compact-instructions) · [Operation owners](#operation-owners) · [Python exceptions](#rust-migration-and-python-exceptions)
+  - [Instruction budget](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence)
+  - [Product boundaries](#gaps-and-ownership) · [Draft reconciliation](#draft-integration-order)
   - [Historical work review](#december-27-historical-work-review)
   - [Requirements reconciliation](#december-27-requirements-reconciliation) · [All 1,060 IDs](orche-2.0-requirements.csv) · [Test results](#verification-and-failures) · [Work by slice](#work-to-add-to-the-existing-slices)
   - [Work packages and effort](#december-27-work-packages-and-effort) · [Task sheet](orche-2.0-work.csv) · [Windows delivery](#windows-cost-and-delivery-order) · [Additional scope](#scope-beyond-the-windows-candidate)
   - [Development workflow audit](#december-27-development-workflow-audit) · [Timings](#what-the-checks-cost) · [Actions by owner](#where-to-remove-repeated-work) · [Revised estimates](#revised-effort-and-acceptance)
   - [Implementation and remaining effort](#december-27-implementation-and-remaining-effort) · [Measurements](#measured-results) · [Results](#quality-checks) · [Earlier estimate](#remaining-delivery-options)
-  - [Approved desktop and optional MCPHub](#december-27-approved-desktop-and-optional-mcphub) · [Current estimates](#desktop-delivery-order)
+  - [Approved desktop and optional MCPHub](#december-27-approved-desktop-and-optional-mcphub) · [December 27 estimates](#desktop-delivery-order)
     - [Four journeys](#approved-workbench) · [MCPHub audit](#mcphub-source-audit) · [Invariants and independent releases](#independent-products-and-compatible-behavior)
   - [Route and configuration redesign](#december-27-route-and-configuration-redesign)
     - [Decisions](#decisions-and-boundaries) · [Execution](#resolution-and-execution) · [Migration](#retiring-agents-mode) · [Delivery](#delivery-slices-and-evidence)
@@ -63,20 +65,186 @@ what changed or remains unproven.
 | G | [Shared rules](../shared/AGENTS.shared.md), project map and [dissertation review](../src.codex/skills/vak-dissertation-review/SKILL.md) | Check that the consumer and map reflect the owning rule. For material claims, match the document passage to its supporting source. |
 | H | Lead, independent quality assurance and [installation owners](../INSTALL.md) | Check the assembled revision against the affected contracts. Distinguish publication, local installation and observed use. Close each ticket against its own promise; a shared file is not a local receipt. Check accessibility after refresh, reconnect and reopen; measure list responsiveness when a delay is observed. |
 
-### Four parallel starts
+### Rust core and compact instructions
 
-The [task sheet](orche-2.0-work.csv) is the queue. Use the source checkpoint
-[88d7837a](https://github.com/applicate2628/Orche/tree/88d7837ac710b4a5d38c852f95156f8cec4e9a2e)
-for the [remaining effort](#desktop-delivery-order). This supersedes older
-work orders and totals. Installation, a live model comparison and visual
-acceptance of a running window still need their own evidence.
+**Decision** `2026-12-28-rust-core-compact-instructions`
 
-| Start | Owner and first result | Exit check |
+Make Rust the default for new core functionality. Start reducing
+always-loaded instructions now, alongside
+the first native operations. Ordinary installation and use should work
+without system Python. This is the target design. This plan changes no
+installed behavior, permissions, source policy or active implementation.
+
+The [delivery sequence](#delivery-sequence) takes precedence over earlier
+orders and estimates. Keep the [task sheet](orche-2.0-work.csv) for its
+task IDs, prerequisite links and December 27 baseline. It does not price
+the expanded migration. Estimating engineering effort and demonstrating
+labor savings are optional planning aids. Keep runtime cost controls
+and evidence of correct outcomes.
+
+#### Operation owners
+
+An owner makes the final decision or writes the authoritative record for
+one responsibility. Letters A–H above identify delivery responsibilities.
+Table A maps them to behavior. Several rows may live in one package.
+Use the existing modules and data formats wherever possible.
+
+**Table A. Decision and write boundaries**
+
+| Responsibility | Existing home and delivery owner | Authority and boundary |
 | --- | --- | --- |
-| Plan and evidence | H and G use the [effort breakdown](#desktop-delivery-order) to reconcile costs and identify tasks without open prerequisites. | Trace each credit to a merged change. Preserve the original 1,060 assessments and show added scope separately. |
-| Drafts and workspaces | A and E start with the [journal and Windows intersections](#draft-integration-order). Use the existing review branch for each fix. | Keep separate Git storage under its own owner. Recheck writers and recovery on GitHub before moving any workspace. |
-| Read-only desktop | B consumes the [version 1 overview](work-item-execution-tracking.md#scoped-read-overview-version-1) in GUI1. H prepares GUI0 on the same fixtures. | Switch A → B → A during a read. Reject a late reply, preserve selection on a fresh same-project read and show missing data without fabricating zero. |
-| Routing and role ownership | C starts ROU1 and B starts CLS1. A compares role files, registrations and receipt claims in the OWN1 dry run. | A profile change cannot grant write access. Preview an edited role with an absent or foreign registration and prove that the files and receipt are untouched. |
+| Task | [Work item](../scripts/mutate-work-item.py) · E | Own the requested result, dependencies and lifecycle. The Lead interprets intent and decides whether the result is sufficient. |
+| Classification | [Request resolution](../scripts/resolve-agents-mode.py) · B | Describe the work, evidence, required capabilities and possible effects. Ambiguity grants no write. |
+| Policy | Shared policy and client admission · B | Intersect applicable restrictions, permissions and denials. A client or profile change cannot broaden scope. |
+| Roles | [Role definitions](../src.codex/agents/) and resolver · C | Define responsibilities and minimum capabilities independently of the selected model. |
+| Skills | Pack and skill resolution · C | Resolve identity, aliases, version and compatibility. Bind the selected revision to the work. |
+| Model catalog | Model and access observations · C | Report capabilities, freshness, availability and cost uncertainty. Catalog entries confer no launch rights. |
+| Routing | Existing resolver · C | Rank eligible choices and explain refusals. Check model tier and reasoning independently, including pins. |
+| Budget | Funding policy and execution accounting · F | Reserve and reconcile the allowance for the actual account and attempt. An unknown charge requires reconciliation. |
+| Tools | Tool admission · F | Grant the minimum authorized capabilities per child and attempt. MCPHub owns its own services and inventory. |
+| Execution | [Dispatch and coordinator](../scripts/sdk_execution/) · F | Own the attempt, handoff, cancellation request and result binding. One active coordinator per run. |
+| Processes | [Process supervision](../scripts/process_supervision/) · A | The creator supervises its children and settles handles and streams. Preserve the original failure separately from cleanup. |
+| Workspace | Work-item lifecycle · E | Own temporary artifacts and authorized moves. [Cleanup](../scripts/maintenance/cleanup.py) classifies them without moving them on read. |
+| Ledger | [Run journal](../scripts/agent-run-ledger.py) · E | Append events and expose scoped observations. Event counts do not establish liveness or acceptance. |
+| Review | [Review state](../scripts/review_loop_state.py) · D | Bind findings and independent verdicts to the reviewed revision. A stale pass cannot settle a new revision. |
+| Configuration | [Effective settings](agents-mode-reference.md) · C | Resolve precedence and preview changes. The existing settings writer saves explicitly, checks the revision and rereads. |
+| Installation | [Installer](../scripts/production_installer.py) · A | Own managed files, registrations, receipts and rollback. A matching registration alone cannot authorize replacing a role file. |
+| Desktop | [GPUI client](../native/desktop/README.md) · B | Own selection, focus and rendering. Issue explicit commands and show the same results as the command line. |
+
+**Contract for one operation.** GUI, command line, agents and assistants use
+the same decisions. Classify conversation, document review, inspection or
+code change. Describe required evidence and effects before ranking roles,
+skills and models. Apply data, recipient, account and tool constraints.
+Preview explains the proposal without dispatch. At launch recheck the
+approved scope and relevant revisions. Bind the operation and attempt to
+the host, optional project, selected model and effort. On return compare
+actual evidence, record uncertainty and reconcile a lost reply before retry.
+Refreshing or reopening a client cannot launch another attempt.
+
+A plain conversation needs no checkout, job or background process. A document
+review reads only selected material and reports missing access. Editing and
+sending require separate authority. Test a ChatGPT handoff independently of
+a simulated client. Keep [MCPHub optional](#independent-products-and-compatible-behavior).
+A future server can exercise this contract through SRV1. No listener, shared
+database, second scheduler or common product lifecycle is required.
+
+#### Rust migration and Python exceptions
+
+Start with the [native operations package](../native/operations/README.md)
+and the existing [migration inventory](native-rust-source-inventory.csv).
+Keep the desktop independent of execution. The optional dispatcher and
+reminder are qualification candidates. Building them cannot switch the active
+hook. The publication scanner keeps its own qualification and release order.
+
+- **P0.** Establish shared types, decisions, diagnostics and configuration
+  boundaries. Implement new deterministic policy, classification and routing
+  logic in Rust. First compare a read-only decision with the current resolver.
+- **P1.** Move operation families with their existing state and recovery
+  guarantees. Cover task lifecycle, ledger, processes, workspace hygiene,
+  hooks, command-line adapters and the installer. Keep delivery launchers thin.
+- **P2.** Connect optional clients and the Hub adapter through these operations.
+  Port platform behavior only after checking the corresponding native semantics.
+
+Keep Python where a required provider SDK or specialist library needs it,
+in useful development and test tools, and temporarily for unmigrated behavior.
+Name the dependency, consumer, owner and condition for retirement. Keep
+provider-specific translation in the adapter. Preserve required process
+isolation and avoid a second copy of policy there.
+
+**Switch one operation at a time.** Record its current writer and consumers.
+Freeze inputs, outputs, errors, authorized effects and recovery behavior.
+Compare both implementations on the same inputs, including refusal before
+effects, interruption and retry. Use fixtures or read-only comparisons for
+writes. Activate one writer, verify installed results and exercise rollback
+to the previous qualified release. Retire the superseded path and redundant
+instructions once all affected consumers qualify. Never dual-write user state.
+
+The current [repository script rule](../AGENTS.md) still assigns production
+scripts to Python. Before the first production switch, the architecture and
+operation owners must reconcile that rule with the [native transition
+contract](native-operations-rust-project.md#state-process-and-cutover-ownership)
+and its consumers. A wholesale rewrite would combine unrelated recovery risks.
+Keeping new core decisions in Python would expand the later port. Revisit an
+individual boundary if a required SDK, platform guarantee or failure mode
+cannot be preserved.
+
+#### Instruction budget and enforcement
+
+**P0, owned by G and A, verified by H.** Bring the November 4 standalone
+ticket forward. REF3 identifies the single source of each obligation. REF4
+produces the client documents and checks the delivered result. Use the
+[existing composition design](claude-instruction-unification.md) and
+[obligation mapping](native-operations-rust-project.md#progressive-reduction-of-model-instructions).
+
+**Table B. Clean installer rendering at [d338ea06](https://github.com/applicate2628/Orche/tree/d338ea0645d4fd1d7c4e13acbd90f377e2ad51ce), UTF-8 bytes**
+
+| Input or result | Bytes | Interpretation |
+| --- | ---: | --- |
+| Shared source | 71,571 | Already larger than the default Codex project budget. |
+| Codex addition | 24,352 | Contains bootstrap and dispatch instructions. |
+| Standalone project AGENTS.md | 96,002 | Includes managed markers. The publication section and Codex addition start beyond byte 32,768. |
+| Project block backed by matching global instructions | 348 | Only the local notice. Verify the actual global source separately. |
+| Claude shared file and client entry | 71,657 + 7,973 | The entry imports the shared file. Include both when assessing context. |
+
+Use the [Codex project instruction limit](https://developers.openai.com/codex/guides/agents-md/)
+of 32 KiB by default when testing the applicable directory chain. Verify
+the effective client setting and override precedence. File sizes alone do
+not establish what a running client received. Check [Claude imports](https://code.claude.com/docs/en/memory)
+under their own loader. Do not assume the Codex limit there.
+
+**Design target.** Allow 6–8 KiB for common obligations, 2–4 KiB for the
+client and 2–4 KiB for initial routing. The combined 10–16 KiB target leaves
+16–22 KiB of the default project budget for other instructions before
+separators. Measure the final bytes, including user additions. Never truncate
+user rules or silently raise limits. Report an unresolved overrun and the
+affected scope before relying on incomplete instructions.
+
+1. Keep essential authority, safety, evidence and recovery obligations in the
+   shared entry. Keep only actual client differences in the client entry.
+2. Load professional procedures with the selected skill and examples on
+   demand. Audit the Lead skill and operating model too. Moving the same
+   text into an unconditional import or every handoff saves no context.
+3. Move enforceable checks to their Table A owners. For each rule record the
+   source, affected clients, enforcing operation, negative test and remaining
+   fallback. Keep judgment about intent, tradeoffs and quality with the Lead.
+   If a direct client can bypass a check, retain its instruction and identify
+   the coverage gap. A reminder alone cannot enforce a permission.
+4. Verify standalone operation without global policy, exact global reuse,
+   missing or changed globals, nested files, overrides, user text, Claude
+   imports and parent/child contexts. Check beginning, middle and end in
+   fresh sessions and exercise both permitted and refused actions. Repeat
+   install and rollback without changing unrelated content. Require both
+   size and behavior evidence before retiring a rule.
+
+The [spine validator](../scripts/validate-agents-spine.py) passed 123 of 123
+protection tokens at this checkpoint. Its explicit 32,768-byte check failed
+on the shared source alone. Token presence is insufficient for acceptance.
+
+#### Delivery sequence
+
+**Table C. Order of dependencies and exit evidence**
+
+| Step | Work and existing task IDs | Ready to advance when |
+| --- | --- | --- |
+| 0 | Map current owners, consumers, obligations and rollback paths (PAR1, REF2, REF3). | Each selected effect has one writer and a test that can disprove its guarantee. |
+| 1 | Establish the Rust foundation and qualify existing operations (F, A). | A headless operation and substitute client agree on success, refusal and failure. |
+| 2 | Reduce permanent instructions (REF3 → REF4). | Table B is reproduced and the new compositions pass the loader and behavior checks above. |
+| 3 | Resolve intent, roles, models, configuration, tools and funding (CLS1, ROU1–3, OWN3, CFG2, BIL1–3, MCP1–3). | Changing profile cannot grant a write. Stale approval prevents launch. Actual model and effort are checked on return. |
+| 4 | Settle execution and review (RUN3, then RUN5 and REF1 in parallel). | A disconnect cannot repeat a write. Cancellation settles owned descendants and preserves the initial error. |
+| 5 | Complete project hygiene (HYG1). | Recheck writers, revision and recovery before a move. Retain uncertain items. A second pass finds no settled work. |
+| 6 | Migrate installation and settings (OWN1 → OWN2, OWN4, CFG3). | Adoption is explicit. An interrupted update restores the coupled state and preserves user edits. |
+| 7 | Complete desktop views, controls and tray (GUI0–6, OBS1). | Selection survives refresh. Reconnect does not dispatch. Cancellation and review address the same operation. |
+| 8 | Qualify real clients and assistants (PRO1, INT1–6, AST1). Test HUB1–3 separately. | Verify installed paths and the chat and cited-review workflows. Orche runs with the Hub absent. |
+| 9 | Verify actual workflow usage (EVA2 after RUN5), then receive the Windows candidate (QA1). | Separate host and child usage and preserve unknowns. Verify installation and recovery. Retire only proven duplicates. |
+
+Start **five parallel workstreams** after identifying their owners. F/A qualify
+native operations, G/A tackle instruction size, B/C exercise classification
+and routing, E/A settle interrupted work, and B/H test the existing read-only
+window in isolation (GUI1 → GUI0). Sequence shared-file changes under one
+writer. Steps describe completion order, not a barrier between teams.
+For example, bind GUI2 to route explanations before enabling commands in
+GUI4. Keep the [desktop scenarios](#desktop-client-and-acceptance) and
+[existing task prerequisites](orche-2.0-work.csv) for each operation.
 
 #### Gaps and ownership
 
@@ -156,6 +324,9 @@ the nested workspace and recovery cases open. The only overlap with this
 draft was the order of entries in the release notes. Combining the two
 revisions preserved both entries and changed no estimate.
 
+Integration checkpoint on December 28. [Main at 44df9428](https://github.com/applicate2628/Orche/tree/44df9428deca8b6e50f633cc8e12eb474c56f3bb)
+also includes #204–206. Retain the publication diagnostics, scientific
+review changes, Unicode overview and SDK review byte checks when integrating.
 The following drafts have separate owners.
 Reread each head before integration. A clean text merge still needs the
 affected behavior checks. Do not count an existing draft implementation twice.
@@ -164,7 +335,7 @@ affected behavior checks. Do not count an existing draft implementation twice.
 | --- | --- |
 | [#181](https://github.com/applicate2628/Orche/pull/181) `51f0d3bf` | E resolves the journal capture overlap. Preserve refusal on inaccessible metadata and bounded image reads during migration and recovery. Measure ordinary append separately under [#116](https://github.com/applicate2628/Orche/issues/116). |
 | [#175](https://github.com/applicate2628/Orche/pull/175) `ffcf9992` and [#183](https://github.com/applicate2628/Orche/pull/183) `5efd86ca` | A and E check console-free launches and single ownership of Windows pipes together. Interrupt handoff and close, reuse a descriptor and preserve the original failure. Use missing cases from past work without transplanting the obsolete implementation. |
-| [#201](https://github.com/applicate2628/Orche/pull/201) `212ebd94` | A checks retained hook selection from unrelated projects alongside #109 and #186. This test reproduces failure without an explicit retained owner. It does not implement the correction. |
+| [#201](https://github.com/applicate2628/Orche/pull/201) `48986af4` | A reuses the direct and SDK selection fixes. Check the installed profile and non-admin deployment alongside #109, #184 and #186. Keep the Windows file symlink cases open. |
 | [#109](https://github.com/applicate2628/Orche/pull/109) `426593fe` and [#186](https://github.com/applicate2628/Orche/pull/186) `e7e2148b` | A reconciles shared hook fixtures in `test_shared_hooks_only.py`. Keep ordinary and retained layouts, interrupted commit, inaccessible peer and unrelated registrations. |
 | [#184](https://github.com/applicate2628/Orche/pull/184) `bb334c17` and [#182](https://github.com/applicate2628/Orche/pull/182) `f1b027c9` | A and H check metadata and identity preflight before effects, then discovery filters and the updated Antigravity bridge fixture. |
 
@@ -174,8 +345,14 @@ focused checks covered nested checkout retention, both import orders, SDK
 request and child behavior and the hook reproduction. No other draft was
 applied in full. Native console behavior and the hook fix still need checks.
 
-At this checkpoint #181 has a code conflict. #181, #184 and #186 also
-need release-note reconciliation. OPS1 keeps its 4–8 days for interactions
+A later isolated [#202 integration check](https://github.com/applicate2628/Orche/pull/202)
+used #201 at `48986af4` with #202 at `d338ea06` and main at `88d7837a`.
+Linux passed 19 of 29 checks and Windows passed 26 of 29. The remaining
+checks were skipped on each platform. This predates #204–206 and does not
+establish installed acceptance.
+
+At the December 27 checkpoint #181 had a code conflict. #181, #184 and #186 also
+needed release-note reconciliation. OPS1 keeps its 4–8 days for interactions
 between the original seven drafts. The #201 reproduction adds no delivery
 credit. Recheck projection digests alongside #183. Preserve
 branches and uncertain historical inputs until the receiving checks pass.
@@ -237,8 +414,8 @@ repository. Preserve any unique or actively used state and record the
 remaining owner and reason. A missing Git directory or matching file
 alone cannot settle ownership. A read-only chat needs no checkout.
 
-Count the accepted portion of each task once. Keep the current estimates
-until the receiving checks establish the remaining scope and measured cost.
+Count accepted work once. The following December 27 estimates describe
+their original scope. Use the [current order](#delivery-sequence) for new work.
 
 ### December 27 requirements reconciliation
 
@@ -960,8 +1137,8 @@ on the bridge fixture. No combined draft result is claimed.
 
 **Decision.** Deliver the [three-tab desktop](#approved-workbench) as a
 separate Orche client. Keep MCPHub independently installable and useful.
-Budget **139–254 person-days for Windows alone** or **148–272 including the
-optional connector**. The [offline mockup](../assets/orche-desktop-workbench.html)
+The December 27 baseline was **139–254 person-days for Windows alone** or
+**148–272 including the optional connector**. The [offline mockup](../assets/orche-desktop-workbench.html)
 records the accepted interactions. Download it and open the file locally.
 All machines, loads, prices, results and permissions in it are examples.
 The mockup implements no native client and communicates with neither product.
@@ -971,7 +1148,7 @@ The mockup implements no native client and communicates with neither product.
 
 #### Desktop delivery order
 
-Use [the task sheet](orche-2.0-work.csv) at this revision. Its 92 rows
+Tables 16a–19 describe the [December 27 task sheet](orche-2.0-work.csv). Its 92 rows
 retain the original effort and requirement links. Ten rows now have scope
 `Windows accepted` and contribute zero remaining effort. Select exact scope
 `Windows` and optionally `Hub`. Use eight hours per person-day. The estimates
@@ -1827,7 +2004,7 @@ before work; archive it only after verifying its actual closure conditions.
 | 2026-11-21 Windows Job handle preparation | Windows Job request/receipt owner. | Qualify exact request admission and an authoritative pre-create result with no child start; preserve ambiguous historical outcomes. |
 | 2026-12-04 Windows Go test receipt | Process supervision: [scope of installed helpers](../INSTALL.md#codex-install-details). The consuming project qualifies its own caller. | Bind the caller, executable, module and source. Within the original deadline, prove exit 0, end of stream and reader closure separately for both outputs, and zero active processes in the original Job before closing its handle. Exclude forced termination and uncertain cleanup. |
 | 2026-11-14 Windows Job close-on-pending | Existing capture/application owner; Global Lead helper is a matching source surface, not confirmed incident ownership. | Resolve ownership, verify pending versus settled outcomes and cleanup on the affected path, or document the verified external disposition. |
-| 2026-11-04 standalone Codex instruction budget | Instruction installer and governance owners; deferred until after Rust/SDK. | Verify standalone installed loading and behavior without relying on a global install or raising limits. |
+| 2026-11-04 standalone Codex instruction budget | [P0 instruction work](#instruction-budget-and-enforcement) · G and A with H. Start alongside Rust qualification. | Verify standalone installed loading and behavior without relying on a global install or raising limits. |
 
 The already archived receiver-reachability defect (PR55) stays closed.
 The 2026-11-23 active-only audit summary (PR58) is also archived. The installed
@@ -2282,6 +2459,9 @@ recorded behavior, not selection, file opening or a successful tool return,
 demonstrates application of a skill.
 
 ## Terms and Abbreviations
+
+- P0, P1 and P2 indicate immediate, subsequent and later migration priorities.
+- KiB means 1,024 bytes. UTF-8 is the text encoding used for byte counts.
 
 - MCP means Model Context Protocol, the interface used here for tools.
 - MCPHub is the independent local service manager in the mcp-local-hub project.
