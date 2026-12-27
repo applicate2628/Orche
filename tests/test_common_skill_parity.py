@@ -34,7 +34,7 @@ ACCEPTED_CANONICAL_WITH_FROZEN_MIGRATION_WITNESS = {
     },
     'vak-dissertation-review': {
         'adapters/claude': 'e259d114a1ea2372d9152a07445aeba82c51493b9caf7b39f3b6b96678e9b261',
-        'src.codex': '6dc4caa6404b51c635b725cad18b8694e8c00b40ee725bf9561938faa5539a4b',
+        'src.codex': '0bcccc3d6926dea9727e627399292ec61b809e7fc5994cdb61ec00cf57bab6cd',
     },
     'vcpkg-builder': {
         'adapters/claude': '72208f4bec6ebf30eb49e99da12cc4e3cef6ef2572bb1583232a5fb1ebe791dc',

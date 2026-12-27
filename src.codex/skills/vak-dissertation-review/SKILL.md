@@ -1,6 +1,6 @@
 ---
 name: vak-dissertation-review
-description: "Диссертация, автореферат, курсовая, дипломная работа, рецензия, нормоконтроль, ВАК; scientific work review."
+description: "Рецензия, нормоконтроль диссертации. Диссертация, автореферат, курсовая, дипломная работа, ВАК. Scientific work."
 ---
 
 # Рецензирование научной и учебной работы (ВАК — по применимости)
@@ -96,6 +96,12 @@ in §1 of `references/verification-discipline.md`. Keep an unresolved question l
   Separate automatic output from corrections made using the answer key. For a causal claim
   with competing explanations name a design or evidence that would distinguish them.
   Compare a summary with the original claim including qualifiers and quantifiers.
+- Match records by their identifiers and conditions. Distinguish independent units from repeated
+  entries, and an aggregate from a claim about each unit. For a threshold, check the original
+  values and the rule actually applied, including any tolerance. Keep enough digits to justify
+  the decision. Rounding an upper bound down can invalidate it. A passing check under a looser
+  rule can leave the stated claim unresolved. Report which claims the evidence supports,
+  contradicts or leaves open. See §4 of `references/verification-discipline.md`.
 - For a full page review of even one manuscript, account for every physical page, inspect the
   render and transitions, and test whether links and position words still identify the intended
   evidence. Give the distinct inspected count over the expected count and locate gaps.

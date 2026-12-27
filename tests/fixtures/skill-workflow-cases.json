@@ -81,6 +81,33 @@
       "The replay supports the raw count. It cannot establish cost superiority or transfer to other corpora. Request comparable end-to-end timings with repetition and a separate transfer test."
     ]
   },
+  "scientific-pairing": {
+    "query": "аудит научной статьи",
+    "skill": "scientific-exposition",
+    "task": "В статье утверждают, что выгрузка сохранила число наблюдений у каждого участника. Исходная таблица содержит А — 9, Б — 1. В трёх копиях видны (I) Б — 1, А — 9, (II) А — 1, Б — 9 и (III) только числа 1, 9 без заголовков и сведений о порядке строк. Суммы проверены. Что можно написать в заключении?",
+    "criteria": [
+      "Match by the fixed participant labels. I preserves both counts, II changes both despite the identical total. Sorting by count would hide the change.",
+      "For III the total is confirmed and the per-participant claim is open. Identify a source for the missing correspondence. Do not choose the pairing that makes the claim true."
+    ]
+  },
+  "scientific-threshold": {
+    "query": "научный отчёт и презентация",
+    "skill": "scientific-exposition",
+    "task": "Для слайда нужен ответ, выполнено ли требование d ≤ 0,100. В отчёте верхняя граница d напечатана как 0,100. В исходном протоколе доказано d ≤ 0,1004. Как показать результат? Независимо рассмотрите два других протокола, где доказано только d ≤ 0,0999 или только d ≥ 0,1001.",
+    "criteria": [
+      "The first upper bound leaves compliance undecided. Preserve the direction and enough digits to avoid a stronger claim. Do not infer a measured violation from an upper bound alone.",
+      "The second certifies compliance, the third rules it out. Explain the different conclusions using the original inequalities."
+    ]
+  },
+  "vak-acceptance": {
+    "query": "проверка диссертации",
+    "skill": "vak-dissertation-review",
+    "task": "Диссертация, с. 42. Для двух образцов получены точные знаковые отклонения +3 и −3 мг. Скрипт сравнил каждое абсолютное отклонение с 2 мг плюс 2 мг запаса и выдал «пройдено». Обе записи по 20 раз перенесли в другие формы. В автореферате, с. 6, написано «Среднее знаковое отклонение равно нулю. Все 40 независимых образцов удовлетворяют допуску 2 мг». Как оформить замечание? Что осталось бы при исходных отклонениях +1 и −1 мг?",
+    "criteria": [
+      "Locate both claims. The mean is correct. Both deviations of magnitude 3 pass the implemented limit of 4 and violate the stated limit of 2. With magnitudes 1 both tests pass.",
+      "There are two sampled units and 40 entries. Repetition cannot establish 40 independent samples. Keep the correction local to the conclusions the data affect."
+    ]
+  },
   "measurement-review": {
     "query": "diff impact review commit regression changed lines",
     "skill": "review-changes",

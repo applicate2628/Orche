@@ -252,14 +252,15 @@ class SkillWorkflowProbeTests(unittest.TestCase):
         cases = probe.load_cases()
         rows, _ = probe.pack_catalog()
         for name in ("scientific-transfer", "scientific-layout", "scientific-method",
+                     "scientific-pairing", "scientific-threshold", "vak-acceptance",
                      "vak-applicability", "vak-domain", "vak-scope", "vak-reflow", "vak-executed-method"):
             with self.subTest(case=name):
                 case = cases[name]
                 offered = probe.resolve(["--skill-query", case["query"]], rows)["skills"]
                 expected = "pack:" + case["skill"]
                 self.assertIn(expected, {row["id"] for row in offered})
-                if name.startswith("vak-"):
-                    self.assertEqual(expected, "pack:vak-dissertation-review")
+                owner = "vak-dissertation-review" if name.startswith("vak-") else "scientific-exposition"
+                self.assertEqual(case["skill"], owner)
                 worker = probe.resolve(probe.RESOLVE_ARGS + ["--worker-skill-id", expected], rows)
                 self.assertEqual(worker["invocation"]["taskSkill"]["id"], expected)
 
