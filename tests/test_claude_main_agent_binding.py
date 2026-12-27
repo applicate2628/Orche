@@ -55,13 +55,14 @@ def test_synthetic_claude_install_and_reinstall_preserve_settings(
     settings_path.parent.mkdir(parents=True)
     claude_path = settings_path.parent / "CLAUDE.md"
     user_preamble = "# User preamble\n\nKeep this operator-owned text.\n\n"
-    claude_path.write_text(
-        user_preamble + "@AGENTS.md\n"
-        "<!-- BEGIN ORCHESTRARIUM CLAUDE MANAGED -->\n"
-        "# Claude Code Pack\n\nold managed bytes\n"
-        "<!-- END ORCHESTRARIUM CLAUDE MANAGED -->\n",
-        encoding="utf-8",
-    )
+    # A fresh profile can adopt exact legacy documents without a prior receipt.
+    # Unclaimed managed blocks must remain held even when their content matches.
+    payload = (ROOT / "adapters/claude/CLAUDE.md").read_text(encoding="utf-8")
+    shared = (ROOT / "shared/AGENTS.shared.md").read_text(encoding="utf-8")
+    agents_path = settings_path.parent / "AGENTS.md"
+    claude_path.write_text(user_preamble + payload, encoding="utf-8")
+    agents_path.write_text(shared, encoding="utf-8")
+    before_shared = agents_path.read_bytes()
     settings = {
         "theme": "dark",
         "hooks": {"UserPromptSubmit": [{"hooks": [{"command": "user-hook"}]}]},
@@ -85,6 +86,7 @@ def test_synthetic_claude_install_and_reinstall_preserve_settings(
     assert INSTALLER.install("claude", [*arguments, "--dry-run"]) == 0
     assert settings_path.read_bytes() == before_settings
     assert claude_path.read_bytes() == before_document
+    assert agents_path.read_bytes() == before_shared
     assert not (project / ".claude" / "agents" / "lead.md").exists()
 
     capsys.readouterr()
@@ -96,7 +98,6 @@ def test_synthetic_claude_install_and_reinstall_preserve_settings(
     assert (project / ".claude" / "skills" / "lead" / "SKILL.md").is_file()
     installed_claude = claude_path.read_text(encoding="utf-8")
     assert installed_claude.startswith(user_preamble)
-    payload = (ROOT / 'adapters/claude' / "CLAUDE.md").read_text(encoding="utf-8")
     assert payload.startswith("@AGENTS.md\n")
     assert installed_claude[len(user_preamble):] == (
         "@AGENTS.md\n<!-- BEGIN ORCHESTRARIUM CLAUDE MANAGED -->\n"
@@ -104,9 +105,10 @@ def test_synthetic_claude_install_and_reinstall_preserve_settings(
         + "<!-- END ORCHESTRARIUM CLAUDE MANAGED -->\n"
     )
     assert installed_claude.splitlines().count("@AGENTS.md") == 1
-    assert (settings_path.parent / "AGENTS.md").read_text(encoding="utf-8") == (
+    installed_shared = agents_path.read_text(encoding="utf-8")
+    assert installed_shared == (
         "<!-- BEGIN ORCHESTRARIUM SHARED MANAGED -->\n"
-        + (ROOT / "shared" / "AGENTS.shared.md").read_text(encoding="utf-8")
+        + shared
         + "<!-- END ORCHESTRARIUM SHARED MANAGED -->\n"
     )
     composed = subprocess.run(
@@ -116,7 +118,7 @@ def test_synthetic_claude_install_and_reinstall_preserve_settings(
             "--claude-md",
             str(claude_path),
             "--agents-md",
-            str(settings_path.parent / "AGENTS.md"),
+            str(agents_path),
             # The source delta still has its independent 8192-byte cap. This
             # installed fixture additionally preserves user-owned preamble and
             # the exact ownership framing, neither part of that source delta.
@@ -140,6 +142,42 @@ def test_synthetic_claude_install_and_reinstall_preserve_settings(
     assert settings_path.read_bytes() == before_settings
     assert settings_path.stat().st_ino == before_identity
     assert claude_path.read_text(encoding="utf-8") == installed_claude
+    assert agents_path.read_text(encoding="utf-8") == installed_shared
+
+
+def test_unclaimed_claude_block_missing_companion_refuses_before_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    project = tmp_path / "project"
+    profile = project / ".claude"
+    profile.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    claude = profile / "CLAUDE.md"
+    original = (
+        b"@AGENTS.md\n<!-- BEGIN ORCHESTRARIUM CLAUDE MANAGED -->\n"
+        b"# Claude Code Pack\n\nold managed bytes\n"
+        b"<!-- END ORCHESTRARIUM CLAUDE MANAGED -->\n"
+    )
+    claude.write_bytes(original)
+    identity = claude.stat().st_ino
+    # A generic exit 1 can hide an unrelated failure or a later rollback.
+    failure = Mock(wraps=INSTALLER._installer_failure_text)
+    first_apply = Mock(wraps=INSTALLER._install_ui_continuity_contract)
+    monkeypatch.setattr(INSTALLER, "_installer_failure_text", failure)
+    monkeypatch.setattr(INSTALLER, "_install_ui_continuity_contract", first_apply)
+    assert INSTALLER.install("claude", [
+        "--target", str(project), "--force", "--allow-unsafe-target", "--no-hypothesis-hook",
+    ]) == 1
+    failure.assert_called_once()
+    error, = failure.call_args.args
+    assert isinstance(error, ValueError) and "E_PROVIDER_CONFIG_MODIFIED" in str(error)
+    assert "companion" in str(error)
+    first_apply.assert_not_called()
+    assert claude.read_bytes() == original and claude.stat().st_ino == identity
+    assert not (profile / "AGENTS.md").exists()
 
 
 def test_failed_claude_install_rolls_back_settings_and_lead_definition(

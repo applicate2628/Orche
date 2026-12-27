@@ -7369,13 +7369,18 @@ def test_five_item_readme_trial(tmp_path: Path) -> None:
     assert hashes[0] == hashes[1]
     assert all(len(value) == 64 for value in hashes)
     text = (trial_root / "work-items" / "README.md").read_text(encoding="utf-8")
-    assert sum(line.startswith("- [") for line in text.splitlines()) == 5
-    assert all(
-        line.startswith(("- [ ]", "- [x]"))
-        for line in text.splitlines()
-        if line.startswith("- [")
-    )
-    assert "[roadmap](" in text and "[epic](" in text and "[work item](" in text
+    rows = [line for line in text.splitlines() if line.startswith("- ")]
+    assert len(rows) == 5
+    assert all(line.startswith("- [ ] [") for line in rows[:4])
+    assert "## Recently completed" in text
+    completed, archive = text.split("## Recently completed", 1)[1].split("## Archive metadata")
+    assert not completed.strip()
+    assert rows[4] in archive
+    assert rows[4].startswith("- [completed-item](archive/2026-07/completed-item/closure.md)")
+    assert "WI-LEGACY-READ-COMPAT" in rows[4] and "completion not verified" in rows[4]
+    assert "[roadmap](roadmaps/delivery-roadmap.md)" in rows[0]
+    assert "[epic](epics/delivery-epic.md)" in rows[0]
+    assert "[work item](active/current-focus-item/status.md)" in rows[0]
 
 
 def test_trial_repeat_success_preserves_hashes(tmp_path: Path) -> None:
@@ -8646,9 +8651,15 @@ def test_index_is_compatibility_only_and_cannot_change_render(tmp_path: Path) ->
     assert first == second
     readme = root / "work-items" / "README.md"
     before = readme.read_bytes()
-    write(root / "work-items" / "index.md", "# Fabricated lifecycle truth\n")
+    assert b"- [ ] [Implement the lifecycle owner](active/current-focus-item/status.md)" in before
+    write(root / "work-items" / "index.md",
+          "## Recently completed\n\n- [x] [current-focus-item](active/current-focus-item/status.md)\n")
+    inputs = tree_file_bytes(root / "work-items")
+    assert module.render_readme_bytes(root) == before
+    assert tree_file_bytes(root / "work-items") == inputs
     assert module.refresh_readme(root) == first
     assert readme.read_bytes() == before
+    assert tree_file_bytes(root / "work-items") == inputs
 
 
 def test_decision_promotion_supersedes_proposed_guard(tmp_path: Path) -> None:

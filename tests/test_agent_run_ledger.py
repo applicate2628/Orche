@@ -1097,6 +1097,55 @@ def test_rollup_json_shape(tmp_path: Path):
     assert data["evidenceCoverage"] == {"withEvidence": 1, "total": 1}
 
 
+def test_rollup_distinguishes_missing_from_inaccessible(tmp_path, monkeypatch, capsys):
+    item = prepare_valid_work_item(tmp_path)
+    ledger = item / "agent-runs.jsonl"
+    ledger.unlink(missing_ok=True)
+    module = load_ledger_module()
+    command = ["--work-item", str(item), "rollup", "--json"]
+    assert module.main(command) == 0
+    assert json.loads(capsys.readouterr().out)["totalRuns"] == 0
+
+    lstat = module.os.lstat
+
+    def deny_ledger(path, *args, **kwargs):
+        if str(path) == str(ledger):
+            raise PermissionError("denied")
+        return lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "lstat", deny_ledger)
+    assert module.main(command) == 1
+    captured = capsys.readouterr()
+    assert not captured.out and "WI-LEDGER-RESOURCE-DRIFT" in captured.err
+
+
+def test_rollup_refuses_replacement_between_count_and_validation(tmp_path, monkeypatch, capsys):
+    item = prepare_valid_work_item(tmp_path)
+    assert append_valid(item, "rollup-001").returncode == 0
+    ledger = item / "agent-runs.jsonl"
+    module = load_ledger_module()
+    validator = module.load_validator()
+    monkeypatch.setattr(module, "load_validator", lambda: validator)
+    validate = validator.validate_work_item
+
+    def replace_before_validation(*args, **kwargs):
+        row = ledger.read_bytes()
+        replacement = tmp_path / "new-ledger"
+        replacement.write_bytes(row + row.replace(b"rollup-001", b"rollup-002"))
+        replacement.replace(ledger)
+        return validate(*args, **kwargs)
+
+    command = ["--work-item", str(item), "rollup", "--json"]
+    monkeypatch.setattr(validator, "validate_work_item", replace_before_validation)
+    assert module.main(command) == 1
+    captured = capsys.readouterr()
+    assert not captured.out and "WI-LEDGER-RESOURCE-DRIFT" in captured.err
+
+    monkeypatch.setattr(validator, "validate_work_item", validate)
+    assert module.main(command) == 0
+    assert json.loads(capsys.readouterr().out)["totalRuns"] == 2
+
+
 def test_rollup_empty_ledger(tmp_path: Path):
     item = prepare_valid_work_item(tmp_path)
     (item / "agent-runs.jsonl").write_text("", encoding="utf-8")

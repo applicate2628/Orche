@@ -1211,23 +1211,29 @@ def test_supervised_luna_keeps_input_pairing_and_preserves_refused_bytes(
 
 
 
-@pytest.mark.parametrize("model,effort,legacy", [
+@pytest.mark.parametrize("model,effort,requires_approval", [
     ("gpt-6.3-astra", "high", False), ("gpt-6.3-astra", "max", True),
     ("gpt-6.1-terra", "max", True), ("gpt-6-luna", "max", True),
     ("gpt-6.2-sol", "max", True),
 ])
-def test_individual_launch_projection_uses_one_effective_tuple_guard(model, effort, legacy):
+def test_individual_launch_projection_uses_one_effective_tuple_guard(model, effort, requires_approval):
     description = RESOLVER.describe_ordinary_native_role_options(
         "scientific-software-engineer", "engineering", _unknown_astra_host(), repo_root=ROOT)
     inputs = dict(requested_model=model, requested_effort=effort,
                   caller_rationale="Synthetic exact-launch receiving projection, not a genuine user grant.", preference_deviation_reason="Exercise each separately authorized alternate without changing the default.",
                   approved_execution_scope=_scientific_scope())
-    assert RESOLVER.resolve_ordinary_native_dispatch(description, **inputs)["status"] == "denied"
-    selected = RESOLVER.resolve_ordinary_native_dispatch(description, user_approved_launch=True, **inputs)
-    assert selected["status"] == "resolved", selected
-    assert (selected["invocation"]["model"], selected["invocation"]["reasoningEffort"]) == (model, effort)
-    compat = RESOLVER.resolve_ordinary_native_dispatch(description, user_approved_max=True, **inputs)
-    assert (compat["status"] == "resolved") is legacy
+    # Both projections satisfy Max. Neither is needed for in-scope Astra High.
+    for flags in ({}, {"user_approved_launch": True}, {"user_approved_max": True}):
+        selected = RESOLVER.resolve_ordinary_native_dispatch(description, **flags, **inputs)
+        if requires_approval and not flags:
+            assert selected["status"] == "denied"
+            assert selected["configurationDiagnostic"]["reason"] == "individual-launch-approval-required"
+            assert selected["fallback"] == "none" and "invocation" not in selected
+            continue
+        assert selected["status"] == "resolved", selected
+        assert (selected["invocation"]["model"], selected["invocation"]["reasoningEffort"]) == (model, effort)
+        assert selected["approvedExecutionScope"] == inputs["approved_execution_scope"]
+        assert selected["astraTaskAuthorization"] is None
 
 
 def test_sol_default_preserves_current_terra_medium_choice():
