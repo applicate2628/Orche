@@ -5,12 +5,25 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-28
+
+- Scientific exposition now introduces the methods before ranking them and
+  traces each formula to its inputs, derivation or source and conditions in
+  every standalone publication. Dissertation reviewers can spot a test input
+  presented as known in a summary and identify which conclusions this affects.
+  Editorial advice stays separate from applicable submission requirements.
+
 ## 2026-12-27
 
 - If the publication gate cannot recheck its scanner after the child runs, its
   refusal now identifies the failed comparison or unavailable observation and
   reports the child's exit only when its own supervisor certified it. Neither
   that exit nor the diagnostic qualifies the transfer.
+
+- Scientific exposition now compares color choices on identical material and
+  checks the exported text, shaded cells and embedded figures. Readers must be
+  able to recover a finding and its limits without relying on hue. Screen
+  measurements and untested print conditions are reported separately.
 
 - Required archive checks no longer mistake ordinary ZIP metadata for live text
   just because it decodes as UTF-8. A missing navigation assessment points to
