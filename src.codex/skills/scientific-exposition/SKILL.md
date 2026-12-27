@@ -1,6 +1,6 @@
 ---
 name: scientific-exposition
-description: "Write, typeset, adapt or audit scientific arguments, equations, tables, reports and slides."
+description: "Write/adapt/typeset/audit arguments, reports, slides, tables, equations. Статья, отчёт, вёрстка статьи, формул."
 ---
 
 # Scientific exposition
@@ -19,6 +19,12 @@ For a given result keep the claim, grounds, connecting argument, scope and means
 Follow the path actually taken from input through selection, transformation and interpretation to the reported result. Match each step to the available record, including code and run settings where applicable. Identify any manual intervention, fallback or information supplied by a reference method. A comparison can confirm only the stages it exercises. If both methods share a step, explain which errors could survive agreement.
 
 If the method is claimed to work independently of a reference, check whether it can produce its result before seeing the reference answer. Where feasible, hold the input fixed and vary only the disputed step. Distinguish proposed checks from completed ones.
+
+## Compare the same quantity
+
+- **Match the objects.** Keep each value with its identifying conditions. After a table edit, match complete rows and headers to the original records. Where possible, recompute a quantity that links the labels to the values. If order, sign, phase or basis is arbitrary, justify a common convention or compare a quantity that is invariant under the allowed change. Keep physically or substantively meaningful differences. Choosing the pairing that gives the smallest discrepancy needs independent justification.
+- **Check what the comparison can detect.** Try a harmless change of representation and a change that should matter. For example, reordering labeled rows preserves the assignments. Swapping just their values can preserve the total while changing the conclusion about each row. Count independent inputs separately from repetitions and combinations of existing inputs. In a cost comparison, name the operation measured and what was already available.
+- **Test the stated claim.** Keep observations, estimates and guaranteed bounds distinct. When the metric, norm, reference or set of inputs changes, label the new result and recheck the inference. Compare the actual acceptance rule, including any slack, with the stated requirement. Decide from the original precision. To publish a shorter valid bound, round an upper bound up and a lower bound down. If that obscures the decision, keep more digits. An upper bound above the permitted maximum alone leaves compliance undecided.
 
 ## Justify the transitions that occur in this task
 

@@ -175,6 +175,19 @@ Record which computations or convergence/benchmark checks were actually performe
 remain unverified for the dependent numerical claim. The card does not mandate a new simulation,
 experiment, tool service or model call, and it does not require a number for qualitative novelty.
 
+For a decision near a limit, record the original inequality, its direction and units, the
+unrounded evidence when available, and the criterion actually tested. Distinguish a measured
+value from a bound. For example, if the requirement is $d \le 1$, a proven upper bound of
+$1.004$ leaves the outcome open even if displayed as $1.00$. An upper bound of $1$ suffices.
+A lower bound strictly above $1$ refutes compliance. Retain enough digits or round a displayed
+bound outwards to preserve its validity. If only rounded data survive, consider all values
+consistent with the documented rounding rule before deciding.
+
+Check that a cited row still identifies the same case after sorting, relabeling or conversion.
+For a nonunique representation, verify the matching convention independently of the desired
+outcome. A stable total can conceal a changed assignment. If a reported per-case guarantee
+fails, retain any valid aggregate and identify exactly which conclusions require revision.
+
 For a comparison with **several documented admissible bases**, retain each base's source/version,
 anchor and conditions in the same result card. First establish comparable quantities, units and
 configurations under dimension K; incompatible observations are not alternative denominators
