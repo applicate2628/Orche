@@ -91,8 +91,15 @@ class CodexRuntimeSelection:
     config_overrides: tuple[str, ...] = CODEX_MCP_ISOLATION_OVERRIDES
     mcp_scope: CodexMcpScope = CodexMcpScope(())
     installed_hook_root: str | None = None
+    default_hook_home: str | None = None
 
     def __post_init__(self) -> None:
+        if self.default_hook_home is not None and (
+            type(self.default_hook_home) is not str or not Path(self.default_hook_home).is_absolute()
+            or Path(self.default_hook_home).name != ".codex"
+            or any(ord(char) < 32 or ord(char) == 127 for char in self.default_hook_home)
+        ):
+            raise RuntimeBindingError("invalid_default_hook_home")
         if self.installed_hook_root is not None and (
             type(self.installed_hook_root) is not str or not self.installed_hook_root
             or not Path(self.installed_hook_root).is_absolute()
@@ -139,11 +146,15 @@ class CodexRuntimeSelection:
         value = asdict(self)
         value["config_overrides"] = list(self.config_overrides)
         value["mcp_scope"] = self.mcp_scope.to_dict()
+        if self.default_hook_home is None:
+            del value["default_hook_home"]  # Preserve existing wire bytes and receipt hashes.
         return value
 
     @classmethod
     def from_dict(cls, value: object) -> CodexRuntimeSelection:
-        if type(value) is not dict or set(value) != set(cls.__dataclass_fields__):
+        required = set(cls.__dataclass_fields__) - {"default_hook_home"}
+        if (type(value) is not dict or set(value) not in (required, required | {"default_hook_home"})
+                or ("default_hook_home" in value and value["default_hook_home"] is None)):
             raise RuntimeBindingError("invalid_runtime_selection_fields")
         if (type(value["config_overrides"]) is not list or any(
             type(item) is not str or not item.strip() or "\x00" in item
@@ -264,6 +275,45 @@ def _worker_authority_roots(provider="codex") -> tuple[Path, ...]:
     return tuple(roots)
 
 
+def _worker_comparison_path(path: Path) -> Path:
+    value = os.path.normcase(os.path.abspath(path))
+    # Windows junction readlink uses extended paths. Normalize only comparison;
+    # keep original paths for filesystem operations and the existing loader.
+    if os.name == "nt":
+        if value.startswith("\\\\?\\unc\\"):
+            value = "\\\\" + value[8:]
+        elif value.startswith("\\\\?\\"):
+            value = value[4:]
+    return Path(value)
+
+
+def _worker_namespace_overlaps(workspace: Path, namespace: Path, *selected: Path) -> bool:
+    # Protect every link participant, not just the final target: an external
+    # namespace may resolve through a worker-writable intermediate directory/link.
+    workspace = _worker_comparison_path(workspace)
+    pending = [namespace, *selected]
+    seen = set()
+    while pending:
+        path = pending.pop()
+        logical = _worker_comparison_path(path)
+        if logical in seen:
+            continue
+        seen.add(logical)
+        if logical.is_relative_to(workspace):
+            return True
+        resolved = _worker_comparison_path(path.resolve(strict=True))
+        if resolved.is_relative_to(workspace):
+            return True
+        if path == namespace and workspace.is_relative_to(resolved):
+            return True
+        pending.extend(path.parents)
+        metadata = path.lstat()
+        if stat.S_ISLNK(metadata.st_mode) or bool(getattr(metadata, "st_file_attributes", 0) & 0x400):
+            target = Path(os.readlink(path))
+            pending.append(target if target.is_absolute() else path.parent / target)
+    return False
+
+
 def validate_worker_custody(request: ExecutionRequest, selection: Any, *, expected_identity=None):
     """Check selected path custody, not OS isolation or arbitrary file effects.
 
@@ -289,6 +339,9 @@ def validate_worker_custody(request: ExecutionRequest, selection: Any, *, expect
                      *(_worker_authority_roots() if request.provider == "codex" else _worker_authority_roots(request.provider))]
         if request.provider == "codex":
             protected.append(Path(selection.codex_home))
+            if (selection.default_hook_home is not None
+                    and _worker_namespace_overlaps(root, Path(selection.default_hook_home))):
+                raise RuntimeBindingError("worker_workspace_overlaps_protected_state")
             if selection.installed_hook_root is not None:
                 protected.append(Path(selection.installed_hook_root))
         elif request.provider == "copilot":
@@ -1260,12 +1313,26 @@ def run_admitted_review(
             command = [selection.executable]
             for override in selection.config_overrides:
                 command.extend(("--config", override))
+            def hook_home() -> Path:
+                physical = Path(selection.codex_home)
+                if selection.default_hook_home is None:
+                    return physical
+                # Only the implicitly selected default may retain a logical
+                # name for hook health; never infer it for a physical selection.
+                logical = Path(selection.default_hook_home)
+                if ("CODEX_HOME" in source_environment or logical != Path.home() / ".codex"
+                        or logical.resolve(strict=True) != physical):
+                    raise RuntimeBindingError("selected_codex_hook_home_changed")
+                return logical
+
             if _owner().require_codex_hook_trust(
-                owner, command, Path(selection.codex_home), Path(request.cwd),
+                owner, command, hook_home(), Path(request.cwd),
                 installed_root=Path(selection.installed_hook_root) if selection.installed_hook_root is not None else None,
                 deadline_monotonic=deadline_monotonic, cancellation_probe=cancellation_probe,
             ) != 0:
                 raise RuntimeBindingError("selected_codex_hook_trust_unavailable")
+            if selection.default_hook_home is not None:
+                hook_home()  # Do not start the pinned physical worker after alias drift.
         assert_current_launch(effective, admitted, "parent_worker_start")
         _require_authority(authority, effective, "sdk_worker_start")
         require_live_request()
