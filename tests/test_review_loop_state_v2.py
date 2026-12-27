@@ -1069,20 +1069,62 @@ def test_next_round_accepts_changed_artifact_after_pass(
     assert validated.returncode == 0, validated.stderr
 
 
-def test_next_round_rejects_unchanged_artifact_after_revise(tmp_path: Path) -> None:
+@pytest.mark.parametrize("changes_after_fingerprint", [False, True],
+                         ids=["unchanged", "changes-after-fingerprint"])
+def test_next_round_rejects_unchanged_artifact_after_revise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    changes_after_fingerprint: bool,
+) -> None:
     repo = _repo(tmp_path)
     state, first = _begin(repo)
     _complete_initial_revise(repo, state, first)
+    source = repo / "design.md"
     diff = _text(repo / ".scratch" / "unchanged-diff.txt", "claimed change without changed artifact\n")
+    # An earlier unreferenced candidate is not ours to remove.
+    _text(state.parent / "artifacts" / "round-9-unproven.snapshot", "prior candidate\n")
     before = _tree_bytes(repo / ".scratch" / "reviews")
+    if changes_after_fingerprint:
+        candidate = _text(repo / "changed-candidate.md", "initially different\n")
+        module = _engine_module()
+        original_sha = module._sha256
+        original_bytes = source.read_bytes()
+        observed = []
 
-    refused = _run(repo, "next-round", "--state", state,
-                   "--operation-id", "round-2", "--diff-file", diff,
-                   "--artifact-file", repo / "design.md")
+        def fingerprint_then_change(path):
+            digest = original_sha(path)
+            if Path(path) == candidate and not observed:
+                observed.append(digest)
+                candidate.write_bytes(original_bytes)
+            return digest
 
-    assert refused.returncode != 0
-    assert "next round requires a changed artifact revision" in refused.stderr
-    assert refused.stdout == ""
+        monkeypatch.setattr(module, "_sha256", fingerprint_then_change)
+        publications = []
+        publish = "rename" if os.name == "nt" else "link"
+        original_publish = getattr(module.os, publish)
+
+        def record_publication(staged, destination, *args, **kwargs):
+            if Path(destination).suffix == ".snapshot":
+                publications.append(destination)
+            return original_publish(staged, destination, *args, **kwargs)
+
+        monkeypatch.setattr(module.os, publish, record_publication)
+        monkeypatch.chdir(repo)
+        result = module.main(list(map(str, (
+            "next-round", "--state", state, "--operation-id", "round-2", "--diff-file", diff,
+            "--artifact-file", candidate,
+        ))))
+        stdout, stderr = capsys.readouterr()
+        assert observed and observed[0] != hashlib.sha256(original_bytes).hexdigest()
+        assert publications == []
+        assert "RLSTATE_REVISION_MISMATCH" in stderr
+    else:
+        refused = _run(repo, "next-round", "--state", state,
+                       "--operation-id", "round-2", "--diff-file", diff,
+                       "--artifact-file", source)
+        result, stdout, stderr = refused.returncode, refused.stdout, refused.stderr
+        assert "next round requires a changed artifact revision" in stderr
+
+    assert result != 0 and stdout == ""
     assert _tree_bytes(repo / ".scratch" / "reviews") == before
 
 
@@ -1745,6 +1787,26 @@ def test_cleanup_rejects_linked_candidate_without_external_mutation(
 
     assert linked_candidate.is_symlink()
 
+    assert _tree_bytes(external) == before
+
+
+def test_begin_rejects_linked_artifacts_directory_without_external_mutation(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    reviews = repo / ".scratch" / "reviews"
+    state = reviews / "loop-a" / "state.json"
+    state.parent.mkdir(parents=True)
+    external = tmp_path / "cleanup-target"
+    external.mkdir()
+    _text(external / "round-1-candidate.snapshot", "outside\n")
+    _text(external / "sentinel.bin", "unrelated bytes\n")
+    before = _tree_bytes(external)
+    link = state.parent / "artifacts"
+    _directory_link(link, external, junction=os.name == "nt")
+
+    result = _run(repo, *_begin_arguments(repo, state))
+    assert result.returncode != 0 and result.stdout == ""
+    assert result.stderr.startswith("RLSTATE_PATH_ESCAPE:")
+    assert not state.exists() and link.is_dir()
     assert _tree_bytes(external) == before
 
 

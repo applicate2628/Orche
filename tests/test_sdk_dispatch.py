@@ -459,6 +459,9 @@ def test_latest_family_retains_actual_sdk_preparation(tmp_path, monkeypatch, mod
     ("copilot", "gpt-6.3-astra", "high", True, True),
     ("codex", "gpt-6.2-astra", "high", False, False),
     ("codex", "gpt-6.2-astra", "high", True, False),
+    ("codex", "gpt-6.3-astra", "xhigh", False, False),
+    ("codex", "gpt-6.3-astra", "max", False, True),
+    ("codex", "gpt-6.3-astra", "max", True, False),
     ("codex", "gpt-6.2-sol", "max", False, True),
     ("codex", "gpt-6.2-sol", "max", True, False),
 ])
@@ -475,6 +478,8 @@ def test_sdk_model_policy_keeps_provider_and_existing_approval_boundaries(
     class BindingReached(Exception): pass
     def stop_at_binding(*args): raise BindingReached()
     monkeypatch.setattr(dispatch, "read_binding", stop_at_binding)
+    monkeypatch.setattr(owner, "resolve_provider_auth_configuration",
+                        lambda *a, **k: pytest.fail("account/funding resolution before binding"))
     monkeypatch.setattr(runtime, "claim_launch", lambda *a, **k: pytest.fail("launch before binding"))
     if denied:
         with pytest.raises(ValueError, match="E_CODEX_SDK_PREPARATION_FAILED"):

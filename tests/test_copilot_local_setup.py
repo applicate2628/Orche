@@ -94,7 +94,58 @@ class LocalCopilotSetupTests(TestCase):
              patch("tempfile.mkdtemp", side_effect=AssertionError("already matched: no writes")):
             self.assertEqual(sdk_setup.setup_environment("copilot", str(self.target), apply=True,
                                                           artifacts=str(self.root / "no-longer-needed")), 0)
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args.args[0][-1], "check")
+
+    def test_retry_checks_dependency_consistency_even_when_all_wheels_are_present(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        installed = False
+        check_results = iter((7, 7, 0))
+        calls = []
+        prior = {path: path.read_bytes() for path in self.target.rglob("*") if path.is_file()}
+
+        def run(command, **kwargs):
+            nonlocal installed
+            if "-c" in command:
+                calls.append("metadata")
+                return SimpleNamespace(returncode=0, stdout=json.dumps(
+                    [] if installed else ["microsoft-copilot-sdk"]))
+            if command[-1] == "check":
+                calls.append("check")
+                return SimpleNamespace(returncode=next(check_results))
+            if "install" in command:
+                self.assertFalse(installed)
+                calls.append("install")
+                installed = True
+                return SimpleNamespace(returncode=0)
+            self.fail(f"Unexpected subprocess: {command}")
+
+        def apply(artifacts, expected):
+            output = StringIO()
+            with redirect_stdout(output):
+                result = sdk_setup.setup_environment("copilot", str(self.target),
+                    apply=True, artifacts=str(artifacts))
+            self.assertEqual(result, expected)
+            self.assertEqual("Exact local SDK package metadata present" in output.getvalue(), expected == 0)
+            for path, content in prior.items():
+                self.assertEqual(path.read_bytes(), content)
+
+        with patch.object(sdk_setup, "_read_owned_copilot_local_lock", return_value=self.lock), \
+             patch("subprocess.run", side_effect=run):
+            with patch("tempfile.mkdtemp", side_effect=AssertionError("preview writes no files")):
+                self.assertEqual(sdk_setup.setup_environment("copilot", str(self.target),
+                    apply=False, artifacts=str(self.locations)), 0)
+            self.assertEqual(calls, [])
+            apply(self.locations, 7)
+            # Metadata is now present, but the earlier dependency check failed.
+            # A matched retry needs no wheel files, temporary workspace or pip install.
+            with patch("tempfile.mkdtemp", side_effect=AssertionError("matching retry writes no files")):
+                apply(self.root / "no-longer-needed", 7)
+                apply(self.root / "no-longer-needed", 0)
+        self.assertEqual(calls, ["metadata", "install", "check",
+                                 "metadata", "check", "metadata", "check"])
 
     def test_ordinary_cli_routes_path_only_with_existing_apply_semantics(self):
         import importlib.util

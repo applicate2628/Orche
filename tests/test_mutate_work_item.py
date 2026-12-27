@@ -8653,7 +8653,9 @@ def test_index_is_compatibility_only_and_cannot_change_render(tmp_path: Path) ->
     before = readme.read_bytes()
     assert b"- [ ] [Implement the lifecycle owner](active/current-focus-item/status.md)" in before
     write(root / "work-items" / "index.md",
-          "## Recently completed\n\n- [x] [current-focus-item](active/current-focus-item/status.md)\n")
+          "## Recently completed\n\n- [x] [current-focus-item](active/current-focus-item/status.md)\n"
+          "- [ ] [Invented item](active/invented-item/status.md)\n")
+    assert b"active/invented-item/status.md" not in before
     inputs = tree_file_bytes(root / "work-items")
     assert module.render_readme_bytes(root) == before
     assert tree_file_bytes(root / "work-items") == inputs

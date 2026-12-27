@@ -240,6 +240,51 @@ python scripts/agent-run-ledger.py rollup --root . --json     # machine-readable
 
 `rollup` aggregates `agent-runs.jsonl` events read-only: total runs, counts by role, execution-role, gate, and status, evidence coverage, and a malformed-line count. Use it for a quick execution audit across the active set or one item.
 
+### Scoped read overview (version 1)
+
+The first compact Desktop overview and command-line consumers may read the
+same structured projection without starting work. Supply the selected project
+root explicitly, optionally narrowing to an active item in that project:
+
+```bash
+python -B scripts/agent-run-ledger.py overview --root .
+python -B scripts/agent-run-ledger.py --work-item work-items/active/<slug> overview --root .
+```
+
+The JSON response contains `schemaVersion: 1`, the selected `scope`
+(host, canonical root, active directory, optional item), `source`,
+`observedAt`, `state`, a bounded diagnostic `cause`, `itemCount`,
+`totalRuns`, `withEvidence`, and `items`. Each item includes its name,
+repository-relative journal source, own observation time, state, cause, event
+and evidence counts, and `evidenceLinks`. The links are only existing
+repository-relative files supplied by the journal's artifact field and
+resolved by the existing artifact owner. Arbitrary evidence-reference text,
+notes, prompts and full journal records are not emitted.
+
+A state of `complete` means the selected journal was read and validated;
+`empty` means a present active directory or journal contains no items or
+events. `missing` means the selected source was absent. `incomplete`
+means acquisition, parsing or validation did not establish a full result
+(including missing journals in a multi-item overview). The journal capture
+owner counts and validates the same bounded image and rechecks its identity
+and bytes before reporting. `stale` indicates a detected change to that image
+or the selected active directory during the read, not merely unavailable
+verification. Counts that cannot be established are JSON `null`, not
+zero; an incomplete collection may still report individually complete items.
+The state is not a task outcome, live worker count, progress, or authorization.
+The process status indicates whether a structured observation was returned;
+a successful process exit does not establish complete data.
+
+The scope observation time is the start of this sequential read; complete item
+times identify the actual captured journal observations. An old event in a
+fresh successful read is not by itself stale. The viewer binds each response
+to its selected scope and request generation, and on errors retains only the
+last complete same-scope snapshot, with its original observation time and
+the new error. A viewer timeout or missing response supplies no new snapshot.
+There is no atomic snapshot across independent journals and no new freshness
+threshold, retained cache, dispatch, mutation, or ownership authority.
+The legacy `rollup` command and its output remain unchanged.
+
 ## Installed Runtime Paths
 
 Global installs copy the helper surface into the production provider runtime.
