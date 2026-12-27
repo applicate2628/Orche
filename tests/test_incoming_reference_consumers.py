@@ -40,6 +40,39 @@ def module():
     return load_module()
 
 
+@pytest.mark.parametrize("comment_only,suffix", [
+    pytest.param(False, ".payload", id="binary-members"),
+    pytest.param(True, ".payload", id="readable-container"),
+    pytest.param(True, ".md", id="readable-markdown-name"),
+    pytest.param(True, ".json", id="readable-json-name"),
+    pytest.param(True, ".jsonl", id="readable-jsonl-name"),
+])
+def test_unassessed_work_attachment_refusal_names_owner_and_decision(module, tmp_path, comment_only, suffix):
+    payload = package(word=False)
+    if comment_only:
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            member = zipfile.ZipInfo("empty.txt", (1980, 1, 1, 0, 0, 0))
+            member.create_system, member.external_attr = 0, 1
+            archive.writestr(member, b"")
+            archive.comment = b"Historical metadata: " + REFERENCE.encode()
+        payload = stream.getvalue()
+        payload.decode("utf-8")  # This is still ZIP metadata, not a navigation document.
+    source, consumer = seed(tmp_path, f"active/other/retained-fixtures/sample{suffix}", payload)
+    before = consumer.read_bytes()
+    with pytest.raises(module.LifecycleError) as refused:
+        module._incoming_link_result(tmp_path, {source}, REFERENCE, strict_consumer_reads=True)
+    assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
+    message = str(refused.value)
+    assert "active/other/agent-runs.jsonl" in message
+    assert "retained-work-attachment" in message and "incoming-consumer-body" in message
+    if suffix == ".payload":
+        assert "verifies the incoming-consumer-body assessment" in message
+    else:
+        assert "declared text suffix cannot qualify as retained-work-attachment" in message
+    assert consumer.read_bytes() == before
+
+
 def test_incoming_consumer_failure_guidance_is_explicit(module):
     message = module._incoming_consumer_failure_message("active/example/attachment", "decode")
     assert message.startswith("cannot classify live incoming-link consumer: active/example/attachment")
@@ -537,9 +570,12 @@ def test_unclassified_inputs_keep_strict_and_tolerant_policy(module, tmp_path, n
         with pytest.raises(module.LifecycleError) as refused:
             module._incoming_link_result(tmp_path, {source}, REFERENCE, **options)
         assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
-        assert isinstance(refused.value.__cause__, UnicodeDecodeError)
-        assert refused.value.detail == module.LifecycleDiagnosticDetail("incoming-consumer", (("phase", "decode"),))
-        assert str(refused.value.__cause__) not in str(refused.value)
+        if module._incoming_attachment_kind(payload).identity == "zip":
+            assert refused.value.detail == module.LifecycleDiagnosticDetail("incoming-consumer", (("phase", "relationship"),))
+        else:
+            assert isinstance(refused.value.__cause__, UnicodeDecodeError)
+            assert refused.value.detail == module.LifecycleDiagnosticDetail("incoming-consumer", (("phase", "decode"),))
+            assert str(refused.value.__cause__) not in str(refused.value)
     else:
         assert module._incoming_link_result(tmp_path, {source}, REFERENCE, **options) == {
             "result": "clear", "references": [],

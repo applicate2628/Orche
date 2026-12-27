@@ -1283,7 +1283,15 @@ the file name. The single addressed assessment does not cover other members
 of the same directory. The existing owner recognizes the supported archive
 representation and binds the complete reviewed bytes, accepted report and
 custody at the ordinary verification boundaries; recognition itself does not
-verify every archive member or confer authority. During the normal append the
+verify every archive member or confer authority. A strict incoming-link check
+does not read an unqualified ordinary ZIP as a text document, even when its
+bytes happen to be valid UTF-8 or its name suggests a text document. The
+diagnostic identifies the owning ledger. A retained attachment's Root can
+accept a genuine assessment through the normal writer; a conflicting declared
+text role must be resolved rather than admitted as an attachment. Reuse
+verified reads of unchanged bytes. A body-level
+assessment can serve several operations only if its evidence covers the body's
+navigation role, not merely one selected move. During the normal append the
 existing qualified candidate report bytes may be used before their immutable
 snapshot is published; the original report is captured by its existing
 item-relative or repository-relative locator. Preserve current text records,

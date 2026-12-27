@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- Required archive checks no longer mistake ordinary ZIP metadata for live text
+  just because it decodes as UTF-8. A missing navigation assessment points to
+  the attachment owner's ledger without bypassing review or changing the ZIP.
+
 - Maintainers can [compare existing Codex and Claude Code preferences](docs/agents-mode-reference.md)
   from a source checkout without writing settings. The comparison reports known
   effective and shadowed keys, provenance and reference preset expansions while

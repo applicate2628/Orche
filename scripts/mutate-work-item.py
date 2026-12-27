@@ -21956,10 +21956,10 @@ class _RetainedConsumerScanPreparation:
         return self._current_attachment_events.get(item, {}).get(relative)
 
 
-def _owned_work_item_input_location(
+def _owned_work_item_leaf_location(
     consumer_rel: str, consumer_resolved: Path, work_items: Path, work_items_resolved: Path,
 ) -> tuple[Path, str] | None:
-    """Resolve only canonical active/archive item input leaves to their owner."""
+    """Resolve a canonical active/archive item leaf to its owner and relative name."""
     try:
         resolved_rel = consumer_resolved.relative_to(work_items_resolved).as_posix()
     except ValueError:
@@ -21967,9 +21967,9 @@ def _owned_work_item_input_location(
     if resolved_rel != consumer_rel:
         return None
     parts = Path(consumer_rel).parts
-    if len(parts) >= 4 and parts[0] == "active" and parts[2] == "inputs":
+    if len(parts) >= 3 and parts[0] == "active":
         owner_parts = parts[:2]
-    elif (len(parts) >= 5 and parts[0] == "archive" and parts[3] == "inputs"
+    elif (len(parts) >= 4 and parts[0] == "archive"
           and re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", parts[1]) and parts[1][:4] != "0000"):
         owner_parts = parts[:3]
     else:
@@ -22262,11 +22262,11 @@ def _incoming_link_result(
         if mutable_consumers_only and "archive" in Path(consumer_rel).parts:
             continue
         ordinary_input_without_claim = False
-        input_location = _owned_work_item_input_location(
+        leaf_location = _owned_work_item_leaf_location(
             consumer_rel, consumer_resolved, work_items, work_items_resolved,
         )
-        if input_location is not None:
-            input_item, input_ref = input_location
+        if leaf_location is not None and leaf_location[1].startswith("inputs/"):
+            input_item, input_ref = leaf_location
             try:
                 claim_targets = preparation.retained_claim_targets(input_item)
             except (OSError, ValueError, LifecycleError,
@@ -22285,22 +22285,16 @@ def _incoming_link_result(
                 if ordinary_input_without_claim and not current_assessment:
                     continue
                 phase = "decode"
-                if current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}:
+                classify_attachment = current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}
+                if classify_attachment or strict_consumer_reads:
                     observed = _incoming_attachment_kind(consumer_bytes)
                     relationship_pending = current_assessment is not None and observed.identity is not None
-                    if not current_assessment and observed.admitted is not None:
+                    if classify_attachment and not current_assessment and observed.admitted is not None:
                         continue
-            if relationship_pending:
-                # The current owner already established a nonpositive body
-                # assessment, or normal navigation cannot read this container.
-                # Neither an incidental codec nor format recognition supplies
-                # the missing applicable relationship evidence.
-                if strict_consumer_reads:
-                    raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY",
-                                         "current attachment relationship verification is incomplete")
-                unverified_consumers.append({"consumer": consumer_rel, "phase": "relationship"})
-                continue
-            text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
+                    if strict_consumer_reads and observed.identity == "zip" and observed.cause is None:
+                        relationship_pending = True
+            if not relationship_pending:
+                text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
         except LifecycleError as exc:
             raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY", f"incoming consumer {consumer_rel}: {exc}") from exc
         except (OSError, UnicodeError) as exc:
@@ -22312,6 +22306,23 @@ def _incoming_link_result(
                 ) from exc
             if current_assessment:
                 unverified_consumers.append({"consumer": consumer_rel, "phase": phase})
+            continue
+        if relationship_pending:
+            if strict_consumer_reads:
+                reason = "current attachment relationship verification is incomplete"
+                if not current_assessment:
+                    reason = "unsupported zip as a navigation document; verify the body's live relationships"
+                    if leaf_location is not None:
+                        owner = leaf_location[0].relative_to(work_items).as_posix()
+                        if preparation.validator().retained_attachment_has_text_suffix(leaf_location[1]):
+                            reason += (". The declared text suffix cannot qualify as retained-work-attachment. "
+                                       f"Its owner must resolve the role and verify the incoming-consumer-body; see {owner}/agent-runs.jsonl")
+                        else:
+                            reason += (". For a retained attachment, its owner verifies the incoming-consumer-body "
+                                       f"assessment and its retained-work-attachment record in {owner}/agent-runs.jsonl")
+                raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY", f"incoming consumer {consumer_rel}: {reason}",
+                                     detail=LifecycleDiagnosticDetail("incoming-consumer", (("phase", "relationship"),)))
+            unverified_consumers.append({"consumer": consumer_rel, "phase": "relationship"})
             continue
         if reference in text:
             logical.append(
