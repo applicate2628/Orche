@@ -14,6 +14,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   the existing native trust check is unchanged. Source-level fixture verification
   is not acceptance of an actual installed runtime.
 
+- Ordinary Codex launches preserve the selected linked home for hook checks
+  without changing prior explicit physical-home resolution.
+  A synchronized owned Lead must receive its updated runtime helpers before
+  local selection; the shared hooks-only update does not project them.
+
 - Maintainers can [compare existing Codex and Claude Code preferences](docs/agents-mode-reference.md)
   from a source checkout without writing settings. The comparison reports known
   effective and shadowed keys, provenance and reference preset expansions while

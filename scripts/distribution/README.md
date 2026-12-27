@@ -288,9 +288,21 @@ Only those registrations and the generated portable inventory can change.
 
 ### Select a verified runtime for shared Codex hooks
 
-After that pair has arrived, select the verified retained hooks on **each Windows
-host**, including the publisher. Use the trusted current installer, not an entry
-point discovered in the shared file:
+The shared Codex Lead consumer must also be current. A `--hooks-only` update
+does not project its runtime helpers. If the canonical owned Lead is older,
+use the existing [owned Lead update](../../INSTALL.md#update-only-an-existing-codex-lead)
+on its single synchronized owner, not concurrent writers on receiving hosts.
+Preview and apply that normal scope; preserve its existing ownership-receipt
+checks. On each receiving host, verify that the same updated Lead and its
+runtime helper projection have arrived (including the hook-health, provider
+prompt and retained-selection owners plus their distribution helpers). A
+matching shared hooks file alone is not evidence that the installed consumer
+has been updated.
+
+After the updated Lead and shared registration pair have arrived, select the
+verified retained hooks on **each Windows host**, including the publisher.
+Use the trusted current installer, not an entry point discovered in the shared
+file:
 
 ```text
 python install.py --clients codex --global --select-shared-hook-runtime RETAINED_DIRECTORY DETACHED_SEAL SEAL_SHA256 CANDIDATE_ID

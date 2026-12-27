@@ -15,21 +15,24 @@ import sys
 
 import pytest
 
-from _filesystem_fixture_support import _make_file_symlink
+from _filesystem_fixture_support import _make_directory_junction, _make_file_symlink
 from test_hook_health import ROOT
 from test_distribution_payload_seal import payload_seal
 from scripts import production_installer as installer
 from test_hook_runtime_installers import HELPER
 
 
-@pytest.mark.parametrize("local_selection", [
-    pytest.param(False, id="explicit-owner"),
-    pytest.param(True, id="ordinary-verified-installation",
+@pytest.mark.parametrize("link_shape", [
+    pytest.param("explicit", id="explicit-owner"),
+    pytest.param("file", id="ordinary-verified-installation",
+                 marks=pytest.mark.skipif(os.name != "nt", reason="local Windows retained deployment")),
+    pytest.param("parent", id="ordinary-linked-home",
                  marks=pytest.mark.skipif(os.name != "nt", reason="local Windows retained deployment")),
 ])
 def test_retained_hook_selection_from_both_projects(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, local_selection
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, link_shape
 ) -> None:
+    local_selection = link_shape != "explicit"
     host = "windows" if os.name == "nt" else "posix"
     profile = tmp_path / "profile"
     logical = profile / ".agents" / "skills" / "lead"
@@ -84,7 +87,10 @@ def test_retained_hook_selection_from_both_projects(
         })
     registered.write_bytes(HELPER.encode_hook_config(config))
     target = profile / ".codex" / "hooks.json"
-    _make_file_symlink(target, registered)
+    if link_shape == "parent":
+        _make_directory_junction(target.parent, registered.parent)
+    else:
+        _make_file_symlink(target, registered)
     inventory = registered.with_name(checker.INVENTORY_NAME)
     checker.write_codex_inventory(target=target, specs=specs, inventory_path=inventory,
                                   host_os=host, portable=True)
@@ -137,6 +143,16 @@ def test_retained_hook_selection_from_both_projects(
     authority.write_bytes(payload_seal(package))
     pin = hashlib.sha256(authority.read_bytes()).hexdigest()
     monkeypatch.setattr(installer, "_hook_health_module", lambda root: checker)
+    monkeypatch.setenv("HOME", str(profile))
+    monkeypatch.setenv("USERPROFILE", str(profile))
+    argv = ["--global", "--select-shared-hook-runtime", str(package), str(authority), pin, candidate]
+    if link_shape == "parent":
+        assert installer.install("codex", argv) == 0
+        _exercise_linked_home_wrapper(tmp_path, monkeypatch, capsys, checker, target,
+                                      scripts, records, calls, project_a, project_b)
+        assert (registered.read_bytes(), inventory.read_bytes()) == before
+        return
+
     select = lambda digest=pin: installer._select_shared_hook_runtime(
         ROOT, target.parent, (str(package), str(authority), digest, candidate), dry_run=False)
     # Bad builder proof and mutually consistent, but wrong shared commands must
@@ -159,9 +175,6 @@ def test_retained_hook_selection_from_both_projects(
     registered.write_bytes(prior_records[0])
     inventory.write_bytes(prior_records[1])
 
-    monkeypatch.setenv("HOME", str(profile))
-    monkeypatch.setenv("USERPROFILE", str(profile))
-    argv = ["--global", "--select-shared-hook-runtime", str(package), str(authority), pin, candidate]
     assert installer.install("codex", argv + ["--dry-run"]) == 0
     assert not list(local.iterdir())
 
@@ -210,3 +223,98 @@ def test_retained_hook_selection_from_both_projects(
     with pytest.raises(ValueError):
         checker.verify_config(**kwargs, query_cwd=project_b)
     assert len(calls) == count and (registered.read_bytes(), inventory.read_bytes()) == before
+
+
+def _exercise_linked_home_wrapper(tmp_path, monkeypatch, capsys, checker, target,
+                                  scripts, records, calls, project_a, project_b):
+    """Reach the ordinary wrapper's trust gate; never start a provider or hook."""
+    from contextlib import redirect_stdout, redirect_stderr
+    from io import StringIO
+    from types import SimpleNamespace
+    from test_prompt_wrapper_oracle import owner as wrapper
+
+    # Prepare a different inert home and its junction before reducing the
+    # fixture environment. Retargeting uses only these fixture-owned aliases.
+    other_home = tmp_path / "other-home"
+    other_home.mkdir()
+    next_alias = tmp_path / "next-linked-home"
+    _make_directory_junction(next_alias, other_home)
+
+    # Only the fixture home is selected; no ambient provider credentials.
+    monkeypatch.setattr(wrapper.os, "environ", {"USERPROFILE": str(target.parent.parent),
+                        "HOME": str(target.parent.parent), "TEMP": str(tmp_path), "TMP": str(tmp_path)})
+    command_path = (scripts / "check-hook-health.py").resolve()
+    monkeypatch.setattr(wrapper, "resolve_provider_command", lambda _:
+        wrapper.ResolvedProviderCommand((str(Path(sys.executable).resolve()), str(command_path)),
+                                        command_path, "explicit-absolute-binding"))
+    monkeypatch.setattr(wrapper, "codex_hook_health_helper", lambda _: command_path)
+    probes = []
+    def support(_runner, argv, **_kwargs):
+        stdout, stderr = StringIO(), StringIO()
+        with monkeypatch.context() as local_patch:
+            local_patch.setattr(sys, "argv", argv[1:])
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = checker.main()
+        probes.append((Path(argv[argv.index("--target") + 1]), code))
+        return (SimpleNamespace(outcome="success" if code == 0 else "error", target_exit_code=code),
+                stdout.getvalue().encode(), stderr.getvalue().encode())
+    monkeypatch.setattr(wrapper, "run_support_command", support)
+    monkeypatch.setattr(wrapper, "prompt_bytes", lambda *_args, **_kwargs: b"fixture")
+    reached = []
+    def stop_before_capture(_lifecycle, *_args, **_kwargs):
+        reached.append(True)
+        raise PermissionError("fixture stops before provider launch")
+    monkeypatch.setattr(wrapper.RunCaptureLifecycle, "_acquire", stop_before_capture)
+    monkeypatch.setattr(wrapper, "run_provider_process", lambda *_args, **_kwargs:
+                        pytest.fail("provider launch is outside this fixture"))
+
+    def launch(cwd, label, *, trusted):
+        monkeypatch.chdir(cwd)
+        capsys.readouterr()
+        before_probe, before_native, before_capture = len(probes), len(calls), len(reached)
+        assert wrapper.launch("codex", ["linked-home-fixture", "--terminal-receipt",
+                                       str(tmp_path / (label + ".receipt"))]) != 0
+        output = capsys.readouterr().err
+        assert len(probes) == before_probe + 1
+        if trusted:
+            assert probes[-1] == (target, 0)
+            assert len(calls) == before_native + 1
+            assert calls[-1]["query_cwd"] == cwd
+            assert len(reached) == before_capture + 1
+            assert "E_EXTERNAL_CAPTURE_SETUP" in output
+        else:
+            assert probes[-1][1] != 0 and len(reached) == before_capture
+            assert "E_EXTERNAL_PROVIDER_HOOK_TRUST" in output
+
+    launch(project_a, "linked-a", trusted=True)
+    launch(project_b, "linked-b", trusted=True)
+    records[0]["enabled"] = False
+    count = len(calls)
+    launch(project_b, "native-disabled", trusted=False)
+    assert len(calls) == count + 1  # actual native trust query still refuses
+    records[0]["enabled"] = True
+    # Physical equality is not permission to substitute a different logical home.
+    monkeypatch.setenv("CODEX_HOME", str(target.parent.resolve()))
+    count = len(calls)
+    launch(project_a, "unbound-home", trusted=False)
+    assert len(calls) == count
+
+    # A different effective home after successful trust is not the home
+    # bound into the pending provider launch.
+    monkeypatch.delenv("CODEX_HOME")
+    def rebind_after_trust(runner, args, **kwargs):
+        answer = support(runner, args, **kwargs)
+        assert answer[0].target_exit_code == 0
+        assert os.path.isjunction(target.parent) and os.path.isjunction(next_alias)
+        target.parent.rename(tmp_path / "previous-linked-home")
+        next_alias.rename(target.parent)
+        return answer
+    monkeypatch.setattr(wrapper, "run_support_command", rebind_after_trust)
+    count, before_capture = len(calls), len(reached)
+    capsys.readouterr()
+    assert wrapper.launch("codex", ["linked-home-fixture", "--terminal-receipt",
+                                   str(tmp_path / "changed-home.receipt")]) != 0
+    assert probes[-1] == (target, 0) and len(calls) == count + 1
+    assert target.parent.resolve() == other_home.resolve()
+    assert "E_EXTERNAL_PROVIDER_HOOK_TRUST" in capsys.readouterr().err
+    assert len(reached) == before_capture

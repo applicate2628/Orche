@@ -8635,13 +8635,27 @@ def _launch_with_runner(
     if provider == "codex":
         if not Path(command[0]).is_absolute() or not Path(command[0]).is_file():
             return reserved_failure("E_EXTERNAL_PROVIDER_EXECUTABLE_INVALID")
-        codex_home = Path(
-            os.environ.get("CODEX_HOME") or Path.home() / ".codex"
-        ).expanduser().resolve(strict=False)
         try:
+            configured_home = Path(
+                os.environ.get("CODEX_HOME") or Path.home() / ".codex"
+            ).expanduser()
+            codex_home = configured_home.resolve(strict=False)
+            selected_codex_home = Path(os.path.abspath(configured_home))
+            # The logical link witness must denote the same native home.
+            # Lexical normalization of an explicit link/.. path can differ
+            # from its prior physical resolution; retain that prior route.
+            if selected_codex_home.resolve(strict=False) != codex_home:
+                selected_codex_home = codex_home
             trust_result = require_codex_hook_trust(
-                runner, command, codex_home, query_cwd
+                runner, command, selected_codex_home, query_cwd
             )
+            # Keep the native launch bound to the home actually checked,
+            # not a replacement alias after the trust query.
+            if not trust_result and (
+                configured_home.resolve(strict=False) != codex_home
+                or selected_codex_home.resolve(strict=False) != codex_home
+            ):
+                trust_result = 1
         except Exception:
             return reserved_failure("E_EXTERNAL_PROVIDER_HOOK_TRUST")
         if trust_result:
