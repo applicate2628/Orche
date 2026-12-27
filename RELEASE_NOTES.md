@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- The [development workflow audit](docs/orchestrarium-2.0-plan.md#december-27-development-workflow-audit)
+  identifies where maintainers can group compatible checks and where
+  isolation is essential. The Windows estimate now shows the potential
+  saving alongside the cost to retain until measured on real work.
 - The [delivery estimate](docs/orchestrarium-2.0-plan.md#december-27-work-packages-and-effort)
   groups overlapping requirements under one owner per task. Teams can now
   cost a read-only desktop, a Windows candidate or wider client support
