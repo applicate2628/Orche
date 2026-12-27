@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import re
+import socket
 import stat
 import subprocess
 import sys
@@ -2624,6 +2625,164 @@ def command_rollup(args: argparse.Namespace, *, ledger_resource_budget=None, tra
     return 0
 
 
+def _overview_item(item: Path, root: Path, validator: Any, *, ledger_resource_budget=None,
+                   transition_resource_budget=None) -> dict[str, Any]:
+    """Project one observed journal image, never infer live execution state."""
+    source = item / "agent-runs.jsonl"
+    row = {"workItem": item.name, "source": source.relative_to(root).as_posix(),
+           "observedAt": None, "state": "incomplete", "cause": None,
+           "totalRuns": None, "withEvidence": None, "evidenceLinks": []}
+    lifecycle = validator.load_lifecycle_owner()
+
+    def result(state, cause=None, **values):
+        return {**row, "state": state, "cause": cause, "observedAt": utc_timestamp(), **values}
+
+    try:
+        item_info = item.lstat()
+        if (not stat.S_ISDIR(item_info.st_mode) or _noncanonical_is_reparse(item_info)
+                or item.resolve() != item):
+            return result("incomplete", "unqualified-item-directory")
+    except FileNotFoundError:
+        return result("missing", "item-missing")
+    except OSError:
+        return result("incomplete", "source-read-failed")
+    try:
+        before = source.lstat()
+    except FileNotFoundError:
+        return result("missing", "journal-missing")
+    except OSError:
+        return result("incomplete", "source-read-failed")
+    if not stat.S_ISREG(before.st_mode) or _noncanonical_is_reparse(before):
+        return result("incomplete", "unqualified-journal-file")
+
+    try:
+        owner, snapshot, raw = _capture_ledger_preimage(source, validator, ledger_resource_budget)
+    except (OSError, ValueError, lifecycle.LifecycleError):
+        try:
+            if (lifecycle._lifecycle_file_snapshot_key(before)
+                    != lifecycle._lifecycle_file_snapshot_key(source.lstat())):
+                return result("stale", "source-changed")
+        except FileNotFoundError:
+            return result("stale", "source-changed")
+        except OSError:
+            pass
+        return result("incomplete", "source-read-failed")
+    if (snapshot is None or snapshot.identity != lifecycle._lifecycle_file_identity(before)
+            or snapshot.length != before.st_size):
+        return result("stale", "source-changed")
+
+    failure = None
+    try:
+        observed_at = utc_timestamp()
+        errors: list[str] = []
+        events = (validator.load_jsonl(source, errors, source_bytes=raw,
+                                       ledger_resource_budget=ledger_resource_budget)
+                  if raw.strip() else [])
+        validation_errors = (validator.validate_work_item(
+            item, strict_revise=False, selected_ledger_bytes=raw,
+            ledger_resource_budget=ledger_resource_budget,
+            transition_resource_budget=transition_resource_budget,
+        ) if events and not errors else [])
+        # Expose only actual artifact pointers through the existing confined
+        # resolver. Evidence refs may be arbitrary commands, notes or secrets.
+        selected = [event for event in events if not _is_source_observation(event, item)]
+        links = set()
+        if not errors and not validation_errors:
+            for event in selected:
+                if "artifact" not in event:
+                    continue
+                path = validator.resolve_work_item_path(item, event["artifact"], "artifact",
+                                                        event.get("runId"), errors)
+                if path is not None and root in path.parents and path.is_file():
+                    links.add(path.relative_to(root).as_posix())
+    except (OSError, ValueError, lifecycle.LifecycleError):
+        failure = "source-read-failed"
+    # Count and validate the same snapshot, then use its owner to recheck the
+    # actual identity and bytes. Metadata equality alone misses some changes.
+    try:
+        owner._verify_captured_file(snapshot, "WI-LEDGER-RESOURCE-DRIFT")
+    except owner.LifecycleError as exc:
+        predicate = dict(exc.detail.fields).get("predicate") if exc.detail else None
+        if (isinstance(exc.__cause__, OSError) and not isinstance(exc.__cause__, FileNotFoundError)
+                and predicate in (None, "file-observation-unavailable", "parent-observation-unavailable")):
+            return result("incomplete", "source-read-failed")
+        return result("stale", "source-changed")
+    if failure:
+        return result("incomplete", failure)
+    if errors or validation_errors:
+        return result("incomplete", "journal-not-fully-validated")
+    return result("complete" if events else "empty", observedAt=observed_at,
+                  totalRuns=len(selected), withEvidence=sum(
+                      bool(event.get("evidence")) for event in selected),
+                  evidenceLinks=sorted(links))
+
+
+def command_overview(args: argparse.Namespace, *, ledger_resource_budget=None,
+                     transition_resource_budget=None, validator=None) -> int:
+    """Versioned, read-only summary for the selected project or current item."""
+    root = args.root.resolve()
+    active = root / "work-items" / "active"
+    item = Path(os.path.abspath(args.work_item)) if args.work_item is not None else None
+    if item is not None:
+        if item.parent.resolve() != active:
+            raise ValueError("overview work item must belong to the selected project's active directory")
+        item = active / item.name
+    scope = {"host": socket.gethostname(), "root": str(root),
+             "activeDir": "work-items/active", "workItem": item.name if item is not None else None}
+    observed_at = utc_timestamp()
+    rows = []
+    state, cause = "incomplete", None
+    item_count = None
+    active_observed = False
+    try:
+        active_info = active.lstat()
+        active_observed = True
+        if (not stat.S_ISDIR(active_info.st_mode) or _noncanonical_is_reparse(active_info)
+                or active.resolve() != active):
+            cause = "unqualified-active-directory"
+        else:
+            validator = validator or load_validator()
+            lifecycle = validator.load_lifecycle_owner()
+            if item is not None:
+                candidates = [item]
+            else:
+                candidates = sorted(path for path in active.iterdir()
+                                    if stat.S_ISDIR(path.lstat().st_mode)
+                                    or path.is_symlink())
+            rows = [_overview_item(candidate, root, validator,
+                                   ledger_resource_budget=ledger_resource_budget,
+                                   transition_resource_budget=transition_resource_budget)
+                    for candidate in candidates]
+            item_count = len(rows)
+            states = {row["state"] for row in rows}
+            if (lifecycle._lifecycle_file_snapshot_key(active_info)
+                    != lifecycle._lifecycle_file_snapshot_key(active.lstat())):
+                state, cause, item_count = "stale", "active-directory-changed", None
+            elif item is not None and states == {"missing"}:
+                state, cause = "missing", rows[0]["cause"]
+                if cause == "item-missing":
+                    item_count = 0
+            elif states & {"missing", "incomplete"}:
+                state, cause = "incomplete", "one-or-more-items-unavailable"
+            elif "stale" in states:
+                state, cause = "stale", "one-or-more-items-changed"
+            else:
+                state = "complete" if "complete" in states else "empty"
+    except FileNotFoundError:
+        state, cause = (("stale", "active-directory-changed") if active_observed
+                        else ("missing", "active-directory-missing"))
+        item_count = None
+    except OSError:
+        cause, item_count = "source-read-failed", None
+    complete = state in {"complete", "empty"}
+    print(json.dumps({"schemaVersion": 1, "scope": scope, "source": "agent-runs.jsonl",
+                      "observedAt": observed_at, "state": state, "cause": cause,
+                      "itemCount": item_count, "totalRuns": sum(row["totalRuns"] for row in rows) if complete else None,
+                      "withEvidence": sum(row["withEvidence"] for row in rows) if complete else None,
+                      "items": rows}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Initialize, append, observe, and roll up Orchestrarium agent-run ledger events.")
     parser.add_argument(
@@ -2801,6 +2960,10 @@ def build_parser() -> argparse.ArgumentParser:
     rollup.add_argument("--active-dir", default="work-items/active", help="Active dir relative to --root. Defaults to work-items/active.")
     rollup.add_argument("--json", action="store_true", help="Emit the rollup as JSON instead of a human-readable summary.")
     rollup.set_defaults(func=command_rollup)
+
+    overview = subparsers.add_parser("overview", help="Read the scoped task/event overview as versioned JSON")
+    overview.add_argument("--root", type=Path, required=True, help="Selected project repository root.")
+    overview.set_defaults(func=command_overview)
     resource_owner = load_validator()
     resource_owner.add_ledger_resource_arguments(parser)
     lifecycle = resource_owner.load_lifecycle_owner()
@@ -2839,7 +3002,7 @@ def main(argv: list[str], *, settlement_output=None) -> int:
             transition_resource_budget = transition_inputs.acquisition
         output_options = ({"output_stream": settlement_output}
                           if args.command == "settle-launch" else {})
-        if args.command == "rollup":
+        if args.command in ("rollup", "overview"):
             output_options["validator"] = validator
         result = args.func(args, ledger_resource_budget=ledger_resource_budget,
             transition_resource_budget=transition_resource_budget, **output_options)
