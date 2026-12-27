@@ -1,15 +1,14 @@
 # Verification discipline (read first)
 
-Every rule below was learned by getting it wrong once on a real dissertation review. They are the
-difference between a review the диссовет trusts and a review that embarrasses itself at the first
-opponent's question. Read this before writing any finding.
+Read this before writing any finding. Keep scientific support, formal compliance and visual
+presentation distinct even when they concern the same passage.
 
 **Contents:** [Proof](#1-proof-under-every-note) · [Formulas](#2-judge-formula-structure-by-visual-render-never-by-the-ocrtext-layer) ·
 [Sources](#3-no-fabricated-references) · [Calculations](#4-verify-arithmetic-dont-eyeball-it) ·
 [Prior art](#5-prior-art--степень-разработанности--separate-own-from-others) · [Review](#6-adversarial-review-loop-at-the-boundary) ·
 [Reformulation](#7-reformulation-examples-must-not-contradict-the-sheets-own-findings) · [Anchors](#8-tooling-gotchas) ·
 [Tone](#9-advisory-tone-always) · [Publications](#10-вак-publication-counting--governing-dates-and-eligibility-routes) ·
-[Consistency and rereview](#11-multi-document-packages--cross-document-consistency-not-just-per-sheet) ·
+[Source pages and consistency](#11-source-pages-and-cross-document-consistency) ·
 [Manifest](#12-collect-and-verify-the-cited-sources-with-a-manifest) · [Terms](#terms-and-abbreviations).
 
 ## 1. Proof under every note
@@ -45,10 +44,34 @@ anchors and support. A source title or DOI alone does not prove its claimed cont
 anchor or evidence is unavailable, retain the dependent conclusion as unverified and continue
 independent checks.
 
+### Does the evidence support this conclusion?
+
+In the same finding or result card record the precise claim and conditions, evidence type and
+location, the step that warrants the inference, and the narrowest conclusion it supports.
+Consider a material rival explanation or a counterexample where relevant. State what would
+distinguish it, which outcomes would change and what remains valid. Use the applicable rows
+below, combining them for mixed claims. Extend numerical entries under §4.
+
+| Claim or evidence | Decisive check |
+|---|---|
+| Theorem or criterion | Check hypotheses, quantifiers, both directions of an equivalence and excluded cases. An in-domain counterexample refutes the universal claim. |
+| Computation | Trace model, discretization, executed branch, settings, intermediate output and reported quantity. Distinguish reading code, running it and reproducing the result independently. Check whether reference answers or manual fixes entered before scoring. Where possible, freeze raw output before revealing a reference and score corrected output separately. |
+| Measurement | Trace sampling, calibration, readings, units, processing and uncertainty. Check whether calibration and validation share a systematic error. |
+| Controlled comparison | Identify independent units, allocation, controls, order, exclusions, effect size and precision. Match the costs and conditions in both arms. |
+| Observational analysis | Inspect selection, confounding, missingness, model assumptions and multiple comparisons as applicable. Reconcile pooled and subgroup estimates with their actual weights before interpreting a cause. Specify how to distinguish selection effects from treatment effects. |
+| Prediction | Check separation by independent subject and time, what was visible during tuning, the frozen test set and the baseline. Repeated records can conceal poor transfer to new subjects. |
+| Interviews, texts or historical interpretation | Check corpus selection, provenance, context, coding, dissenting evidence and alternative readings. Bound the inference to the material examined. |
+| Literature synthesis | Check search dates, languages, inclusion, exclusions, related editions and shared data. Count independent confirmations separately from articles. |
+| Practical impact | Distinguish proposal, prototype, documented use and measured benefit. Verify the baseline before quantifying an effect. |
+
+For human or restricted material establish applicable ethics, consent, access and disclosure
+conditions. Use only permitted evidence and minimal locators. Record why a restricted check
+remains open without exposing the underlying material.
+
 ## 2. Judge formula STRUCTURE by visual render, never by the OCR/text layer
 
-The text/OCR layer of a Cyrillic+math PDF is garbled. Reading a formula from it produces confident,
-wrong "error" reports.
+A text or OCR layer can lose signs, indices or grouping. Inspect the rendered expression before
+calling a printed formula wrong.
 
 - Render the page to an image and **look at it**. Choose resolution and crops that preserve readable
   symbols and enough surrounding context; a fixed DPI or pixel count is not evidence of readability.
@@ -83,8 +106,9 @@ dimensionless”, confirmation of dimensions only—not confirmation of the deri
 
 ## 3. No fabricated references
 
-Every DOI, ISBN, first-source-for-a-borrowing, and предшественник you cite must be one you actually
-retrieved this session (search hit, fetched page, file you opened). Target: **zero fabrications**.
+Verify each cited identifier, edition and predecessor against a record or text actually opened.
+A search hit can identify a candidate. Only an inspected passage supports a content comparison.
+Distinguish the earliest occurrence verified in the stated search from proof of priority.
 When proposing replacement references for borrowings, verify each resolves. Distinguish three layers
 and keep them separate: what the source actually says, repo/author convention, and the currently
 observed installed/online state.
@@ -255,6 +279,19 @@ warnings.
 The product is рекомендательное. No "годен/не годен", no "провал". Lead each item with plain meaning
 and a concrete "рекомендуется…". The qualification verdict is the диссовет's and ВАК's, not yours.
 
+Assign advisory priority by the consequence a correction would address. Keep the text label
+visible without color. Give the reason and the smallest discriminating check or correction.
+Reserve ratings for supported issues or explicitly labeled open questions. An optional improvement
+alone is a suggestion. Distinguish observations reported in logs from first-hand checks.
+
+- `[КРИТ]` — the issue could change a central conclusion, its domain or an applicable criterion.
+- `[ВАЖНО]` — interpretation or reproduction of a material part is impaired.
+- `[КОСМ]` — the correction preserves mathematical and factual meaning. A lost sign or unit
+  requires an impact check before this label is appropriate.
+
+Record evidence status, action taken and closure independently of priority. An urgent open
+question does not establish a violation. Correcting a caption does not validate the data.
+
 ## 10. ВАК publication counting — governing dates and eligibility routes
 
 Establish the temporal condition of each applicable eligibility route from its controlling rule.
@@ -301,7 +338,33 @@ only the normative minimum. Bind every accepted work to its manuscript location,
 other controlling eligibility source, with exact locators. Content and result attribution require
 the available primary text. Unavailable evidence stays explicit under the governing branch.
 
-## 11. Multi-document packages — cross-document consistency, not just per-sheet
+## 11. Source pages and cross-document consistency
+
+### Single manuscript or related targets
+
+For a requested full page-by-page review, inventory **each target version** independently.
+Include covers, unnumbered, blank, image-only and appendix pages. Pair each physical position
+with its printed label or record that none is visible. Check the rendered pages at intended
+reading size. Record which page or boundary was checked, what was observed or why it remains
+open. Reconcile actual identities with the inventory. Report inspected pages over expected pages
+and separate object and substantive coverage under §2. A sample supports only its actual scope.
+
+Read both sides of each break together. Follow a hypothesis to its formula, a sign or index
+to the continued line, a unit and header to the next table segment, and a legend or positional
+cue to the intended series or panel. Check the destination and meaning of each relevant reference.
+Distinguish a damaged text layer, a visible defect and an unsupported mathematical inference.
+
+After revision map old to new locations by content. Reinspect changed pages, affected neighbors,
+links, derived claims and later breaks until stable. Retain prior evidence only for demonstrably
+unchanged content, rendering and dependencies. An unproven match stays open. Track source
+coverage separately from acceptance of the generated report.
+
+### Related claims and outputs
+
+Compare the scope of corresponding statements, including hypotheses, populations, quantifiers
+and uncertainty. A supported special case does not establish a generalization in an abstract.
+Keep the supported result and flag the broader claim. Distinguish missing support from a
+counterexample. With only one target, restrict the conclusion to that target.
 
 A review delivered as several sheets (defects-of-dissertation, defects-of-autoreferat, novelty/eligibility,
 summary, language/borrowing, strengthening) is one package: a fact stated on two sheets must agree, and an
@@ -315,11 +378,8 @@ sufficient.
   splits/merges, instead of assuming an old point maps to the same ordinal in a revised work.
   Reuse this matrix for finding/evidence/current-status/affected-output links; apply the single
   register and scoped correction loop in `deliverables-and-pipeline.md`, without a parallel ledger.
-- **Prove explicitly requested full paired coverage by identity, not totals.** In the existing
-  census and correspondence matrix, reconcile actually inspected physical page identities for
-  each exact agreed document version against an independent page inventory, including unnumbered
-  pages, pages with empty text layers and pages without checkable objects. For each physical abstract
-  page, independently inventory visible claims, numerical statements and graphical objects,
+- **Prove explicitly requested full paired coverage by identity, not totals.** Reuse each
+  version’s own page inventory. For each physical abstract page, independently inventory visible claims, numerical statements and graphical objects,
   including unnumbered or raster-only items and composite-figure components with distinct evidence
   bases. Reconcile each inventory with the identities actually checked; do not reconstruct the
   expected sets from the reviewed rows. A duplicate cannot fill a missing page or item, and page
@@ -365,7 +425,7 @@ sufficient.
 ## 12. Collect and verify the cited sources, with a manifest
 
 Every source the review leans on — the governing regulations, the reform acts, the candidate's own
-publications it audits, and the first-sources behind any borrowing it alleges — should be collected into one
+publications it audits, and the actual sources compared for textual parallels — should be collected into one
 sources tree with a manifest, not left as bare citations. A claim about a source you have not opened is a
 hypothesis.
 

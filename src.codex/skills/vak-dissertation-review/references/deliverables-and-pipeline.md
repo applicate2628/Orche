@@ -26,11 +26,12 @@ conclusion and locator reference may appear in each relevant area without adding
 | Замечания к диссертации | J formulas, K numbers, O figures, A structure, L references, P numbering, Q PDF/metadata | yes |
 | Замечания к автореферату | same applicable dimensions for the actual автореферат + related-target identity when in scope | yes |
 | Новизна / ВАК-аудит | B/C новизна, D степень разработанности, E паспорт, F ВАК, M публикации, N патенты | no |
-| Русский язык и плагиат | H язык, G заимствования, I внутренние повторы | no |
+| Русский язык и атрибуция | H язык, G заимствования, I внутренние повторы | no |
 | Сводная рецензия | executive summary + достоверность table + priority recommendations | no |
 | Предложения по усилению работы | constructive forward-looking "how to strengthen" | no |
 
-Severity labels: `[КРИТ]` / `[ВАЖНО]` / `[КОСМ]` (red / amber / green). Tone: рекомендательный.
+Use the text labels and impact rules of `verification-discipline.md` §9 in every format.
+Keep the tone advisory.
 
 If the chosen workflow generates DOCX, edit its canonical inputs and rebuild rather than
 editing derived output. Do not introduce a generator for a one-off editable document. Keep any
@@ -46,6 +47,11 @@ requirement and accepted refinement to its applicability/reason, current rule, a
 and scenario, exact final-output location, evidence on the accepted version, independent outcome,
 full or sampled coverage (X of N with counting unit), and remainder or justified inapplicability.
 Reconcile these rows with the request; credit partial evidence only within its demonstrated scope.
+
+Use the result card in §1 and §4 of `verification-discipline.md` to show why the evidence
+supports the stated scope, any decisive alternative and the evidence needed to resolve it.
+Keep priority, verification and resolution distinct in this register. Each report view must
+preserve relevant qualifiers, including in proposed replacements and summaries.
 
 When a base, condition, source or status changes, update its affected views and actual link targets.
 Retain revision chronology and superseded evidence internally. Repairing the review package is

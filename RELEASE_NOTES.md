@@ -29,6 +29,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 - **Keep scientific conclusions checkable across formats.** The common `$scientific-exposition` skill helps authors and reviewers trace a result back to its evidence and preserve decisive assumptions when adapting a detailed report to slides. Layout checks keep equations connected to their premises and place units and caveats next to comparisons so that a single observation is less likely to be read as a proven advantage. Page-by-page reviews now track coverage, check references against the rendered layout and follow moved material through the revised document. Reviewers also check that symbols and visual cues retain their meaning and that readers can retrace the reported method. This helps catch results that depend on an unreported manual correction or on the comparison method itself.
 
+- Dissertation and student-work reviewers can now distinguish a local suggestion from an
+  applicable requirement and a textual match from evidence of attribution or priority.
+  The VAK review connects each key conclusion to its evidence, checks what changes after
+  reflow and keeps urgent questions open until the relevant evidence arrives.
+
 ## 2026-12-26
 
 - Codex publication guidance now points to the selected installation's standard
