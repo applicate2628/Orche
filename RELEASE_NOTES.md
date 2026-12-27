@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- The [desktop plan](docs/orchestrarium-2.0-plan.md#desktop-window-and-controls)
+  now shows how to compare routes, inspect who receives data and preview
+  settings in one window. It separates a request to cancel from confirmed
+  stops and explains how to reopen a task without resubmitting it.
+  This records the design only. The installed tools are unchanged.
+
 - The [route and settings redesign](docs/orchestrarium-2.0-plan.md#december-27-route-and-configuration-redesign)
   separates agents, inference, funding and data policy. It plans retirement of
   agents-mode for new development, a Rust desktop prototype with GPUI Kit
