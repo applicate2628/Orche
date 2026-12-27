@@ -11,6 +11,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   selections can finish with a warning instead of timing out while Git is
   still confirming new roots. Repeated or unverified roots do not extend the
   inactivity window, and an incomplete scan still cannot authorize a push.
+- Operators can opt in to a private receipt for a reviewed history scan to locate a finding by object and path digest without exposing file contents. The receipt does not change the publication verdict or authorize a push.
+
 
 ## 2026-12-26
 

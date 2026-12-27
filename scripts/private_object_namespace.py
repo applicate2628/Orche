@@ -560,8 +560,14 @@ class WindowsPrivateObjectOwnerV1:
         _metadata_only: bool = False,
         _metadata_slot=None,
         _metadata_absolute: bool = False,
+        _new_private_receipt: bool = False,
     ) -> int:
         """Root-relative native operation; read-only is for existing objects only."""
+        if _new_private_receipt:
+            import re
+            if (directory or not create or security_descriptor is None or not read_control or read_only
+                    or _metadata_only or not (name == ".writing" or re.fullmatch(r"[0-9a-f]{32}[.]json", name))):
+                raise ValueError("receipt disposition requires a newly created private receipt")
         if _metadata_slot is not None and (not _metadata_only or _metadata_slot.value is not None):
             raise ValueError("native output slot requires an unowned metadata-only observation")
         if _metadata_absolute and (
@@ -683,6 +689,8 @@ class WindowsPrivateObjectOwnerV1:
                 if directory
                 else GENERIC_READ | SYNCHRONIZE | (0 if read_only else GENERIC_WRITE)
             )
+            if _new_private_receipt:
+                desired |= 0x00010000  # DELETE for this fresh, protected file only.
             if read_control:
                 desired |= 0x00020000
             share = FILE_SHARE_READ | FILE_SHARE_WRITE if directory else 0
@@ -735,7 +743,8 @@ class WindowsPrivateObjectOwnerV1:
 class _CaptureNamespaceBinding:
     """Capture-owned namespace applicability and retained native bindings."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, existing_only: bool = False) -> None:
+        self.existing_only = existing_only
         self.root: Path | None = None
         self.entries: list[tuple[Path, int, object]] = []
         self.resources: list[int] = []
@@ -863,6 +872,8 @@ class _CaptureNamespaceBinding:
             try:
                 opened = os.open(name, flags, dir_fd=parent)
             except FileNotFoundError:
+                if self.existing_only:
+                    raise
                 try:
                     os.mkdir(name, 0o700, dir_fd=parent)
                 except FileExistsError:
@@ -889,6 +900,8 @@ class _CaptureNamespaceBinding:
                     parent, name, directory=True, create=False, missing_is_absent=True
                 )
             except FileNotFoundError:
+                if self.existing_only:
+                    raise
                 descriptor, expected_sddl = WindowsPrivateObjectOwnerV1.current_user_security_descriptor()
                 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
                 kernel32.LocalFree.argtypes = [ctypes.c_void_p]
@@ -975,10 +988,10 @@ def publication_blob_stage_owner(root: Path | None = None):
 
 
 @contextmanager
-def publication_private_namespace(root: Path):
+def publication_private_namespace(root: Path, *, existing_only: bool = False):
     """Hold and revalidate a dedicated, current-user-only local namespace."""
     root = Path(root)
-    binding = _CaptureNamespaceBinding()
+    binding = _CaptureNamespaceBinding(existing_only=True) if existing_only else _CaptureNamespaceBinding()
 
     def validate_private() -> None:
         binding.validate()
@@ -1010,3 +1023,360 @@ def publication_private_namespace(root: Path):
                 if primary is None:
                     raise OSError("publication stage namespace close incomplete")
                 primary.add_note("publication stage namespace close incomplete")
+
+
+def _verified_current_windows_owner(handle):
+    """Compare the held object's actual owner to the SID in our private descriptor."""
+    import ctypes
+    from ctypes import wintypes
+    owner = ctypes.c_void_p()
+    reference, _ = WindowsPrivateObjectOwnerV1.current_user_security_descriptor()
+    actual, acl, ace = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    present, defaulted = wintypes.BOOL(), wintypes.BOOL()
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    try:
+        if not adv.GetSecurityDescriptorDacl(reference, ctypes.byref(present), ctypes.byref(acl), ctypes.byref(defaulted)):
+            return False
+        if not present or not acl or not adv.GetAce(acl, 0, ctypes.byref(ace)):
+            return False
+        # Our reference contains one kernel-constructed ACCESS_ALLOWED_ACE:
+        # ACE_HEADER (4 bytes), ACCESS_MASK (4), then its in-place SID.
+        if adv.GetSecurityInfo(wintypes.HANDLE(handle), 1, 1, ctypes.byref(owner), None,
+                               None, None, ctypes.byref(actual)) or not owner:
+            return False
+        return bool(adv.EqualSid(owner, ctypes.c_void_p(ace.value + 8)))
+    finally:
+        if actual:
+            kernel.LocalFree(actual)
+        kernel.LocalFree(reference)
+
+
+def _history_receipt_workspace(workspace, repo):
+    """The explicit non-synced base selects storage, never operator authority."""
+    import re
+    import sys
+    workspace, repo = Path(workspace), Path(repo)
+    if (not workspace.is_absolute() or workspace == workspace.parent or ".." in workspace.parts
+            or not repo.is_absolute() or workspace.is_relative_to(repo)):
+        return False
+    validate_no_reparse_components(workspace)
+    info = workspace.lstat()
+    if not stat.S_ISDIR(info.st_mode):
+        return False
+    for parent in (workspace, *workspace.parents):
+        if os.path.lexists(parent / ".git") or ((parent / "HEAD").is_file() and (parent / "objects").is_dir()):
+            return False
+        if getattr(parent.stat(), "st_file_attributes", 0) & (0x1000 | 0x40000 | 0x400000):
+            return False  # offline/recall-on-open/recall-on-access
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        if not re.fullmatch(r"[A-Za-z]:", workspace.drive) or any(
+                ":" in part or part[-1:] in (".", " ") or os.path.isreserved(part) for part in workspace.parts[1:]):
+            return False
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        device = ctypes.create_unicode_buffer(1024)
+        if (kernel.GetDriveTypeW(workspace.anchor) != 3
+                or not kernel.QueryDosDeviceW(workspace.drive, device, len(device))
+                or not device.value.casefold().startswith(chr(92) + "device" + chr(92))
+                or chr(92) in device.value[8:] or not device.value[8:]):
+            return False
+        handle = WindowsPrivateObjectOwnerV1._open_verified_handle(workspace, directory=True, share_delete=False)
+        try:
+            return _verified_current_windows_owner(handle)
+        finally:
+            _close_windows_handle(handle, "CloseHandle(receipt workspace)")
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022:
+        return False
+    if hasattr(os, "ST_LOCAL"):
+        return bool(os.statvfs(workspace).f_flag & os.ST_LOCAL)
+    if sys.platform.startswith("linux"):
+        # Reject network/unrecognized mounts rather than assuming any absolute path is local.
+        selected = (0, "")
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as mounts:
+            for row in mounts:
+                left, right = row.rstrip().split(" - ", 1)
+                where = re.sub(re.escape(chr(92)) + r"([0-7]{3})", lambda m: chr(int(m[1], 8)), left.split()[4])
+                if workspace.is_relative_to(where) and len(where) > selected[0]:
+                    selected = (len(where), right.split()[0])
+        return selected[1] in {"ext2", "ext3", "ext4", "btrfs", "xfs", "zfs", "tmpfs", "f2fs"}
+    return False
+
+
+def _receipt_windows_disposition(handle, pending):
+    """Change only our explicitly owned fresh file's disposition, never a path."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    fn = kernel.SetFileInformationByHandle
+    fn.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    fn.restype = wintypes.BOOL
+    flag = ctypes.c_ubyte(bool(pending))  # FILE_DISPOSITION_INFO.DeleteFile
+    if not fn(wintypes.HANDLE(handle), 4, ctypes.byref(flag), ctypes.sizeof(flag)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    class StandardInfo(ctypes.Structure):
+        _fields_ = [("allocation", ctypes.c_longlong), ("end", ctypes.c_longlong),
+                    ("links", wintypes.DWORD), ("pending", ctypes.c_ubyte), ("directory", ctypes.c_ubyte)]
+    info = StandardInfo()
+    read = kernel.GetFileInformationByHandleEx
+    read.argtypes, read.restype = fn.argtypes, wintypes.BOOL
+    if (not read(wintypes.HANDLE(handle), 1, ctypes.byref(info), ctypes.sizeof(info))
+            or bool(info.pending) != bool(pending) or info.directory):
+        raise OSError("private receipt disposition unverified")
+
+
+def _receipt_windows_file(parent, name):
+    """New protected FILE_CREATE, no sharing; arm deletion before writing anything."""
+    import ctypes
+    import msvcrt
+    sd, expected = WindowsPrivateObjectOwnerV1.current_user_security_descriptor()
+    try:
+        handle = WindowsPrivateObjectOwnerV1.open_relative(
+            parent, name, directory=False, create=True, security_descriptor=sd,
+            read_control=True, _new_private_receipt=True,
+        )
+    finally:
+        free = ctypes.WinDLL("kernel32", use_last_error=True).LocalFree
+        free.argtypes = [ctypes.c_void_p]
+        free(sd)
+    try:
+        _receipt_windows_disposition(handle, True)
+        WindowsPrivateObjectOwnerV1.verify_handle_dacl(handle, expected)
+        if not _verified_current_windows_owner(handle):
+            raise OSError("private receipt owner mismatch")
+        fd = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY)
+        handle = None
+        return os.fdopen(fd, "w+b")
+    finally:
+        if handle is not None:
+            _close_windows_handle(handle, "CloseHandle(receipt)")
+
+
+def _receipt_write_verified(stream, data):
+    before = os.fstat(stream.fileno())
+    # NTFS may report zero accessible links while our exclusive fresh file is
+    # verified delete-pending. The independent published readback requires one.
+    links = (0, 1) if os.name == "nt" else (1,)
+    if (not stat.S_ISREG(before.st_mode) or before.st_nlink not in links or _metadata_is_reparse(before)
+            or (os.name != "nt" and (before.st_uid != os.geteuid() or stat.S_IMODE(before.st_mode) != 0o600))):
+        raise OSError("unqualified private receipt")
+    if stream.write(data) != len(data):
+        raise OSError("incomplete private receipt")
+    stream.flush()
+    os.fsync(stream.fileno())
+    stream.seek(0)
+    if stream.read(len(data) + 1) != data:
+        raise OSError("private receipt readback mismatch")
+    now = os.fstat(stream.fileno())
+    if not os.path.samestat(before, now) or now.st_size != len(data) or now.st_nlink not in links:
+        raise OSError("private receipt identity changed")
+    return now
+
+
+def _write_private_publication_receipt(directory, request, data):
+    """One fresh slot; an interrupted preparation is not a receivable object."""
+    import re
+    if not re.fullmatch(r"[0-9a-f]{32}", request) or type(data) is not bytes or not 0 < len(data) <= 16384:
+        return False
+    directory = Path(directory)
+    name = request + ".json"
+    try:
+        if os.name == "nt":
+            import msvcrt
+            from contextlib import ExitStack
+            with ExitStack() as payload:
+                with publication_private_namespace(directory):
+                    parent = WindowsPrivateObjectOwnerV1._open_verified_handle(directory, directory=True, share_delete=False)
+                    try:
+                        if not _verified_current_windows_owner(parent) or any(directory.iterdir()):
+                            return False
+                        # One exclusive fresh sentinel serializes all IDs, independent of
+                        # list timing. It is always auto-disposed and contains no data.
+                        with _receipt_windows_file(parent, ".writing"):
+                            if any(p.name != ".writing" for p in directory.iterdir()):
+                                return False
+                            stream = payload.enter_context(_receipt_windows_file(parent, name))
+                            _receipt_write_verified(stream, data)
+                    finally:
+                        _close_windows_handle(parent, "CloseHandle(receipt parent)")
+                # The data handle alone still exists, unshareable and delete-pending.
+                # If namespace exit/close failed, this statement is never reached:
+                # closing the owned handle removes the fresh file instead of publishing.
+                data_handle = msvcrt.get_osfhandle(stream.fileno())
+                try:
+                    _receipt_windows_disposition(data_handle, False)
+                except BaseException:
+                    # Clearing may already have taken effect. This is still the
+                    # held, unshareable, fresh object, never a pathname disposition.
+                    _receipt_windows_disposition(data_handle, True)
+                    raise
+            return True
+        # POSIX: keep a held private directory descriptor while all proof-bearing
+        # write/readback and namespace leases settle. The atomic, no-clobber link
+        # is the final publication effect; no path outside that directory is reopened.
+        rootfd = None
+        try:
+            with publication_private_namespace(directory):
+                rootfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                if os.listdir(rootfd):
+                    return False
+                fd = os.open(".pending", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o600, dir_fd=rootfd)
+                with os.fdopen(fd, "w+b") as stream:
+                    if os.listdir(rootfd) != [".pending"]:
+                        return False
+                    meta = _receipt_write_verified(stream, data)
+            current = os.stat(".pending", dir_fd=rootfd, follow_symlinks=False)
+            if not os.path.samestat(meta, current) or current.st_size != len(data) or current.st_nlink != 1:
+                return False
+            os.link(".pending", name, src_dir_fd=rootfd, dst_dir_fd=rootfd, follow_symlinks=False)
+            # The prepared alias belongs to this same inode, not another writer.
+            os.unlink(".pending", dir_fd=rootfd)
+        finally:
+            if rootfd is not None:
+                os.close(rootfd)
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _receipt_read_bytes(directory, request):
+    """Only return bytes after closing this exact existing private file and namespace."""
+    import re
+    if type(request) is not str or not re.fullmatch(r"[0-9a-f]{32}", request):
+        return None
+    path = directory / (request + ".json")
+    try:
+        with publication_private_namespace(directory, existing_only=True):
+            with os.scandir(directory) as entries:
+                if any(entry.name != path.name for entry in entries):
+                    return None
+            if os.name == "nt":
+                import ctypes
+                import msvcrt
+                parent = WindowsPrivateObjectOwnerV1._open_verified_handle(directory, directory=True, share_delete=False)
+                try:
+                    if not _verified_current_windows_owner(parent):
+                        return None
+                    handle = WindowsPrivateObjectOwnerV1.open_relative(
+                        parent, path.name, directory=False, create=False, read_only=True, read_control=True)
+                    try:
+                        sd, private = WindowsPrivateObjectOwnerV1.current_user_security_descriptor()
+                        try:
+                            WindowsPrivateObjectOwnerV1.verify_handle_dacl(handle, private)
+                        finally:
+                            free = ctypes.WinDLL("kernel32", use_last_error=True).LocalFree
+                            free.argtypes = [ctypes.c_void_p]
+                            free(sd)
+                        if not _verified_current_windows_owner(handle):
+                            return None
+                        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+                        handle = None
+                    finally:
+                        if handle is not None:
+                            _close_windows_handle(handle, "CloseHandle(receipt readback)")
+                finally:
+                    _close_windows_handle(parent, "CloseHandle(receipt readback parent)")
+            else:
+                parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    current = os.fstat(parent)
+                    if (not os.path.samestat(current, directory.lstat())
+                            or current.st_uid != os.geteuid() or stat.S_IMODE(current.st_mode) & 0o077
+                            or os.listdir(parent) != [path.name]):
+                        return None
+                    # Qualify the name before opening, and protect against a
+                    # concurrent replacement with a special file while opening.
+                    observed = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                    if not stat.S_ISREG(observed.st_mode):
+                        return None
+                    fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                finally:
+                    os.close(parent)
+            with os.fdopen(fd, "rb") as stream:
+                meta = os.fstat(stream.fileno())
+                if os.name != "nt" and not os.path.samestat(observed, meta):
+                    return None
+                if (not stat.S_ISREG(meta.st_mode) or _metadata_is_reparse(meta) or meta.st_nlink != 1
+                        or not 0 < meta.st_size <= 16384 or (os.name != "nt" and
+                        (meta.st_uid != os.geteuid() or stat.S_IMODE(meta.st_mode) != 0o600))):
+                    return None
+                data = stream.read(meta.st_size + 1)
+                after = os.fstat(stream.fileno())
+                if (len(data) != meta.st_size or not os.path.samestat(meta, after)
+                        or meta.st_size != after.st_size or meta.st_mtime_ns != after.st_mtime_ns or after.st_nlink != 1):
+                    return None
+        return data
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+_RECEIPT_BINDING_KEYS = frozenset({"repositorySha256", "sourceOid", "destinationOid", "endpointSha256",
+                                   "policySha256", "sourceRefSha256", "destinationRefSha256", "remoteSha256"})
+
+
+def _valid_private_history_receipt(receipt):
+    """One closed, bounded schema for storage and independent owner reconciliation."""
+    import re
+    if type(receipt) is not dict:
+        return False
+    if (set(receipt) != {"schema", "publicationAuthority", "requestId", "scope", "settlement", "readerExitCode", "rows"}
+            or type(receipt["readerExitCode"]) is not int or not -(1 << 31) <= receipt["readerExitCode"] < (1 << 32)
+            or receipt["schema"] != "orche.private-reviewed-history.v1" or receipt["publicationAuthority"] is not False
+            or receipt["settlement"] != "complete" or not re.fullmatch(r"[0-9a-f]{32}", receipt["requestId"])):
+        return False
+    scope = receipt["scope"]
+    oids = {"sourceOid", "destinationOid"}
+    digests = {"repositorySha256", "endpointSha256", "policySha256", "sourceRefSha256", "destinationRefSha256",
+               "remoteSha256", "coverageSha256", "commitSetSha256", "objectSetSha256", "subjectSetSha256", "pathSetSha256"}
+    if (set(scope) != oids | digests or any(not re.fullmatch(r"[0-9a-f]{64}", scope[k]) for k in digests)
+            or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", scope["sourceOid"])
+            or not re.fullmatch(r"[0-9a-f]{%d}" % len(scope["sourceOid"]), scope["destinationOid"])):
+        return False
+    if (not isinstance(receipt["rows"], list) or not 0 < len(receipt["rows"]) <= 32 or any(
+            set(row) != {"blobOid", "pathSha256", "class", "decision"} or row["decision"] != "unresolved"
+            or row["class"] not in {"machine-path", "content-marker", "file-name"}
+            or not re.fullmatch(r"[0-9a-f]{%d}" % len(scope["sourceOid"]), row["blobOid"])
+            or not re.fullmatch(r"[0-9a-f]{64}", row["pathSha256"]) for row in receipt["rows"])):
+        return False
+    return True
+
+
+def _receipt_wire(receipt):
+    import json
+    return (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + chr(10)).encode("ascii")
+
+
+def read_private_history_receipt(workspace, repo, request, expected_scope):
+    """No effects. A failed or ambiguous read returns None, not an empty or successful diagnosis."""
+    import json
+    try:
+        if type(expected_scope) is not dict or not _RECEIPT_BINDING_KEYS <= expected_scope.keys():
+            return None
+        if not _history_receipt_workspace(workspace, repo):
+            return None
+        data = _receipt_read_bytes(Path(workspace) / ".orche-private-history", request)
+        if data is None:
+            return None
+        receipt = json.loads(data)
+        if (not _valid_private_history_receipt(receipt) or receipt["requestId"] != request
+                or _receipt_wire(receipt) != data or any(
+                receipt["scope"].get(k) != v or k not in receipt["scope"] for k, v in expected_scope.items())):
+            return None
+        return receipt
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        return None
+
+
+def write_private_history_receipt(workspace, repo, receipt):
+    """True only after independent, successful qualified readback of this fresh effect."""
+    try:
+        if not _history_receipt_workspace(workspace, repo) or not _valid_private_history_receipt(receipt):
+            return False
+        directory = Path(workspace) / ".orche-private-history"
+        return (_write_private_publication_receipt(directory, receipt["requestId"], _receipt_wire(receipt))
+                and read_private_history_receipt(workspace, repo, receipt["requestId"], receipt["scope"]) == receipt)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        return False

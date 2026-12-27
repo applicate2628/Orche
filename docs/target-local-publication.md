@@ -204,6 +204,65 @@ This JSON is for diagnosis, not a clean-scan receipt, approval, or transfer
 authorization. The separate diagnostic mode does not change the ordinary
 publication check or its output.
 
+### Commissioning a private reviewed-range receipt
+
+For one explicitly commissioned, non-sending investigation, use the **ordinary**
+standalone reviewed range, not `--history-diagnostics`. Use the selected local
+checkout, an existing owner-controlled local workspace outside repositories and
+sync folders, the two independently observed full commit IDs, and a **new**
+128-bit random request ID (32 lowercase hex digits). The workspace selects
+storage; it grants no permission. No profile, environment or current-directory
+fallback selects a destination.
+
+```text
+python PATH_TO_SCANNER --range REMOTE DEST_REF --range-source SOURCE_REF --private-history-receipt LOCAL_WORKSPACE CHECKOUT SOURCE_OID DEST_OID NEW_REQUEST_ID
+```
+
+Ordinary output and exit status are unchanged. The private receiver verifies a
+single closed receipt under `LOCAL_WORKSPACE/.orche-private-history/NEW_REQUEST_ID.json`.
+The receipt binds the repository, selected refs and receiver, observed source
+and destination, current policy, exact coverage and settled reader. Rows
+contain only a verified blob ID, a digest of the raw repository-relative path,
+a coarse class and the final unresolved decision. The reader's recorded exit
+code is an observation, not an assertion that the child exited normally.
+The normal range discovery still contacts the configured receiver read-only;
+no objects, requests or reports are published.
+
+A missing or ambiguous receipt is **unavailable**, not clean or permission to
+send. An existing filename alone is not a confirmed result. Do not consume
+another invocation's receipt or a partial file. A local operator can reconcile the
+fresh commission by invoking this supported **in-process** reader on the same
+standalone scanner module, while in the commissioned checkout:
+
+```python
+result = scanner.read_private_reviewed_range(
+    workspace, checkout, source_oid, destination_oid, new_request_id,
+    remote=remote_name, destination=destination_ref, source=source_ref,
+)
+```
+
+Do not print or forward the private result. Only a returned, validated non-null
+result is a receipt. The reader opens only that existing nonce, verifies current
+private ownership and the closed schema, and binds the original commission to
+the local repository, source, configured remote endpoint and policy; it does
+not rescan history or query the remote. The destination ID is the independent
+observation supplied in the commission, not a new claim about the remote tip.
+If an earlier write or its readback had an unknown effect, a later qualified
+read can reconcile it. A failed read/close, stale binding or missing result
+remains unknown. A collision never authorizes reusing an old request ID.
+
+Refusal, timeout, drift, a full
+display sample, any unmatched finding, an unsafe workspace, collision or
+uncertain storage produces no definitive attribution. On Windows, the newly
+created private file denies other handles and remains delete-pending until
+write, readback and namespace settlement complete. The local owner removes the
+verified receipt after use; only one outstanding receipt is kept. Inspect any
+interrupted preparation separately rather than replacing it or sending it to
+a synchronized folder. No account, policy, exception or authorization changes.
+A receipt explains **this** range observation, never an earlier push or a native
+callback that was not captured. Known redirects and unqualified filesystems
+are rejected; the operator must select a workspace that is not synchronized.
+
 ## Large full-history checks
 
 New native branches may require a conservative full-history scan. Blob identity is verified during acquisition. Large blobs are read in bounded chunks, and the private staged bytes used for classification must match the verified object. Each path keeps its own classification and review context; the scanner does not retain all raw blob payloads in memory. Every selected object still receives the existing coverage and cleanup checks.
