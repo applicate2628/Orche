@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Orche Desktop · Макет для обсуждения</title>
+<style>
+body{color-scheme:light dark;margin:0 auto;max-width:1100px;padding:clamp(4px,2vw,22px);background:light-dark(#f1f4f9,#10151c)}
+button,select,summary{cursor:pointer}
+.glyph{text-align:center;line-height:1}
+
+#orche-lab{
+ color-scheme:light dark;
+ --paper:light-dark(#ffffff,#1c212b);--rail:light-dark(#f5f7fb,#161b24);--ink:light-dark(#172235,#e8eef8);
+ --soft:light-dark(#58687f,#a6b5cc);--line:light-dark(#dce3ee,#343e4f);--fade:light-dark(#ebeff5,#2a3342);
+ --pick:light-dark(#e6efff,#223958);--brand:light-dark(#2459b9,#9cc2ff);--solid:light-dark(#285cc6,#3368c9);
+ --warn:light-dark(#915208,#ffd08a);--ochre:light-dark(#fff5e3,#422f19);--good:light-dark(#08775a,#76dcbb);
+ --mint:light-dark(#e7f6ee,#173d34);--stop:light-dark(#ac3533,#ffaca1);--rose:light-dark(#fff1ef,#44272b);
+ --violet:light-dark(#6c4abe,#c9b5ff);--lilac:light-dark(#f0ecfc,#382c53);
+ --accentFill:var(--solid);--onSolid:light-dark(#fff,#fff);
+ background:var(--paper);color:var(--ink);font:14px/1.43 'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums;
+ text-align:left;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere;container-type:inline-size;isolation:isolate
+}
+#orche-lab *{box-sizing:border-box;min-width:0}
+#orche-lab .o-frame{background:var(--paper);border-radius:inherit}
+#orche-lab .o-frame.hub{--brand:var(--good);--solid:light-dark(#0c775f,#14765f);--pick:var(--mint)}
+#orche-lab :is(button,select){font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:7px 11px;min-height:34px;max-width:100%;margin:0;letter-spacing:normal;white-space:normal}
+#orche-lab button{display:inline-flex;align-items:center;justify-content:center;gap:7px;text-align:center;font-weight:500;transition:background .13s}
+#orche-lab select{font-size:13px;padding-right:5px}
+#orche-lab button:enabled:hover{background:var(--pick);color:var(--brand)}
+#orche-lab button:disabled{cursor:default;color:var(--soft);background:var(--rail)}
+#orche-lab button.run{background:var(--solid);color:var(--onSolid);border-color:var(--solid)}
+#orche-lab button.run:enabled:hover{filter:brightness(1.09);color:var(--onSolid);background:var(--solid)}
+#orche-lab button.ghost{border-color:transparent;background:transparent;padding:5px 4px;color:var(--brand);font-size:13px}
+#orche-lab button.danger{color:var(--stop)}
+#orche-lab button.danger:hover{background:var(--rose);color:var(--stop)}
+#orche-lab :is(svg,.glyph){width:16px;height:16px;flex:none;display:inline-block;vertical-align:middle}
+#orche-lab :is(h2,h3,h4,p,dl,dd,dt){margin:0;color:inherit;font:inherit;line-height:inherit}
+#orche-lab :is(strong,b){font-weight:600}
+#orche-lab h2{font-size:20px;font-weight:650;letter-spacing:-.42px;line-height:1.24}
+#orche-lab h3{font-size:15px;font-weight:600;letter-spacing:-.15px}
+#orche-lab .mini,#orche-lab small{font-size:12.5px;color:var(--soft);font-weight:400}
+#orche-lab .sub{font-size:13px;color:var(--soft);margin-top:4px}
+#orche-lab .row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#orche-lab .tight{gap:6px}
+#orche-lab .between{justify-content:space-between}
+#orche-lab .push{margin-left:auto}
+#orche-lab .stack{display:flex;flex-direction:column;gap:14px}
+#orche-lab .brand{font-weight:650;font-size:18px;letter-spacing:-.5px;gap:8px}
+#orche-lab .logo{display:grid;place-items:center;border-radius:8px;width:29px;height:29px;background:var(--solid);color:var(--onSolid)}
+#orche-lab .head{padding:12px 17px;background:var(--rail);border-bottom:1px solid var(--line);border-radius:11px 11px 0 0;gap:13px}
+#orche-lab .crumb{gap:8px;border-left:1px solid var(--line);padding-left:14px;font-size:13px}
+#orche-lab .crumb svg{color:var(--soft);width:14px}
+#orche-lab .badge{display:inline-flex;gap:5px;align-items:center;max-width:100%;font-size:12px;line-height:1.4;padding:4px 8px;border-radius:6px;background:var(--rail);color:var(--soft);font-weight:500}
+#orche-lab .badge svg{width:14px;height:14px}
+#orche-lab .blue{color:var(--brand)}#orche-lab .gold{color:var(--warn)}#orche-lab .green{color:var(--good)}#orche-lab .red{color:var(--stop)}#orche-lab .violet{color:var(--violet)}
+#orche-lab :is(.badge,.notice,.stamp).blue{background:var(--pick)}
+#orche-lab :is(.badge,.notice,.stamp).gold{background:var(--ochre)}
+#orche-lab :is(.badge,.notice,.stamp).green{background:var(--mint)}
+#orche-lab :is(.badge,.notice,.stamp).red{background:var(--rose)}
+#orche-lab :is(.badge,.notice,.stamp).violet{background:var(--lilac)}
+#orche-lab .tabs{display:flex;align-items:center;gap:4px;padding:0 13px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#orche-lab .tabs button:not(.ghost){background:transparent;border:0;border-radius:0;border-bottom:3px solid transparent;min-height:46px;padding:10px 13px 8px;color:var(--soft);font-size:14px}
+#orche-lab .tabs button:not(.ghost):hover{color:var(--brand);background:var(--rail)}
+#orche-lab .tabs button.on:not(.ghost){color:var(--brand);font-weight:600;border-bottom-color:var(--brand)}
+#orche-lab .dot{width:7px;height:7px;background:currentColor;display:inline-block;border-radius:50%;flex:none}
+#orche-lab .layout{display:grid;grid-template-columns:minmax(210px,25%) minmax(0,1fr);min-height:435px}
+#orche-lab .rail{padding:17px 10px;background:var(--rail);border-right:1px solid var(--line)}
+#orche-lab .cap{font-size:11px;letter-spacing:.09em;color:var(--soft);font-weight:650;text-transform:uppercase}
+#orche-lab .rail .cap{padding:2px 10px 9px}
+#orche-lab button.entry{width:100%;display:flex;justify-content:flex-start;text-align:left;gap:10px;background:transparent;border:0;padding:11px 10px;margin:2px 0;border-radius:8px}
+#orche-lab .entry.on{color:var(--brand);background:var(--pick)}
+#orche-lab .entry small{display:block;margin-top:3px}
+#orche-lab .entry>svg{color:var(--soft)}
+#orche-lab .entry.on>svg{color:var(--brand)}
+#orche-lab .railfoot{border-top:1px solid var(--line);margin:15px 8px 0;padding-top:13px}
+#orche-lab .main{padding:21px 23px}
+#orche-lab .segments{display:flex;align-items:stretch;gap:2px;padding:3px;background:var(--rail);border-radius:8px;flex-wrap:wrap}
+#orche-lab .segments button{border:1px solid transparent;border-radius:6px;background:transparent;padding:5px 10px;min-height:29px;font-size:13px;color:var(--soft)}
+#orche-lab .segments button.on{background:var(--paper);color:var(--brand);border-color:var(--line);box-shadow:0 1px 3px #182a4808}
+#orche-lab .group{margin-top:20px}
+#orche-lab .group+.group{margin-top:18px}
+#orche-lab .grouphead{padding-bottom:7px;border-bottom:1px solid var(--line)}
+#orche-lab .item{width:100%;border:0;border-bottom:1px solid var(--fade);border-radius:0;padding:12px 3px;background:transparent;display:grid;grid-template-columns:34px minmax(0,1fr) auto 17px;align-items:center;gap:11px;text-align:left}
+#orche-lab .item:last-child{border-bottom:none}
+#orche-lab .item small{display:block;margin-top:3px}
+#orche-lab .stamp{width:33px;height:33px;display:inline-grid;place-items:center;flex:none;border-radius:8px;background:var(--rail);color:var(--soft)}
+#orche-lab .stamp.blue{color:var(--brand)}#orche-lab .stamp.green{color:var(--good)}#orche-lab .stamp.gold{color:var(--warn)}#orche-lab .stamp.violet{color:var(--violet)}
+#orche-lab .item>svg{color:var(--soft)}
+#orche-lab .foot{padding:9px 16px;border-top:1px solid var(--line);border-radius:0 0 11px 11px;background:var(--rail);color:var(--soft);font-size:12px;gap:8px}
+#orche-lab .foot button.ghost{min-height:27px;padding:3px 5px;font-size:12px}
+#orche-lab .notice{display:flex;gap:10px;padding:12px 14px;border-radius:8px;background:var(--rail);font-size:13px}
+#orche-lab .notice>svg{margin-top:2px}
+#orche-lab .notice strong{display:block;margin-bottom:3px;font-size:14px}
+#orche-lab .facts{display:grid;grid-template-columns:minmax(122px,26%) 1fr;gap:9px 15px;font-size:13.5px}
+#orche-lab dt{color:var(--soft)}
+#orche-lab .actions{border-top:1px solid var(--line);padding-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#orche-lab .well{border-radius:8px;background:var(--rail);padding:13px 15px;font-size:13px}
+#orche-lab .well .facts{font-size:13px}
+#orche-lab .settings{display:grid;grid-template-columns:minmax(100px,1fr) auto;align-items:center;gap:10px;border-bottom:1px solid var(--fade);padding:10px 0}
+#orche-lab .settings small{display:block;margin-top:3px}
+#orche-lab .settings:last-child{border-bottom:none}
+#orche-lab .settingselect{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:space-between;font-weight:500;font-size:13px}
+#orche-lab .choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+#orche-lab .choices button{align-items:flex-start;flex-direction:column;gap:4px;text-align:left;padding:11px 10px;justify-content:flex-start;font-size:13px}
+#orche-lab .choices button.on{border-color:var(--brand);color:var(--brand);background:var(--pick)}
+#orche-lab .choices small{font-size:12px}
+#orche-lab .agent{display:grid;grid-template-columns:minmax(168px,1fr) minmax(96px,1fr) minmax(125px,auto);width:100%;padding:8px;align-items:center;gap:10px;text-align:left;background:transparent;border:1px solid transparent;border-bottom-color:var(--fade);border-radius:0;font-size:13px}
+#orche-lab .agent.on{background:var(--pick);border:1px solid var(--pick);color:var(--brand);border-radius:7px}
+#orche-lab .agent .badge{justify-self:end}
+#orche-lab .a-name{display:flex;align-items:center;gap:7px}
+#orche-lab .a-name>.num{font-size:11.5px;color:var(--soft);flex:none}
+#orche-lab .indent{padding-left:15px;position:relative}
+#orche-lab .indent:before{content:"";position:absolute;left:2px;top:-17px;height:calc(50% + 17px);width:9px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0 0 0 4px}
+#orche-lab .agent.timed{grid-template-columns:minmax(140px,31%) 1fr 137px}
+#orche-lab .axis{display:flex;justify-content:space-between;color:var(--soft);font-size:11px}
+#orche-lab .lane{height:20px;display:flex;align-items:center;position:relative;background:repeating-linear-gradient(to right,var(--line) 0 1px,transparent 1px 25%)}
+#orche-lab .lane>span{height:10px;position:absolute;border-radius:3px;background:var(--brand)}
+#orche-lab .lane>span.gold{background:light-dark(#d7983d,#ecb768)}
+#orche-lab .lane>span.green{background:var(--good)}
+#orche-lab .lane>span.dim{background:var(--soft)}
+#orche-lab .meter{height:6px;background:var(--fade);border-radius:5px;overflow:hidden;margin:7px 0}
+#orche-lab .meter span{height:100%;display:block;border-radius:inherit;background:var(--brand)}
+#orche-lab .meter .busy{background:light-dark(#ce8c2a,#ebbd66)}
+#orche-lab .pc{padding:14px 0;border-bottom:1px solid var(--line)}
+#orche-lab .pc:last-child{border-bottom:0}
+#orche-lab .resources{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:13px}
+#orche-lab .journal{padding:10px 0;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:baseline;font-size:13px}
+#orche-lab .journal time{font-size:12px;white-space:nowrap;color:var(--soft)}
+#orche-lab .journal:last-child{border:0}
+#orche-lab .mark{display:inline-block;width:5px;height:5px;border-radius:50%;background:currentColor}
+#orche-lab .trail{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px}
+#orche-lab .trail>svg{color:var(--soft);width:13px}
+#orche-lab .okrow{display:flex;align-items:center;gap:6px;font-size:13px}
+#orche-lab .okrow>svg{width:15px;height:15px}
+#orche-lab details{font-size:13px;color:var(--soft)}
+#orche-lab summary{color:var(--brand);font-weight:500}
+#orche-lab details[open] summary{margin-bottom:8px}
+#orche-lab .rail button.ghost{text-align:left}
+#orche-lab .subtle{background:var(--rail)}
+#orche-lab .slots{display:inline-flex;gap:3px;align-items:center}
+#orche-lab .slots span{height:16px;width:6px;border-radius:2px;background:var(--line)}
+#orche-lab .slots .blue{background:var(--brand)}
+#orche-lab .slots .gold{background:light-dark(#d69435,#f7bf6b)}
+#orche-lab .slots .green{background:var(--good)}
+@container (max-width:820px){
+ #orche-lab .main{padding:17px}
+ #orche-lab .layout{grid-template-columns:194px minmax(0,1fr)}
+ #orche-lab .rail{padding:14px 7px}
+ #orche-lab .entry{gap:7px}
+ #orche-lab .choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #orche-lab .choices button{gap:2px;padding:8px}
+ #orche-lab .agent{grid-template-columns:1fr auto;gap:5px}
+ #orche-lab .agent:not(.timed) .extra{display:none}
+ #orche-lab .agent.timed{grid-template-columns:minmax(118px,34%) 1fr 129px}
+ #orche-lab .agent.timed .badge{font-size:11.5px}
+ #orche-lab .resources{gap:10px}
+ #orche-lab .facts{grid-template-columns:115px minmax(0,1fr)}
+ #orche-lab .head{padding-right:62px}
+}
+@container (max-width:660px){
+ #orche-lab .layout{display:block;min-height:0}
+ #orche-lab .rail{padding:8px 10px;border:0;border-bottom:1px solid var(--line);display:flex;gap:4px;flex-wrap:wrap}
+ #orche-lab .rail .cap{display:none}
+ #orche-lab .railfoot{margin:0;border:0;padding:2px 0}
+ #orche-lab button.entry{width:auto;flex:1 1 120px;margin:0;padding:7px 8px;font-size:13px;gap:6px}
+ #orche-lab .entry small{font-size:11.5px}
+ #orche-lab .tabs{padding:0 6px;gap:0}
+ #orche-lab .tabs button:not(.ghost){font-size:13px;padding:8px}
+ #orche-lab .tabs button.ghost{display:none}
+ #orche-lab .head{padding:10px 12px;gap:7px}
+ #orche-lab .head .crumb{order:3;width:100%;padding-left:0;border:0}
+ #orche-lab .main{padding:15px}
+ #orche-lab .foot{padding:9px 11px}
+ #orche-lab .item{gap:7px;grid-template-columns:29px minmax(0,1fr) auto 14px}
+ #orche-lab .stamp{width:28px;height:28px}
+ #orche-lab .agent.timed{grid-template-columns:1fr 1fr}
+ #orche-lab .agent.timed .lane,#orche-lab .agent.timed .axis{grid-row:2;grid-column:1/-1}
+ #orche-lab .agent.timed .axis{grid-row:1}
+ #orche-lab .agent.timed .badge{grid-row:1;grid-column:2}
+ #orche-lab .agent.timed .extra{display:none}
+}
+@container (max-width:460px){
+ #orche-lab .tabs{justify-content:space-between;padding:0 5px}
+ #orche-lab .tabs button:not(.ghost){padding:8px 5px;min-height:42px;gap:4px;font-size:12.5px}
+ #orche-lab .tabs button svg{display:none}
+ #orche-lab .resources{grid-template-columns:1fr;gap:5px}
+ #orche-lab .item{grid-template-columns:30px minmax(0,1fr) 14px;gap:5px 8px}
+ #orche-lab .item>:nth-child(3){grid-row:2;grid-column:2;justify-self:start}
+ #orche-lab .item>svg{grid-row:1;grid-column:3}
+ #orche-lab .facts{grid-template-columns:1fr;gap:3px}
+ #orche-lab dd{margin-bottom:7px}
+ #orche-lab .agent{grid-template-columns:1fr auto;gap:6px;font-size:12.5px}
+ #orche-lab .agent .badge{font-size:11px}
+ #orche-lab .settings{grid-template-columns:1fr}
+ #orche-lab .settingselect select{width:100%}
+ #orche-lab .segments button{flex:1 1 auto}
+ #orche-lab .head .badge{margin-left:5px}
+ #orche-lab .well{padding:12px}
+}
+@media(pointer:coarse){#orche-lab button[data-go],#orche-lab select[data-field]{min-height:44px}#orche-lab select[data-field]{font-size:16px}}
+@media(prefers-reduced-motion:reduce){#orche-lab button{transition:none}}
+</style>
+</head>
+<body>
+<noscript>Для интерактивной демонстрации требуется JavaScript. Вызовы моделей и серверов не выполняются.</noscript>
+<div id="orche-lab">
+<div class="o-frame"></div>
+<script>
+(()=>{
+const root=document.getElementById('orche-lab')
+const frame=root.querySelector('.o-frame')
+// Standalone review fixture. The named actions stay usable without an icon library.
+const glyphs={
+ 'workflow':'▣','network':'◈','chevron-right':'›','panels-top-left':'▤',
+ 'list-tree':'⑂','list':'☷','check':'✓','circle-check':'✓','activity':'∿',
+ 'arrow-left':'←','arrow-right':'→','external-link':'↗','refresh-cw':'↻',
+ 'monitor':'▭','folder':'▱','layers':'▥','cpu':'◫','cable':'⇄','server':'▤',
+ 'git-pull-request':'⑂','database':'▤','history':'◷','book-open':'▥',
+ 'boxes':'◇','package':'◈','triangle-alert':'△','shield-alert':'!',
+ 'plus':'+','play':'▷','square':'□','info':'ⓘ','x':'×','undo-2':'↶'
+}
+const ic=name=>glyphs[name]?'<span class="glyph" aria-hidden="true">'+glyphs[name]+'</span>':''
+const btn=(go,txt,icon='',cls='',active=null,disabled=false)=>`<button type="button" class="cursor-interaction ${cls} ${active?'on':''}" data-go="${go}" ${active===null?'':'aria-pressed="'+active+'"'} ${disabled?'disabled':''}>${ic(icon)}${txt}</button>`
+const tag=(txt,tone='',icon='')=>`<span class="badge ${tone}">${ic(icon)}${txt}</span>`
+const dot=tone=>`<span class="dot ${tone}" aria-hidden="true"></span>`
+const title=(name,sub='',action='')=>`<div class="row between"><div><h2>${name}</h2>${sub?'<p class="sub">'+sub+'</p>':''}</div>${action}</div>`
+const section=(name,right='')=>`<div class="row between grouphead"><h3>${name}</h3>${right}</div>`
+const call=(name,sub,tone='blue',icon='info')=>`<div class="notice ${tone}">${ic(icon)}<div><strong>${name}</strong>${sub}</div></div>`
+const facts=(...pairs)=>`<dl class="facts">${pairs.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`
+const row=(...parts)=>'<div class="row">'+parts.join('')+'</div>'
+const actions=(...parts)=>'<div class="actions">'+parts.join('')+'</div>'
+const well=inside=>'<div class="well">'+inside+'</div>'
+const side=(label,list,extra='')=>`<aside class="rail"><div class="cap">${label}</div>${list.join('')}${extra?'<div class="railfoot">'+extra+'</div>':''}</aside>`
+const entry=(go,name,sub,icon,active)=>btn(go,`<span>${name}${sub?'<small>'+sub+'</small>':''}</span>`,icon,'entry',active)
+const segments=(prefix,items,selected)=>`<div class="segments">${items.map(([key,name,icon])=>btn(prefix+':'+key,name,icon,'',selected===key)).join('')}</div>`
+const select=(key,label,opts,value)=>`<select class="cursor-interaction" data-field="${key}" aria-label="${label}">${opts.map(([id,txt])=>`<option value="${id}" ${value===id?'selected':''}>${txt}</option>`).join('')}</select>`
+const item=(go,icon,tone,heading,text,right)=>btn(go,`<span class="stamp ${tone}">${ic(icon)}</span><span>${heading}<small>${text}</small></span>${right}${ic('chevron-right')}`,'','item')
+const picker=(key,label,opts,value)=>`<label class="settingselect">${label}${select(key,label,opts,value)}</label>`
+const fmt=n=>n.toFixed(2).replace('.',',')
+const num=n=>String(n).padStart(2,'0')
+const projectNames=['Все проекты','Orche','Mesh','Viewer']
+const hosts=['3 компьютера','ПК 01','ПК 02','ПК 03']
+const revisions=['','main · demo-1','mesh · demo-2','main · demo-3']
+const jobs=[
+ ['Ревью изменений','git-pull-request',1],
+ ['Проба модели','cpu',1],
+ ['Проверка документации','book-open',1],
+ ['Проверка сетки','boxes',2],
+ ['Сборка Viewer','package',3]
+]
+const team=[
+ ['Ведущий','План и координация','Astra Max',0,20,'Собирает результаты шести исполнителей.'],
+ ['Архитектор','Границы модулей','Astra Max',1,12,'Контракт проверен. Замечания переданы ведущему.'],
+ ['Разработчик','Восстановление','Astra Max',2,20,'Проверяет восстановление после прерывания.'],
+ ['Документация','Справка SDK','Astra Max',3,8,'Для проверки нужна страница локального справочника.'],
+ ['Тестирование','Проверки отказа','Astra Max',6,20,'Сверяет поведение при изменении прав.'],
+ ['Интеграция','Клиент Codex','Astra Max',8,20,'Проверяет получение единственного результата.'],
+ ['Рецензент','Независимое ревью','Astra Max',12,20,'Проверяет изменения установки. Заключение ещё не готово.']
+]
+const targets=[
+ ['Qwen 14B','Локально','cpu'],
+ ['Claude → Qwen','Внешний ответ','cloud'],
+ ['Astra Max','Подписка','sparkles'],
+ ['Luna API','За запрос','wallet']
+]
+const modeLabels=['Авто','Резерв','Выкл.']
+const policyLabels=['Только этот ПК','Пример с внешним доступом']
+// All state is per page. No client, persistent settings or server is used.
+const s={
+ page:'home',scope:0,task:0,home:'list',agent:3,tree:'tree',conn:'models',hub:false,service:0,
+ clock:0,logOpen:false,down:true,stop:{},confirmStop:-1,
+ route:-1,policy:0,quota:42,apiUsed:0,modelReview:false,runNo:0,modelResult:null,
+ saved:[0,1,0,1],draft:[0,1,0,1],last:null,diff:false,message:'',
+ linked:true,online:true,servers:['up','up','off'],doc:'idle',noProof:false,missing:false,tool:0,tryNo:1,requests:0,permission:false,
+ events:[['14:40:00','ПК 01 · исполнитель 03 запросил чтение справки.'],['14:39:44','ПК 02 · проверка сетки запущена.'],['14:37:00','ПК 03 · потеряна связь с компьютером.']]
+}
+const time=()=>new Date((14*3600+40*60+s.clock)*1000).toISOString().slice(11,19)
+function note(t){s.clock+=5;s.events.unshift([time(),t])}
+const dirty=()=>s.draft.some((v,i)=>v!==s.saved[i])
+const docID=()=>'DOC-'+num(s.tryNo)
+const hubReady=()=>s.linked&&s.online&&s.servers[0]==='up'
+const isDone=()=>s.doc==='done'||s.doc==='review'
+function hubLabel(){
+ if(!s.linked)return ['Связь выключена','']
+ if(!s.online)return ['Нет связи','gold']
+ if(s.servers[0]==='off')return ['Docs остановлен','gold']
+ if(s.servers[0]==='limited')return ['Docs ограничен','gold']
+ return ['Подключён','green']
+}
+function docLabel(){
+ if(s.doc==='review')return ['На ревью','violet']
+ if(s.doc==='done')return ['Ответ получен','green']
+ if(s.doc==='unknown')return ['Исход неизвестен','gold']
+ if(s.doc==='sent')return ['Ждёт ответа','blue']
+ if(!hubReady())return [hubLabel()[0],'gold']
+ return s.permission?['Чтение разрешено','blue']:['Нужен доступ','gold']
+}
+function agentStatus(i){
+ if(s.stop[i]==='pending')return ['Ждёт остановки','gold']
+ if(s.stop[i]==='done')return ['Остановлен','dim']
+ if(i===1)return ['Завершил','green']
+ if(i===3)return isDone()?['Завершил','green']:s.doc==='sent'?['Ждёт ответа','blue']:s.doc==='unknown'?['Нет ответа','gold']:s.permission?['Есть доступ','blue']:['Ждёт доступа','gold']
+ return [i?'В работе':'Координация','blue']
+}
+function slots(){
+ const lanes=team.slice(1).map((_,i)=>agentStatus(i+1))
+ const working=lanes.filter(j=>j[0]==='В работе').length
+ return `<span class="row tight"><span class="slots" aria-hidden="true">${lanes.map(a=>'<span class="'+a[1]+'"></span>').join('')}</span><span class="mini">Работают ${working} из 6</span></span>`
+}
+function jobState(i){
+ if(i===0)return ['В работе','blue']
+ if(i===1)return s.modelResult?['Тест пройден','green']:routeInfo().blocked?['Запрещено','gold']:['Выбор модели','gold']
+ if(i===2)return docLabel()
+ if(i===3)return ['В работе','blue']
+ return s.down?['Нет связи','gold']:['На приёмке','violet']
+}
+function jobRow(i){
+ const job=jobs[i],p=job[2],[label,tone]=jobState(i)
+ let hint=['Ведущий и 6 исполнителей',s.modelResult?s.modelResult.name:'Сравнить маршруты и оплату','Docs · одно чтение для агента 03','2 исполнителя · разбор сетки',s.down?'Последний снимок в 14:35':'Сборка получена'][i]
+ return item('job:'+i,job[1],['blue','violet','gold','green','blue'][i],job[0],hosts[p]+' · '+projectNames[p]+' · '+hint,i===0?slots():tag(label,tone))
+}
+function overview(){
+ const list=projectNames.map((p,i)=>entry('project:'+i,p,i?hosts[i]+' · '+['','3 задачи','1 задача',s.down?'нет связи':'1 задача'][i]:'3 компьютера',i?'folder':'layers',s.scope===i))
+ const rail=side('Проекты',list,btn('conn:tools','Инструменты MCPHub','cable','ghost'))
+ let content=title(s.scope?projectNames[s.scope]:'Обзор работы',s.scope?hosts[s.scope]+' · '+revisions[s.scope]:'ПК 01, ПК 02 и ПК 03',segments('home',[['list','Задачи','list'],['pc','Загрузка ПК','activity']],s.home))
+ if(s.home==='pc')content+=[1,2,3].filter(i=>!s.scope||s.scope===i).map(machine).join('')
+ else{
+  const ids=[2,1,4,0,3].filter(i=>!s.scope||jobs[i][2]===s.scope)
+  const groups=[['Требуют внимания',ids.filter(i=>['gold','violet'].includes(jobState(i)[1])||i===2&&!isDone())],
+  ['В работе',ids.filter(i=>i===0||i===3)],['Получены результаты',ids.filter(i=>jobState(i)[1]==='green')]]
+  content+=groups.filter(([_,a])=>a.length).map(([t,a])=>`<div class="group">${section(t,'<span class="mini">'+a.length+'</span>')}${a.map(jobRow).join('')}</div>`).join('')
+ }
+ return [rail,content]
+}
+function meter(label,n,bar){return `<div><div class="mini">${label}</div><div class="meter"><span class="${bar>80?'busy':''}" style="width:${bar}%"></span></div><b>${n}</b></div>`}
+function machine(i){
+ const x=[[0],[63,86,160,8,12],[38,32,64,5,8],[41,18,32,3,8]][i],offline=i===3&&s.down
+ return `<div class="pc"><div class="row between"><div class="row">${ic('monitor')}<b>${hosts[i]}</b> ${tag(offline?'Нет связи':'На связи',offline?'gold':'green')}</div>${btn('job:'+[0,0,3,4][i],projectNames[i]+' →','','ghost')}</div>${offline?row('<span class="mini">Снимок в 14:35. Текущая загрузка неизвестна.</span>',btn('reconnectPC','Восстановить связь','refresh-cw')):`<div class="resources">${meter('Процессор',x[0]+'%',x[0])}${meter('Память',x[1]+' / '+x[2]+' ГБ',x[1]/x[2]*100)}${meter('Видеопамять',x[3]+' / '+x[4]+' ГБ',x[3]/x[4]*100)}</div>`}${i===1?'<div class="row between" style="margin-top:10px">'+slots()+btn('job:1','Выбор модели','cpu','ghost')+'</div>':''}</div>`
+}
+function taskRail(){
+ let p=jobs[s.task][2]
+ return side(projectNames[p]+' · '+hosts[p],jobs.flatMap(([name,icon,pid],i)=>p===pid?[entry('job:'+i,name,jobState(i)[0],icon,s.task===i)]:[]),btn('all','Все проекты','arrow-left','ghost'))
+}
+function agents(){
+ const timing=s.tree==='time'
+ const head=title('Ревью изменений','REV-13 · ведущий и 6 исполнителей',segments('tree',[['tree','Дерево','list-tree'],['time','По времени','gantt-chart']],s.tree))
+ const axis=timing?'<div class="agent timed"><span class="extra mini">МСК · 20 мин</span><span class="axis"><span>14:20</span><span>14:30</span><span>14:40</span></span><span class="extra"></span></div>':''
+ const rows=team.map(([role,activity,model,from,to],i)=>{
+  const [status,c]=agentStatus(i)
+  const id=i?num(i):'L'
+  const g=timing?`<span class="lane" aria-label="Работа с 14:${20+from} до 14:${20+to}"><span class="${i===1?'green':''}" style="left:${from*5}%;width:${(to-from)*5}%"></span>${i===3?'<span class="gold" style="left:40%;width:60%"></span>':''}</span>`:`<span class="extra mini">${activity}</span>`
+  return btn('agent:'+i,`<span class="a-name ${!timing&&i?'indent':''}"><span class="num">${id}</span>${role}</span>${g}${tag(status,c)}`,'','agent '+(timing?'timed':''),i===s.agent)
+ }).join('')
+ const i=s.agent,st=s.stop[i]
+ const detail=st==='done'?'Исполнитель подтвердил остановку. Остальные продолжают работу.':st==='pending'?'Запрос отправлен. Подтверждения от исполнителя ещё нет.':i===3?(isDone()?'Ответ Docs сохранён. '+docLabel()[0]+'.':team[i][5]+' '+docLabel()[0]+'.'):team[i][5]
+ const controls=i===3?btn('job:2',isDone()?'Результат чтения':'Проверить доступ','book-open','run'):i===1?btn('report','Заключение','file-text'):i===0?btn('conn:models','Профиль моделей','settings-2'):st==='pending'?btn('ackStop','Проверить статус','refresh-cw'):st==='done'?tag('Остановка подтверждена','green'):s.confirmStop===i?row(btn('sendStop','Подтвердить остановку','','danger'),btn('keep','Назад')):btn('askStop','Запросить остановку','circle-stop','danger')
+ return `<div class="stack">${head}<div>${axis}${rows}</div>${timing?'<div class="mini">Интервалы до 14:40 МСК · синий и зелёный — работа, жёлтый — ожидание доступа. Справа текущее состояние.</div>':''}${well(`<div class="row between"><b>${i?'Агент '+num(i):'Ведущий'} · ${team[i][0]}</b><span class="mini">${team[i][2]} · ПК 01 · ${i?'родитель L':'сеанс L'}</span></div><p class="sub" style="margin:6px 0 10px">${detail}</p>${controls}${i===1&&s.report?'<p class="sub">R-01 · Обработка настроек отделена от приёма результата. Общая приёмка ещё открыта.</p>':''}`)}</div>`
+}
+function routeInfo(){
+ let implicit=s.route===-1
+ let i=implicit?[0,2,1,3].find(k=>s.saved[k]===0&&(k===0||s.policy===1)&&(k!==2||s.quota>0)&&(k!==3||s.apiUsed<3)):s.route
+ if(i===undefined)return {blocked:true,why:'Автоматический выбор не нашёл подходящего маршрута. Проверьте профиль или выберите разрешённый резерв вручную.',id:-1}
+ const name=targets[i][0]
+ const blocked=s.saved[i]===2?'Маршрут выключен в профиле ПК 01.':i!==0&&s.policy===0?(i===1?'Qwen работает на ПК 01, но ответ вернётся внешней модели Claude. У задачи действует ограничение «Только этот ПК».':'Получатель находится за пределами ПК 01. Для этой пробы разрешены только локальные вычисления.'):i===2&&s.quota===0?'Квота исчерпана. Выберите другой маршрут вручную. Оплата через API автоматически не включается.':i===3&&s.apiUsed>=3?'Следующий запрос превысит лимит 0,10 $. Выберите другой маршрут.':''
+ return {id:i,name,blocked:!!blocked,why:blocked||(implicit?'Первый доступный маршрут в порядке приоритета. ':'Выбор действует только для этой пробы. ')+(s.saved[i]===1?'Резерв выбран вручную. ':'')+(i===2?'Запуск Max нужно подтвердить отдельно.':'Отправка потребует подтверждения.'),
+ target:['Стенд ПК 01 → Qwen → стенд ПК 01','Claude Code → Qwen на ПК 01 → внешний Claude','Codex → облачная Astra Max → ПК 01','ПК 01 → внешний API Luna → ПК 01'][i],
+ cost:['Без оплаты API · 8 из 12 ГБ видеопамяти занято','Подписка Claude и локальная Qwen · остаток квоты неизвестен','Подписка · доступно '+s.quota+'% квоты · API выключен','Прогноз до 0,03 $ · израсходовано '+fmt(s.apiUsed*0.03)+' из 0,10 $'][i],
+ resolved:['Qwen 14B · локальная версия','Claude Code + Qwen 14B','latest → Astra · Max','Luna · API'][i]}
+}
+function modelTest(){
+ const r=routeInfo(),last=s.modelResult
+ let out=title('Проба модели','ПК 01 · вариант для одной попытки',btn('conn:models','Профиль','settings-2','ghost'))
+ if(last){
+  return '<div class="stack">'+out+call('Проба № '+last.no+' завершена','Получен тестовый ответ «OK». Рабочее задание не запускалось.','green','circle-check')+facts(['Фактический путь',last.target],['Модель в ответе',last.resolved],['Списание',last.bill],['Область проверки',last.id===0?'Только локальный стенд. Обмен с Claude не проверялся.':'Только эта сессия с тестовой строкой.'])+actions(btn('nextModel','Новая проба','plus','run'),btn('job:0','К исполнителям','list-tree','ghost'))+'</div>'
+ }
+ const choices=targets.map(([name,sub,icon],i)=>btn('route:'+i,ic(icon)+'<b>'+name+'</b><small>'+(s.saved[i]===2?'Отключён':sub)+'</small>','','',s.route===i)).join('')
+ out+=picker('policy','Данные пробы',policyLabels.map((name,i)=>[i,name]),s.policy)
+ out+=`<div><div class="row between" style="margin-bottom:8px"><h3>Маршрут пробы</h3>${btn('route:-1','Автовыбор','wand-sparkles','',s.route===-1)}</div><div class="choices">${choices}</div></div>`
+ out+=call(r.blocked?'Проба заблокирована':(s.route===-1?'Автовыбор · ':'Выбрано · ')+r.name,r.why,r.blocked?'gold':'blue',r.blocked?'shield-alert':'route')
+ if(r.id>=0)out+=facts(['Получатели',r.target],['Передаётся','Строка «ping» и ответ, без файлов и истории проекта'],['Оплата',r.cost],['До запуска',r.resolved+' · фактическая версия пока неизвестна'])
+ if(r.id===2)out+=btn('quota',s.quota?'Смоделировать исчерпание квоты':'Вернуть квоту 42%','gauge','ghost')
+ if(s.modelReview&&!r.blocked){
+  out+=well('<b>Подтвердить '+(r.id===2?'Max и ':'')+'одну пробу?</b><p class="sub" style="margin-bottom:9px">В демонстрации внешних запросов нет. Профиль и действующие задания сохранятся.</p>'+row(btn('executeModel','Подтвердить пробу','play','run'),btn('cancelModel','Назад')))
+ }else out+=actions(r.blocked?btn(r.id===0?'conn:models':'route:0',r.id===0?'Настроить профиль':'Выбрать локальный стенд','monitor','run'):btn('previewModel','Проверить перед запуском','play','run'),btn('job:0','К исполнителям','arrow-left','ghost'))
+ return '<div class="stack">'+out+'</div>'
+}
+function profile(){
+ const order=[0,2,1,3]
+ const form=order.map((i,n)=>`<div class="settings"><div><b>${n+1}. ${targets[i][0]}</b><small>${['ПК 01 · 8 / 12 ГБ VRAM','Внешний получатель ответа','Подписка · осталось '+s.quota+'%','API · потрачено '+fmt(s.apiUsed*0.03)+' $ из 0,10 $'][i]}</small></div>${select('mode'+i,targets[i][0],modeLabels.map((v,k)=>[k,v]),s.draft[i])}</div>`).join('')
+ const changes=order.filter(i=>s.saved[i]!==s.draft[i]).map(i=>`<div class="row between"><span>${targets[i][0]}</span><b>${modeLabels[s.saved[i]]} → ${modeLabels[s.draft[i]]}</b></div>`).join('')
+ let tail=s.diff&&dirty()?well('<b>Изменения для следующих попыток</b>'+changes)+actions(btn('apply','Применить','check','run'),btn('discard','Отменить изменения')):dirty()?actions(btn('diff','Сравнить изменения','git-compare-arrows','run'),btn('discard','Сбросить черновик')):actions(btn('job:1','К пробе модели','arrow-right','run'),s.last?btn('undo','Откатить','undo-2'):'')
+ return '<div class="stack">'+title('Модели','Личный профиль ПК 01 · порядок автоматического выбора',dirty()?tag('Черновик','gold','pencil'):'')+'<div>'+form+'</div><p class="mini">Автовыбор идёт сверху вниз в пределах правил задачи. Резерв доступен только при явном выборе. Сохранение не запускает проверку и не меняет уже работающих агентов.</p>'+(s.message?call(s.message,'Действующие значения перечитаны.','green','check'):'')+tail+'</div>'
+}
+const serverNames=['Docs','Git','Браузер']
+const serverTools=['Чтение справки','Сведения о ветках','Просмотр страниц']
+const serverStatus={up:['Готов','green'],limited:['Ограничен','gold'],off:['Остановлен','']}
+// Synthetic labels for two alternative read-only operations.
+const methods=['read_page','find_page']
+function docs(){
+ const [status,tone]=docLabel()
+ const id=docID()
+ let out=title('Проверка документации','Агент 03 · '+id+' · ПК 01',tag(status,tone))
+ out+=`<div class="trail">${ic('user-round')} Агент 03 ${ic('chevron-right')} Orche ${ic('chevron-right')} MCPHub ${ic('chevron-right')} Docs · ${methods[s.tool]}</div>`
+ if(s.doc==='idle'&&!s.permission&&hubReady())out+=picker('tool','Инструмент Docs',[[0,'read_page · открыть раздел'],[1,'find_page · найти раздел']],s.tool)
+ out+=facts(['Запрос',s.tool?'Найти раздел по слову «Отмена» в справке SDK':'Открыть раздел «Отмена» в локальной справке SDK'],['Получатель','Справка на ПК 01 → агент 03 (внешняя Astra). В примере разрешён возврат тестового текста, без файлов проекта'],['Отправлено',s.requests+' из 1 в Orche · '+id])
+ if(isDone()){
+  out+=call('Ответ '+id+' получен',s.tool?'Найден раздел «Отмена» в справочнике SDK. Для чтения страницы потребуется новая попытка.':'«Запрос отмены подтверждает намерение. Завершение подтверждает исполнитель».','green','file-check-2')
+  out+=s.doc==='done'?actions(btn('reviewDoc','Передать на ревью','send','run'),btn('newDoc','Новая попытка','plus')):actions(tag('На ревью у ведущего','violet'),btn('newDoc','Новая попытка','plus'))
+ }else if(s.doc==='unknown'){
+  out+=call('Связь оборвалась после отправки','Повтор заблокирован. Для '+id+' можно проверить запись исполнителя Orche. Статус сервиса не подтверждает получение ответа.','gold','unplug')
+  out+=actions(btn(!s.linked?'enable':!s.online?'restore':'reconcile',!s.linked?'Подключить MCPHub':!s.online?'Восстановить связь':'Сверить ответ по '+id,'refresh-cw','run'))
+  if(s.linked&&s.online){
+   out+=picker('receipt','Запись исполнителя в демо',[[0,'Ответ найден'],[1,'Подтверждения нет']],s.noProof?1:0)
+   if(s.missing)out+=call('Исход не подтверждён','Повтор и новая попытка заблокированы до получения ответа.','gold')
+  }
+ }else if(s.doc==='sent'){
+  out+=call('Чтение отправлено','Одноразовый допуск израсходован. Ожидается ответ Docs.','blue','clock-3')
+  out+=actions(btn('answer','Получить ответ','inbox','run'),btn('lose','Оборвать связь','unplug','danger'))
+ }else if(!hubReady()){
+  out+=call('Чтение пока недоступно',!s.linked?'Подключение в Orche выключено. MCPHub работает независимо.':!s.online?'Нет актуальных сведений о сервере Docs.':'Восстановите сервис Docs в отдельной панели MCPHub.','gold','triangle-alert')
+  out+=actions(btn(!s.linked?'enable':!s.online?'restore':'openHub',!s.linked?'Включить подключение':!s.online?'Восстановить связь':'Открыть MCPHub','cable','run'))
+ }else{
+  out+=row(tag('Процесс запущен','green','check'),tag('Сервис готов','green','check'),tag('Виден клиенту','green','check'))
+  out+=s.permission?call('Разрешено одно чтение','Доступ выдан только агенту 03 для '+id+'. Запрос ещё не отправлен.','green','shield-check'):call('Нужен допуск для этой попытки','Сервис готов. Агенту нужен доступ к выбранному инструменту. Другие инструменты и запись останутся закрыты.','gold','shield-alert')
+  out+=actions(s.permission?btn('read',s.tool?'Найти раздел':'Прочитать страницу','book-open','run'):btn('grant','Разрешить одно чтение','key-round','run'),s.permission?btn('revoke','Отозвать допуск','ban','danger'):'')
+ }
+ out+=row(btn('toAgent','К агенту 03','arrow-left','ghost'),btn('conn:tools','Подключение MCPHub','cable','ghost push'))
+ return '<div class="stack">'+out+'</div>'
+}
+function connectionRail(){
+ return side('Подключения',[
+ entry('conn:models','Модели',dirty()?'Черновик профиля':'Профиль ПК 01','cpu',s.conn==='models'),
+ entry('conn:tools','Инструменты','MCPHub · '+hubLabel()[0],'cable',s.conn==='tools')
+ ],btn('job:'+s.task,'К задаче','arrow-left','ghost'))
+}
+function toolsView(){
+ const show=s.linked&&s.online
+ const status=hubLabel()
+ let out=title('MCPHub','ПК 01 · в примере панель уже открыта',tag(...status))
+ if(s.linked)out+='<p class="mini">В демо показан готовый снимок. Обновление читает только данные Orche. Проверка Hub с возможным временным сеансом потребует отдельного действия.</p>'
+ out+=row(btn('toggleLink',s.linked?'Отключить в Orche':'Подключить к Orche',s.linked?'unplug':'plug'),btn('openHub','Открыть MCPHub','external-link','ghost push'))
+ if(show){
+  out+='<div>'+section('Серверы',tag('Только просмотр'))+serverNames.map((n,i)=>item('serverInfo:'+i,'server',i===s.service?'blue':'',n,serverTools[i],tag(...serverStatus[s.servers[i]]))).join('')+'</div>'
+  const i=s.service,up=s.servers[i]==='up'
+  out+=well('<div class="stack">'+section(serverNames[i]+' · состояние')+facts(['Процесс',s.servers[i]==='off'?'Остановлен':'Запущен'],['Сервис',s.servers[i]==='limited'?'Список инструментов ещё не получен':serverStatus[s.servers[i]][0]],['У агента 03',i?'Не включён в задачу':up?methods[s.tool]+' виден в SDK':'Инструмент недоступен'],['Разрешение',i?'Нет':s.permission?'Одно чтение · '+docID():s.requests?'Использовано · '+docID():'Не выдано'])+'</div>')
+ }else out+=call(s.linked?'Источник недоступен':'Интеграция отключена',s.linked?'Последние сведения не подтверждают текущую готовность.':'Остановка подключения не останавливает серверы MCPHub. Остальные задачи Orche работают.',s.linked?'gold':'blue','unplug')
+ out+=actions(btn('job:2','Проверить доступ задачи','shield-check','run'),s.linked?btn(s.online?'lose':'restore',s.online?'Обрыв связи':'Восстановить связь','radio','ghost'):'')
+ return '<div class="stack">'+out+'</div>'
+}
+function hubView(){
+ const i=s.service,state=s.servers[i]
+ let rail=side('Серверы',serverNames.map((v,j)=>entry('hubServer:'+j,v,serverStatus[s.servers[j]][0],'server',j===i)))
+ const op=state==='off'?btn('startServer','Запустить процесс','play','run'):state==='limited'?btn('readyServer','Завершить подготовку','check','run'):btn('interruptServer','Смоделировать сбой','triangle-alert')
+ const info=state==='off'?['Процесс остановлен','После запуска отдельно проверяется готовность сервиса.','gold']:state==='limited'?['Процесс запущен, сервис ограничен','Этап tools/list не завершён. Объявлять инструмент доступным ещё рано.','gold']:['Сервис готов','Список инструментов получен. Право на операцию определяет каждый клиент.','green']
+ const body=title(serverNames[i],serverTools[i]+' · ПК 01',tag(...serverStatus[state]))+call(...info)+facts(['Процесс',state==='off'?'Остановлен':'Запущен'],['Список инструментов',state==='up'?['read_page · find_page','list_branches','open_page'][i]:'Недоступен'],['Клиент Orche',!s.linked?'Отключён в Orche':s.online?'Подключён к этому ПК':'Связь потеряна'],['Управление','MCPHub · отдельный процесс и настройки'])+actions(op,state!=='off'?btn('stopServer','Остановить сервер','square','danger'):'')+well('Этот экран имитирует отдельное приложение. Изменения сервиса затрагивают его клиентов. Разрешение на чтение для агента 03 выдаётся в Orche.')+row(btn('return','Вернуться в Orche','arrow-left','ghost'))
+ return [rail,body]
+}
+function otherJob(){
+ const mesh=s.task===3
+ const name=jobs[s.task][0]
+ const content=mesh?call('Проверка выполняется','ПК 02 · 2 исполнителя работают независимо от состояния Docs на ПК 01.','blue','activity')+facts(['Исполнитель 01','Топология сетки · в работе'],['Исполнитель 02','Сопоставление границ · в работе'],['Результат','Ожидается возврат обоих отчётов']):s.down?call('Связи с ПК 03 нет','Последний снимок в 14:35 МСК. Состояние сборки неизвестно. Перезапуск не выполнялся.','gold','wifi-off')+actions(btn('reconnectPC','Восстановить связь','refresh-cw','run')):call('Сборка получена','ПК 03 · файлы доступны. Для приёмки ещё требуется проверка установленной версии.','green','package-check')
+ return '<div class="stack">'+title(name,revisions[jobs[s.task][2]])+content+actions(btn('all','К обзору','arrow-left','ghost'),btn('pcs','Загрузка ПК','activity','ghost'))+'</div>'
+}
+function journal(){
+ return '<div class="main stack">'+title('Журнал Orche','События демонстрации · МСК',btn('log','Закрыть','x'))+'<div>'+s.events.slice(0,10).map(([t,v])=>`<div class="journal"><time>${t}</time><span>${v}</span></div>`).join('')+'</div><span class="mini">Последние 10 событий. При обновлении запросы к моделям и инструментам не повторяются.</span></div>'
+}
+function display(focus){
+ const isHub=s.hub
+ const project=isHub||s.page==='conn'?1:s.page==='home'?s.scope:jobs[s.task][2]
+ const label=project?`${ic('monitor')}${hosts[project]} ${ic('chevron-right')} <b>${isHub?'Серверы':projectNames[project]}</b> ${isHub?'':'<span class="mini">'+revisions[project]+'</span>'}`:ic('layers')+'Все проекты'
+ const brand=isHub?'MCPHub':'Orche'
+ const head=`<div class="head row"><div class="brand row"><span class="logo">${ic(isHub?'network':'workflow')}</span>${brand}</div><div class="row crumb">${label}</div><span class="push">${tag('Демо · условные данные','blue')}</span></div>`
+ const tabs=isHub?'':`<nav class="tabs" aria-label="Orche">${[['home','Обзор','panels-top-left'],['jobs','Задачи','list-tree'],['conn','Подключения','cable']].map(([k,t,i])=>btn('tab:'+k,t,i,'',s.page===k&&!s.logOpen)).join('')}${btn('conn:tools',dot(hubLabel()[1]||'dim')+' MCPHub · ПК 01','','ghost push')}</nav>`
+ let body=''
+ if(s.logOpen&&!isHub)body=journal()
+ else{
+  let [rail,content]=isHub?hubView():s.page==='home'?overview():s.page==='jobs'?[taskRail(),([agents,modelTest,docs,otherJob,otherJob][s.task])()]:[connectionRail(),s.conn==='models'?profile():toolsView()]
+  body=`<div class="layout">${rail}<div class="main ${s.page==='conn'||isHub?'stack':''}">${content}</div></div>`
+ }
+ const path=project?'…/'+projectNames[project]:'Сводка по 3 ПК'
+ const footer=isHub?row(ic('server'),'MCPHub · ПК 01 · локальная панель'):`${ic('database')}<span>${path} · ${project===3&&s.down?'нет связи с 14:35':s.page==='conn'&&s.conn==='tools'&&!s.linked?'просмотр отключён':s.page==='conn'&&s.conn==='tools'&&!s.online?'нет связи с Hub':time()+' МСК'}</span>${dirty()?tag('Черновик ПК 01','gold'):''}${btn('log',s.logOpen?'Вернуться':'Журнал','history','ghost push')}${btn('refresh','Обновить','refresh-cw','ghost')}`
+ frame.className='o-frame'+(isHub?' hub':'')
+ frame.innerHTML=head+tabs+body+`<div class="foot row">${footer}</div>`
+
+ if(focus){
+  const field=frame.querySelector('[data-go="'+focus+'"],[data-field="'+focus+'"]')
+  if(field&&!field.disabled)field.focus({preventScroll:true})
+ }
+}
+const live=document.createElement('div')
+live.setAttribute('role','status')
+live.setAttribute('aria-live','polite')
+live.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)'
+root.appendChild(live)
+function goJob(i){
+ s.page='jobs';s.task=i;s.scope=jobs[i][2];s.logOpen=false
+}
+function goConnection(id){
+ s.page='conn';s.conn=id;s.logOpen=false
+ if(id==='tools')s.service=0
+}
+function lost(){
+ if(s.doc==='sent')s.doc='unknown'
+ s.permission=false
+ s.missing=false
+}
+function changeServer(status){
+ s.servers[s.service]=status
+ if(s.service===0&&status!=='up')lost()
+ note('MCPHub · '+serverNames[s.service]+' · '+serverStatus[status][0].toLowerCase()+'.')
+}
+function operate(key){
+ const [k,arg]=key.split(':'),i=Number(arg)
+ let next=key
+ const prev=s.events[0]
+ if(k!=='askStop'&&k!=='sendStop')s.confirmStop=-1
+ if(k==='tab'){
+  s.logOpen=false
+  if(arg==='jobs')goJob(s.task)
+  else s.page=arg
+ }else if(k==='home'){s.home=arg}
+ else if(k==='project'){s.scope=i;if(i&&jobs[s.task][2]!==i)s.task=jobs.findIndex(j=>j[2]===i)}
+ else if(k==='job'){goJob(i);next='job:'+i}
+ else if(k==='all'||k==='pcs'){s.page='home';s.scope=0;s.home=k==='pcs'?'pc':'list';next='tab:home'}
+ else if(k==='conn'){goConnection(arg);next='conn:'+arg}
+ else if(k==='tree'){s.tree=arg}
+ else if(k==='agent'){s.agent=i;s.report=false}
+ else if(k==='toAgent'){s.agent=3;goJob(0);next='agent:3'}
+ else if(k==='report'){s.report=!s.report}
+ else if(k==='askStop'){s.confirmStop=s.agent;next='sendStop'}
+ else if(k==='sendStop'&&s.confirmStop===s.agent&&[2,4,5,6].includes(s.agent)){
+  s.stop[s.agent]='pending';s.confirmStop=-1;note('Агент '+num(s.agent)+' · отправлен запрос остановки.');next='ackStop'
+ }else if(k==='ackStop'&&s.stop[s.agent]==='pending'){
+  s.stop[s.agent]='done';note('Агент '+num(s.agent)+' подтвердил остановку.');next='agent:'+s.agent
+ }else if(k==='reconnectPC'){s.down=false;note('ПК 03 · связь восстановлена. Сборка ожидает приёмки.')}
+ else if(k==='route'){s.route=i;s.modelReview=false}
+ else if(k==='quota'){s.quota=s.quota?0:42;s.modelReview=false;note('Проба моделей · квота подписки '+s.quota+'%.')}
+ else if(k==='previewModel'&&!routeInfo().blocked){s.modelReview=true;next='executeModel'}
+ else if(k==='cancelModel'){s.modelReview=false;next='previewModel'}
+ else if(k==='executeModel'&&s.modelReview&&!s.modelResult){
+  const info=routeInfo()
+  if(!info.blocked){
+   s.runNo++
+   if(info.id===3)s.apiUsed++
+   if(info.id===2)s.quota=Math.max(0,s.quota-1)
+   s.modelResult={...info,no:s.runNo,bill:['Без оплаты API','Квота Claude · расход неизвестен','1% демонстрационной квоты подписки','0,03 $'][info.id]}
+   note('Проба № '+s.runNo+' · '+info.name+' · получен ответ OK.');next='nextModel'
+  }
+  s.modelReview=false
+ }else if(k==='nextModel'){s.modelResult=null;s.modelReview=false;s.route=-1;s.policy=0;next='route:-1'}
+ else if(k==='diff'){s.diff=true;next='apply'}
+ else if(k==='discard'){s.draft=s.saved.slice();s.diff=false;s.message='';next='mode0'}
+ else if(k==='apply'&&s.diff&&dirty()){
+  s.last=s.saved.slice();s.saved=s.draft.slice();s.diff=false;s.modelReview=false
+  s.message='Профиль применён';note('ПК 01 · изменения профиля применены для следующих попыток.');next='undo'
+ }else if(k==='undo'&&s.last&&!dirty()){
+  s.saved=s.last.slice();s.draft=s.saved.slice();s.last=null;s.diff=false;s.modelReview=false
+  s.message='Прежние условия восстановлены';note('ПК 01 · профиль возвращён к предыдущим значениям.');next='mode0'
+ }else if(k==='grant'&&s.doc==='idle'&&hubReady()&&!s.permission){
+  s.permission=true;note(docID()+' · агенту 03 разрешено одно чтение.');next='read'
+ }else if(k==='revoke'&&s.permission){
+  s.permission=false;note(docID()+' · разрешение отозвано до отправки.');next='grant'
+ }else if(k==='read'&&s.doc==='idle'&&hubReady()&&s.permission&&s.requests===0){
+  s.permission=false;s.doc='sent';s.requests=1;note(docID()+' · отправлен один запрос '+methods[s.tool]+'.');next='answer'
+ }else if(k==='lose'&&s.online){
+  lost();s.online=false;note('ПК 01 · потеряна связь с MCPHub.'+(s.doc==='unknown'?' Исход '+docID()+' неизвестен.':''));next='restore'
+ }else if(k==='restore'){
+  s.online=true;note('MCPHub · связь восстановлена. Повторных отправок нет.');next='reconcile'
+ }else if(k==='enable'||k==='toggleLink'){
+  s.linked=k==='enable'||!s.linked
+  if(!s.linked)lost()
+  note('Связь Orche с MCPHub '+(s.linked?'включена.':'выключена. Службы Hub работают независимо.'))
+ }else if((k==='answer'&&s.doc==='sent'&&hubReady())||(k==='reconcile'&&s.doc==='unknown'&&s.online&&s.linked)){
+  if(k==='reconcile'&&s.noProof){
+   s.missing=true
+   note(docID()+' · ответ не найден. Исход неизвестен, повтора не было.')
+  }else{
+  s.doc='done';note(docID()+(k==='reconcile'?' · в журнале исполнителя найден ответ. Повтора не было.':' · ответ получен.'));next='reviewDoc'
+  }
+ }else if(k==='reviewDoc'&&s.doc==='done'){
+  s.doc='review';note(docID()+' · результат передан ведущему на ревью.');next='toAgent'
+ }else if(k==='newDoc'&&isDone()){
+  s.tryNo++;s.noProof=false;s.missing=false;s.requests=0;s.doc='idle';s.permission=false;note(docID()+' · новая попытка без прав.');next='grant'
+ }else if(k==='openHub'){s.hub=true;if(s.page!=='conn')s.service=0;next='hubServer:'+s.service}
+ else if(k==='return'){s.hub=false;next='openHub'}
+ else if(k==='serverInfo'||k==='hubServer'){s.service=i}
+ else if(k==='startServer'&&s.hub){changeServer('limited');next='readyServer'}
+ else if(k==='readyServer'&&s.hub){changeServer('up');next='return'}
+ else if(k==='interruptServer'&&s.hub){changeServer('limited');next='readyServer'}
+ else if(k==='stopServer'&&s.hub){changeServer('off');next='startServer'}
+ else if(k==='log'){s.logOpen=!s.logOpen}
+ else if(k==='refresh'){s.clock+=5}
+ display(next)
+ live.textContent=prev!==s.events[0]?s.events[0][1]:k==='refresh'?'Данные перечитаны. '+time():frame.querySelector('h2')?.textContent||'Готово'
+}
+root.addEventListener('click',event=>{
+ const el=event.target.closest('button[data-go]')
+ if(el&&!el.disabled&&root.contains(el))operate(el.dataset.go)
+})
+root.addEventListener('change',event=>{
+ const key=event.target.dataset.field
+ if(!key)return
+ if(key==='policy'){s.policy=Number(event.target.value);s.modelReview=false}
+ else if(key==='receipt'){s.noProof=Number(event.target.value)===1;s.missing=false}
+ else if(key==='tool'&&s.doc==='idle'&&!s.permission&&hubReady()){s.tool=Number(event.target.value)}
+ else if(key.startsWith('mode')){s.draft[Number(key.slice(4))]=Number(event.target.value);s.diff=false;s.message=''}
+ display(key)
+ live.textContent=key==='receipt'?'Пример записи изменён':key==='tool'?methods[s.tool]:key==='policy'?routeInfo().why:dirty()?'Есть несохранённые изменения':'Профиль без изменений'
+})
+display()
+})()
+</script>
+</div>
+</body>
+</html>
