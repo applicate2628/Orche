@@ -335,3 +335,314 @@ def test_late_selected_source_drift_is_refused_without_effect(_profile, monkeypa
     assert len(source_reads) == 2
     assert _inventory(home) == old
     assert "E_CANONICAL_SKILLS_RECEIPT_DRIFT" in capsys.readouterr().err
+
+
+
+RECOVER = (*ARGS, "--reconcile-owned-skill-member", LEAF.relative_to(SKILL).as_posix())
+
+
+def _recover_preview(home, scratch):
+    result = _run(ROOT / "install.py", home, scratch, *RECOVER, "--dry-run")
+    assert result.returncode == 0, result.stdout + result.stderr
+    return next(json.loads(line) for line in result.stdout.splitlines()
+                if line.startswith('{"canonicalReceiptSha256"'))
+
+
+def test_explicit_member_reconciliation_changes_receipts_not_payload(_profile):
+    home, scratch = _profile
+    (home / LEAF).write_bytes(SOURCE.read_bytes())
+    (home / SKILL / "operator-note.txt").write_bytes(b"protected fixture")
+    before = _inventory(home)
+    prior = json.loads((home / PROVIDER).read_bytes())
+    previous_map = json.loads((home / MAP).read_bytes())
+    payload_mtime = (home / LEAF).stat().st_mtime_ns
+    preview = _recover_preview(home, scratch)
+    assert preview["canonicalReceiptSha256"] == before[MAP][1]
+    assert preview["providerReceiptSha256"] == before[PROVIDER][1]
+    assert preview["desiredSha256"] == before[LEAF][1]
+    assert preview["member"] == LEAF.relative_to(SKILL).as_posix()
+    assert _inventory(home) == before
+    result = _run(ROOT / "install.py", home, scratch, *RECOVER,
+                  "--reconcile-skill-selection", preview["selectionSha256"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = _inventory(home)
+    assert {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)} == {
+        MAP, PROVIDER}
+    record = json.loads((home / PROVIDER).read_bytes())
+    assert record["files"][LEAF.as_posix()] == before[LEAF][1]
+    assert record["files"][MAP.as_posix()] == after[MAP][1]
+    expected = prior["files"] | {LEAF.as_posix(): before[LEAF][1], MAP.as_posix(): after[MAP][1]}
+    assert record == prior | {"files": expected}
+    canonical = json.loads((home / MAP).read_bytes())
+    previous_map["skills"][NAME]["members"][LEAF.relative_to(SKILL).as_posix()] = before[LEAF][1]
+    assert canonical == previous_map
+    assert (home / LEAF).stat().st_mtime_ns == payload_mtime
+    repeat = _run(ROOT / "install.py", home, scratch, *ARGS)
+    assert repeat.returncode == 0, repeat.stderr
+    assert _inventory(home) == after
+
+
+@pytest.mark.parametrize("fault", ("wrong-selection", "arbitrary-edit", "replaced-leaf", "stale-provider", "missing-member", "foreign-member"))
+def test_explicit_member_reconciliation_refuses_unreviewed_or_unsafe(_profile, fault):
+    home, scratch = _profile
+    target = home / LEAF
+    target.write_bytes(SOURCE.read_bytes())
+    preview = _recover_preview(home, scratch)
+    token = preview["selectionSha256"]
+    args = RECOVER
+    if fault == "wrong-selection":
+        token = "0" * 64
+    elif fault == "arbitrary-edit":
+        target.write_bytes(b"other bytes")
+    elif fault == "replaced-leaf":
+        old = scratch / "old-leaf"
+        target.rename(old)
+        target.write_bytes(SOURCE.read_bytes())
+    elif fault == "stale-provider":
+        record = json.loads((home / PROVIDER).read_bytes())
+        record["files"][LEAF.as_posix()] = "0" * 64
+        (home / PROVIDER).write_text(json.dumps(record), encoding="utf-8")
+    elif fault == "missing-member":
+        target.unlink()
+    elif fault == "foreign-member":
+        (home / SKILL / "operator-note.txt").write_bytes(SOURCE.read_bytes())
+        args = (*ARGS, "--reconcile-owned-skill-member", "operator-note.txt")
+    before = _inventory(home)
+    result = _run(ROOT / "install.py", home, scratch, *args,
+                  "--reconcile-skill-selection", token)
+    assert result.returncode != 0, result.stdout + result.stderr
+    if fault in {"wrong-selection", "replaced-leaf"}:
+        assert "E_CANONICAL_SKILL_RECONCILIATION_SELECTION" in result.stderr
+    assert _inventory(home) == before
+
+
+
+def test_reconciliation_preserves_payload_on_partial_receipt_failure(_profile, monkeypatch):
+    home, scratch = _profile
+    (home / LEAF).write_bytes(SOURCE.read_bytes())
+    preview = _recover_preview(home, scratch)
+    before = _inventory(home)
+    installer = _installer()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    fired = []
+
+    def fail_after_canonical(*args, **kwargs):
+        assert (home / MAP).read_bytes() != old_map
+        assert (home / PROVIDER).read_bytes() == old_provider
+        fired.append(True)
+        raise OSError("fixture failed provider receipt effect")
+
+    old_map, old_provider = (home / MAP).read_bytes(), (home / PROVIDER).read_bytes()
+    monkeypatch.setattr(installer, "_publish_bound_provider_receipt", fail_after_canonical)
+    assert installer.install("codex", [*RECOVER, "--reconcile-skill-selection", preview["selectionSha256"]]) == 1
+    assert fired == [True]
+    after = _inventory(home)
+    _assert_bytes(after, before)
+    assert after[LEAF] == before[LEAF]
+
+
+def test_reconciliation_preserves_intervening_payload_change(_profile, monkeypatch):
+    home, scratch = _profile
+    target = home / LEAF
+    target.write_bytes(SOURCE.read_bytes())
+    preview = _recover_preview(home, scratch)
+    old_map, old_provider = (home / MAP).read_bytes(), (home / PROVIDER).read_bytes()
+    installer = _installer()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    publish = installer._publish_bound_provider_receipt
+    fired = []
+
+    def change_before_provider(*args, **kwargs):
+        assert (home / MAP).read_bytes() != old_map
+        target.write_bytes(b"intervening operator bytes")
+        fired.append(True)
+        return publish(*args, **kwargs)
+
+    monkeypatch.setattr(installer, "_publish_bound_provider_receipt", change_before_provider)
+    assert installer.install("codex", [*RECOVER, "--reconcile-skill-selection", preview["selectionSha256"]]) == 1
+    assert fired == [True]
+    assert target.read_bytes() == b"intervening operator bytes"
+    assert (home / MAP).read_bytes() == old_map
+    assert (home / PROVIDER).read_bytes() == old_provider
+
+
+def test_reconciliation_refuses_hardlinked_payload(_profile):
+    home, scratch = _profile
+    target = home / LEAF
+    target.write_bytes(SOURCE.read_bytes())
+    alias = scratch / "external"
+    os.link(target, alias)
+    before = _inventory(home)
+    result = _run(ROOT / "install.py", home, scratch, *RECOVER, "--dry-run")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert _inventory(home) == before and alias.read_bytes() == SOURCE.read_bytes()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows reparse fixture")
+def test_reconciliation_refuses_member_under_reparse(_profile):
+    home, scratch = _profile
+    target = home / LEAF
+    target.write_bytes(SOURCE.read_bytes())
+    preview = _recover_preview(home, scratch)
+    moved = scratch / "references"
+    target.parent.rename(moved)
+    link = target.parent
+    result = subprocess.run([os.environ["ComSpec"], "/d", "/c", "mklink", "/J", str(link), str(moved)],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    old_map, old_provider = (home / MAP).read_bytes(), (home / PROVIDER).read_bytes()
+    try:
+        result = _run(ROOT / "install.py", home, scratch, *RECOVER,
+                      "--reconcile-skill-selection", preview["selectionSha256"])
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert (home / MAP).read_bytes() == old_map
+        assert (home / PROVIDER).read_bytes() == old_provider
+        assert (moved / target.name).read_bytes() == SOURCE.read_bytes()
+    finally:
+        link.rmdir()
+
+
+@pytest.mark.parametrize("extra", [
+    ("--dry-run", "--reconcile-owned-skill-member", "SKILL.md"),
+    ("--reconcile-skill-selection", "0" * 64, "--reconcile-skill-selection", "1" * 64),
+    (),
+])
+def test_reconciliation_refuses_ambiguous_or_missing_selection(_profile, extra):
+    home, scratch = _profile
+    before = _inventory(home)
+    result = _run(ROOT / "install.py", home, scratch, *RECOVER, *extra)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert _inventory(home) == before
+
+
+def test_reconciliation_uses_selected_durable_commit_owner(_profile, monkeypatch):
+    from contextlib import contextmanager
+
+    home, scratch = _profile
+    (home / LEAF).write_bytes(SOURCE.read_bytes())
+    token = _recover_preview(home, scratch)["selectionSha256"]
+    before = _inventory(home)
+    installer = _installer()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    events = []
+
+    @contextmanager
+    def factory(transaction, binding):
+        assert {row["path"] for row in binding["members"]} == {MAP.as_posix(), PROVIDER.as_posix()}
+        assert len(binding["members"]) == 2
+        assert binding["receiptOnlyReconciliation"]["selectionSha256"] == token
+        events.append("bound")
+
+        class Recorder:
+            def begin(self):
+                events.append("begin")
+
+            def commit(self):
+                assert transaction._durable_commit_pending
+                for path in (MAP, PROVIDER):
+                    assert hashlib.sha256((home / path).read_bytes()).hexdigest() != before[path][1]
+                events.append("durable-commit")
+
+        yield Recorder()
+
+    assert installer.install("codex", [*RECOVER, "--reconcile-skill-selection", token],
+                             selected_commit_journal_factory=factory) == 0
+    assert events == ["bound", "begin", "durable-commit"]
+    after = _inventory(home)
+    assert {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)} == {MAP, PROVIDER}
+
+
+def test_reconciliation_refuses_late_selected_source_change(_profile, monkeypatch, capsys):
+    home, scratch = _profile
+    (home / LEAF).write_bytes(SOURCE.read_bytes())
+    before = _inventory(home)
+    installer = _installer()
+    package = scratch / "package"
+    source = package / "src.codex/skills" / NAME
+    source.parent.mkdir(parents=True)
+    shutil.copytree(ROOT / "src.codex/skills" / NAME, source)
+    (package / "scripts").mkdir()
+    shutil.copytree(ROOT / "scripts/installation", package / "scripts/installation")
+    for helper in ("linked_runtime_subroots.py", "private_object_namespace.py"):
+        shutil.copy2(ROOT / "scripts" / helper, package / "scripts")
+    source_leaf = source / LEAF.relative_to(SKILL)
+    monkeypatch.setattr(installer, "_repo_root", lambda _: package)
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    assert installer.install("codex", [*RECOVER, "--dry-run"]) == 0
+    token = next(json.loads(line)["selectionSha256"] for line in capsys.readouterr().out.splitlines()
+                 if line.startswith('{"canonicalReceiptSha256"'))
+    publish = installer._publish_bound_provider_receipt
+    fired = []
+
+    def conflict(*args, **kwargs):
+        source_leaf.write_bytes(b"changed source fixture")
+        fired.append(True)
+        return publish(*args, **kwargs)
+
+    monkeypatch.setattr(installer, "_publish_bound_provider_receipt", conflict)
+    assert installer.install("codex", [*RECOVER, "--reconcile-skill-selection", token]) == 1
+    assert fired == [True]
+    after = _inventory(home)
+    _assert_bytes(after, before)
+    assert after[LEAF] == before[LEAF]
+    assert source_leaf.read_bytes() == b"changed source fixture"
+
+
+@pytest.mark.parametrize("adjacent_fault", ("payload", "provider"))
+def test_reconciliation_preview_refuses_adjacent_member_drift(_profile, adjacent_fault):
+    home, scratch = _profile
+    (home / LEAF).write_bytes(SOURCE.read_bytes())
+    adjacent = SKILL / "SKILL.md"
+    if adjacent_fault == "payload":
+        (home / adjacent).write_bytes(b"unreviewed neighboring member")
+    else:
+        record = json.loads((home / PROVIDER).read_bytes())
+        assert adjacent.as_posix() in record["files"]
+        record["files"][adjacent.as_posix()] = "0" * 64
+        (home / PROVIDER).write_text(json.dumps(record), encoding="utf-8")
+    before = _inventory(home)
+    result = _run(ROOT / "install.py", home, scratch, *RECOVER, "--dry-run")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert _inventory(home) == before
+
+
+def test_reconciliation_reports_committed_receipt_pair_when_cleanup_unresolved(_profile, monkeypatch, capsys):
+    home, scratch = _profile
+    (home / LEAF).write_bytes(SOURCE.read_bytes())
+    token = _recover_preview(home, scratch)["selectionSha256"]
+    before = _inventory(home)
+    payload_mtime = (home / LEAF).stat().st_mtime_ns
+    installer = _installer()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    dispose = installer._InstallTransaction._dispose_image
+    fired = []
+
+    def fail_cleanup(transaction, path, image):
+        if transaction.committed and path == transaction._temporary:
+            fired.append(path)
+            raise PermissionError(13, "fixture denied committed receipt backup cleanup")
+        return dispose(transaction, path, image)
+
+    monkeypatch.setattr(installer._InstallTransaction, "_dispose_image", fail_cleanup)
+    assert installer.install("codex", [*RECOVER, "--reconcile-skill-selection", token]) == 1
+    result = capsys.readouterr()
+    assert len(fired) == 1 and fired[0].is_dir()
+    after = _inventory(home)
+    assert {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)} == {MAP, PROVIDER}
+    record = json.loads((home / PROVIDER).read_bytes())
+    assert record["files"][MAP.as_posix()] == after[MAP][1]
+    assert record["files"][LEAF.as_posix()] == after[LEAF][1]
+    assert (home / LEAF).stat().st_mtime_ns == payload_mtime
+    assert "E_INSTALL_POSTCOMMIT_UNRESOLVED" in result.err
+    assert "Installation may be applied. Do not retry blindly." in result.err
+    assert "RESULT: OK" not in result.out
