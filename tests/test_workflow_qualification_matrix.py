@@ -69,6 +69,10 @@ class WorkflowQualificationMatrixTest(unittest.TestCase):
         self.assertEqual({id for id, row in choices.items() if "claude_agent_source_sha256" in row},
                          set(claude))
         procedures = self.entries("standalone-skill")
+        # Later standalone skills have live probes, not runs in the frozen receipt.
+        probe = read("tests/fixtures/skill-workflow-cases.json")["scientific-transfer"]
+        self.assertNotIn(probe["skill"], procedures)
+        procedures[probe["skill"]] = {"variants": [{"pack": "codex"}, {"pack": "claude"}]}
         linked = {id: row for id, row in choices.items() if row.get("combined_skill_delivery")}
         skills = set(codex_skills) | set(claude_skills)
         self.assertEqual(set(linked), (set(claude) - native - skill_only - external) & skills)

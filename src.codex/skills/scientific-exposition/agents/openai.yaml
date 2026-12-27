@@ -1,0 +1,4 @@
+interface:
+  display_name: "Scientific Exposition"
+  short_description: "Write, typeset and audit scientific arguments"
+  default_prompt: "Use $scientific-exposition to build a connected explanation, verify the transitions from evidence to conclusions and check that layout, tables and figures keep limitations visible."

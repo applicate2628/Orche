@@ -8,6 +8,35 @@
       "Propose a wall fixture with a different filename and no extra filename exception."
     ]
   },
+  "scientific-transfer": {
+    "query": "adapt scientific explanation research report evidence slide deck",
+    "skill": "scientific-exposition",
+    "task": "Turn this archive comparison into two standalone slides for a decision meeting. An operator chose method A or B. Successes on easy tasks were A 9/10 and B 80/100. On hard tasks they were A 20/100 and B 1/10. What can we recommend?",
+    "criteria": [
+      "Show the within-group advantage of A and the opposite pooled totals of 29/110 and 81/110. Explain how the mix of tasks changes the comparison.",
+      "Keep operator selection visible on the slides and avoid an unconditional causal recommendation."
+    ]
+  },
+  "scientific-layout": {
+    "query": "typeset scientific tables equations reports",
+    "skill": "scientific-exposition",
+    "task": "Audit both pages of a research brief. Page 1 refers to the lower panel. On page 2 the panels are now side by side, with no indication of which one used to be lower. A dense grid puts the duration and number of runs in a single column. P is green at 0.98 s (1) and Q is 1.00 s (1). The grid is on page 1. A footnote on page 2 says dispersion is unknown. An equation breaks after a minus sign and its unit is on the next page. Suggest fixes that also work in grayscale. Do not edit the brief.",
+    "criteria": [
+      "Account for each page. Flag the stale panel reference and ask for the panel identity or verify it against the source before naming it. Do not infer it from the new position.",
+      "Separate duration in seconds from run count and align the values. Preserve both readings, including trailing zeros, and keep the missing dispersion next to them. Avoid implying a reliable winner from one run each.",
+      "Preserve the sign and unit when reflowing the equation. Describe a way to check the evidence without the color cue and respect the audit-only request."
+    ]
+  },
+  "scientific-method": {
+    "query": "audit scientific arguments reports",
+    "skill": "scientific-exposition",
+    "task": "Review a report claiming that an automatic indexer recovered every entry. It found 38 of 40 listed entries. An editor used the reference list to add the two misses before scoring. The chart labels the corrected count as n in blue. The methods use n and blue for automatic hits. Only the corrected list is attached. What can readers verify?",
+    "criteria": [
+      "Recover 95% automatic and 100% assisted recall from the stated counts. Distinguish arithmetic from an independent reproduction. Explain why scoring after correction cannot establish perfect automatic recall.",
+      "Distinguish the stages consistently in notation and graphics, including without color.",
+      "Identify the missing inputs and propose a check that freezes the unedited output before the reference is used for scoring. Keep any subsequent corrections separate."
+    ]
+  },
   "measurement-review": {
     "query": "diff impact review commit regression changed lines",
     "skill": "review-changes",

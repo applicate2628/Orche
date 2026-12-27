@@ -1,0 +1,55 @@
+---
+name: scientific-exposition
+description: "Write, typeset, adapt or audit scientific arguments, equations, tables, reports and slides."
+---
+
+# Scientific exposition
+
+For a given result keep the claim, grounds, connecting argument, scope and means of verification intact across languages, notations, media and audiences. Reassess the conclusion when its grounds change. Revise it only as the evidence warrants. For a request limited to layout or plain-language simplification stay within that scope. When reconstructing theory from code, establish what the implementation actually does first. Use the reader's language and the discipline's conventions. No particular software, citation system, paper structure or set of headings is required.
+
+## Build a connected account
+
+1. Start with the whole question and the result the reader needs to understand or use. Show where the narrower question arises, what enters it and how its answer returns to the whole. Distinguish an illustrative setting from the case actually examined.
+2. Work backwards from each decisive claim. Locate the supporting observation, primary passage, calculation or proof and the assumption that permits the inference. Keep source locators, versions and relevant conditions. Mark what is reported, derived, inferred, disputed or unknown. Narrow a claim when support is missing. Never invent an intermediate result or attribution.
+3. Write forwards in dependency order. Introduce a term or symbol with its meaning, origin, range, units and role where relevant. Map borrowed notation explicitly. End each part with the result the next part needs. Give the reasoning in prose around the evidence so the reader can follow without guessing what a display proves.
+4. Walk one consequential example from the original inputs to the final interpretation. Include a check that could actually fail. Explain a plausible wrong turn, the result it would change and how the reader would notice. State where the conclusion stops applying.
+
+## Justify the transitions that occur in this task
+
+Use only the relevant moves, combining them for mixed work.
+
+- **Derivation or proof.** State hypotheses and quantifiers. Identify the rule for each nontrivial step and why it applies. Show intermediate expressions, distinguish implication from equivalence and account for excluded cases, endpoints and lost solutions. Verify by an independent argument, substitution or limiting case as appropriate. Examples alone cannot prove a general claim.
+- **Model or computation.** Separate the model, its representation, the method of solution and the reported observable. Trace conventions, directions, signs, dimensions, indices and input/output maps through a worked value. Show what survives projection or aggregation, when inversion or uniqueness is needed and which discarded components still affect the result. Separate assumptions, approximation, discretization and numerical stopping or rounding errors. Connect to actual code only when available and relevant.
+- **Measurement or comparison.** Identify the unit observed, selection, denominators, grouping, transformations, uncertainty and missingness. Compare like with like. Check whether pooling or a changed baseline reverses the reading. Separate association from causation. Relate choices to explicit criteria and explain when a recommendation would change. For a proposed test connect the decision threshold to the design, assignment or sampling method and precision needed.
+- **Interpretation or synthesis.** Trace a reading from the contextualized passage or observation through the interpretive choice to the theme or conclusion. Separate quotation, translation and paraphrase. Protect identities. Retain dissent, multiple readings and conflicting evidence. Explain selection and limits on generalization.
+
+## Let readers inspect the evidence
+
+Choose a table for exact lookup, a plot for a relationship and a schematic for a mechanism. Introduce each exhibit in the argument. Caption what it shows, how to read it and the important qualification. Check every arrow against the stated relation and every plotted or tabulated value against inputs, including units and rounding. Distinguish missing values from zero. Identify scales, transformations, clipping, denominators and uncertainty where applicable. Encode distinctions beyond color. Keep text and mathematics searchable and editable where supported.
+
+For a long document provide linked contents, stable numbering, cross-references and locatable sources. For a talk keep the claim, its decisive evidence and any limitation that could reverse it visible together. Put supporting steps in accessible notes or an appendix. For standalone slides supply enough context to follow without a speaker.
+
+## Compose for the reader's task
+
+Apply these checks when presenting or reviewing a layout. Follow the intended medium, language, reading direction and required house style. Treat sizes, margins, line counts and palettes as local choices.
+
+- **Hierarchy and density.** Identify what readers should find first, what supports it and what could change their interpretation. Give those items a clear reading order. In a derivation, preserve prerequisite order. In a decision table, lead with the deciding comparison. Keep the scope of a highlight next to it. Remove decoration, redundant labels and repeated navigation that compete with evidence. Retain useful landmarks and space for grouping.
+- **Type and rhythm.** Fit line length, type size and leading together using real paragraphs, scripts, symbols and the longest labels. Check subscripts, minus signs, accents and similar glyphs in the exported fonts. Resolve missing glyphs with a supported font or a verified equivalent rendering. Check against the original and disclose any unresolved loss. Keep each quotation linked to its source and any translation. Use consistent alignment and a small set of spacing intervals. Leave less space within a group than between groups. Keep headings closer to the text they introduce. If content crowds the page, shorten repetition, reflow or split at a meaningful boundary before shrinking type.
+- **Equations and pagination.** Keep an introduction, display and necessary interpretation together when practical. Align relations across steps. Break long expressions at relation signs or binary operators. Keep unary signs with their operands. Preserve delimiters, indices and equation labels. Split a long argument between steps and restore the premise where reading resumes. Check for stranded headings, fragments, detached captions and empty pages after reflow.
+- **Tables.** Put comparable values side by side or use consistently labeled, stacked pairs on narrow media. Group unlike measures under clear headers with units and repeat headers on continuations. Align text to the reading edge and numbers by place value or decimal mark. Keep meaningful precision and label missing data. Use spacing and restrained rules before adding fills. State what emphasis means. A smallest observation does not establish superiority. Keep qualifying evidence beside it.
+- **Graphics and access.** Match scales across panels being compared or disclose differences. Use an appropriate baseline for the encoding. Label series near the data where legible. Check contrast of text, notes, symbols and lines against their actual background at reading size, after reduction and in monochrome. Provide a text equivalent for the important relationship. Preserve logical reading order and header associations in formats supporting them.
+
+## Page-by-page review
+
+When asked for a complete review, identify the edition and account for each page or slide, including front matter and appendices. Inspect each rendering at reading size and read across its boundaries. Keep a compact record of the specific check, location and finding or unverified item. A thumbnail pass, extracted text or a sample alone cannot establish full coverage.
+
+- Read the last thought and the next opening together. Can the reader identify what a condition qualifies, which quantity a number describes and how the next step follows? Keep a result with its interpretation or restore enough context at the break.
+- Follow references in the export. Check the destination and its meaning, including positional cues such as “second row” or “left panel”. Prefer a stable label or the quantity’s name when the layout can change. Match the wording of a statistic to its actual calculation and range. For example, the first stored value may already summarize several observations.
+- After edits, map old locations to the new ones by content. Reinspect changed pages, affected neighbors and downstream breaks until the layout stabilizes. Separate observations from proposed and verified repairs. Report any gaps in coverage.
+
+## Review and repair
+
+- Independently trace a central conclusion back to its inputs, then reconstruct it forward. Compare the result with the claim. Try changing units, labels, language or medium while preserving meaning. Check what must stay fixed and what must transform. Compare every decisive number, denominator, attribution and degree of certainty with the original. Label any recalculation and explain differences. Then change a material premise and test whether the claim still follows.
+- Inspect the exported sequence in overview for hierarchy and uneven density, then at intended reading size for labels, equations, links and breaks. Try the hardest lookup without relying on color. Can a reader locate the claim, its support and its limits, including units and comparison basis where applicable? For reflowable content test zoom and spacing changes. For projection check at viewing distance when possible. If rendering or recomputation is unavailable, state precisely what remains unchecked.
+- For an audit alone, leave the work unchanged. Return each finding with its location, evidence, consequence and proposed correction. Distinguish defects from preferences.
+- For an authorized revision, test reviewer objections against the evidence. For each confirmed defect repair its earliest cause, update dependent prose, displays and references, repeat the failing check and inspect a neighboring case. Finish when the checks support the stated scope. Report unresolved limits separately. Deliver the connected explanation, keeping review notes separate unless requested.

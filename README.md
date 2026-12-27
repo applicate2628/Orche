@@ -41,6 +41,10 @@ See the [platform requirements](INSTALL.md#supported-filesystem-backends) and [v
 
 Ask the reviewer to export a file to a new folder in a non-default format, then reopen the dialog. Both choices should still be there. A fix that remembers the folder but resets the format fails the review.
 
+## Try it on a scientific argument
+
+> Use [`$scientific-exposition`](src.codex/skills/scientific-exposition/SKILL.md) to turn a research report into two slides. Keep the evidence and the limitation that could change the conclusion visible together.
+
 ## Set up a client
 
 | Client | Setup |
