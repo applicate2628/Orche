@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- The [route and settings redesign](docs/orchestrarium-2.0-plan.md#december-27-route-and-configuration-redesign)
+  separates agents, inference, funding and data policy. It plans retirement of
+  agents-mode for new development, a Rust desktop prototype with GPUI Kit
+  and an opt-in Claude SDK submodel test using Qwen or Luna. Existing
+  installations and settings are unchanged. No migration, provider activation
+  or release is performed.
+
 - History checks count each distinct, verified receiver root as progress. Long
   selections can finish with a warning instead of timing out while Git is
   still confirming new roots. Repeated or unverified roots do not extend the

@@ -17,6 +17,9 @@ or merges.
 ## Contents
 
 - [Active delivery queue](#active-delivery-queue)
+  - [Route and configuration redesign](#december-27-route-and-configuration-redesign)
+    - [Decisions](#decisions-and-boundaries) · [Execution](#resolution-and-execution) · [Migration](#retiring-agents-mode) · [Delivery](#delivery-slices-and-evidence)
+    - [Desktop client](#desktop-client-and-acceptance) · [SDK submodel pilot](#sdk-submodel-pilot) · [Integration](#integration-with-other-work)
 - [Cross-stage invariants](#cross-stage-invariants)
 - [November delivery history](#current-delivery-order-and-completed-work)
 - [2026-11-24 audit context](#2026-11-24-audit-context)
@@ -72,6 +75,243 @@ what changed or remains unproven.
 The [outcome register](#outcome-register) tracks longer-term product work.
 The November delivery order and open-ticket table below are historical
 checkpoints, not instructions to repeat completed work or a second queue.
+
+### December 27 route and configuration redesign
+
+This is a design proposal and work breakdown for the [active queue](#active-delivery-queue).
+It supersedes a settings-only migration. Deprecate agents-mode for **new**
+development. Existing installations continue to use the existing reader,
+installer and dispatch entry points. No installed behavior, release scope,
+model access, subscription use, spending or publication authority changes here.
+
+#### Decisions and boundaries
+
+Keep the [current outcome register](#outcome-register). Carry forward the
+August design's one logical Lead, replaceable clients, sparse target intent,
+scoped tool grants and migration parity. Reconcile those behaviors against
+today's owners. Do not recreate a second package graph, scheduler, permission
+matrix, method engine, journal, configuration cascade or mandatory proxy.
+[Distribution](npm-distribution-project.md), [native operations](native-operations-rust-project.md)
+and [SDK integration](sdk-integration-project.md) have their own release and
+qualification paths. Optional bridges, new models and a GUI are independent of
+the first offline slice.
+
+| Decision | Proposed boundary | Rejected shortcut and observable consequence |
+| --- | --- | --- |
+| Task and coordination | Lead owns fit and scope. Select one host-led or SDK-led coordinator for the run. The accepted skill still owns its deliverable. | A second scheduler or two active Leads can repeat a write. |
+| Client and model | Describe host, agent runtime and transport separately from the inference provider, endpoint, API dialect, wire model, effort, access method and billing source. | Inferring destination, pricing or trust from a client, key shape, model prefix or local proxy loses essential facts. |
+| Execution and conversion | Reuse the existing dispatch, supervisor and receiving owners. Input and output codecs translate only at a proven mismatch. SDK, CLI and ACP are agent interfaces. MCP is a tool interface. | A gateway cannot add unsupported tools, spawn, observation, cancellation or session continuity. |
+| Role and effort | Derive task requirements first. Compare admitted exact profiles. Keep model capability, native reasoning effort, runtime work and concurrency separate. | Do not relabel unavailable effort as high, flatten Max or equate unknown with a match. |
+| Permissions | Keep [subscription eligibility](provider-access-policy.md) local to the actual subscription operation, including membership keys. A developer API or local route skips that filter. Check account, budget, trust, data and capabilities separately. | A permissive API route cannot grant use of subscription credit, access to project data or publication rights. |
+| State and presentation | Keep [work state and ledger](work-item-execution-tracking.md) authoritative. CLI and desktop read the same effective values, causes, observation times and operation results. | Closing, refreshing or reconnecting the UI must not create a second attempt. |
+
+**Invariant.** For the same requested operation, authorized scope and equivalent
+capabilities, replacing the client or dialect preserves task semantics, required
+model properties, tools, data policy, funding, verification and cancellation
+obligations. An explicit change of model, endpoint, parent, scope or account
+requires a fresh decision. Never infer identical generated text. A capability
+that cannot be preserved yields a specific refusal before effects.
+
+#### Resolution and execution
+
+1. Describe role, task, quality floor, data classes, tool intent and permitted
+   effects. Keep hierarchy (root or child), role (Lead, consultant, worker,
+   reviewer), session operation (fresh, resume, fork, handoff) and lifetime
+   independent. Preserve root and depth across a new SDK session.
+2. Resolve the selected profile using the existing [Lead and resolver](superpowers/specs/2026-09-04-adaptive-lead-model-routing-v2-design.md#current-owning-seam).
+   Reject disabled destinations before probes. Check authorization for each
+   recipient and every hop, including coordinator, tools, telemetry, logs,
+   backups and subprocesses. Local-only and Russia-only require positive
+   containment evidence appropriate to their different scopes. Unknown
+   downstream handling cannot satisfy a restricted route.
+3. Bind non-secret operation, endpoint, funding, catalog revisions, requested
+   model, wire ID, effort and tool scope to the existing selection and receipt.
+   Preserve old receipt verification. A mismatch observed after sending blocks
+   acceptance and further task effects. Retain incurred usage or uncertainty
+   and reconcile without replay. A qualified alias needs trusted family
+   binding before dispatch and observed readback after. Keep existing Max
+   approval. Recheck current authority and input revisions before effects.
+4. Resolve the minimum grant for each attempt from explicit built-in-only,
+   capability resolution or explicit selection. Denial wins. Record exposed,
+   callable and used tools separately. Start only granted MCP dependencies.
+   Inherited or unknown enforcement cannot satisfy strict isolation. A broader
+   grant needs a new admitted attempt. Missing required evidence blocks acceptance.
+5. Check native support first. Compare Responses, Messages and Chat Completions
+   on the common subset. Preserve content order, tool-call and result correlation,
+   partial argument streams, structured output, terminal meaning and usage
+   uncertainty. Reject lossy conversion. The bounded coordinator still permits
+   only its admitted call. Multiple interleaved tools belong to worker fixtures.
+6. Accept events only for the bound session. Record provider termination,
+   cleanup, independent review and final acceptance separately. An unknown
+   submission or interrupted write requires reconciliation before replay.
+   An eligible reserve can replace an unavailable route *before* an effect
+   only under a preauthorized selection policy. Never silently widen scope,
+   cross a boundary or spend from a different account.
+
+#### Retiring agents-mode
+
+The [reference](agents-mode-reference.md#canonical-maintenance) remains the
+compatibility contract. The user profile should retain only version, external
+enablement, ordered target IDs and per-target auto, fallback or off. A target
+is an admitted integration reference, not a hardcoded model. The project can
+only narrow access. Local health, quota headroom, balance, cooldown and reset
+observations are separate, timestamped and never credentials. Stale means
+unknown. Keep exact execution choices in role policy and the admitted run.
+Named convenience presets remain conditional under outcome 7.
+
+| Existing input | Migration treatment |
+| --- | --- |
+| Consultant, delegation, parallelism, MCP and external worker/reviewer switches | Report workflow/tool intent and explicit prohibitions. Hold any mapping that could expand authority. No implicit persistent tool grant. |
+| External provider, priority profile, lane order and opinion counts | Map a uniquely expressible target preference. Preserve off. Report custom order and review obligations separately. Never turn a review requirement into a preference. |
+| Reserve resolver and per-client work directories | Preserve disabled reserve, working-root restrictions and trust origin. Never execute an imported command or promote project trust. |
+| Model mode and Codex/Claude pins | Report pins for explicit equivalent policy or one-run selection. Hold unresolved mandatory pins. Never silently convert them to a quality label. |
+
+Compare both packs against the existing resolver on all five historical layers
+and the no-file case. Include quoted scalars, a shared extensionless file, an
+empty canonical sibling, aliases, customized files, unknown keys and executable
+provenance. Report source, effective value, disposition, proposed change and
+reason per key. Preserve original bytes separately. Never persist the merged
+snapshot. Preview performs no write. Recheck revisions, back up, commit through
+one owner and read back. Reconcile interrupted apply and rollback without
+overwriting concurrent edits. Verify repeat apply, update and uninstall with
+historic receipts. Retire installer, initializer and normalizer writes together
+with their writer inventory. Switch hooks and readers to one result.
+Project one decision to both packs without manual synchronization. Keep
+compatible dispatch for native roles and Kimi until migrated. Once a scope
+switches, no normal read falls back to its retired files. Remove old entry
+points only after the final caller and rollback obligation have migrated.
+
+#### Delivery slices and evidence
+
+These rows refine A–H. They are not a second tracker. Use the existing owners,
+keep the first independent changes separate and consume evidence once per
+revision and affected behavior.
+
+| Slice and owner | Requires | Exit condition and failure check |
+| --- | --- | --- |
+| 1. Role ownership (A, C, H · Toolchain, Architect) | Current installer and observed registrations | Define adoption, update, removal and reclaim as one transaction for role, registration and receipt. Restart after interruption and preserve foreign edits. Resolve adoption before writes. |
+| 2. Route contract (B, C, F · Lead, Architect) | One real resolver caller and controlled host observations | Trace describe, selection, fresh resolution, existing request binding and readback. Preflight drift, stale approval, a known wire mismatch or missing family binding must not launch. |
+| 3. Independent oracles (C, D, G · QA and specialists) | Frozen tasks and input classes | Freeze the [matched CAD and review cases](#4-empirical-evaluation-and-curated-outcome-feedback) separately from protocol fixtures. Include failures, correction and review cost. No ranking from mock data. |
+| 4. Read compatibility and migration (A, C, H · installer and resolver) | 1 and 2 for apply, read comparison can start immediately | Both active packs agree on semantic values and provenance. Preview is inert. Source drift, missing evidence and ambiguous import preserve the old owner. |
+| 5. Access and tools (B, F, G · permission and integration owners) | 2 | Check per-recipient billing, region, data and least tool grants. Revocation, conflicting credentials or denied tools block all new task effects. Preserve cancellation, cleanup and evidence. |
+| 6. Process and receipt corrections (D, E, F · adapter and receiving owners) | Existing offline fixtures | A foreign Claude terminal cannot finish the current session or suppress its cancellation. Invalid MiMo/MiniMax stop reasons return typed failures with retained text and cleanup evidence. Do not enable live routes. |
+| 7. Protocol compatibility (F · adapter authors and QA) | 2 for fixtures. Require 5 and applicable fixes from 6 only for affected client trials | Compare native controls and directed conversions across three formats. Assert exact failure phase, no hidden retry, account change or duplicate tool result. |
+| 8. User workflows (B, E, F · product and UI owners) | Event counts can start now, 2 for preview, 4–7 as relevant for effects | Show selected task, host, root, revision, decision and reasons. Preserve focus, edits and last observation across refresh. A successful conversion can coexist with a denied route. Reconnect without replay. |
+| 9. Client qualification (C, D, F, H · execution and QA owners) | 2, 5, relevant 6–7 and separate permission for live work. Add 3 only for quality comparisons | Qualify each client, operation and endpoint separately, then validate the independent task result. A package, endpoint or connection alone proves none of these. |
+| 10. Recovery and release (A, D, E, H · lifecycle and release owners) | Only selected delivered slices | Verify cancellation, child settlement, restart, independent acceptance and receiving. Distinguish scan, execution admission, publication, install and observed use. Outcome 6 first requires a stopped writer and verified exclusion. |
+
+#### Desktop client and acceptance
+
+Select Rust 2024, [GPUI Kit](https://docs.rs/crate/gpui-kit/latest) 1.1.0
+with standard [GPUI](https://github.com/zed-industries/gpui) 0.3.0 and the
+Kit component layer for the first prototype. Add [tray-icon](https://docs.rs/tray-icon/latest/tray_icon/)
+as a platform integration after the window works. This is a selection for
+qualification, not an installed or tested desktop stack.
+
+- Put the optional application in `native/desktop/` alongside the existing
+  packages. Pin the tested toolchain and lockfile locally. Use one GPUI family
+  through Kit. Avoid a second renderer, WebView or mandatory desktop dependency
+  for CLI and SDK users. Do not reorganize the other Rust packages for this.
+- Keep one UI loop. Start a bounded read off that loop via the existing
+  trusted launcher with explicit arguments and root. Decode the result with
+  Serde. UI state owns selection, scroll, unsaved edits and observation age.
+  The [headless owners](native-operations-rust-project.md#gui-independent-functional-boundary)
+  keep settings, authorization, execution, cancellation and recovery. No new
+  daemon or database. Keep the existing Python SDK boundary during Rust migration.
+- Start slice 8 with a read-only window independent of route changes.
+  Use [rollup](work-item-execution-tracking.md#roll-up-ledger-events) for
+  per-item event counts and aggregate evidence coverage. `totalRuns` counts
+  included events. It cannot establish active agents, progress, spend or
+  parentage. Use explicit Goal observation for enrolled goals only. Require an
+  authoritative read for any other live fields before showing them.
+- Begin with explicit refresh, one outstanding read and coalesced requests.
+  Bind the response to the selected root, source and request generation.
+  Discard late results. Never substitute the previous root's data. Keep the
+  last complete same-scope snapshot marked stale on errors, with observation
+  time and cause. A nonzero `malformedLines` means incomplete even on exit 0.
+  At the reviewed revision, an absent active directory and an empty one
+  both yield zero items. One item without a ledger yields zero events and
+  zero errors. A zero-byte ledger and a truncated record each yield one
+  error. Have the read owner distinguish source availability from completeness
+  per scope. Until then, report only what was observed. Never diagnose a
+  specific parse error or infer idle workers from these counts.
+- Next show one task, proposed route and reasons together. Keep advanced
+  provider, dialect, model ID, billing source, recipients and tool details
+  expandable. Preview the effective change using the resolver. Save through
+  the existing owner after revision checks, then re-read. Saving cannot run
+  a test. Separate test and work actions. Use [UI continuity](../shared/references/ui-transition-continuity.md)
+  for selection, focus, draft edits and the visible log position.
+- Route tray actions to the UI loop. Create the icon only on the supported
+  thread after the platform loop starts. Evaluate KSNI on Linux separately
+  from window support. Without a usable tray, keep ordinary window access.
+  Closing the panel or exiting the viewer never cancels an admitted job.
+
+**Acceptance.** Compare the same fixture in CLI and panel, including incomplete
+data, a missing source and late replies across a project change. Repeat after
+disconnect without replaying a command. Exercise keyboard-only navigation,
+Cyrillic input, text selection, screen reader output, monitor scaling, sustained
+log updates and Windows remote rendering in an isolated session. Check macOS
+and Linux with and without a tray before claiming support. Record idle CPU,
+memory and input delay on the same workload. If rendering or input requires a
+private fork or fails these checks, qualify [Iced with tiny-skia](https://docs.rs/crate/iced/latest/features)
+against the same cases. Do not build a second frontend in parallel.
+
+#### SDK submodel pilot
+
+Use synthetic fixtures first, without inference or network. Keep direct
+Codex, Claude Code and Copilot client qualification distinct from the SDK
+experiment. Separate CLI from SDK BYOK, fresh from continuation and protocol
+conformance from inference quality. OpenCode can follow. Qualify regional
+deployments per endpoint. No Qwen-specific provider enum.
+
+**One tool, two test profiles.** Keep Claude as the host. The current
+[Claude adapter](../scripts/sdk_execution/claude.py) disables MCP servers
+and native delegation for its restricted profile. Preserve that default.
+Propose an opt-in Claude Agent SDK profile with one [in-process MCP tool](https://code.claude.com/docs/en/agent-sdk/custom-tools)
+bound to a single admitted request ID. Reuse the existing admission and
+execution owners. The tool may neither choose a destination nor accept free
+text, credentials, endpoints or arbitrary arguments. Bind the synthetic input,
+parent session, scope, deadline and usage limits before dispatch. Check the
+tool allowlist, permission callback, hooks, output validation and cancellation
+together. Do not start another coordinator or change the primary Claude model.
+
+1. Local Qwen is a stand-in for API shapes. Identify the actual server dialect
+   and prove conversions independently. It cannot establish provider parity,
+   residency or model quality.
+2. [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
+   via the OpenAI Python SDK and Responses API is the external control.
+   Set [max_retries=0](https://github.com/openai/openai-python#retries) on
+   this test client. Count actual outbound attempts with a fake transport
+   after timeout and rate limiting. At most one model request may leave
+   per admission. Unknown completion after send requires reconciliation.
+   Require account availability, live admission and synthetic data only.
+   Reserve Astra for authorized work. No automatic substitution, subscription
+   fallback or changes to [existing coordination](codex-coordination-model.md).
+
+Check each recipient, including the host receiving the result. A local child
+does not make an external host local. Reject an outside recipient before any
+restricted input is sent. On cancellation or duplicate call, preserve the
+original operation identity and do not replay. Record observed model,
+completion, bounded result and usage separately for host and child. Require
+one admitted child and a correctly correlated return, or a typed failure.
+Treat returned content as data. A successful tool call proves neither native
+Claude subagent support nor a gateway capable of replacing Claude.
+
+#### Integration with other work
+
+**Skills and extensions.** Discover capabilities before loading bodies. Keep one
+editable skill source and verify each host's projection after install and
+rollback. An optional method may add evidence or expertise without taking
+dispatch, artifact ownership, review, acceptance or publication. Prove the
+same core task with that method absent. Track full accepted-workflow context,
+handoffs and rework before claiming simplification.
+
+**Integration order.** Keep [journal append cost](https://github.com/applicate2628/Orche/issues/116)
+distinct from recovery writes. Keep [publication admission](https://github.com/applicate2628/Orche/issues/121)
+distinct from content findings. Coordinate overlapping installer, Windows
+process, hook and journal changes through their existing owners. Resolve
+selected scopes against current main before editing. No historical draft,
+estimated run count or earlier live receipt is a new delivery obligation.
 
 ## Cross-stage invariants
 
