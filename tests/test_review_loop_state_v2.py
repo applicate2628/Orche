@@ -1732,11 +1732,18 @@ def test_cleanup_rejects_linked_candidate_without_external_mutation(
     external.mkdir()
     external_candidate = _text(external / "round-1-candidate.snapshot", "outside\n")
     before = _tree_bytes(external)
-    _directory_link(state.parent / "artifacts", external)
-    linked_candidate = state.parent / "artifacts" / external_candidate.name
+    artifacts = state.parent / "artifacts"
+    artifacts.mkdir()
+    linked_candidate = artifacts / external_candidate.name
+    try:
+        linked_candidate.symlink_to(external_candidate)
+    except OSError as exc:
+        pytest.skip(f"file symlink unavailable: {exc}")
 
     with pytest.raises(module.StateError, match="RLSTATE_PATH_ESCAPE"):
-        module._cleanup_if_unreferenced(state, repo, reviews, linked_candidate)
+        module._recover_owned_resources(state, repo, reviews, allow_absent=True)
+
+    assert linked_candidate.is_symlink()
 
     assert _tree_bytes(external) == before
 
@@ -3073,26 +3080,41 @@ def test_snapshot_publication_never_replaces_occupied_immutable_name(tmp_path, m
 
     monkeypatch.setattr(os, operation, occupied)
     if matching:
-        outcome = engine._freeze_snapshot(source, tmp_path, reviews, "loop-a", 1)
+        outcome = engine._freeze_snapshot(source, tmp_path, reviews, "loop-a", 1, expected_digest=digest)
         assert outcome["snapshot"] == path.relative_to(tmp_path).as_posix()
     else:
         with pytest.raises(engine.StateError, match="incumbent retained"):
-            engine._freeze_snapshot(source, tmp_path, reviews, "loop-a", 1)
+            engine._freeze_snapshot(source, tmp_path, reviews, "loop-a", 1, expected_digest=digest)
     assert targets == [path]
     assert path.read_text(encoding="utf-8") == ("expected" if matching else "other")
     assert path.stat().st_ino == prior.st_ino
+
+
+def test_snapshot_rejects_source_change_after_fingerprinting(tmp_path):
+    engine = _engine_module()
+    reviews = tmp_path / ".scratch" / "reviews"
+    source = _text(tmp_path / "source", "expected")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    source.write_text("changed", encoding="utf-8")
+    artifacts = reviews / "loop-a" / "artifacts"
+    _text(artifacts / "round-1-previous.snapshot", "keep")
+    before = _tree_bytes(artifacts)
+    with pytest.raises(engine.StateError, match="RLSTATE_REVISION_MISMATCH"):
+        engine._freeze_snapshot(source, tmp_path, reviews, "loop-a", 2, expected_digest=digest)
+    assert _tree_bytes(artifacts) == before
 
 
 def test_snapshot_noreplace_unavailable_does_not_fall_back_to_overwrite(tmp_path, monkeypatch):
     engine = _engine_module()
     reviews = tmp_path / ".scratch" / "reviews"
     source = _text(tmp_path / "source", "expected")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
     operation = "rename" if os.name == "nt" else "link"
     monkeypatch.setattr(os, operation, lambda *_: (_ for _ in ()).throw(OSError("unavailable")))
     calls = []
     monkeypatch.setattr(os, "replace", lambda *paths: calls.append(paths))
     with pytest.raises(engine.StateError, match="original input retained"):
-        engine._freeze_snapshot(source, tmp_path, reviews, "loop-a", 1)
+        engine._freeze_snapshot(source, tmp_path, reviews, "loop-a", 1, expected_digest=digest)
     assert calls == []
     assert source.read_text(encoding="utf-8") == "expected"
 

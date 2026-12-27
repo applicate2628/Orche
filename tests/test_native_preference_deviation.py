@@ -48,10 +48,17 @@ def test_equal_reason_text_and_unavailable_preference_do_not_create_false_refusa
 
 
 def test_preference_does_not_grant_approval_and_effort_changes_need_a_reason():
-    extra = select("gpt-6.3-astra", "xhigh", "--preference-deviation-reason", REASON)
-    assert extra["configurationDiagnostic"]["stage"] == "model-launch-policy"
+    reason = "This formulation needs a deeper check of coupled conditions."
+    extra = select("gpt-6.3-astra", "xhigh", "--preference-deviation-reason", reason)
+    assert extra["status"] == "resolved"
+    assert extra["invocation"]["reasoningEffort"] == "xhigh"
+    assert extra["preferenceDeviation"] == {
+        "preferredModel": "gpt-6.3-astra", "preferredEffort": "high", "reason": reason,
+    }
+    assert extra["approvedExecutionScope"] == {"read": True}
+    assert extra["astraTaskAuthorization"] is None
     assert select("gpt-6.3-astra", "xhigh", "--user-approved-launch")["stableId"] == REQUIRED
-    same = select("gpt-6.3-astra", "high", "--user-approved-launch")
+    same = select("gpt-6.3-astra", "high")
     assert same["status"] == "resolved"
     assert "preferenceDeviation" not in same
 
@@ -81,9 +88,10 @@ def test_offered_deviation_reasons_are_advisory_and_use_the_same_argument():
     assert selected["preferenceDeviation"]["reason"] == reasons["task-fit"]
     assert "preferenceDeviationChoices" not in selected
 
-    denied = select("gpt-6.3-astra", "xhigh", "--preference-deviation-reason", reasons["user-preference"])
+    denied = select("gpt-6.3-astra", "max", "--preference-deviation-reason", reasons["user-preference"])
     assert denied["status"] == "denied"
     assert denied["configurationDiagnostic"]["stage"] == "model-launch-policy"
+    assert denied["configurationDiagnostic"]["reason"] == "individual-launch-approval-required"
     assert "preferenceDeviationChoices" not in denied["configurationDiagnostic"]
     assert "invocation" not in denied
 
@@ -107,7 +115,7 @@ def test_consultant_review_recovers_an_admissible_astra_deviation_with_an_offere
         "--approved-scope-json", '{"read":true}', "--requested-model", "gpt-6.3-astra",
         "--requested-effort", "xhigh",
     )
-    # This models a separate caller approval; no host launch or provider is exercised.
+    # A projected approval cannot replace the reason for a different choice.
     missing = run(*select_astra, "--user-approved-launch")
     assert missing["status"] == "denied"
     assert missing["stableId"] == REQUIRED
@@ -126,15 +134,19 @@ def test_consultant_review_recovers_an_admissible_astra_deviation_with_an_offere
     assert all(value.strip() for value in reasons.values())
 
     chosen_text = reasons["independent-review"]
-    chosen = run(*select_astra, "--user-approved-launch", "--preference-deviation-reason", chosen_text)
+    chosen = run(*select_astra, "--preference-deviation-reason", chosen_text)
     assert chosen["status"] == "resolved"
     assert chosen["callerRationale"] == "Review the proposed design."
     assert chosen["preferenceDeviation"]["reason"] == chosen_text
     assert (chosen["invocation"]["model"], chosen["invocation"]["reasoningEffort"]) == ("gpt-6.3-astra", "xhigh")
     assert "preferenceDeviationChoices" not in chosen
 
-    no_approval = run(*select_astra, "--preference-deviation-reason", reasons["user-preference"])
-    assert no_approval["status"] == "denied"
-    assert no_approval["configurationDiagnostic"]["stage"] == "model-launch-policy"
-    assert "preferenceDeviationChoices" not in no_approval["configurationDiagnostic"]
-    assert "invocation" not in no_approval
+    earlier = {"model": "gpt-6.2-astra", "taskClass": "review", "scope": "review only",
+               "approvalReference": "offline fixture"}
+    denied = run(*select_astra, "--preference-deviation-reason", reasons["user-preference"],
+                 "--user-approved-launch", "--astra-task-authorization-json", json.dumps(earlier))
+    assert denied["status"] == "denied"
+    assert denied["configurationDiagnostic"]["stage"] == "model-launch-policy"
+    assert denied["configurationDiagnostic"]["reason"] == "astra-task-authorization-mismatch"
+    assert "preferenceDeviationChoices" not in denied["configurationDiagnostic"]
+    assert "invocation" not in denied

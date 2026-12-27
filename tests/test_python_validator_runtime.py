@@ -1428,6 +1428,38 @@ def test_manual_transfer_standalone_checks_local_skill_only(
         assert "local skill missing or frontmatter invalid" in output
 
 
+@pytest.mark.parametrize("replace_file", [False, True], ids=["edit", "replace"])
+def test_repeated_text_checks_reject_mixed_source_generations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace_file: bool,
+) -> None:
+    runtime = _load(RUNTIME, "validator_source_drift")
+    source = tmp_path / "contract.md"
+    source.write_bytes(b"first\r\nsecond\r\nthird\r\n")
+    stamp = source.stat()
+    original_ok = runtime.Validator.ok
+
+    def change_after_first_check(validator, label):
+        original_ok(validator, label)
+        if label == "first":
+            if replace_file:
+                replacement = tmp_path / "replacement.md"
+                replacement.write_bytes(source.read_bytes())
+                replacement.replace(source)
+            else:
+                source.write_bytes(source.read_bytes().replace(b"first", b"other"))
+            os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+    monkeypatch.setattr(runtime.Validator, "ok", change_after_first_check)
+    result = runtime.validate_pack(
+        script=VALIDATORS[0], provider="codex", root=ROOT,
+        actions=tuple(("check_contains", str(source), word, word)
+                      for word in ("first", "second", "third")),
+        maintainer_only_shared_reference_names=frozenset(),
+        utility_skills=frozenset(), curated_role_skills=frozenset(),
+    )
+    assert result.errors, "individually passing checks accepted a changed input"
+
+
 @pytest.mark.parametrize("provider", ("codex", "claude"))
 @pytest.mark.parametrize("mutation", ("prose", "required-heading"))
 def test_shared_blueprint_checks_contract_without_whole_file_snapshot(

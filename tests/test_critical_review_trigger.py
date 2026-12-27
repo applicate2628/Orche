@@ -13,7 +13,7 @@ DIGEST = "a" * 64
 class CriticalReviewTriggerTests(unittest.TestCase):
     def select(self, checkpoint="plan", risks=("cross-owner",), dissent=False,
                approved=False, available=True, digest=DIGEST, extra=(), host="explicit",
-               complexity=None, formulation=None, action="resolve"):
+               complexity=None, formulation=None, action="resolve", scope_json='{"readOnly":true}'):
         facts = dict(checkpoint=checkpoint, artifactSha256=digest, risks=list(risks),
                      materialDissent=dissent)
         if formulation is not None:
@@ -24,7 +24,7 @@ class CriticalReviewTriggerTests(unittest.TestCase):
                    "--ordinary-native-action", action, "--critical-checkpoint-json",
                    json.dumps(facts), "--json", "--host-controls", host,
                    "--host-model-list-json", "-", "--caller-rationale", "offline fixture",
-                   "--approved-scope-json", '{"readOnly":true}']
+                   "--approved-scope-json", scope_json]
         models = ["gpt-6.2-sol"]
         if available:
             models.append("gpt-6.3-astra")
@@ -68,14 +68,16 @@ class CriticalReviewTriggerTests(unittest.TestCase):
         for kind, role in (("mathematical-physical-model", "computational-scientist"),
                            ("algorithm", "algorithm-scientist")):
             with self.subTest(kind=kind):
-                decision = self.result(checkpoint="formulation", formulation=kind,
-                                       risks=(), approved=True)
+                decision = self.result(checkpoint="formulation", formulation=kind, risks=())
                 self.assertEqual(decision["status"], "resolved", decision)
                 self.assertEqual((decision["taskClass"], decision["role"]),
                                  ("critical-design", role))
                 self.assertEqual(decision["resolvedProfile"], "astra-high")
                 self.assertEqual(decision["criticalCheckpoint"]["assignment"], "producer")
-                denied = self.result(checkpoint="formulation", formulation=kind, risks=())
+                self.assertEqual(decision["invocation"]["reasoningEffort"], "high")
+                self.assertEqual(decision["approvedExecutionScope"], {"readOnly": True})
+                denied = self.result(checkpoint="formulation", formulation=kind, risks=(),
+                                     approved=True, scope_json="{}")
                 self.assertEqual(denied["status"], "denied")
                 self.assertNotIn("invocation", denied)
 
@@ -115,10 +117,13 @@ class CriticalReviewTriggerTests(unittest.TestCase):
     def test_high_complexity_selects_extra_high_directly_at_each_checkpoint(self):
         for checkpoint in ("diagnosis", "plan", "delivery"):
             with self.subTest(checkpoint=checkpoint):
-                direct = self.result(checkpoint=checkpoint, complexity=["coupled-contracts"], approved=True)
+                direct = self.result(checkpoint=checkpoint, complexity=["coupled-contracts"])
+                self.assertEqual(direct["status"], "resolved", direct)
                 self.assertEqual(direct["resolvedProfile"], "astra-xhigh")
                 self.assertEqual(direct["criticalCheckpoint"]["complexityFactors"], ["coupled-contracts"])
-                self.assertNotIn("invocation", self.result(checkpoint=checkpoint, complexity=["coupled-contracts"]))
+                self.assertEqual(direct["invocation"]["reasoningEffort"], "xhigh")
+                self.assertEqual(direct["invocation"]["model"], "gpt-6.3-astra")
+                self.assertIsNone(direct["astraTaskAuthorization"])
 
     def test_complexity_does_not_create_risk_or_accept_untyped_evidence(self):
         for kw in ({"risks": (), "complexity": ["coupled-contracts"]}, {"complexity": "yes"}, {"complexity": ["arbitrary"]}):
@@ -128,11 +133,22 @@ class CriticalReviewTriggerTests(unittest.TestCase):
                 self.assertIn("invalid critical checkpoint evidence", failed.stderr)
 
     def test_unavailable_or_unapproved_never_downgrades(self):
-        for kw in ({}, {"approved": True, "available": False},
-                   {"approved": True, "host": "unavailable"}):
+        wrong_task = {"taskClass": "review", "model": "gpt-6.3-astra",
+                      "scope": "review only", "approvalReference": "offline fixture"}
+        invalid = "E_ORDINARY_NATIVE_SELECTION_INVALID"
+        for kw, code, reason in (
+            ({"extra": ("--astra-task-authorization-json", json.dumps(wrong_task))},
+             invalid, "astra-task-authorization-mismatch"),
+            ({"available": False}, invalid, "required-profile-unavailable"),
+            ({"host": "unavailable"}, "E_ORDINARY_NATIVE_CONTROLS_UNAVAILABLE", None),
+        ):
             with self.subTest(kw=kw):
-                decision = self.result(**kw)
-                self.assertNotEqual(decision["status"], "resolved", decision)
+                decision = self.result(approved=True, **kw)
+                self.assertEqual(decision["status"], "denied", decision)
+                self.assertEqual(decision["stableId"], code)
+                if reason:
+                    self.assertEqual(decision["configurationDiagnostic"]["reason"], reason)
+                self.assertEqual(decision["fallback"], "none")
                 self.assertNotIn("invocation", decision)
 
     def test_invalid_facts_and_override_are_errors(self):

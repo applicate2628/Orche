@@ -7,6 +7,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- Maintainers can [preview task handoffs, group linked tests and check both source packs](docs/new-session-guide.md#combining-development-checks).
+  The commands retain gaps and client failures and reject detected source drift.
+  Pack validation rechecks repeated inputs and uses the current model and interface
+  references. The journal summary checks one captured version before reporting.
+  Review retries reject identical revisions before creating another snapshot.
+  The board trial keeps unverified history separate from completed work.
+  Isolated Antigravity profiles and repaired policy, client and installation
+  checks support the [updated delivery estimate](docs/orchestrarium-2.0-plan.md#december-27-implementation-and-remaining-effort).
+
 - The [development workflow audit](docs/orchestrarium-2.0-plan.md#december-27-development-workflow-audit)
   identifies where maintainers can group compatible checks and where
   isolation is essential. The Windows estimate now shows the potential

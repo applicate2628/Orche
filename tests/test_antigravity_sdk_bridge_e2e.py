@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -16,8 +17,7 @@ import test_sdk_installed_dispatch as existing
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture
-def installed_bridge(tmp_path, monkeypatch):
+def _install_bridge(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
     home = tmp_path / "isolated-home"
@@ -32,12 +32,49 @@ def installed_bridge(tmp_path, monkeypatch):
         "--client", "antigravity", "--target", str(project), "--allow-unsafe-target"],
         cwd=ROOT, env=environment, capture_output=True, text=True, encoding="utf-8")
     assert installed.returncode == 0, installed.stdout + installed.stderr
+    assert neighbor.read_bytes() == b"Unrelated Codex installation stays unchanged"
+    return project
+
+
+@pytest.fixture
+def installed_bridge(tmp_path, monkeypatch):
+    # Keep a cold installation for the reviewer and the separate streaming suite.
+    yield from _load_bridge(_install_bridge(tmp_path), monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def _bridge_seed(tmp_path_factory):
+    project = _install_bridge(tmp_path_factory.mktemp("agy-bridge"))
+    return project.rename(project.with_name("seed"))
+
+
+@pytest.fixture
+def _private_project(_bridge_seed, tmp_path):
+    # Hook commands and their receipt bind the absolute installation path.
+    # Restore there with new file identities, never through links to the seed.
+    project = shutil.copytree(_bridge_seed, _bridge_seed.with_name("project"))
+    yield project
+    # Preserve each case's evidence after the import and cwd patches unwind.
+    project.rename(tmp_path / "project")
+
+
+@pytest.fixture
+def prepared_bridge(_private_project, monkeypatch):
+    yield from _load_bridge(_private_project, monkeypatch)
+
+
+def _load_bridge(project, monkeypatch):
+    neighbor = project / ".agents/skills/codex-owned/SKILL.md"
     target = project / ".agents/orchestrarium-antigravity/scripts"
     assert (target / "invoke-codex-prompt.py").is_file()
     prefixes = ("provider_prompt", "sdk_execution", "process_supervision", "solution_attempt",
-                "review_loop_state", "linked_runtime_subroots", "skill_pack_validator_runtime")
+                "review_loop_state", "linked_runtime_subroots", "skill_pack_validator_runtime",
+                "hook_common")
     def owned(name):
-        return any(name == prefix or name.startswith(prefix + ".") for prefix in prefixes)
+        # Each paired validator registers its lifecycle owner under a fresh name.
+        return name.startswith("work_item_lifecycle_owner_for_validation_") or any(
+            name == prefix or name.startswith(prefix + ".") for prefix in prefixes
+        )
     saved = {name: module for name, module in sys.modules.items() if owned(name)}
     for name in saved:
         del sys.modules[name]
@@ -93,13 +130,13 @@ def test_installed_agy_reviewer_claim_receiving_and_one_launch(installed_bridge,
     assert before == {path: path.read_bytes() for path in before}
 
 
-def test_installed_agy_unconfirmed_receiving_preserves_diagnostic_without_replay(installed_bridge, monkeypatch, capsys):
-    project, _, _ = installed_bridge
+def test_installed_agy_unconfirmed_receiving_preserves_diagnostic_without_replay(prepared_bridge, monkeypatch, capsys):
+    project, _, _ = prepared_bridge
     existing.test_entrypoint_receiving_failure_retains_diagnostic_without_replay(project, monkeypatch, capsys)
 
 
-def test_installed_agy_missing_terminal_target_stops_before_native(installed_bridge, monkeypatch, capsys):
-    project, _, _ = installed_bridge
+def test_installed_agy_missing_terminal_target_stops_before_native(prepared_bridge, monkeypatch, capsys):
+    project, _, _ = prepared_bridge
     item, receipt, artifact, captures, argv = existing.setup_source(project, monkeypatch)
     index = argv.index("--terminal-receipt")
     del argv[index:index + 2]
@@ -110,8 +147,8 @@ def test_installed_agy_missing_terminal_target_stops_before_native(installed_bri
     capsys.readouterr()
 
 
-def test_installed_agy_held_helper_drift_and_missing_helper_never_fallback(installed_bridge):
-    project, target, owner = installed_bridge
+def test_installed_agy_held_helper_drift_and_missing_helper_never_fallback(prepared_bridge):
+    project, target, owner = prepared_bridge
     held = owner._ledger_helper_binding()
     assert held is not None and held.helper == target / "agent-run-ledger.py"
     held.assert_current()
@@ -125,8 +162,8 @@ def test_installed_agy_held_helper_drift_and_missing_helper_never_fallback(insta
     assert retained.exists()
 
 
-def test_installed_agy_consultant_uses_task_receiving_without_review_authority(installed_bridge, monkeypatch, capsys):
-    project, _, owner = installed_bridge
+def test_installed_agy_consultant_uses_task_receiving_without_review_authority(prepared_bridge, monkeypatch, capsys):
+    project, _, owner = prepared_bridge
     item, receipt, artifact, captures, argv = existing.setup_source(project, monkeypatch)
     argv[argv.index("--sdk-review-binding")] = "--sdk-task-binding"
     argv[argv.index("--ledger-role") + 1] = "consultant"
@@ -186,9 +223,9 @@ def worker_result(request, observed):
 
 
 @pytest.mark.parametrize("collision", [False, True])
-def test_installed_agy_worker_receiving_and_no_replay(installed_bridge, monkeypatch, capsys, collision):
+def test_installed_agy_worker_receiving_and_no_replay(prepared_bridge, monkeypatch, capsys, collision):
     import hashlib
-    project, target, owner = installed_bridge
+    project, target, owner = prepared_bridge
     item, receipt, artifact, captures, argv, workspace = worker_source(project, monkeypatch)
     effects, requests, hooks = existing.native_boundary(monkeypatch, artifact,
         receiving_collision=collision, result_factory=worker_result)
@@ -234,8 +271,8 @@ def test_installed_agy_worker_receiving_and_no_replay(installed_bridge, monkeypa
     assert list(workspace.iterdir()) == []  # Synthetic boundary did not perform writes.
 
 
-def test_installed_agy_worker_project_wide_control_plane_overlap_is_rejected(installed_bridge, monkeypatch, capsys):
-    project, _, _ = installed_bridge
+def test_installed_agy_worker_project_wide_control_plane_overlap_is_rejected(prepared_bridge, monkeypatch, capsys):
+    project, _, _ = prepared_bridge
     item, receipt, artifact, captures, argv, workspace = worker_source(project, monkeypatch, overlap=True)
     _, requests, _ = existing.native_boundary(monkeypatch, artifact, result_factory=worker_result)
     assert existing.entrypoint()(argv) == 1

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Iterator, Sequence
@@ -517,6 +518,40 @@ def _diagnostic_text(
     return content.decode("utf-8", errors="replace")
 
 
+def _text_identity(info: os.stat_result) -> tuple[int, ...]:
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+@dataclass(frozen=True)
+class _CheckedText:
+    identity: tuple[int, ...]
+    content: bytes
+    text: str
+
+    @classmethod
+    def capture(cls, path: Path) -> _CheckedText:
+        with path.open("rb") as stream:
+            identity = _text_identity(os.fstat(stream.fileno()))
+            content = stream.read()
+        # Match _read's universal newlines and replacement decoding. Compare
+        # original bytes on readback even when distinct inputs decode alike.
+        text = content.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        return cls(identity, content, text)
+
+    def still_current(self, path: Path) -> bool:
+        try:
+            if _text_identity(path.stat()) != self.identity:
+                return False
+            with path.open("rb") as stream:
+                return (
+                    _text_identity(os.fstat(stream.fileno())) == self.identity
+                    and stream.read(len(self.content) + 1) == self.content
+                    and _text_identity(path.stat()) == self.identity
+                )
+        except OSError:
+            return False
+
+
 class Validator:
     def __init__(
         self,
@@ -541,6 +576,7 @@ class Validator:
             self._process_runner = ProcessRunnerV1()
         self._child_timeout_seconds = child_timeout_seconds
         self._runner_closed = False
+        self._repeated_text: dict[str, _CheckedText | None] = {}
 
     @property
     def checks(self) -> int:
@@ -598,7 +634,25 @@ class Validator:
     def text(self, value: str) -> str:
         if self.logical_path(value) == "@AGENTS":
             return self.layout.agents_text
-        return _read(self.path(value))
+        if value not in self._repeated_text:
+            return _read(self.path(value))
+        snapshot = self._repeated_text[value]
+        if snapshot is None:
+            snapshot = self._repeated_text[value] = _CheckedText.capture(self.path(value))
+        return snapshot.text
+
+    def _prepare_text_checks(self, actions: Sequence[tuple[str, ...]]) -> None:
+        # One acquisition plus one final readback only saves work for 3+ reads.
+        counts = Counter(action[1] for action in actions if action[0] in {
+            "check_contains", "check_absent", "check_pointer", "check_max_lines",
+            "check_h2_section_contains", "check_h2_section_absent", "check_exact_h2_inventory",
+        })
+        self._repeated_text = {key: None for key, count in counts.items() if count > 2}
+
+    def _verify_text_checks(self) -> None:
+        for key, snapshot in self._repeated_text.items():
+            if snapshot is not None and not snapshot.still_current(self.path(key)):
+                self.fail(f"validator input changed during checks: {key}")
 
     def is_file(self, value: str) -> bool:
         return self.logical_path(value) == "@AGENTS" or self.path(value).is_file()
@@ -876,6 +930,7 @@ class Validator:
         if self._runner_closed:
             return
         self._runner_closed = True
+        self._repeated_text.clear()
         if self._process_runner is None:
             return
         result = self._process_runner.close()
@@ -1834,6 +1889,7 @@ def validate_pack(
                 "check_common_skill_live_body",
             }
         )
+        validator._prepare_text_checks(applicable_actions)
         for action in applicable_actions:
             operation, *args = action
             if operation == "direct":
@@ -1849,6 +1905,7 @@ def validate_pack(
                 )
             else:
                 validator.dispatch(operation, args)
+        validator._verify_text_checks()
         return validator
     finally:
         validator.close()
