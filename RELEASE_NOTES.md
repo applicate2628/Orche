@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- A historical finding without an established commit/path binding has
+  unverified origin, even if a blob ID and path digest are available. The
+  [fork triage guide](docs/target-local-publication.md#local-history-diagnostics)
+  distinguishes tip changes from historical findings and keeps public origin
+  separate from permission to publish.
+
 - Scientific exposition now introduces the methods before ranking them and
   traces each formula to its inputs, derivation or source and conditions in
   every standalone publication. Dissertation reviewers can spot a test input
