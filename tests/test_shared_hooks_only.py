@@ -16,7 +16,8 @@ from test_hook_runtime_installers import HELPER, PRODUCTION_INSTALLER as PI, ROO
 
 @pytest.fixture
 def shared_prior(tmp_path, monkeypatch, request):
-    if getattr(request, "param", False):
+    fixture = getattr(request, "param", False)
+    if fixture is True:
         original_specs = PI._hook_specs
 
         def specs_with_tool_pair(provider, lead):
@@ -35,8 +36,8 @@ def shared_prior(tmp_path, monkeypatch, request):
     profile.mkdir(parents=True)
     sync = tmp_path / "shared"
     sync.mkdir()
-    common = sync / "hooks.json"
     alias = profile / "hooks.json"
+    common = alias if fixture == "ordinary" else sync / "hooks.json"
     owned_lead = home / ".agents/skills/lead"
     owned_lead.mkdir(parents=True)
     retained = tmp_path / "retained/lead"
@@ -66,12 +67,13 @@ def shared_prior(tmp_path, monkeypatch, request):
         )
     old_executable.unlink()
     common.write_bytes(HELPER.encode_hook_config(data))
-    _make_file_symlink(alias, common)
+    if common != alias:
+        _make_file_symlink(alias, common)
     owner_receipt = owned_lead.parent / PI._LEAD_RECEIPT_NAME
     owner_receipt.write_bytes(PI._lead_receipt_bytes(PI._tree_sha256(owned_lead)))
     settings = profile / "config.toml"
     settings.write_text("# User settings and native trust are out of scope.\n", encoding="utf-8")
-    sidecar = sync / health.INVENTORY_NAME
+    sidecar = common.parent / health.INVENTORY_NAME
     health.write_codex_inventory(target=alias, specs=specs, inventory_path=sidecar, host_os=host)
     calls = []
     monkeypatch.setattr(PI, "_retained_codex_hook_root", lambda *args: retained)
@@ -154,6 +156,54 @@ def test_failed_postpublish_health_restores_both_files(shared_prior, monkeypatch
     assert observations == [2]
     assert s.alias.is_symlink() and s.alias.resolve() == s.common
     assert all(p.read_bytes() == value for p, value in s.before.items())
+
+
+@pytest.mark.parametrize("shared_prior", ["ordinary"], indirect=True)
+def test_committed_hooks_only_finalization_reports_uncertain_application(shared_prior, monkeypatch, capsys):
+    import tempfile
+
+    import hashlib
+
+    s = shared_prior
+    monkeypatch.setattr(tempfile, "tempdir", str(s.tmp_path))
+    dispose = PI._InstallTransaction._dispose_image
+    retained = []
+    registration = dict(s.data, fixture="received")
+    inventory = dict(json.loads(s.before[s.sidecar]), schemaVersion=2)
+    intended = {s.common: HELPER.encode_hook_config(registration),
+                s.sidecar: json.dumps(inventory).encode("utf-8")}
+
+    def settle_fixture_hooks(_root, provider, target, _runtime, scope, sidecar,
+                             *, transaction, mutable_owner, hooks_only_recheck, **_rest):
+        # No file-symlink privilege is required to exercise this transaction's
+        # terminal reporter. Keep the real transaction and its owned writes.
+        assert (provider, target, scope, sidecar) == ("codex", s.alias, "global", s.sidecar)
+        assert not transaction.committed
+        hooks_only_recheck()
+        for path, payload in intended.items():
+            mutable_owner.replace_exact_file(path.relative_to(s.home),
+                hashlib.sha256(s.before[path]).hexdigest(), payload)
+
+    monkeypatch.setattr(PI, "_install_hooks", settle_fixture_hooks)
+
+    def fail_cleanup(transaction, path, image):
+        if transaction.committed and path == transaction._temporary:
+            retained.append(path)
+            raise PermissionError(13, "fixture committed hook registration cleanup")
+        return dispose(transaction, path, image)
+
+    monkeypatch.setattr(PI._InstallTransaction, "_dispose_image", fail_cleanup)
+    assert PI.install("codex", ["--global", "--shared-hook-runtime", "--hooks-only"]) == 1
+    result = capsys.readouterr()
+    assert len(retained) == 1 and retained[0].is_dir(), result.err
+    assert not s.calls
+    assert s.alias == s.common and not s.alias.is_symlink()
+    assert all(path.read_bytes() == payload for path, payload in intended.items())
+    assert all(path.read_bytes() == s.before[path] for path in (s.settings, s.owner_receipt))
+    assert "registrations updated" not in result.out
+    assert "E_ROLLBACK_SETTLEMENT_FAILED" in result.err
+    assert "E_INSTALL_POSTCOMMIT_UNRESOLVED" in result.err
+    assert "Installation may be applied. Do not retry blindly." in result.err
 
 
 def test_scope_does_not_accept_drifted_receipt_or_pack_flags(shared_prior, monkeypatch):

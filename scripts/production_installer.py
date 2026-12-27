@@ -15059,7 +15059,41 @@ def _verify_files(
 
 def _declared_legacy_consumer_paths(base: Path, logical: str) -> list[Path]:
     peer = base / logical
-    return [peer, *peer.iterdir()] if peer.is_dir() else [peer]
+    try:
+        try:
+            info = peer.stat()
+        except FileNotFoundError:
+            return [peer]  # The lexical link can still be a declared consumer.
+        return [peer, *peer.iterdir()] if stat.S_ISDIR(info.st_mode) else [peer]
+    except OSError as exc:
+        raise _InstallFailure("E_SHARED_LAYOUT_MIGRATION_REQUIRED", "migration", exc) from exc
+
+
+def _posix_peer_manifest_present(manifest: Path) -> bool:
+    """Distinguish an absent name from an unresolved peer namespace."""
+    try:
+        try:
+            manifest.lstat()
+        except FileNotFoundError:
+            for parent in manifest.parents:
+                try:
+                    info = parent.lstat()
+                except FileNotFoundError:
+                    continue
+                # A dangling directory link cannot vouch for an absent child.
+                if stat.S_ISLNK(info.st_mode):
+                    info = parent.stat()
+                if not stat.S_ISDIR(info.st_mode):
+                    raise NotADirectoryError(errno.ENOTDIR, "peer manifest parent is not a directory")
+                try:
+                    manifest.lstat()
+                except FileNotFoundError:
+                    return False
+                return True
+            raise
+        return True
+    except OSError as exc:
+        raise _InstallFailure("E_SHARED_LAYOUT_MIGRATION_REQUIRED", "migration", exc) from exc
 
 
 def _claude_transport_layout_slot(path: Path, *, allow_absent: bool = False) -> bool:
@@ -15224,7 +15258,7 @@ def _require_provider_copy_isolation(root, provider, mode, target, project, *, r
             manifest = transport / "shared" / TRANSPORT_PROJECTION_MANIFEST
             observation = (
                 _hold_windows_peer_manifest(root, base, mode, client, manifest)
-                if os.name == "nt" else nullcontext(manifest.exists() or manifest.is_symlink())
+                if os.name == "nt" else nullcontext(_posix_peer_manifest_present(manifest))
             )
             with observation as present:
                 if present:
@@ -17103,7 +17137,7 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
     return 0
 
 def _finish_install_result(provider, target, dry_run, applied, primary, cleanup_error, *,
-                           held_documents=(), held_payloads=()) -> int:
+                           held_documents=(), held_payloads=(), operation_name="Installation") -> int:
     """Receive terminal status after cleanup; no storage or rollback operation."""
     # Unhandled/interrupt outcomes retain their type, original explicit cause,
     # and private secondary references. Never chain a handled sensitive error.
@@ -17116,7 +17150,7 @@ def _finish_install_result(provider, target, dry_run, applied, primary, cleanup_
         if applied == "commit-requested":
             postcommit_notice = (
                 "FAIL: E_INSTALL_POSTCOMMIT_UNRESOLVED: transaction commit requested; "
-                "commit settlement incomplete. Installation may be applied. Do not retry blindly.")
+                f"commit settlement incomplete. {operation_name} may be applied. Do not retry blindly.")
         elif applied:
             postcommit_notice = (
                 "FAIL: E_INSTALL_POSTCOMMIT_UNRESOLVED: installation applied; "
@@ -17243,7 +17277,7 @@ def _bind_retained_native_preview(root: Path, retained: Path, selection: tuple[s
 def _apply_shared_hooks_only(root: Path, target: Path, *, dry_run: bool,
                              previous_release: Path | None = None,
                              native_selection: tuple[str, str] | None = None,
-                             previous_native_selection: tuple[str, str] | None = None) -> None:
+                             previous_native_selection: tuple[str, str] | None = None) -> int:
     if previous_native_selection is not None and native_selection is None:
         raise ValueError("E_SHARED_HOOK_RUNTIME: native predecessor requires a native successor")
     if native_selection is not None and (os.name != "nt" or previous_release is None):
@@ -17391,18 +17425,24 @@ def _apply_shared_hooks_only(root: Path, target: Path, *, dry_run: bool,
     if dry_run:
         _install_hooks(root, "codex", registration, retained, "global", inventory,
                        preview=True, **kwargs)
-        return
+        return 0
 
     pointer = (registration,) if registration.is_symlink() else ()
     paths = [*pointer, authority.resolved_target, authority.inventory]
     transaction = _InstallTransaction(paths, enabled=True, link_object_paths=pointer)
-    with transaction:
-        owner = _CreateOnlyMutablePath(target.parent, transaction, dry_run=False)
-        _install_hooks(root, "codex", registration, retained, "global", inventory,
-                       transaction=transaction, mutable_owner=owner, **kwargs)
-        if native is not None:
-            native.recheck()
-        transaction.commit()
+    try:
+        with transaction:
+            owner = _CreateOnlyMutablePath(target.parent, transaction, dry_run=False)
+            _install_hooks(root, "codex", registration, retained, "global", inventory,
+                           transaction=transaction, mutable_owner=owner, **kwargs)
+            if native is not None:
+                native.recheck()
+            transaction.commit()
+    except BaseException as exc:
+        if not transaction.committed:
+            raise
+        return _finish_install_result("codex", target, dry_run, "commit-requested", exc, None)
+    return 0
 
 
 def _installer_platform_admitted() -> bool:
@@ -17597,13 +17637,22 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             print(f"FAIL: legacy materialization: {_installer_failure_text(exc)}", file=sys.stderr)
             return 1
     if args.uninstall:
+        removal_transaction = None
+
+        def commit_removal(transaction):
+            nonlocal removal_transaction
+            removal_transaction = transaction
+            transaction.commit()
+
         try:
             root = _repo_root(Path(__file__))
             operation = _load_module_from_path("orche_provider_uninstall", root / "scripts/installation/uninstall.py")
-            return operation.run(sys.modules[__name__], root, provider, args)
-        except (OSError, RuntimeError, ValueError) as exc:
-            print(f"FAIL: uninstall preserved unverified state: {_installer_failure_text(exc)}", file=sys.stderr)
-            return 1
+            return operation.run(sys.modules[__name__], root, provider, args, commit_removal=commit_removal)
+        except BaseException as exc:
+            applied = ("commit-requested" if removal_transaction is not None
+                       and removal_transaction.committed else False)
+            return _finish_install_result(provider, None, not args.apply or args.dry_run,
+                                          applied, exc, None, operation_name="Uninstall")
     if provider == "antigravity":
         try:
             root = _repo_root(Path(__file__))
@@ -17617,11 +17666,13 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
     if args.hooks_only:
         try:
             _mode, target, _project = _target(provider, args)
-            _apply_shared_hooks_only(root, target, dry_run=args.dry_run,
-                                     previous_release=args.previous_retained_release)
+            status = _apply_shared_hooks_only(root, target, dry_run=args.dry_run,
+                                              previous_release=args.previous_retained_release)
         except (OSError, RuntimeError, ValueError) as exc:
             print("FAIL: " + _installer_failure_text(exc), file=sys.stderr)
             return 1
+        if status:
+            return status
         print("RESULT: DRY-RUN complete (no files modified)." if args.dry_run
               else "RESULT: OK - Codex shared registrations updated")
         return 0

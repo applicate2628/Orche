@@ -7,6 +7,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- Installer settlement and observation evidence is preserved when a commit
+  outcome is unresolved: Antigravity projection, Codex shared-hook updates
+  and uninstall now distinguish an unconfirmed transaction after committing
+  from one that stopped before committing, reporting that the operation may
+  be applied instead of inviting a blind retry. On Linux and macOS,
+  installer migration checks distinguish an absent legacy peer transport
+  manifest or skills directory from a failure to read or list it; metadata
+  failures at those checks stop the selected update without modifying either
+  provider.
+
 - History checks count each distinct, verified receiver root as progress. Long
   selections can finish with a warning instead of timing out while Git is
   still confirming new roots. Repeated or unverified roots do not extend the
