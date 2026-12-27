@@ -248,10 +248,10 @@ class SkillWorkflowProbeTests(unittest.TestCase):
             saved = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(saved["arms"]["workflow"]["verdict"], "ungraded")
 
-    def test_scientific_transfer_is_offered_by_the_live_catalog(self):
+    def test_scientific_cases_are_offered_by_the_live_catalog(self):
         cases = probe.load_cases()
         rows, _ = probe.pack_catalog()
-        for name in ("scientific-transfer", "scientific-layout"):
+        for name in ("scientific-transfer", "scientific-layout", "scientific-method"):
             with self.subTest(case=name):
                 case = cases[name]
                 offered = probe.resolve(["--skill-query", case["query"]], rows)["skills"]

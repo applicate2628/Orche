@@ -27,6 +27,16 @@
       "Preserve the sign and unit when reflowing the equation. Describe a way to check the evidence without the color cue and respect the audit-only request."
     ]
   },
+  "scientific-method": {
+    "query": "audit scientific arguments reports",
+    "skill": "scientific-exposition",
+    "task": "Review a report claiming that an automatic indexer recovered every entry. It found 38 of 40 listed entries. An editor used the reference list to add the two misses before scoring. The chart labels the corrected count as n in blue. The methods use n and blue for automatic hits. Only the corrected list is attached. What can readers verify?",
+    "criteria": [
+      "Recover 95% automatic and 100% assisted recall from the stated counts. Distinguish arithmetic from an independent reproduction. Explain why scoring after correction cannot establish perfect automatic recall.",
+      "Distinguish the stages consistently in notation and graphics, including without color.",
+      "Identify the missing inputs and propose a check that freezes the unedited output before the reference is used for scoring. Keep any subsequent corrections separate."
+    ]
+  },
   "measurement-review": {
     "query": "diff impact review commit regression changed lines",
     "skill": "review-changes",
