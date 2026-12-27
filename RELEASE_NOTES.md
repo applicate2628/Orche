@@ -7,7 +7,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
-- **Keep scientific conclusions checkable across formats.** The common `$scientific-exposition` skill helps authors and reviewers trace a result back to its evidence and preserve decisive assumptions when adapting a detailed report to slides. Layout checks keep equations connected to their premises and place units and caveats next to comparisons so that a single observation is less likely to be read as a proven advantage.
+- **Keep scientific conclusions checkable across formats.** The common `$scientific-exposition` skill helps authors and reviewers trace a result back to its evidence and preserve decisive assumptions when adapting a detailed report to slides. Layout checks keep equations connected to their premises and place units and caveats next to comparisons so that a single observation is less likely to be read as a proven advantage. Page-by-page reviews now track coverage, check references against the rendered layout and follow moved material through the revised document.
 
 - History checks count each distinct, verified receiver root as progress. Long
   selections can finish with a warning instead of timing out while Git is

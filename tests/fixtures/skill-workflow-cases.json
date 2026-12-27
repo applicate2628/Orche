@@ -20,8 +20,9 @@
   "scientific-layout": {
     "query": "typeset scientific tables equations reports",
     "skill": "scientific-exposition",
-    "task": "Audit a two-page research brief. A dense grid puts the duration and number of runs in a single column. P is green at 0.98 s (1) and Q is 1.00 s (1). A footnote on the next page says dispersion is unknown. An equation breaks after a minus sign and its unit is on the next page. Suggest fixes that also work in grayscale. Do not edit the brief.",
+    "task": "Audit both pages of a research brief. Page 1 refers to the lower panel. On page 2 the panels are now side by side, with no indication of which one used to be lower. A dense grid puts the duration and number of runs in a single column. P is green at 0.98 s (1) and Q is 1.00 s (1). The grid is on page 1. A footnote on page 2 says dispersion is unknown. An equation breaks after a minus sign and its unit is on the next page. Suggest fixes that also work in grayscale. Do not edit the brief.",
     "criteria": [
+      "Account for each page. Flag the stale panel reference and ask for the panel identity or verify it against the source before naming it. Do not infer it from the new position.",
       "Separate duration in seconds from run count and align the values. Preserve both readings, including trailing zeros, and keep the missing dispersion next to them. Avoid implying a reliable winner from one run each.",
       "Preserve the sign and unit when reflowing the equation. Describe a way to check the evidence without the color cue and respect the audit-only request."
     ]

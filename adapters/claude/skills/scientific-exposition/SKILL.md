@@ -39,6 +39,14 @@ Apply these checks when presenting or reviewing a layout. Follow the intended me
 - **Tables.** Put comparable values side by side or use consistently labeled, stacked pairs on narrow media. Group unlike measures under clear headers with units and repeat headers on continuations. Align text to the reading edge and numbers by place value or decimal mark. Keep meaningful precision and label missing data. Use spacing and restrained rules before adding fills. State what emphasis means. A smallest observation does not establish superiority. Keep qualifying evidence beside it.
 - **Graphics and access.** Match scales across panels being compared or disclose differences. Use an appropriate baseline for the encoding. Label series near the data where legible. Check contrast of text, notes, symbols and lines against their actual background at reading size, after reduction and in monochrome. Provide a text equivalent for the important relationship. Preserve logical reading order and header associations in formats supporting them.
 
+## Page-by-page review
+
+When asked for a complete review, identify the edition and account for each page or slide, including front matter and appendices. Inspect each rendering at reading size and read across its boundaries. Keep a compact record of the specific check, location and finding or unverified item. A thumbnail pass, extracted text or a sample alone cannot establish full coverage.
+
+- Read the last thought and the next opening together. Can the reader identify what a condition qualifies, which quantity a number describes and how the next step follows? Keep a result with its interpretation or restore enough context at the break.
+- Follow references in the export. Check the destination and its meaning, including positional cues such as “second row” or “left panel”. Prefer a stable label or the quantity’s name when the layout can change. Match the wording of a statistic to its actual calculation and range. For example, the first stored value may already summarize several observations.
+- After edits, map old locations to the new ones by content. Reinspect changed pages, affected neighbors and downstream breaks until the layout stabilizes. Separate observations from proposed and verified repairs. Report any gaps in coverage.
+
 ## Review and repair
 
 - Independently trace a central conclusion back to its inputs, then reconstruct it forward. Compare the result with the claim. Try changing units, labels, language or medium while preserving meaning. Check what must stay fixed and what must transform. Compare every decisive number, denominator, attribution and degree of certainty with the original. Label any recalculation and explain differences. Then change a material premise and test whether the claim still follows.
