@@ -233,7 +233,8 @@ RUNTIME_HELPERS = (
     "validate-work-item-state.sh",
     "validate-provider-prompt-projections.py",
 ) + SDK_RUNTIME_HELPERS
-CODEX_RUNTIME_HELPERS = ("check-hook-health.py", "universal_hooks_manifest.py")
+CODEX_RUNTIME_HELPERS = ("check-hook-health.py", "universal_hooks_manifest.py",
+                        "retained_hook_selection.py", "distribution/build.py", "distribution/launch.py")
 TRANSPORT_PROJECTION_FILES = (
     "model_routing/launch_policy.py",
     "provider_prompt.py",
@@ -900,6 +901,9 @@ def _parser(provider: str, *, prog: str | None = None) -> argparse.ArgumentParse
         "--hooks-only", action="store_true",
         help="With --global --shared-hook-runtime: update only the owned hook registrations and inventory",
     )
+    parser.add_argument("--select-shared-hook-runtime", nargs=4,
+                        metavar=("RETAINED", "DETACHED_SEAL", "SEAL_SHA256", "CANDIDATE_ID"),
+                        help="Bind an independently verified Windows runtime locally; do not write shared hooks")
     parser.add_argument("--previous-retained-release", type=Path,
                         help="With --hooks-only: select the already trusted previous retained bundle")
     kimi_maintenance = parser.add_mutually_exclusive_group()
@@ -17323,6 +17327,35 @@ def _bind_retained_native_preview(root: Path, retained: Path, selection: tuple[s
     return _RetainedReminder(executable, selection, resolve, _legacy_hook_stat_identity(executable.lstat()))
 
 
+def _select_shared_hook_runtime(root, target, selection, *, dry_run):
+    """Receive an already-published shared pair; never write registration or provider trust."""
+    if os.name != "nt":
+        raise ValueError("local shared-hook selection requires Windows")
+    health = _hook_health_module(root)
+    owner = health._retained_selection_owner()
+    registration = target / "hooks.json"
+    package, seal, pin, candidate = selection
+    binding = owner.qualified(registration, package, pin, candidate, seal=seal)
+    inventory = health._codex_inventory_sidecar(registration)
+    authority = health._inventory_authority(registration, inventory, for_write=False)
+
+    def recheck():
+        health._recheck_inventory_authority(authority, for_write=False)
+        expected, identities = health._load_codex_inventory(inventory, target=registration,
+                    host_os="windows", authority=authority)
+        health._require_retained_hook_set(binding, authority, expected, identities, "windows")
+        observed = health._render_codex_inventory(health._load(authority.resolved_target),
+                    authority=authority, specs=binding[3], host_os="windows", portable=True)
+        # Compare canonical rows not whitespace or unrelated provider configuration.
+        if json.loads(observed) != health._load(inventory):
+            raise ValueError("shared hooks and portable inventory disagree")
+        health._recheck_inventory_authority(authority, for_write=False)
+
+    recheck()
+    if not dry_run:
+        owner.store(health._retained_selection_home(), binding[0], recheck, same_path=health._same_path)
+
+
 def _apply_shared_hooks_only(root: Path, target: Path, *, dry_run: bool,
                              previous_release: Path | None = None,
                              native_selection: tuple[str, str] | None = None,
@@ -17513,6 +17546,13 @@ def _hooks_enabled(args: argparse.Namespace) -> bool:
 
 def _install_usage_error(provider: str, args: argparse.Namespace, register_hooks: bool) -> tuple[int, str] | None:
     """Return the original argument diagnostic without resolving or changing any target."""
+    if args.select_shared_hook_runtime is not None:
+        defaults = vars(_parser(provider).parse_args([]))
+        allowed = {"global_install", "dry_run", "select_shared_hook_runtime"}
+        if (os.name != "nt" or provider != "codex" or not args.global_install or not register_hooks
+                or any(value != defaults[key] for key, value in vars(args).items() if key not in allowed)):
+            return 2, "FAIL: local retained selection is a separate global Windows Codex operation"
+        return None
     if args.replace_current_claude_transport:
         selection = args.replace_current_claude_transport
         defaults = vars(_parser(provider).parse_args([]))
@@ -17709,6 +17749,16 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             return 1
     script = Path(__file__)
     root = _repo_root(script)
+    if args.select_shared_hook_runtime is not None:
+        try:
+            _mode, target, _project = _target(provider, args)
+            _select_shared_hook_runtime(root, target, args.select_shared_hook_runtime, dry_run=args.dry_run)
+        except (OSError, RuntimeError, ValueError) as exc:
+            print("FAIL: " + _installer_failure_text(exc), file=sys.stderr)
+            return 1
+        print("RESULT: DRY-RUN complete (no files modified)." if args.dry_run
+              else "RESULT: OK - local retained hook selection verified; shared registration unchanged")
+        return 0
     if args.hooks_only:
         try:
             _mode, target, _project = _target(provider, args)

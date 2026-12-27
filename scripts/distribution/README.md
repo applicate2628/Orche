@@ -285,6 +285,32 @@ owned registration and script paths must still be independently identifiable.
 Each retained release supplies its own hook catalog. The installer can add,
 update or retire its own entries without moving unrelated native handler slots.
 Only those registrations and the generated portable inventory can change.
+
+### Select a verified runtime for shared Codex hooks
+
+After that pair has arrived, select the verified retained hooks on **each Windows
+host**, including the publisher. Use the trusted current installer, not an entry
+point discovered in the shared file:
+
+```text
+python install.py --clients codex --global --select-shared-hook-runtime RETAINED_DIRECTORY DETACHED_SEAL SEAL_SHA256 CANDIDATE_ID
+```
+
+Use absolute paths and the independent release handoff for both digests. Add
+`--dry-run` for a read-only preview. This installer step writes only the active
+local selection under the Windows LocalAppData known folder. It does not publish
+hooks, copy a package, approve a provider operation, or execute code from the
+selected release. Ordinary Codex launches need no extra argument and no special
+working directory. They check the original whole-package pin, the selected
+release's catalog and exact shared registrations, then query Codex's own trust.
+A changed or disabled native registration is not authorized by installation.
+The shared registration and native-trust checks are the existing common contract.
+This host-local selector is implemented for Windows; it does not change the
+existing explicit or adjacent-bundle routes on other platforms, or establish
+implicit selection for detached, synchronized POSIX installations.
+A failed pre-activation recheck leaves the previous selection unchanged.
+An interrupted or unverified temporary object is preserved for inspection, not
+adopted as an active selection.
 The installer preserves the Codex profile link, unrelated hooks, skills,
 roles, documents, settings and trust. Legacy commands outside the qualified
 inventory are not part of this operation.
