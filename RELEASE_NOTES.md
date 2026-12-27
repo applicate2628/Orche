@@ -7,6 +7,22 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- Maintainers can [compare existing Codex and Claude Code preferences](docs/agents-mode-reference.md)
+  from a source checkout without writing settings. The comparison reports known
+  effective and shadowed keys, provenance and reference preset expansions while
+  redacting arbitrary input values. Defaults come directly from the shared
+  template even when a stale scratch file exists. An offline routing evaluation
+  corpus adds implementation and review tasks with separate QA oracle fixtures.
+  No preset is applied, no provider or model is invoked, and no model ranking
+  is established.
+
+- The [Orche 2.0 plan](docs/orchestrarium-2.0-plan.md#december-27-approved-desktop-and-optional-mcphub)
+  now includes an [offline desktop walkthrough](assets/orche-desktop-workbench.html).
+  Reviewers can follow one worker through a tool grant and a lost reply,
+  compare model costs and check what remains available when MCPHub is
+  disconnected. The estimate separates the independent Windows client from
+  the optional connector. No installed behavior or permissions changed.
+
 - The [Orche plan](docs/orchestrarium-2.0-plan.md#desktop-delivery-order)
   now credits the Copilot request boundary from #199 once. Use
   `python scripts/maintenance/task_checks.py --estimate QA1` to count open
@@ -25,22 +41,6 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Closing work or releasing retained evidence now stops at a nested Git
   checkout, including a linked worktree. Review it separately so proof for
   the parent folder cannot dispose of another project's changes.
-
-- Maintainers can [compare existing Codex and Claude Code preferences](docs/agents-mode-reference.md)
-  from a source checkout without writing settings. The comparison reports known
-  effective and shadowed keys, provenance and reference preset expansions while
-  redacting arbitrary input values. Defaults come directly from the shared
-  template even when a stale scratch file exists. An offline routing evaluation
-  corpus adds implementation and review tasks with separate QA oracle fixtures.
-  No preset is applied, no provider or model is invoked, and no model ranking
-  is established.
-
-- The [Orche 2.0 plan](docs/orchestrarium-2.0-plan.md#december-27-approved-desktop-and-optional-mcphub)
-  now includes an [offline desktop walkthrough](assets/orche-desktop-workbench.html).
-  Reviewers can follow one worker through a tool grant and a lost reply,
-  compare model costs and check what remains available when MCPHub is
-  disconnected. The estimate separates the independent Windows client from
-  the optional connector. No installed behavior or permissions changed.
 
 - The agent-run ledger offers a scoped read-only overview for CLI and desktop
   consumers, with counts, confined artifact links and observation times. It
