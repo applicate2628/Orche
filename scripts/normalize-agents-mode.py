@@ -567,7 +567,8 @@ def render_counts(meta: BlockMeta, existing: BlockMeta | None) -> list[str]:
     return lines
 
 
-def normalize_file(template: str, target: str, provider: str) -> str:
+def normalize_file(template: str, target: str | None, provider: str) -> str:
+    """Render the template alone when no overlay was requested."""
     policy = load_contract_policy(template)
     order, scalar_meta, profiles_meta, counts_meta = template_metadata(
         template,
@@ -584,7 +585,7 @@ def normalize_file(template: str, target: str, provider: str) -> str:
     if provider != "codex":
         retired_keys.add("externalClaudeProfile")
 
-    target_path = target if os.path.exists(target) else None
+    target_path = target if target is not None and os.path.exists(target) else None
     existing_scalars, existing_profiles, existing_counts, unknown_blocks = existing_metadata(
         target_path,
         known_keys=known_keys,

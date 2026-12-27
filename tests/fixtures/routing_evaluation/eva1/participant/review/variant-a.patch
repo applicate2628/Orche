@@ -1,0 +1,46 @@
+diff --git a/split_segments.cpp b/split_segments.cpp
+--- a/split_segments.cpp
++++ b/split_segments.cpp
+@@ -1,5 +1,37 @@
+-#include "segments.hpp"
+-
+-std::vector<Segment> split_segments(const std::vector<Segment>& segments) {
+-    return {};
+-}
++#include "segments.hpp"
++
++#include <algorithm>
++#include <tuple>
++
++std::vector<Segment> split_segments(const std::vector<Segment>& segments) {
++    std::vector<std::vector<Point>> cuts;
++    for (const auto& s : segments) cuts.push_back({s.a, s.b});
++    for (std::size_t i = 0; i < segments.size(); ++i) {
++        for (std::size_t j = i + 1; j < segments.size(); ++j) {
++            const bool ih = segments[i].a.y == segments[i].b.y;
++            const bool jh = segments[j].a.y == segments[j].b.y;
++            if (ih == jh) continue;
++            const auto& h = segments[ih ? i : j];
++            const auto& v = segments[ih ? j : i];
++            Point p{v.a.x, h.a.y};
++            if (std::min(h.a.x, h.b.x) < p.x && p.x < std::max(h.a.x, h.b.x) &&
++                std::min(v.a.y, v.b.y) < p.y && p.y < std::max(v.a.y, v.b.y)) {
++                cuts[i].push_back(p);
++                cuts[j].push_back(p);
++            }
++        }
++    }
++    std::vector<Segment> result;
++    for (auto& points : cuts) {
++        std::sort(points.begin(), points.end(), [](Point a, Point b) {
++            return std::tie(a.x, a.y) < std::tie(b.x, b.y);
++        });
++        points.erase(std::unique(points.begin(), points.end(), [](Point a, Point b) {
++            return a.x == b.x && a.y == b.y;
++        }), points.end());
++        for (std::size_t i = 1; i < points.size(); ++i) {
++            result.push_back({points[i - 1], points[i]});
++        }
++    }
++    return result;
++}
