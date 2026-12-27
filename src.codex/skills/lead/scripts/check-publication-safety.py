@@ -6467,7 +6467,7 @@ class _HistoryProcesses:
         return await self._matcher.match(rows, deadline)
 
 
-def _standalone_blob_stage_owner():
+def _standalone_private_owner_module():
     """Load only this standalone scanner's declared runtime helper, on demand."""
     policy = _load_review_policy_module()
     # The policy's existing layout map names the same runtime/scripts owner
@@ -6492,7 +6492,11 @@ def _standalone_blob_stage_owner():
         exec(compile(source, str(path), "exec", dont_inherit=True), module)
     except (ImportError, SyntaxError) as exc:
         raise OSError("publication stage owner unavailable") from exc
-    factory = module.get("publication_blob_stage_owner")
+    return module
+
+
+def _standalone_blob_stage_owner():
+    factory = _standalone_private_owner_module().get("publication_blob_stage_owner")
     if not callable(factory):
         raise OSError("publication stage owner contract unavailable")
     return factory()
@@ -6881,6 +6885,7 @@ async def _acquire_indexed_history(
     matcher=None,
     lexical_acquisition: bool = False,
     diagnostic_objects: bool = False,
+    private_receipt=None,
     stage_root: Callable[[], Path] | None = None,
 ) -> tuple[HistoryProof, CoverageProof | _ReceiptCoverage, tuple[Finding, ...]] | Refusal:
     native = isinstance(selection, NativePushSelection)
@@ -7249,8 +7254,9 @@ async def _acquire_indexed_history(
         pending_bytes = 0
 
     async def classify_path(path, blob_oid, raw, binary):
-        nonlocal pending_bytes, cached_framed_identity
+        nonlocal pending_bytes, cached_framed_identity, private_receipt
         path_reviewed = False
+        first_finding = len(findings) if private_receipt is not None else None
         decoded_path = path.decode("utf-8", "surrogateescape")
         machine_path_lines = None
         if not binary and selection.prior_receiver_roots:
@@ -7351,6 +7357,16 @@ async def _acquire_indexed_history(
                     for row in content_findings
                 ]
         _append_findings(findings, content_findings)
+        if first_finding is not None and first_finding < len(findings):
+            # Acquisition verifies the Git frame; the normal per-path read verifies
+            # size and SHA-256 against that exact inventory before classification.
+            # No diagnostic re-read, re-hash or child process is needed here.
+            try:
+                private_receipt.observe(findings[first_finding:], blob_oid, path)
+            except Exception:
+                # The ordinary findings already exist. Discard an incomplete optional map.
+                private_receipt.rows.clear()
+                private_receipt = None
         if not path_reviewed:
             classified_progress.step()
 
@@ -7510,6 +7526,7 @@ async def _scan_range_async(
     receipt_coverage: bool = False,
     work_budget: _ScanInactivity | None = None,
     diagnostic_objects: bool = False,
+    private_receipt=None,
 ) -> ScanOutcome:
     wall_deadline = work_budget if work_budget is not None else _new_scan_budget(scan_timeout)
     request = _range_request(remote, destination, source_revision)
@@ -7551,6 +7568,8 @@ async def _scan_range_async(
                 review_evaluation=review_evaluation, review_capture=review_capture,
                 receipt_coverage=receipt_coverage and index is not None,
                 diagnostic_objects=diagnostic_objects, **options,
+                **({"private_receipt": private_receipt} if private_receipt is not None
+                   and private_receipt.matches(selection) else {}),
             )
             return _inactivity_checked_outcome(outcome, wall_deadline)
     except subprocess.TimeoutExpired:
@@ -7619,6 +7638,7 @@ async def _scan_selected_history_async(
     history_index: _HistoryIndex | None = None,
     receipt_coverage: bool = False,
     diagnostic_objects: bool = False,
+    private_receipt=None,
 ) -> ScanOutcome:
     native = isinstance(selection, NativePushSelection)
     mode = "native-push" if native else "range"
@@ -7669,6 +7689,8 @@ async def _scan_selected_history_async(
                         review_arguments["excluded_tag_targets"] = excluded_tag_targets
                     if review_capture is not None:
                         review_arguments["review_capture"] = review_capture
+                    if private_receipt is not None and not native:
+                        review_arguments["private_receipt"] = private_receipt
                     if diagnostic_objects and not native:
                         review_arguments["diagnostic_objects"] = True
                     if history_index is not None:
@@ -7783,6 +7805,7 @@ def _scan_range(
     receipt_coverage: bool = False,
     work_budget: _ScanInactivity | None = None,
     diagnostic_objects: bool = False,
+    private_receipt=None,
 ) -> ScanOutcome:
     try:
         return asyncio.run(_scan_range_async(
@@ -7794,6 +7817,7 @@ def _scan_range(
             review_evaluation=review_evaluation, review_capture=review_capture,
             scan_timeout=scan_timeout, receipt_coverage=receipt_coverage,
             work_budget=work_budget, diagnostic_objects=diagnostic_objects,
+            **({"private_receipt": private_receipt} if private_receipt is not None else {}),
         ))
     except KeyboardInterrupt:
         return ScanOutcome(
@@ -8109,6 +8133,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--range-source", metavar="REVISION")
     parser.add_argument("--history-diagnostics", action="store_true",
                         help="show safe commit-message locations for a manual --range scan")
+    parser.add_argument("--private-history-receipt", nargs=5,
+                        metavar=("LOCAL_WORKSPACE", "CHECKOUT", "SOURCE_OID", "DEST_OID", "REQUEST_ID"),
+                        help="commission a private, non-sending receipt for one exact standalone range")
     parser.add_argument("legacy_path", nargs="?")
     return parser
 
@@ -8382,6 +8409,154 @@ def _emit_outcome(outcome: ScanOutcome, *, work_budget: _ScanInactivity | None =
     return exit_code
 
 
+def _save_private_history_receipt(receipt, workspace, repo_root):
+    # This adapter is never resolved, loaded or invoked by a publishing process.
+    owner = _standalone_private_owner_module()["write_private_history_receipt"]
+    return owner(workspace, repo_root, receipt)
+
+
+def _private_history_binding(policy, observed, remote, source, destination, tip, dest_oid, endpoint_id, policy_id):
+    return {"repositorySha256": policy.repository_digest(observed["repository"]),
+            "sourceOid": tip, "destinationOid": dest_oid, "endpointSha256": endpoint_id, "policySha256": policy_id,
+            "sourceRefSha256": hashlib.sha256(os.fsencode(source)).hexdigest(),
+            "destinationRefSha256": hashlib.sha256(os.fsencode(_destination_ref(destination))).hexdigest(),
+            "remoteSha256": hashlib.sha256(os.fsencode(remote)).hexdigest()}
+
+
+def read_private_reviewed_range(workspace, checkout, source_oid, destination_oid, request_id, *, remote, destination, source):
+    """Owner-local reconciliation only: None means unavailable. No display, transfer or new range scan."""
+    if (any(key.startswith("__injected_") for key in globals()) or not all(
+            isinstance(name, str) and name and not name.startswith("-") for name in (remote, destination, source))):
+        return None
+    try:
+        # Local observations require the commissioned checkout, not an ambient choice.
+        root = _repo_root()
+        cap = _PrivateHistoryReceipt.begin((workspace, checkout, source_oid, destination_oid, request_id), root)
+        if cap is None:
+            return None
+        budget = _new_scan_budget(_SCAN_DEADLINE_SECONDS)
+        obj_format = _detect_git_object_format(_remaining_seconds(budget))
+        if _resolve_commit(source, _remaining_seconds(budget), object_format=obj_format) != source_oid:
+            return None
+        policy = _load_review_policy_module()
+        snapshot = policy.read_policy_snapshot(policy.resolve_trusted_origin(), root)
+        if not cap.qualified_policy(snapshot):
+            return None
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            return None  # The standalone synchronous owner must not steal an existing event loop.
+        async def configured_endpoint():
+            # Only git remote get-url, never a network request at the read boundary.
+            return await _unique_push_destination(remote, deadline=_loop_scan_deadline(budget))
+        endpoint = asyncio.run(configured_endpoint())
+        if isinstance(endpoint, Refusal):
+            return None
+        binding = _private_history_binding(policy, cap.repository, remote, source, destination, source_oid,
+            destination_oid, hashlib.sha256(_native_json_bytes(endpoint)).hexdigest(), snapshot.snapshot_id)
+        read = _standalone_private_owner_module()["read_private_history_receipt"]
+        return read(cap.workspace, root, request_id, binding)
+    except Exception:
+        return None
+
+
+class _PrivateHistoryReceipt:
+    """Run-local mapping only for public sample rows still held by this normal scan."""
+
+    @staticmethod
+    def qualified_policy(read):
+        return (read.snapshot["status"] == "captured" and all(i["code"] == "POLICY-REVOKED" for i in read.issues)) or (
+            read.snapshot["status"] == "absent" and read.issues == ({"decision_id": None, "code": "POLICY-ABSENT"},)
+        )
+
+    @classmethod
+    def begin(cls, request, repo):
+        try:
+            workspace, checkout, source, destination, nonce = request
+            workspace, checkout = Path(workspace), Path(checkout)
+            if (not workspace.is_absolute() or not checkout.is_absolute()
+                    or not checkout.samefile(repo) or not workspace.is_dir()
+                    or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", source)
+                    or len(destination) != len(source) or not re.fullmatch(r"[0-9a-f]+", destination)
+                    or not re.fullmatch(r"[0-9a-f]{32}", nonce)):
+                return None
+            deadline = _new_scan_budget(_SCAN_DEADLINE_SECONDS)
+            before, _ = _capture_review_repository(_load_review_policy_module(), repo, deadline)
+            if before["status"] != "captured" or _resolve_commit(
+                "HEAD", _remaining_seconds(deadline), object_format=_detect_git_object_format(_remaining_seconds(deadline))
+            ) != source:
+                return None
+            obj = cls()
+            obj.workspace, obj.source, obj.destination, obj.nonce = workspace, source, destination, nonce
+            obj.repository, obj.rows = before, {}
+            return obj
+        except Exception:
+            return None  # Optional preflight has not started the mandatory scanner budget.
+
+    def matches(self, selection):
+        return (selection.tip == self.source and selection.destination_oid == self.destination
+                and selection.destination_endpoint_sha256 is not None)
+
+    def observe(self, retained, blob_oid, path):
+        # Only ids of rows already strongly retained by the ordinary returned sample;
+        # never retain location strings, detector details, raw bytes or extra findings.
+        path_digest = hashlib.sha256(path).hexdigest()
+        for row in retained:
+            if row.subject_kind == "history-blob" and row.failure_id == "PS-FINDING-CONTENT":
+                group = ("file-name" if row.detector_class.startswith("filename-") else
+                         "machine-path" if row.detector_class == "machine-path" else "content-marker")
+                self.rows[id(row)] = (blob_oid, path_digest, group)
+
+    def finish(self, outcome, evaluation, repo, deadline):
+        try:
+            sel, hist, cov, child = outcome.selection, outcome.history, outcome.coverage, outcome.reap_certificate
+            if (outcome.mode != "range" or outcome.kind != "findings" or outcome.refusal is not None
+                    or not 0 < len(outcome.findings) < _MAX_FINDINGS or sel is None or not self.matches(sel)
+                    or hist is None or not isinstance(cov, CoverageProof) or child is None
+                    or not child.complete or deadline.remaining() <= 0
+                    or len(self.rows) != len(outcome.findings) or any(id(r) not in self.rows for r in outcome.findings)
+                    or not (cov.expected_count == cov.scanned_count == cov.acquired_count
+                            == cov.requested_count == len(hist.commit_ids) == len(sel.expected_oids))
+                    or not cov.expected_count or hist.commit_ids != sel.expected_oids):
+                return
+            observed, _ = _capture_review_repository(evaluation.policy, repo, deadline)
+            current = evaluation.policy.read_policy_snapshot(evaluation.policy.resolve_trusted_origin(), repo)
+            if (observed != self.repository or current.snapshot_id != evaluation.read.snapshot_id
+                    or not self.qualified_policy(current) or not self._selection_current(sel, deadline)):
+                return
+            scope = _private_history_binding(evaluation.policy, observed, sel.remote, sel.source, sel.destination,
+                sel.tip, sel.destination_oid, sel.destination_endpoint_sha256, current.snapshot_id)
+            scope.update(coverageSha256=cov.coverage_digest, commitSetSha256=hist.commit_set,
+                         objectSetSha256=hist.object_set, subjectSetSha256=hist.subject_set, pathSetSha256=hist.path_set)
+            receipt = {"schema": "orche.private-reviewed-history.v1", "publicationAuthority": False,
+                       "requestId": self.nonce, "scope": scope, "settlement": "complete",
+                       "readerExitCode": child.returncode,
+                       "rows": [{"blobOid": oid, "pathSha256": path, "class": group, "decision": "unresolved"}
+                                for oid, path, group in sorted(set(self.rows.values()))]}
+            if deadline.remaining() > 0 and _save_private_history_receipt(receipt, self.workspace, repo):
+                return receipt  # Only for a qualified private caller; ordinary main never displays it.
+            return None  # Effect unknown: independently reconcile the exact request, never infer from filename.
+        except Exception:
+            # Optional delivery has no effect on the already-emitted ordinary verdict.
+            return
+
+    @staticmethod
+    def _selection_current(sel, deadline):
+        if any(_resolve_commit(ref, _remaining_seconds(deadline), object_format=sel.object_format) != sel.tip
+               for ref in dict.fromkeys(("HEAD", sel.source))):
+            return False
+        async def destination_current():
+            until = _loop_scan_deadline(deadline)
+            endpoint = await _unique_push_destination(sel.remote, deadline=until)
+            if isinstance(endpoint, Refusal) or hashlib.sha256(_native_json_bytes(endpoint)).hexdigest() != sel.destination_endpoint_sha256:
+                return False
+            return (await _remote_destination_oid(endpoint, sel.destination, deadline=until,
+                                                  object_format=sel.object_format)) == sel.destination_oid
+        return asyncio.run(destination_current())
+
+
 def _emit_history_diagnostics(repo_root, remote, destination, source_revision, find_machine_paths) -> int:
     """Report only redacted locations from an identity- and coverage-checked range."""
     deadline = _new_scan_budget(_SCAN_DEADLINE_SECONDS, warn=True)
@@ -8486,6 +8661,11 @@ def main(argv: list[str] | None = None) -> int:
         _parser().error("--range-source requires --range")
     if args.history_diagnostics and (not args.range or "__injected_native_push__" in globals()):
         _parser().error("--history-diagnostics requires a standalone --range invocation")
+    if args.private_history_receipt is not None and (
+        not args.range or not args.range_source or args.history_diagnostics or args.native_push
+        or args.path or args.legacy_path or any(key.startswith("__injected_") for key in globals())
+    ):
+        _parser().error("--private-history-receipt requires a standalone range and an explicit source")
     script = Path(__file__).resolve()
     try:
         # Explicit file scans need no repository observation or Git operation.
@@ -8493,6 +8673,8 @@ def main(argv: list[str] | None = None) -> int:
             repo_root = _repo_root()
             os.chdir(repo_root)
         find_machine_paths = _path_finder(script)
+        diagnostic = (_PrivateHistoryReceipt.begin(args.private_history_receipt, repo_root)
+                      if args.private_history_receipt is not None else None)
         work_budget = _new_scan_budget(
             _SCAN_DEADLINE_SECONDS,
             warn=bool(args.range) and not callable(globals().get("__injected_verified_completion__")),
@@ -8526,6 +8708,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
             review_deadline = work_budget
             review_evaluation, exchanges = _prepare_review_evaluation(repo_root, review_deadline)
+            if diagnostic is not None and (not diagnostic.qualified_policy(review_evaluation.read)
+                    or (review_evaluation.repository is not None
+                        and diagnostic.repository != review_evaluation.repository_observation)):
+                diagnostic = None
             outcome = _scan_range(
                 remote,
                 dst,
@@ -8535,6 +8721,7 @@ def main(argv: list[str] | None = None) -> int:
                 scan_timeout=_remaining_seconds(review_deadline),
                 receipt_coverage=globals().get("__injected_native_push__") is not None,
                 work_budget=work_budget,
+                **({"private_receipt": diagnostic} if diagnostic is not None else {}),
             )
 
             def recheck_range() -> bool:
@@ -8545,9 +8732,16 @@ def main(argv: list[str] | None = None) -> int:
                     selection.source, timeout, object_format=selection.object_format,
                 ), _remaining_seconds(review_deadline)) is None
 
-            return _emit_outcome(_finalize_review_evaluation(
+            final = _finalize_review_evaluation(
                 outcome, review_evaluation, repo_root, review_deadline, recheck_range, exchanges,
-            ), work_budget=work_budget)
+            )
+            code = _emit_outcome(final, work_budget=work_budget)
+            if diagnostic is not None and code == 1 and final.kind == "findings":
+                try:
+                    diagnostic.finish(final, review_evaluation, repo_root, review_deadline)
+                except KeyboardInterrupt:
+                    pass  # Interrupting optional delivery cannot replace the already-emitted verdict.
+            return code
         elif args.path or args.legacy_path:
             mode = "path"
             paths, blobs = _path_files(args.path or args.legacy_path)
