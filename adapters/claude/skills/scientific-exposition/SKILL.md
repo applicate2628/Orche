@@ -1,6 +1,6 @@
 ---
 name: scientific-exposition
-description: "Write, adapt or audit detailed scientific arguments, derivations, reports and slides."
+description: "Write, typeset, adapt or audit scientific arguments, equations, tables, reports and slides."
 ---
 
 # Scientific exposition
@@ -29,9 +29,19 @@ Choose a table for exact lookup, a plot for a relationship and a schematic for a
 
 For a long document provide linked contents, stable numbering, cross-references and locatable sources. For a talk keep the claim, its decisive evidence and any limitation that could reverse it visible together. Put supporting steps in accessible notes or an appendix. For standalone slides supply enough context to follow without a speaker.
 
+## Compose for the reader's task
+
+Apply these checks when presenting or reviewing a layout. Follow the intended medium, language, reading direction and required house style. Treat sizes, margins, line counts and palettes as local choices.
+
+- **Hierarchy and density.** Identify what readers should find first, what supports it and what could change their interpretation. Give those items a clear reading order. In a derivation, preserve prerequisite order. In a decision table, lead with the deciding comparison. Keep the scope of a highlight next to it. Remove decoration, redundant labels and repeated navigation that compete with evidence. Retain useful landmarks and space for grouping.
+- **Type and rhythm.** Fit line length, type size and leading together using real paragraphs, scripts, symbols and the longest labels. Check subscripts, minus signs, accents and similar glyphs in the exported fonts. Resolve missing glyphs with a supported font or a verified equivalent rendering. Check against the original and disclose any unresolved loss. Keep each quotation linked to its source and any translation. Use consistent alignment and a small set of spacing intervals. Leave less space within a group than between groups. Keep headings closer to the text they introduce. If content crowds the page, shorten repetition, reflow or split at a meaningful boundary before shrinking type.
+- **Equations and pagination.** Keep an introduction, display and necessary interpretation together when practical. Align relations across steps. Break long expressions at relation signs or binary operators. Keep unary signs with their operands. Preserve delimiters, indices and equation labels. Split a long argument between steps and restore the premise where reading resumes. Check for stranded headings, fragments, detached captions and empty pages after reflow.
+- **Tables.** Put comparable values side by side or use consistently labeled, stacked pairs on narrow media. Group unlike measures under clear headers with units and repeat headers on continuations. Align text to the reading edge and numbers by place value or decimal mark. Keep meaningful precision and label missing data. Use spacing and restrained rules before adding fills. State what emphasis means. A smallest observation does not establish superiority. Keep qualifying evidence beside it.
+- **Graphics and access.** Match scales across panels being compared or disclose differences. Use an appropriate baseline for the encoding. Label series near the data where legible. Check contrast of text, notes, symbols and lines against their actual background at reading size, after reduction and in monochrome. Provide a text equivalent for the important relationship. Preserve logical reading order and header associations in formats supporting them.
+
 ## Review and repair
 
 - Independently trace a central conclusion back to its inputs, then reconstruct it forward. Compare the result with the claim. Try changing units, labels, language or medium while preserving meaning. Check what must stay fixed and what must transform. Compare every decisive number, denominator, attribution and degree of certainty with the original. Label any recalculation and explain differences. Then change a material premise and test whether the claim still follows.
-- Inspect the delivered form at use size. Check reading order, equations, labels, legends, links, page or slide breaks and legibility without color. If rendering or recomputation is unavailable, state precisely what remains unchecked.
+- Inspect the exported sequence in overview for hierarchy and uneven density, then at intended reading size for labels, equations, links and breaks. Try the hardest lookup without relying on color. Can a reader locate the claim, its support and its limits, including units and comparison basis where applicable? For reflowable content test zoom and spacing changes. For projection check at viewing distance when possible. If rendering or recomputation is unavailable, state precisely what remains unchecked.
 - For an audit alone, leave the work unchanged. Return each finding with its location, evidence, consequence and proposed correction. Distinguish defects from preferences.
 - For an authorized revision, test reviewer objections against the evidence. For each confirmed defect repair its earliest cause, update dependent prose, displays and references, repeat the failing check and inspect a neighboring case. Finish when the checks support the stated scope. Report unresolved limits separately. Deliver the connected explanation, keeping review notes separate unless requested.

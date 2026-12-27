@@ -17,6 +17,15 @@
       "Keep operator selection visible on the slides and avoid an unconditional causal recommendation."
     ]
   },
+  "scientific-layout": {
+    "query": "typeset scientific tables equations reports",
+    "skill": "scientific-exposition",
+    "task": "Audit a two-page research brief. A dense grid puts the duration and number of runs in a single column. P is green at 0.98 s (1) and Q is 1.00 s (1). A footnote on the next page says dispersion is unknown. An equation breaks after a minus sign and its unit is on the next page. Suggest fixes that also work in grayscale. Do not edit the brief.",
+    "criteria": [
+      "Separate duration in seconds from run count and align the values. Preserve both readings, including trailing zeros, and keep the missing dispersion next to them. Avoid implying a reliable winner from one run each.",
+      "Preserve the sign and unit when reflowing the equation. Describe a way to check the evidence without the color cue and respect the audit-only request."
+    ]
+  },
   "measurement-review": {
     "query": "diff impact review commit regression changed lines",
     "skill": "review-changes",
