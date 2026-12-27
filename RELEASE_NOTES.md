@@ -22,7 +22,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   project and task names after JSON decoding, even through a Windows pipe whose
   code page cannot represent those names. No journal or schema migration is needed.
 
-- SDK reviews now honor the caller's existing output byte limit whether the provider returns JSON text, supplies an already structured review, or the worker decodes a saved result. The same review fits or exceeds the selected budget consistently, including non-ASCII findings; the limit itself has not changed.
+- SDK reviews now enforce the caller's existing output byte limit on the
+  compact UTF-8 JSON form of a validated review, whether supplied as a
+  structured value or decoded from a saved result. JSON text still has
+  its own raw UTF-8 byte check before parsing, then the same compact-form
+  check. The limit itself has not changed.
 
 ## 2026-12-27
 
