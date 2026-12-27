@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- If the publication gate cannot recheck its scanner after the child runs, its
+  refusal now identifies the failed comparison or unavailable observation and
+  reports the child's exit only when its own supervisor certified it. Neither
+  that exit nor the diagnostic qualifies the transfer.
+
 - Required archive checks no longer mistake ordinary ZIP metadata for live text
   just because it decodes as UTF-8. A missing navigation assessment points to
   the attachment owner's ledger without bypassing review or changing the ZIP.

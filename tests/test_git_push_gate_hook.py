@@ -1555,6 +1555,46 @@ class TestPublicationComponentRoot(unittest.TestCase):
             finally:
                 self.unlink_root(alias)
 
+    def test_post_child_drift_reports_only_owned_recheck_and_settlement(self):
+        fixture = TestTechnicalPublication()
+        with self.component() as (module, _root, physical), fixture.repository() as (repo, remote, commits):
+            module.__file__ = str(physical / "scripts/check-git-push-gate.py")
+            recheck = module._recheck_source_closure
+            changed_directory = physical / "scripts"
+            observed = {}
+
+            def change_after_child(fds, before):
+                # The ordinary inert child did not itself invalidate the sealed component.
+                self.assertIs(recheck(fds, before), before)
+                observed["ordinal"] = next(i for i, c in enumerate(before.components, 1)
+                                           if c.root_relative_name == "scripts")
+                stat_before = changed_directory.stat()
+                os.utime(changed_directory, ns=(stat_before.st_atime_ns,
+                                                stat_before.st_mtime_ns + 2_000_000_000))
+                return recheck(fds, before)
+
+            with mock.patch.object(module, "_recheck_source_closure", side_effect=change_after_child), \
+                 fixture.callback(module, repo, remote, commits[0]) as (invoke, out, err):
+                self.assertEqual(invoke(), 2)
+            self.assertEqual(out.getvalue(), "")
+            diagnostic = err.getvalue()
+            self.assertIn("PGG-SCAN-IDENTITY-DRIFT", diagnostic)
+            self.assertIn("Stage: range-coverage.", diagnostic)
+            self.assertIn(f"site=component component={observed['ordinal']} changed=mtime", diagnostic)
+            self.assertRegex(diagnostic, r"witness=(held-vs-capture|path-vs-held)")
+            self.assertIn("child=settled exit=0", diagnostic)
+            self.assertNotIn(str(physical), diagnostic)
+            self.assertNotIn(str(repo), diagnostic)
+
+    def test_unavailable_identity_or_child_evidence_is_not_reported_as_mismatch_or_success(self):
+        module = _load_gate_module(CANONICAL_HOOK, "publication_post_child_unavailable")
+        pending = object()  # No process owner or certificate is available.
+        exc = module._PostScanIdentityDenied("PGG-SCAN-IDENTITY-DRIFT", "source-closure",
+                                             PermissionError(13, "private-message", "private-path"), pending)
+        self.assertEqual(exc.failure_id, "PGG-SCAN-IDENTITY-DRIFT")
+        self.assertEqual(module._format_scanner_refusal(exc),
+                         " Identity recheck: site=source-closure observation=unavailable errno=13 child=unknown.")
+
     def test_selected_root_retarget_and_same_target_replacement_deny(self):
         with self.component() as (module, root, physical):
             second = root / "second-complete-component"
