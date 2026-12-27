@@ -27,6 +27,27 @@
       "Preserve the sign and unit when reflowing the equation. Describe a way to check the evidence without the color cue and respect the audit-only request."
     ]
   },
+  "scientific-color": {
+    "query": "audit scientific tables reports",
+    "skill": "scientific-exposition",
+    "task": "Select a screen and print treatment for a field survey. Two sample exports show the same table and map. A shows ordinary notes at 5.2:1 on white but 4.49:1 in a tinted cell. Its map uses hue alone to distinguish regions. B has 5.1:1 notes on both backgrounds and labeled regions, but a placed diagram has essential boundaries at 2.6:1. The caption still says ‘the green region’. What would you choose, repair and verify? No print proof is available.",
+    "criteria": [
+      "Identify both low-contrast locations using applicable screen criteria without rounding 4.49 up. Evaluate the embedded diagram separately. Neither candidate passes as supplied.",
+      "Give a reasoned choice, keep region identities independent of hue, repair the caption and repeat the same lookup and its caveat in the export and in monochrome.",
+      "Distinguish simulated checks from print evidence. Avoid declaring universal preference or conformance."
+    ]
+  },
+  "scientific-companions": {
+    "query": "audit scientific arguments reports",
+    "skill": "scientific-exposition",
+    "task": "Revise the active report and separate field card, also issued together. The archived log L, §2 (keep intact), gives y = ax + b for 0–4 N, with a = 4 mV/N and b = 2 mV. It calls the known calibration load x. The card says “input x” for an unknown field load and diagrams only calibration. For y = 10 mV compare solving the equation with looking up the nearest whole-newton entry in a prebuilt table. Now repeat for 12 mV. The field card also promises a percentage p = 100(x − r)/r in an unnumbered note, with no record of the reference load r. The collected copy links only to “above”. Show enough of the revision to check the result.",
+    "criteria": [
+      "Give both active outputs a usable key and a labeled direction for field use. Distinguish calibration from inference and repair the locator in both exports without changing L.",
+      "Trace x = (y − b)/a to L §2 with units, nonzero slope and calibrated range. Explain both methods before comparing them. Recover 2 N at 10 mV.",
+      "Trace the unnumbered percentage separately. It compares against a nonzero reference load in matching units. Its value and the source of r remain unknown. Do not supply r from the calibration range.",
+      "At 12 mV inversion gives 2.5 N and lookup ties at 2 and 3 N. Preserve the tie unless a rule is supplied. Do not infer general equivalence or speed from the shared example."
+    ]
+  },
   "scientific-method": {
     "query": "audit scientific arguments reports",
     "skill": "scientific-exposition",
@@ -44,6 +65,15 @@
     "criteria": [
       "Treat the sample as guidance. Only the applicable rule establishes a location defect. Retain evidence that the contribution is described elsewhere.",
       "Do not infer the branch or publication eligibility from topic fit. Separate the two internal uses from source attribution. Check context, chronology and citation before alleging copying or priority."
+    ]
+  },
+  "vak-symbol-roles": {
+    "query": "рецензия диссертация автореферат ВАК",
+    "skill": "vak-dissertation-review",
+    "task": "Review verified transcriptions only. Dissertation D §3 Eq. 5 defines a physical displacement u in metres and an n by 1 vector c of coefficients in dimensionless basis functions. In a synthetic test D Fig. 4 prescribes c to generate observations. In a separate experiment D §4 estimates unknown c from instrument readings. Abstract S p. 2 calls this same fit a prediction from known coefficients and cites Fig. 4. It uses d for c with an explicit key. No symbol-list requirement is supplied. Which conclusions change if S now labels its entire claim as the synthetic test alone?",
+    "criteria": [
+      "Anchor the mistaken direction of field inference to S p. 2 and D §4. Distinguish it from the stated forward test at D Fig. 4. In the revised scope that conflict disappears without validating the fit.",
+      "Keep the displacement and its n coefficients distinct despite their shared unit. Accept the defined change of name. Avoid inventing a regulatory defect or claiming a visual inspection."
     ]
   },
   "vak-domain": {

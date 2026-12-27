@@ -252,6 +252,7 @@ class SkillWorkflowProbeTests(unittest.TestCase):
         cases = probe.load_cases()
         rows, _ = probe.pack_catalog()
         for name in ("scientific-transfer", "scientific-layout", "scientific-method",
+                     "scientific-color", "scientific-companions", "vak-symbol-roles",
                      "scientific-pairing", "scientific-threshold", "vak-acceptance",
                      "vak-applicability", "vak-domain", "vak-scope", "vak-reflow", "vak-executed-method"):
             with self.subTest(case=name):
