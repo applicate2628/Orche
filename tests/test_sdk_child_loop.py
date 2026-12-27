@@ -110,3 +110,81 @@ def test_drained_executor_cannot_swallow_parent_cancellation_and_continue(monkey
         asyncio.run(loop.run())
     assert [x for x in calls if x.startswith("execute:")]==["execute:second"]
     assert calls[-1]=="cancelled" and "closed" not in calls
+
+
+@pytest.mark.parametrize("unavailable, explicit", [("authority", True), ("ledger", False)])
+def test_failed_receipt_observation_keeps_original_executor_failure(monkeypatch, unavailable, explicit):
+    loop, calls = fixture(monkeypatch)
+    failure = ConnectionError("executor reply lost")
+    transport = OSError("connection closed")
+    observation = RuntimeError("private receipt detail")
+    attempted = []
+
+    async def execute(executor, request):
+        attempted.append(request)
+        try:
+            raise transport
+        except OSError:
+            if explicit:
+                raise failure from transport
+            raise failure
+
+    current = loop._authority.assert_child_current
+    ledger = loop._authority.attempted_requests
+
+    def check(assignment, effect):
+        if unavailable == "authority" and effect == "child_result_failed":
+            raise observation
+        return current(assignment, effect)
+
+    def read(assignment):
+        if unavailable == "ledger" and attempted:
+            raise observation
+        return ledger(assignment)
+
+    monkeypatch.setattr(runtime.SdkReviewExecutor, "execute", execute)
+    monkeypatch.setattr(loop._authority, "assert_child_current", check)
+    monkeypatch.setattr(loop._authority, "attempted_requests", read)
+    with pytest.raises(ConnectionError) as caught:
+        asyncio.run(loop.run())
+    assert caught.value is failure
+    assert failure.__context__ is transport
+    assert failure.__cause__ is (transport if explicit else None)
+    assert failure.__notes__ == ["Child receipt observation also failed: RuntimeError"]
+    assert len(attempted) == 1 and "closed" not in calls
+
+
+def test_failed_subtree_cleanup_does_not_replace_caller_cancellation(monkeypatch):
+    loop, calls = fixture(monkeypatch)
+    settlement = RuntimeError("subtree settlement unconfirmed")
+    cancelled = []
+    cleanup = []
+
+    async def scenario():
+        started = asyncio.Event()
+
+        async def execute(executor, request):
+            started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError as original:
+                cancelled.append(original)
+                raise
+
+        async def cancel_child(assignment):
+            cleanup.append(assignment.child_id)
+            raise settlement
+
+        monkeypatch.setattr(runtime.SdkReviewExecutor, "execute", execute)
+        monkeypatch.setattr(loop._authority, "cancel_child", cancel_child)
+        task = asyncio.create_task(loop.run())
+        await asyncio.wait_for(started.wait(), timeout=2)
+        task.cancel("caller disconnected")
+        with pytest.raises(asyncio.CancelledError) as caught:
+            await task
+        assert task.cancelled() and cancelled == [caught.value]
+        assert caught.value.__context__ is None
+        assert caught.value.__notes__ == ["Child cancellation settlement also failed: RuntimeError"]
+
+    asyncio.run(scenario())
+    assert cleanup == ["child"] and "closed" not in calls

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import InitVar, asdict, dataclass, field, replace
 import hashlib
 import json
 import inspect
@@ -23,12 +23,10 @@ from pathlib import Path, PureWindowsPath
 import re
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Callable
+from types import MappingProxyType
+from typing import Any, Callable
 
 from process_supervision.process_runner import MAX_STDIN_BYTES
-
-if TYPE_CHECKING:
-    from .copilot import PreparedCopilotHostProfile
 
 from ._async import drain_owned
 from .contracts import CancelReceipt, ExecutionRequest, ExecutionResult, TaskResult, json_text
@@ -52,6 +50,10 @@ CODEX_BOUNDED_REVIEW_OVERRIDES = (
 
 class RuntimeBindingError(ValueError):
     """Stable composition failure, without provider or credential contents."""
+
+
+class CopilotError(ValueError):
+    """Closed diagnostic vocabulary; never export raw SDK exceptions."""
 
 
 def _owner():
@@ -158,6 +160,65 @@ class CodexRuntimeSelection:
         return cls(**{**value, "config_overrides": overrides, "mcp_scope": scope})
 
 
+@dataclass(frozen=True, slots=True)
+class CopilotRuntimeSelection:
+    """Nonsecret SDK transport and Host bounds; not vendor account evidence."""
+    executable: str
+    executable_sha256: str
+    base_directory: str
+    auth_mode: str
+    instructions: str
+    work_item: str
+    ledger_max_events: int | None
+    ledger_max_bytes: int | None
+    job_memory_limit_bytes: int
+    timeout_seconds: float
+    cleanup_timeout_seconds: float
+    expected_launch_sha256: str | None = None
+    byok_base_url: str | None = None
+
+    def __post_init__(self):
+        for key in ("executable", "base_directory", "work_item"):
+            value = getattr(self,key)
+            if type(value) is not str or not Path(value).is_absolute():
+                raise CopilotError("explicit_absolute_runtime_paths_required")
+        for key in ("executable_sha256", "expected_launch_sha256"):
+            value = getattr(self,key)
+            if value is None and key == "expected_launch_sha256": continue
+            if type(value) is not str or re.fullmatch(r"[0-9a-f]{64}",value) is None:
+                raise CopilotError("explicit_runtime_digest_required")
+        budgets = (self.job_memory_limit_bytes,)
+        if self.ledger_max_events is not None or self.ledger_max_bytes is not None:
+            budgets += (self.ledger_max_events,self.ledger_max_bytes)
+        if any(type(v) is not int or v <= 0 for v in budgets):
+            raise CopilotError("explicit_positive_resource_budget_required")
+        for value in (self.timeout_seconds,self.cleanup_timeout_seconds):
+            if type(value) not in (int,float) or not math.isfinite(value) or value <= 0:
+                raise CopilotError("copilot_explicit_deadline_required")
+        import provider_prompt as owner
+        if self.auth_mode == owner.COPILOT_BYOK_AUTH_MODE:
+            owner._validate_copilot_byok_endpoint(self.byok_base_url)
+        elif self.auth_mode != "copilot-explicit-token" or self.byok_base_url is not None:
+            raise CopilotError("copilot_explicit_auth_required")
+        if type(self.instructions) is not str or not self.instructions.strip():
+            raise CopilotError("missing_governance_instructions")
+        owner._bounded_strict_utf8_snapshot(self.instructions.encode("utf-8"), "instructions")
+
+    def to_dict(self):
+        value = asdict(self)
+        if self.byok_base_url is None:
+            del value["byok_base_url"]  # Preserve legacy wire bytes and receipt hashes.
+        return value
+
+    @classmethod
+    def from_dict(cls,value):
+        required = set(cls.__dataclass_fields__) - {"byok_base_url"}
+        if (type(value) is not dict or set(value) not in (required, required | {"byok_base_url"})
+                or ("byok_base_url" in value and value["byok_base_url"] is None)):
+            raise CopilotError("invalid_runtime_selection_fields")
+        return cls(**value)
+
+
 def runtime_selection_from_dict(provider: str, value: object):
     """Decode one supported provider selection at the execution boundary."""
     if provider == "codex":
@@ -169,7 +230,6 @@ def runtime_selection_from_dict(provider: str, value: object):
         except AdapterError as error:
             raise RuntimeBindingError(str(error)) from error
     if provider == "copilot":
-        from .copilot import CopilotError, CopilotRuntimeSelection
         try:
             return CopilotRuntimeSelection.from_dict(value)
         except CopilotError as error:
@@ -213,7 +273,6 @@ def validate_worker_custody(request: ExecutionRequest, selection: Any, *, expect
     if request.write_workspace is None:
         return None
     from .claude import ClaudeRuntimeSelection
-    from .copilot import CopilotRuntimeSelection
     expected = {"codex": CodexRuntimeSelection, "claude": ClaudeRuntimeSelection, "copilot": CopilotRuntimeSelection}.get(request.provider)
     if type(selection) is not expected:
         raise RuntimeBindingError("worker_runtime_selection_required")
@@ -252,10 +311,33 @@ def validate_worker_custody(request: ExecutionRequest, selection: Any, *, expect
         raise RuntimeBindingError("worker_workspace_custody_unavailable") from None
 
 
+def validate_copilot_request(request):
+    """Reuse the canonical role taxonomy, not a provider-specific profession list."""
+    if type(request) is CoordinationInferenceRequest:
+        if (request.provider != "copilot" or request.child_choice_json is None
+                or request.role != "lead" or request.write_workspace is not None
+                or request.tool_profile != "default" or request.result_kind != "review"):
+            raise CopilotError("copilot_request_unsupported")
+        return
+    if (type(request) is not ExecutionRequest or request.provider != "copilot"
+            or request.context_mode not in {"fresh", "continuation"}
+            or (request.context_mode == "continuation" and (request.native_continuation is None
+                or request.role != "consultant" or request.result_kind != "task" or request.write_workspace is not None))):
+        raise CopilotError("copilot_request_unsupported")
+    import provider_prompt as owner
+    _roles, reviewers, workers, _unsupported = owner._external_role_taxonomy()
+    if request.write_workspace is not None:
+        if request.role not in workers or request.result_kind != "task" or request.tool_profile != "default":
+            raise CopilotError("copilot_request_unsupported")
+    elif (request.tool_profile != "prompt-only"
+            or (request.result_kind == "task" and request.role != "consultant")
+            or (request.result_kind == "review" and request.role not in reviewers)):
+        raise CopilotError("copilot_request_unsupported")
+
+
 def _require_runtime_result_route(request: ExecutionRequest) -> None:
     # Evidence/admission compatibility is separate from enabling a live factory.
     if request.provider == "copilot":
-        from .copilot import validate_copilot_request
         validate_copilot_request(request)
     if request.provider == "claude" and request.result_kind == "task":
         _roles, _reviewers, workers, _unsupported = _owner()._external_role_taxonomy()
@@ -371,7 +453,6 @@ def prepare_environment(selection: Any, source: dict[str, str]):
     if type(source) is not dict or any(type(k) is not str or type(v) is not str for k, v in source.items()):
         raise RuntimeBindingError("explicit_environment_required")
     owner = _owner()
-    from .copilot import CopilotRuntimeSelection
     if type(selection) is CopilotRuntimeSelection:
         runtime_selection_from_dict("copilot", selection.to_dict())
         home = Path(selection.base_directory)
@@ -527,6 +608,112 @@ def _require_authority(authority: Callable[[ExecutionRequest, str], None], reque
         if inspect.iscoroutine(result):
             result.close()
         raise RuntimeBindingError("policy_owner_must_raise_on_denial")
+
+
+def _profile_revision(value: object) -> bool:
+    return type(value) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value) is not None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class CopilotHostProfileRecord:
+    """Host-resolved profile selection; this object does not grant execution."""
+
+    account_binding: str
+    revision: str
+    selection: CopilotRuntimeSelection
+    source_environment: InitVar[dict[str, str]]
+    request_sha256: str | None = field(default=None, kw_only=True)
+    _source: Mapping[str, str] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self, source_environment):
+        if (type(self.account_binding) is not str or not self.account_binding.strip()
+                or not _profile_revision(self.revision)
+                or (self.request_sha256 is not None and type(self.request_sha256) is not str)
+                or type(self.selection) is not CopilotRuntimeSelection
+                or type(source_environment) is not dict
+                or any(type(k) is not str or type(v) is not str for k, v in source_environment.items())):
+            raise CopilotError("copilot_host_profile_record_invalid")
+        object.__setattr__(self, "_source", MappingProxyType(dict(source_environment)))
+
+
+def _selected_profile_environment(request, selection, expected_revision, resolve_profile):
+    try:
+        record = resolve_profile(request.account_binding)
+    except Exception:
+        raise CopilotError("copilot_host_profile_resolution_refused") from None
+    if inspect.iscoroutine(record):
+        record.close()
+    if (type(record) is not CopilotHostProfileRecord or record.account_binding != request.account_binding
+            or record.revision != expected_revision or record.selection != selection
+            or (record.request_sha256 is not None and record.request_sha256 != request_sha256(request, selection))):
+        raise CopilotError("copilot_host_profile_binding_mismatch")
+    try:
+        environment, _ = prepare_environment(selection, dict(record._source))
+    except (OSError, ValueError, TypeError):
+        raise CopilotError("copilot_host_profile_environment_refused") from None
+    return environment
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PreparedCopilotHostProfile:
+    """Private handoff for one admitted request, not a launcher or credential registry."""
+
+    request_id: str
+    selection: CopilotRuntimeSelection
+    authority: Any
+    _request: ExecutionRequest
+    _request_sha256: str
+    _revision: str
+    _resolve_profile: Callable[[str], CopilotHostProfileRecord]
+    _environment: Mapping[str, str]
+
+    def assert_current(self, request: ExecutionRequest, effect: str) -> None:
+        if (type(request) is not ExecutionRequest or request != self._request
+                or request_sha256(request, self.selection) != self._request_sha256):
+            raise CopilotError("copilot_host_profile_binding_mismatch")
+        resolved = self.authority.resolve(self.request_id)
+        if type(resolved) is not ExecutionRequest or resolved != request:
+            raise CopilotError("copilot_host_profile_request_changed")
+        _require_authority(self.authority.assert_current, request, effect)
+        current = _selected_profile_environment(request, self.selection, self._revision, self._resolve_profile)
+        # Compare only the effective child environment; the Host revision is
+        # not a content digest and unowned inputs have already been filtered.
+        if current != self._environment:
+            raise CopilotError("copilot_host_profile_changed")
+
+    def _source_environment_for(self, request: ExecutionRequest, selection: CopilotRuntimeSelection) -> dict[str, str]:
+        """Hand private input directly to the owner of the existing runtime launch."""
+        if type(selection) is not CopilotRuntimeSelection or selection != self.selection:
+            raise CopilotError("copilot_host_profile_binding_mismatch")
+        self.assert_current(request, "sdk_prepare")
+        return dict(self._environment)
+
+
+def prepare_copilot_host_profile(
+    request_id: str,
+    selection: CopilotRuntimeSelection,
+    *,
+    authority: Any,
+    resolve_profile: Callable[[str], CopilotHostProfileRecord],
+    expected_revision: str,
+) -> PreparedCopilotHostProfile:
+    """Bind a profile already authorized by the Host, never discover/select credentials."""
+    _require_request_authority(request_id, authority)
+    request = authority.resolve(request_id)
+    if inspect.iscoroutine(request):
+        request.close()
+    if (type(request) is not ExecutionRequest or request.provider != "copilot"
+            or type(selection) is not CopilotRuntimeSelection or selection.expected_launch_sha256 is not None
+            or not _profile_revision(expected_revision) or not callable(resolve_profile)
+            or any(inspect.iscoroutinefunction(callback) or inspect.isasyncgenfunction(callback)
+                   for callback in (resolve_profile, getattr(resolve_profile, "__call__", None)))):
+        raise CopilotError("copilot_host_profile_binding_mismatch")
+    validate_admitted_request(request, selection)
+    _require_authority(authority.assert_current, request, "sdk_prepare")
+    environment = _selected_profile_environment(request, selection, expected_revision, resolve_profile)
+    return PreparedCopilotHostProfile(request_id, selection, authority, request,
+                                      request_sha256(request, selection), expected_revision,
+                                      resolve_profile, MappingProxyType(environment))
 
 
 def execution_role(request: ExecutionRequest) -> str:
@@ -961,7 +1148,6 @@ def _verify_copilot_byok_sdk(request, selection, owner, environment, deadline, c
     if request.provider != "copilot" or selection.byok_base_url is None:
         return
     from process_supervision.process_runner import EnvironmentRowV1, ProcessSupervisionError
-    from .copilot import CopilotError
 
     if cancelled():
         raise RuntimeBindingError("cancelled_before_worker")
@@ -1156,7 +1342,6 @@ class SdkReviewExecutor:
         copilot_profile: PreparedCopilotHostProfile | None = None,
     ) -> None:
         if copilot_profile is not None:
-            from .copilot import PreparedCopilotHostProfile
 
             if any(value is not None for value in (request_id, authority, selection, source_environment)):
                 raise RuntimeBindingError("copilot_host_profile_legacy_overrides_forbidden")
@@ -1229,7 +1414,6 @@ class SdkReviewExecutor:
         """Drain the bounded metadata check before returning to the model gate."""
         if request.provider != "copilot" or self._selection.byok_base_url is None:
             return
-        from .copilot import CopilotError
 
         # Authority to prepare an SDK is not authority for this session's model act.
         if check_model_current() != request or self.validate_request() != request:
@@ -1662,7 +1846,6 @@ def publish_child_assignment(*, root_selection, root_authority, selections, chil
     parent=_load_child_assignment(root_selection,parent_child_id) if parent_child_id is not None else None
     depth=1 if parent is None else parent.task_depth+1
     if parent is not None and max_task_depth is None:max_task_depth=parent.max_task_depth
-    from .copilot import CopilotRuntimeSelection
     from .claude import ClaudeRuntimeSelection
     if decision_selection is None:
         options={"work_item":str(child),"expected_launch_sha256":None}
