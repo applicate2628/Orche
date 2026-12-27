@@ -1,6 +1,6 @@
 # Orche 2.0 product plan
 
-**Windows delivery** · [39 tasks and 140–257 person-days alone, 42 and 149–275 with optional MCPHub](#desktop-delivery-order).
+**Windows delivery** · [38 tasks and 139–254 person-days alone, 41 and 148–272 with optional MCPHub](#desktop-delivery-order).
 [Approved desktop](#approved-workbench) · [Interactive mockup](../assets/orche-desktop-workbench.html) ·
 [Hub audit](#mcphub-source-audit) · [Owners](#active-delivery-queue)
 
@@ -66,7 +66,7 @@ what changed or remains unproven.
 ### Four parallel starts
 
 The [task sheet](orche-2.0-work.csv) is the queue. Use the source checkpoint
-[3ac35f5d](https://github.com/applicate2628/Orche/tree/3ac35f5d6ad6cf49c00a03635be10f4c9e6a070d)
+[6192945d](https://github.com/applicate2628/Orche/tree/6192945d3706d02c1a74ceff96fcf375553f7f20)
 for the [remaining effort](#desktop-delivery-order). This supersedes older
 work orders and totals. Installation, a live model comparison and visual
 acceptance of a running window still need their own evidence.
@@ -91,7 +91,10 @@ acceptance of a running window still need their own evidence.
   reject invalid mutation classes before returning a dispatch decision.
   The first resolver change checks the mutation class and the role assigned
   to a mechanical task. It honors task-specific defaults for skill-only roles.
-  ROU1 stays open for additional caller constraints. For OWN1, extend the
+  Ordinary resolution in this draft also enforces explicit read-only scope
+  and independent caller minima for model tier and reasoning effort. Check
+  the effective selection, including pins and aliases. Keep ROU2 open for
+  dispatch-time binding and verification on return. For OWN1, extend the
   existing native role preflight in `production_installer.py`. Show the
   file and registration alongside the receipt before any adoption.
 - **Assistants and ChatGPT.** AST1 covers one chat without project files
@@ -110,6 +113,10 @@ acceptance of a running window still need their own evidence.
   immediately before any authorized move. Retain changes made after preview.
   Verify identity in trash and an empty second pass for the settled items.
   Keep unique evidence with its owner. No timed purge or automatic cleanup on read.
+  The draft refuses parent-level disposition when a nested directory contains
+  a Git marker, including a worktree registration file. Review that checkout
+  separately. Ownership, writer and recovery checks remain necessary even
+  when a marker is absent.
 - **Rust migration.** Keep the [native operations inventory](native-operations-rust-project.md)
   as the authority. Separate the desktop from the execution core. First
   qualify existing native operations and the scanner against their own
@@ -131,7 +138,14 @@ acceptance of a running window still need their own evidence.
 
 #### Draft integration order
 
-This comparison uses the draft heads below against the source checkpoint.
+The SDK change [#199](https://github.com/applicate2628/Orche/pull/199)
+landed at the source checkpoint. RUN2 is accepted once. The runtime now
+owns request validation and preparation for Copilot. Both import orders
+work. RUN3 preserves the initial failure and cancellation on the covered
+child path. End-to-end cancellation, descendant settlement and reconciliation
+after an uncertain effect remain open. INT3 still needs a direct client run.
+
+The following drafts have separate owners.
 Reread each head before integration. A clean text merge still needs the
 affected behavior checks. Do not count an existing draft implementation twice.
 
@@ -139,17 +153,20 @@ affected behavior checks. Do not count an existing draft implementation twice.
 | --- | --- |
 | [#181](https://github.com/applicate2628/Orche/pull/181) `51f0d3bf` | E resolves the journal capture overlap. Preserve refusal on inaccessible metadata and bounded image reads during migration and recovery. Measure ordinary append separately under [#116](https://github.com/applicate2628/Orche/issues/116). |
 | [#175](https://github.com/applicate2628/Orche/pull/175) `ffcf9992` and [#183](https://github.com/applicate2628/Orche/pull/183) `5efd86ca` | A and E check console-free launches and single ownership of Windows pipes together. Interrupt handoff and close, reuse a descriptor and preserve the original failure. Use missing cases from past work without transplanting the obsolete implementation. |
-| [#199](https://github.com/applicate2628/Orche/pull/199) `59a714de` | F checks request authority and settlement under RUN2–3. Revalidate the changed projection digests alongside #183. Keep SDK-level evidence separate from Windows recovery. |
+| [#201](https://github.com/applicate2628/Orche/pull/201) `212ebd94` | A checks retained hook selection from unrelated projects alongside #109 and #186. This test reproduces failure without an explicit retained owner. It does not implement the correction. |
 | [#109](https://github.com/applicate2628/Orche/pull/109) `426593fe` and [#186](https://github.com/applicate2628/Orche/pull/186) `e7e2148b` | A reconciles shared hook fixtures in `test_shared_hooks_only.py`. Keep ordinary and retained layouts, interrupted commit, inaccessible peer and unrelated registrations. |
 | [#184](https://github.com/applicate2628/Orche/pull/184) `bb334c17` and [#182](https://github.com/applicate2628/Orche/pull/182) `f1b027c9` | A and H check metadata and identity preflight before effects, then discovery filters and the updated Antigravity bridge fixture. |
 
-On #199 at this checkpoint, 33 projection digests matched and 257 targeted
-SDK tests passed on Linux. The Windows mapped-drive case was skipped.
-This does not settle the live client or the other drafts.
+A Linux integration check used the #199 baseline with this draft's nested Git
+guard, the cleanup module changes from #175 and the #201 fixture. The 23
+focused checks covered nested checkout retention, both import orders, SDK
+request and child behavior and the hook reproduction. No other draft was
+applied in full. Native console behavior and the hook fix still need checks.
 
 At this checkpoint #181 has a code conflict. #181, #184 and #186 also
 need release-note reconciliation. OPS1 keeps its 4–8 days for interactions
-between the original seven drafts. RUN2–3 cover the eighth. Preserve
+between the original seven drafts. The #201 reproduction adds no delivery
+credit. Recheck projection digests alongside #183. Preserve
 branches and uncertain historical inputs until the receiving checks pass.
 
 ### December 22 delivery reconciliation
@@ -932,7 +949,7 @@ on the bridge fixture. No combined draft result is claimed.
 
 **Decision.** Deliver the [three-tab desktop](#approved-workbench) as a
 separate Orche client. Keep MCPHub independently installable and useful.
-Budget **140–257 person-days for Windows alone** or **149–275 including the
+Budget **139–254 person-days for Windows alone** or **148–272 including the
 optional connector**. The [offline mockup](../assets/orche-desktop-workbench.html)
 records the accepted interactions. Download it and open the file locally.
 All machines, loads, prices, results and permissions in it are examples.
@@ -944,10 +961,20 @@ The mockup implements no native client and communicates with neither product.
 #### Desktop delivery order
 
 Use [the task sheet](orche-2.0-work.csv) at this revision. Its 92 rows
-retain the original effort and requirement links. Nine rows now have scope
+retain the original effort and requirement links. Ten rows now have scope
 `Windows accepted` and contribute zero remaining effort. Select exact scope
 `Windows` and optionally `Hub`. Use eight hours per person-day. The estimates
 include checks and review. They measure engineering effort, not elapsed time.
+
+Reproduce the two totals from the repository root with the existing
+[task command](../scripts/maintenance/task_checks.py). The estimate includes
+each open prerequisite once. It rejects cycles, unknown tasks and unpriced
+decisions or units. It never runs checks or changes a task's status.
+
+```sh
+python scripts/maintenance/task_checks.py --estimate QA1
+python scripts/maintenance/task_checks.py --estimate QA1 HUB3
+```
 
 **Table 16a. Reconciliation of the standalone Windows estimate**
 
@@ -957,9 +984,10 @@ include checks and review. They measure engineering effort, not elapsed time.
 | [RUN1](https://github.com/applicate2628/Orche/pull/195) terminal identity and stop validation | −1 | −2 to −4 | 39 · 142–258 |
 | [RUN4](https://github.com/applicate2628/Orche/pull/198) scoped read command | −1 | −3 to −5 | 38 · 139–253 |
 | [CFG1 and EVA1](https://github.com/applicate2628/Orche/pull/200) settings comparison and offline controls | −2 | −9 to −16 | 36 · 130–237 |
-| CLS1 classification, AST1 assistant use and HYG1 project hygiene | +3 | +10 to +20 | **39 · 140–257** |
+| CLS1 classification, AST1 assistant use and HYG1 project hygiene | +3 | +10 to +20 | 39 · 140–257 |
+| [RUN2](https://github.com/applicate2628/Orche/pull/199) shared request boundary | −1 | −1 to −3 | **38 · 139–254** |
 
-The 14–25 days removed are prior estimates of delivered scope. No saving in
+The 15–28 days removed are prior estimates of delivered scope. No saving in
 human labor is inferred. EVA2 still requires isolated participant inputs,
 actual attempts, matched quality, retries, cost and time through acceptance.
 Historical evidence IDs retain their original assessment revision.
@@ -997,8 +1025,8 @@ even when the optional Hub connector is absent.
 | 3. Follow real workers and returns | INT1, INT2, INT4, GUI6 | 21 · 68–125 | 22 · 71–131 |
 | 4. Migrate and restore settings | CFG3 | 27 · 96–173 | 28 · 99–179 |
 | 5. Reopen, cancel and review | GUI5, optionally HUB2 | 30 · 109–197 | 32 · 116–211 |
-| 6. Check Copilot and both submodel pilots | INT3, INT6 | 34 · 120–219 | 36 · 127–233 |
-| 7. Receive the build including assistant and cleanup checks | QA1, optionally HUB3 | **39 · 140–257** | **42 · 149–275** |
+| 6. Check Copilot and both submodel pilots | INT3, INT6 | 33 · 119–216 | 35 · 126–230 |
+| 7. Receive the build including assistant and cleanup checks | QA1, optionally HUB3 | **38 · 139–254** | **41 · 148–272** |
 
 For each column take the union through that row, following `requires`
 recursively and stopping at accepted rows. Sum low and high separately.
@@ -1013,16 +1041,16 @@ chain runs through ROU1, CFG2, OWN4, CFG3, GUI3, GUI5 and QA1, totaling
 | --- | ---: | ---: | ---: | ---: |
 | Behavior | 18 | 42–76 | 26–46 | 68–122 |
 | Integration | 17 | 32.5–63 | 27.5–52 | 60–115 |
-| Refactoring | 3 | 4.5–8 | 2.5–5 | 7–13 |
+| Refactoring | 2 | 4–6 | 2–4 | 6–10 |
 | Dedicated checks | 4 | 0 | 14–25 | 14–25 |
-| **Windows + Hub** | **42** | **79–147** | **70–128** | **149–275** |
-| Windows scope alone | 39 | 75–139 | 65–118 | 140–257 |
+| **Windows + Hub** | **41** | **78.5–145** | **69.5–127** | **148–272** |
+| Windows scope alone | 38 | 74.5–137 | 64.5–117 | 139–254 |
 
-With the connector, Operations takes the total to 47 tasks and 175–327 days.
-Adding Matrix reaches 54 and 236–451 before qualification units, or
-**262–503** with 52 OSQA checks. SRV1 adds 1–2 days of contract work and
-1–2 days of testing only in Advanced. All 78 open fixed estimates total
-**405–784**, or **431–836** with the 52 checks. Subtract 9–18 for each
+With the connector, Operations takes the total to 46 tasks and 174–324 days.
+Adding Matrix reaches 53 and 235–448 before qualification units, or
+**261–500** with 52 OSQA checks. SRV1 adds 1–2 days of contract work and
+1–2 days of testing only in Advanced. All 77 open fixed estimates total
+**404–781**, or **430–833** with the 52 checks. Subtract 9–18 for each
 standalone scenario. The two unit prices and three unsized decisions remain
 separate. Keep the [scope limits](#scope-beyond-the-windows-candidate)
 for additional providers, codecs and platforms. No unrestricted tool access,
@@ -1360,7 +1388,7 @@ blocks its own support claim only.
 These 8–16 days assume existing Go and web owners, one supported Windows
 target and focused Hub tests. They are an independent planning allowance,
 outside the Orche task sheet. Both product scopes together would cost
-157–291 days if all three additions were commissioned. Until then support
+156–288 days if all three additions were commissioned. Until then support
 explicit diagnostics and manual panel selection where necessary. Qualify
 an automatic passive read or precise navigation only after its contract
 exists. This plan commissions no Hub changes.
@@ -1428,9 +1456,10 @@ qualification, not an installed or tested desktop stack.
   separately with its time and the new failure. Distinguish complete, empty,
   missing, incomplete and stale. An unknown count stays unknown. A partial
   collection may still have useful individual rows. The read command shipped
-  in #198. The [first desktop source](../native/desktop/README.md) consumes
-  one externally produced snapshot on standard input. Connecting the live
-  launcher, project switching, and visual and keyboard checks remain open.
+  in #198. The [desktop preview](../native/desktop/README.md) accepts a
+  single snapshot or uses an explicitly selected local interpreter and
+  Orche checkout to read projects on demand. Repeated requests coalesce.
+  Keep GUI1 and GUI0 open for window, keyboard and visual acceptance.
 
 - Preview the effective change using the resolver. Keep recipients, funding,
   data scope and material changes visible without expanding diagnostics.

@@ -148,3 +148,45 @@ fn rejects_ambiguous_selection_and_totals_that_cannot_be_reconciled() {
     assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
     assert_eq!(view.stale().unwrap().total_runs, Some(2));
 }
+
+#[test]
+#[ignore = "requires ORCHE_TEST_PYTHON and ORCHE_TEST_HOST for a real local overview"]
+fn switches_between_real_cli_roots_and_ignores_the_first_reply() {
+    use orche_desktop::live::{DEADLINE, Ledger, Pending};
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    fn receive(mut task: Pending) -> orche_desktop::Reply {
+        let start = Instant::now();
+        loop {
+            if let Some(reply) = task.poll() {
+                return reply;
+            }
+            assert!(start.elapsed() < DEADLINE + Duration::from_secs(2));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    let desktop = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = desktop.parent().unwrap().parent().unwrap();
+    let python = std::env::var_os("ORCHE_TEST_PYTHON").unwrap();
+    let host = std::env::var("ORCHE_TEST_HOST").unwrap();
+    let ledger = Ledger::new(python.into(), source.into()).unwrap();
+    let project = |root: &Path| Project {
+        host: host.clone(),
+        root: root.to_str().unwrap().to_owned(),
+    };
+    let mut view = Overview::new(project(desktop));
+    let first = ledger.start(view.refresh().unwrap());
+    let other = source
+        .join("tests")
+        .join("fixtures")
+        .join("agent-run-ledger");
+    assert!(view.switch(project(&other)).is_none());
+    let next = view.receive(receive(first)).unwrap();
+    assert!(view.latest().is_none());
+    assert_eq!(next.project(), &project(&other));
+    assert!(view.receive(receive(ledger.start(next))).is_none());
+    let data = view.latest().unwrap().unwrap();
+    assert_eq!((&data.state, data.total_runs), (&State::Missing, None));
+}

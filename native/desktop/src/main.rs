@@ -1,22 +1,58 @@
-//! Display one bounded UTF-8 snapshot from the existing overview command.
-//! No shell, provider, filesystem or live worker access is required.
+//! Inspect a piped snapshot or explicitly selected local projects.
 
 use gpui_kit::{component::button::*, *};
-use orche_desktop::{Failure, Overview, Project, State};
-use std::cell::Cell;
-use std::io::{self, IsTerminal, Read};
+use orche_desktop::live::{DEADLINE, Ledger, Pending, read_snapshot};
+use orche_desktop::{Failure, Overview, Project, Read as Request, State};
+use std::cell::{Cell, RefCell};
+use std::io::{self, IsTerminal};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-// Limit the single-shot preview's memory and wait for a closed pipe. Exceeding
-// either budget rejects this preview, never a project or its ledger.
-const MAX_BYTES: u64 = 8 * 1024 * 1024;
+struct Live {
+    ledger: Ledger,
+    roots: Vec<String>,
+    pending: Rc<RefCell<Option<Pending>>>,
+}
 
-fn input() -> Result<Overview, &'static str> {
-    let mut args = std::env::args().skip(1);
-    let (Some(host), Some(root), None) = (args.next(), args.next(), args.next()) else {
-        return Err("Usage: orche-desktop HOST CANONICAL_ROOT < overview.json");
+struct WindowView {
+    view: Overview,
+    live: Option<Live>,
+}
+
+fn input() -> Result<WindowView, &'static str> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let (host, root) = match args.as_slice() {
+        [mode, python, source, host, first, rest @ ..] if mode == "--live" => {
+            let mut roots = vec![first.clone()];
+            for root in rest {
+                if !roots.contains(root) {
+                    roots.push(root.clone());
+                }
+            }
+            if host.is_empty() || roots.iter().any(|root| !Path::new(root).is_absolute()) {
+                return Err("Supply the local host name and absolute canonical project roots.");
+            }
+            let live = Live {
+                ledger: Ledger::new(python.into(), source.into())?,
+                roots,
+                pending: Rc::default(),
+            };
+            return Ok(WindowView {
+                view: Overview::new(Project {
+                    host: host.clone(),
+                    root: first.clone(),
+                }),
+                live: Some(live),
+            });
+        }
+        [host, root] => (host.clone(), root.clone()),
+        _ => {
+            return Err(
+                "Usage: orche-desktop HOST ROOT < overview.json | --live PYTHON ORCHE HOST ROOT [ROOT ...]",
+            );
+        }
     };
     if host.is_empty() || root.is_empty() || io::stdin().is_terminal() {
         return Err("Supply a host, canonical root and piped overview JSON.");
@@ -25,26 +61,66 @@ fn input() -> Result<Overview, &'static str> {
     let request = view.refresh().expect("initial read");
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let read = io::stdin().take(MAX_BYTES + 1).read_to_end(&mut bytes);
-        let _ = tx.send(read.map(|_| bytes));
+        let _ = tx.send(read_snapshot(io::stdin()));
     });
     let bytes = rx
-        .recv_timeout(Duration::from_secs(30))
+        .recv_timeout(DEADLINE)
         .map_err(|_| "Overview pipe did not finish within 30 seconds.")?
-        .map_err(|_| "Cannot read the overview pipe.")?;
-    if bytes.is_empty() || bytes.len() as u64 > MAX_BYTES {
-        return Err("Expected a nonempty overview of at most 8 MiB.");
-    }
+        .map_err(|reason| match reason {
+            Failure::InvalidResponse => "Expected a nonempty overview of at most 8 MiB.",
+            _ => "Cannot read the overview pipe.",
+        })?;
     view.receive(request.finish(Ok(&bytes)));
     match view.latest() {
-        Some(Ok(_)) => Ok(view),
+        Some(Ok(_)) => Ok(WindowView { view, live: None }),
         Some(Err(Failure::WrongScope)) => Err("Unexpected overview host, project or source."),
         _ => Err("Invalid project overview. Expected UTF-8 version 1 JSON."),
     }
 }
 
-struct WindowView(Overview);
+impl WindowView {
+    fn start(&mut self, request: Option<Request>, cx: &mut Context<Self>) {
+        cx.notify();
+        let (Some(live), Some(read)) = (&self.live, request) else {
+            return;
+        };
+        live.pending.replace(Some(live.ledger.start(read)));
+        // Only one observer runs, including during a coalesced refresh.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(40))
+                    .await;
+                let finished = this.update(cx, |this, cx| {
+                    let Some(live) = &this.live else { return true };
+                    let mut pending = live.pending.borrow_mut();
+                    let Some(task) = pending.as_mut() else {
+                        return true;
+                    };
+                    let Some(reply) = task.poll() else {
+                        return false;
+                    };
+                    *pending = this.view.receive(reply).map(|next| live.ledger.start(next));
+                    cx.notify();
+                    pending.is_none()
+                });
+                if !matches!(finished, Ok(false)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+}
+
+fn failure_message(failure: Failure) -> &'static str {
+    match failure {
+        Failure::Timeout => "Истекло время чтения журнала.",
+        Failure::Unavailable => "Не удалось прочитать журнал.",
+        Failure::WrongScope => "Ответ относится к другому проекту, компьютеру или источнику.",
+        Failure::InvalidResponse => "Получен некорректный снимок.",
+    }
+}
 
 fn status(state: &State) -> &'static str {
     match state {
@@ -69,13 +145,90 @@ fn caption(text: impl Into<SharedString>) -> Div {
 
 impl Render for WindowView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let data = self
-            .0
-            .latest()
-            .expect("initial read")
-            .expect("validated overview");
-        let project = self.0.project();
-        let selected = self.0.selected();
+        let project = self.view.project();
+        let selected = self.view.selected();
+        let mut header = div()
+            .flex()
+            .flex_col()
+            .p_4()
+            .gap_1()
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(0x2459b9))
+                    .child("Orche   /   Обзор проекта"),
+            )
+            .child(format!("{}   ·   {}", project.host, project.root));
+        if let Some(live) = &self.live {
+            let mut actions = div()
+                .id("project-actions")
+                .flex()
+                .gap_2()
+                .overflow_x_scroll();
+            for (index, root) in live.roots.iter().enumerate() {
+                let active = *root == project.root;
+                let target = root.clone();
+                let button = Button::new(format!("project-{index}"))
+                    .label(root.clone())
+                    .aria_selected(active)
+                    .tab_stop(true)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let host = this.view.project().host.clone();
+                        let request = this.view.switch(Project {
+                            host,
+                            root: target.clone(),
+                        });
+                        this.start(request, cx);
+                    }));
+                actions = actions.child(if active { button.primary() } else { button });
+            }
+            let refresh = Button::new("refresh")
+                .label("Обновить")
+                .tab_stop(true)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let request = this.view.refresh();
+                    this.start(request, cx);
+                }));
+            header = header.child(div().flex().gap_2().child(refresh).child(actions));
+        }
+        if self.view.loading() && !matches!(self.view.latest(), Some(Ok(_))) {
+            header = header.child(caption("Читаю журнал…"));
+        }
+        if let Some(old) = self.view.stale() {
+            header = header.child(caption(format!(
+                "Последний полный снимок   ·   {}   ·   Событий — {}   ·   Данные устарели",
+                old.observed_at,
+                count(old.total_runs)
+            )));
+        }
+        let page = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(0xffffff))
+            .text_color(rgb(0x172235))
+            .text_size(px(15.));
+        let data = match self.view.latest() {
+            Some(Ok(data)) => data,
+            Some(Err(reason)) => {
+                return page.child(
+                    header
+                        .child(failure_message(reason))
+                        .child(caption("Проверьте источник и нажмите «Обновить».")),
+                );
+            }
+            None => return page.child(header),
+        };
+        let mode = if self.view.loading() {
+            "Обновляю снимок…"
+        } else {
+            "Снимок"
+        };
+        header = header.child(caption(format!(
+            "{mode}   ·   {}   ·   Только чтение",
+            data.observed_at
+        )));
         let mut list = div()
             .id("tasks")
             .flex()
@@ -94,7 +247,7 @@ impl Render for WindowView {
                 .aria_selected(picked)
                 .tab_stop(true)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.0.select(&name) {
+                    if this.view.select(&name) {
                         cx.notify();
                     }
                 }));
@@ -149,32 +302,7 @@ impl Render for WindowView {
             });
         }
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(rgb(0xffffff))
-            .text_color(rgb(0x172235))
-            .text_size(px(15.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .p_4()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_size(px(20.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(0x2459b9))
-                            .child("Orche   /   Обзор проекта"),
-                    )
-                    .child(format!("{}   ·   {}", project.host, project.root))
-                    .child(caption(format!(
-                        "Снимок   ·   {}   ·   Только чтение",
-                        data.observed_at
-                    ))),
-            )
+        page.child(header)
             .child(
                 div()
                     .flex()
@@ -200,7 +328,7 @@ impl Render for WindowView {
 }
 
 fn main() -> std::process::ExitCode {
-    let view = match input() {
+    let mut view = match input() {
         Ok(view) => view,
         Err(message) => {
             eprintln!("{message}");
@@ -213,9 +341,22 @@ fn main() -> std::process::ExitCode {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            cx.on_window_closed(|cx, _| cx.quit()).detach();
+            let pending = view.live.as_ref().map(|live| live.pending.clone());
+            cx.on_window_closed(move |cx, _| {
+                if let Some(task) = &pending {
+                    task.take();
+                }
+                cx.quit();
+            })
+            .detach();
             let window = gpui_kit::open_window(WindowOptions::default(), cx, move |_, cx| {
-                cx.new(|_| WindowView(view))
+                cx.new(move |cx| {
+                    if view.live.is_some() {
+                        let initial = view.view.refresh();
+                        view.start(initial, cx);
+                    }
+                    view
+                })
             });
             cx.spawn(async move |cx| match window.await {
                 Ok(_) => window_opened.set(true),

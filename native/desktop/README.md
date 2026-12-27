@@ -1,10 +1,10 @@
 # Orche desktop preview
 
-Inspect one [version 1 project overview](../../docs/work-item-execution-tracking.md#scoped-read-overview-version-1)
-from the ledger command. Select a task to see its event counts, observation
-time, source and evidence paths. Paths are plain text. The window cannot
-launch jobs, open artifacts or change a project. Counts describe journal
-events and give no indication of active workers.
+Inspect [version 1 project overviews](../../docs/work-item-execution-tracking.md#scoped-read-overview-version-1).
+Select a project, then a task to see the observation time, source, event
+counts and evidence paths. Paths are plain text. Counts describe journal
+events and give no indication of active workers. The viewer cannot start
+a job, open an artifact or modify a project.
 
 ## Build and inspect
 
@@ -18,37 +18,72 @@ cargo test --locked --manifest-path native/desktop/Cargo.toml --target-dir .scra
 cargo build --locked --manifest-path native/desktop/Cargo.toml --target-dir .scratch/desktop --features window
 ```
 
-In an isolated graphical session, run the following Python example from
-the same root. Set `project` to the project you want to inspect. The two
-arguments are the expected host and canonical project root. Pass the
-successful command's UTF-8 output directly as bytes so the shell cannot
-transcode paths or task names.
+### Switch local projects and refresh
+
+Run this Python example in an isolated graphical session at the trusted
+Orche source root. Set `projects` to the directories you want to inspect.
+Only select a trusted Python interpreter and Orche checkout. The viewer
+runs their fixed `scripts/agent-run-ledger.py overview --root` command with
+the selected root as one argument. Selecting another project cannot
+change the interpreter or command.
 
 ```python
 from pathlib import Path
 import os, socket, subprocess, sys
 
-project = Path(".").resolve(strict=True)
+source = Path.cwd().resolve(strict=True)
+viewer = source / ".scratch/desktop/debug" / ("orche-desktop.exe" if os.name == "nt" else "orche-desktop")
+projects = [source, source / "native" / "desktop"]
+roots = [str(p.resolve(strict=True)) for p in projects]
 host = socket.gethostname()
-command = [sys.executable, "-X", "utf8", "-B", "scripts/agent-run-ledger.py",
-           "overview", "--root", str(project)]
-snapshot = subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout
-viewer = Path(".scratch/desktop/debug") / ("orche-desktop.exe" if os.name == "nt" else "orche-desktop")
-subprocess.run([viewer, host, str(project)], input=snapshot, check=True)
+subprocess.run([viewer, "--live", sys.executable, source, host, *roots], check=True)
 ```
 
-The viewer accepts one complete input document. It rejects an interactive
-terminal, empty input, unsupported version or mismatched project. Its
-8 MiB input budget bounds the bytes buffered before parsing. Its 30 s
-read deadline avoids waiting indefinitely for a pipe to close. Neither
-limit applies to the ledger or the upstream command. An oversized or
-interrupted transfer yields no preview, never a truncated list.
+The first project loads at startup. Selecting another project reads its
+journal. **Обновить** reads the selected project again and keeps the
+selected task if it still exists. Repeated clicks during a read schedule
+one follow-up for the last project selected. A reply from a previous
+visit cannot populate the new view, even after switching back.
 
-A missing source and an incomplete read keep unknown totals distinct
-from zero. A partially available project can still show valid rows.
-Re-run the example to obtain another observation. Live refresh,
-multi-project navigation and graphical acceptance remain in the
-[desktop plan](../../docs/orchestrarium-2.0-plan.md#desktop-implementation-and-verification).
+If the read fails or is incomplete, the last complete observation for
+that visit is labeled separately with its timestamp and event count.
+Missing counts stay unknown. A partial result can still show valid rows.
+Switch projects or retry after correcting the source. Closing the window
+cancels and reaps the viewer's outstanding read. It leaves jobs alone.
+
+To test the actual local read without opening a window, use this optional
+check with the same interpreter and host. It switches between two source
+directories without active journals and verifies that missing data stays
+unknown.
+
+```python
+env = dict(os.environ, ORCHE_TEST_PYTHON=sys.executable, ORCHE_TEST_HOST=host)
+subprocess.run(["cargo", "test", "--locked", "--manifest-path", "native/desktop/Cargo.toml",
+                "--target-dir", ".scratch/desktop", "--", "--include-ignored"], env=env, check=True)
+```
+
+### Inspect one piped snapshot
+
+To view an existing observation without launching any command from the
+viewer, use the same setup above and replace the final call with these
+lines. Supply the successful command's UTF-8 output directly as bytes.
+
+```python
+command = [sys.executable, "-I", "-B", "-X", "utf8", source / "scripts/agent-run-ledger.py",
+           "overview", "--root", roots[0]]
+snapshot = subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout
+subprocess.run([viewer, host, roots[0]], input=snapshot, check=True)
+```
+
+This mode accepts a single document on redirected standard input and
+has no refresh or project controls. Both modes validate the local host,
+canonical root, source and schema. The viewer rejects incomplete transfers
+and limits input to 8 MiB per read. The 30 s timeout covers the live
+overview command or the one-shot pipe read. It does not apply to the
+upstream command in the one-shot example.
+
+Keyboard navigation and visual acceptance in an isolated session remain
+in the [desktop plan](../../docs/orchestrarium-2.0-plan.md#desktop-implementation-and-verification).
 
 ## Terms and Abbreviations
 

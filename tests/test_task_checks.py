@@ -77,3 +77,26 @@ def test_changed_checkout_invalidates_a_clean_test_result(tmp_path, monkeypatch)
 
     monkeypatch.setattr(pytest, "main", changed)
     assert task_checks.main(["--run", "A"]) == 1
+
+
+def test_estimate_deduplicates_dependencies_and_stops_at_accepted_rows(tmp_path, monkeypatch, capsys):
+    docs = inputs(tmp_path)
+    monkeypatch.setattr(task_checks, "DOCS", docs)
+    sheet = docs / "orche-2.0-work.csv"
+    sheet.write_text(
+        "task,scope,requires,total_low,total_high\n"
+        "A,Windows,B C,1,2\n"
+        "B,Windows,C D,0.5,1\n"
+        "C,Windows accepted,D,1,3\n"
+        "D,Windows,,2,4\n"
+        "E,Hub,D,3,5\n"
+        "F,Windows,D F,1,1\n"
+        "G,Unit,,0.5,1\n", encoding="utf-8")
+    assert task_checks.main(["--estimate", "A", "E", "B"]) == 0
+    assert "4 open tasks | 6.5–12 person-days" in capsys.readouterr().out
+    assert task_checks.main(["--estimate", "C"]) == 0
+    assert "0 open tasks | 0–0 person-days" in capsys.readouterr().out
+    for task in ("F", "G", "UNKNOWN"):
+        with pytest.raises(SystemExit, match="2"):
+            task_checks.main(["--estimate", "A", task])
+        assert not capsys.readouterr().out

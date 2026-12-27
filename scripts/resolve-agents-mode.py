@@ -1238,7 +1238,7 @@ class _NativeRoleSelection(dict):
 
     def __init__(self, values, snapshots=(), authority=None, carrier=None, launch_package=None, *,
                  launch_snapshot=None, eligible_pairs=(), unobserved_preference=None,
-                 profession_current=None):
+                 profession_current=None, routing_policy=None):
         super().__init__(values)
         self.snapshots, self.authority, self.carrier = tuple(snapshots), authority, carrier
         self.profession_current = profession_current
@@ -1246,6 +1246,40 @@ class _NativeRoleSelection(dict):
         self.launch_snapshot = launch_snapshot
         self.eligible_pairs = frozenset(eligible_pairs)
         self.unobserved_preference = unobserved_preference
+        self._routing_policy = routing_policy
+        self._task_identity = (values.get("taskClass"), values.get("role"))
+
+    def caller_constraint_error(self, scope, selected):
+        """Explicit caller limits can only narrow an already admitted choice."""
+        if any(type(scope[key]) is not bool for key in ("readOnly", "write") if key in scope):
+            return "invalid-mutation-limit"
+        if scope.get("readOnly") and scope.get("write"):
+            return "contradictory-mutation-limits"
+        policy = self._routing_policy
+        if policy is None or (self.get("taskClass"), self.get("role")) != self._task_identity:
+            return "task-binding-changed"
+        mutation = policy["taskClasses"][self["taskClass"]]["mutationClass"]
+        profile = policy["profiles"][selected["profile"]]
+        if mutation != self.get("mutationClass") or profile["modelTier"] != selected["modelTier"]:
+            return "task-binding-changed"
+        if (scope.get("readOnly") or scope.get("write") is False) and mutation != "read-only":
+            return "read-only-scope"
+        if "routingConstraints" not in scope:
+            return None
+        limits = scope["routingConstraints"]
+        if not isinstance(limits, dict) or not limits or limits.keys() - {"requiredModelTier", "requiredEffort"}:
+            return "invalid-routing-constraints"
+        for key, actual, order, reason in (
+            ("requiredModelTier", profile["modelTier"], policy["modelTierOrder"], "model-tier-below-floor"),
+            ("requiredEffort", selected["effort"], policy["effortOrder"], "effort-below-floor"),
+        ):
+            if key in limits:
+                floor = limits[key]
+                if not isinstance(floor, str) or floor not in order:
+                    return "invalid-routing-constraints"
+                if order.index(actual) < order.index(floor):
+                    return reason
+        return None
 
     def assert_current(self):
         try:
@@ -2132,7 +2166,7 @@ def _describe_ordinary_native_role_options_in_layout(
         values, snapshots, linked_authority, carrier, launch_package,
         launch_snapshot=launch_policy._selected_file_snapshot, eligible_pairs=eligible_pairs,
         unobserved_preference=advisory_pair if advisory_only else None,
-        profession_current=profession_current,
+        profession_current=profession_current, routing_policy=policy,
     )
 
 
@@ -2301,6 +2335,13 @@ def resolve_ordinary_native_dispatch(
             return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
                 "E_ORDINARY_NATIVE_SELECTION_INVALID")
         native_models = frozenset({resolved_model})
+    approved_execution_scope = copy.deepcopy(approved_execution_scope)
+    if approved_execution_scope.keys() & {"readOnly", "write", "routingConstraints"}:
+        reason = (description.caller_constraint_error(approved_execution_scope, selected)
+                  if bound_pairs is not None else "task-binding-unavailable")
+        if reason is not None:
+            return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
+                "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic={"stage": "caller-scope", "reason": reason})
     if (
         description.get("configurationProvenance", {}).get("selectedControlSource") == "role-configuration"
         and (resolved_model, resolved_effort) != (description["defaultModel"], description["defaultEffort"])
@@ -2372,7 +2413,7 @@ def resolve_ordinary_native_dispatch(
         "profession": copy.deepcopy(description["profession"]),
         "callerRationale": caller_rationale,
         **({"preferenceDeviation": deviation} if deviation is not None else {}),
-        "approvedExecutionScope": copy.deepcopy(approved_execution_scope),
+        "approvedExecutionScope": approved_execution_scope,
         "astraTaskAuthorization": copy.deepcopy(astra_task_authorization),
         "invocation": invocation,
         "failurePolicy": copy.deepcopy(_ORDINARY_NATIVE_FAILURE_POLICY),
@@ -3255,14 +3296,16 @@ def _apply_worker_skill(decision: dict[str, Any], identity: str, raw: Any, *,
     decision["invocation"]["taskSkill"] = skill
 
 
+def _unique_argument_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate argument field")
+    return result
+
+
 def _parse_worker_skill_selection(raw: str) -> dict[str, Any]:
-    def unique(pairs):
-        result = dict(pairs)
-        if len(result) != len(pairs):
-            raise ValueError("duplicate worker skill field")
-        return result
     try:
-        selection = json.loads(raw, object_pairs_hook=unique)
+        selection = json.loads(raw, object_pairs_hook=_unique_argument_fields)
         if (type(selection) is dict and set(selection) == {"id", "source", "required"}
                 and type(selection["required"]) is bool
                 and all(type(selection[key]) is str and selection[key].strip() for key in ("id", "source"))):
@@ -3362,12 +3405,15 @@ def main() -> int:
     parser.add_argument("--preference-deviation-reason",
                         help="Use an offered preferenceDeviationChoices value or explain an eligible deviation; "
                              "this does not authorize a launch")
-    parser.add_argument("--approved-scope-json")
+    parser.add_argument("--approved-scope-json", action="append",
+                        help="One approved execution scope with any readOnly, write or routingConstraints limits")
     parser.add_argument("--user-approved-max", action="store_true")
     parser.add_argument("--user-approved-launch", action="store_true")
     parser.add_argument("--astra-task-authorization-json", type=json.loads, default=argparse.SUPPRESS)
     parser.add_argument("--json", action="store_true", help="emit JSON output")
     args = parser.parse_args()
+    if args.approved_scope_json is not None and len(args.approved_scope_json) != 1:
+        parser.error("supply only one approved scope")
     selected_skills = getattr(args, "worker_skill_selection_json", ())
     if len(selected_skills) > 1 or (selected_skills and args.worker_skill_id is not None):
         parser.error("choose one worker skill selector")
@@ -3549,8 +3595,8 @@ def main() -> int:
                     "ordinary native resolve requires caller rationale and approved scope JSON"
                 )
             try:
-                approved_scope = json.loads(args.approved_scope_json)
-            except json.JSONDecodeError:
+                approved_scope = json.loads(args.approved_scope_json[0], object_pairs_hook=_unique_argument_fields)
+            except (ValueError, RecursionError):
                 parser.error("approved scope JSON is invalid")
             # The selector expects available options; keep the original discovery refusal intact.
             decision = description if description["status"] == "denied" else resolve_ordinary_native_dispatch(

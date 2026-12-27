@@ -360,6 +360,32 @@ For ordinary native resolution, pass `--worker-skill-selection-json` with `{"id"
 
 The typed result distinguishes an exact selection absent from a complete catalog, incomplete discovery that cannot establish absence, and a same-ID but different-source entry. Unconfirmed optional selections leave the ordinary invocation unchanged and report a diagnostic. An unconfirmed required selection returns a denial without an invocation. A confirmed selection carries its exact identity, source and requirement, but still requires the worker's actual read before dependent work. No selection grants launch permission.
 
+## Ordinary native caller limits
+
+When resolving an ordinary Codex role, pass the approved scope through
+`--approved-scope-json` or the Python argument `approved_execution_scope`.
+For example, a caller can restrict one review to read-only work at a
+specified minimum tier and reasoning effort.
+
+```json
+{"readOnly":true,"routingConstraints":{"requiredModelTier":"frontier","requiredEffort":"high"}}
+```
+
+Either `readOnly: true` or `write: false` excludes a task that permits
+writes. These flags must be boolean when present. Their inverse values
+grant no rights. A general `read: true` does not imply read-only access.
+The optional `routingConstraints` object takes one or both fields shown
+above. Use the [role policy](../shared/role-routing-policy.v1.json)
+`modelTierOrder` and `effortOrder` respectively. Both limits apply to the
+effective choice, including defaults, pinned versions and checkpoints.
+The resolver checks each label separately. It makes no claim about
+equivalent quality across models.
+
+An invalid or unmet limit yields a `caller-scope` diagnostic and no
+invocation. Duplicate JSON keys or repeated scope arguments cause an argument error. Successful
+selection preserves the original scope. The host remains responsible for
+enforcing permissions at launch.
+
 ## Model upgrade invariant
 
 A model upgrade replaces the implementation of an unpinned route, not the route's task,

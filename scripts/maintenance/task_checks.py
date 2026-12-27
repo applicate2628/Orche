@@ -1,4 +1,4 @@
-"""Preview or run the linked pytest checks for compatible Orche tasks.
+"""Estimate remaining work, preview checks or run the linked pytest tests.
 
 Only use one batch for a single source, target and environment. The report
 covers mapped checks only. It cannot decide acceptance or retire obligations.
@@ -10,6 +10,8 @@ import csv
 import re
 import subprocess
 import sys
+from decimal import Decimal
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 if __package__:
@@ -68,20 +70,57 @@ def select(tasks: list[str]) -> tuple[dict[str, list[str]], list[str], list[str]
     return dict(sorted(checks.items())), missing, brief
 
 
+def estimate(tasks: list[str]) -> str:
+    """Count reachable tasks with fixed estimates once, stopping at accepted work."""
+    work = _index("work", "task")
+    pending = tasks.copy()
+    graph = {}
+    while pending:
+        key = pending.pop()
+        item = work[key]
+        if key in graph or item["scope"] == "Windows accepted":
+            continue
+        if item["scope"] in {"Decision", "Unit"}:
+            raise ValueError(f"{key} needs a separate decision or quantity")
+        dependencies = item["requires"].split()
+        graph[key] = dependencies
+        pending.extend(dependencies)
+
+    low = high = Decimal(0)
+    # Reject a cycle before reporting any subtotal. Accepted leaves have no cost.
+    for key in TopologicalSorter(graph).static_order():
+        if key not in graph:
+            continue
+        bounds = (work[key]["total_low"], work[key]["total_high"])
+        if not all(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value) for value in bounds):
+            raise ValueError(f"Missing or invalid estimate for {key}")
+        lo, hi = map(Decimal, bounds)
+        if hi < lo:
+            raise ValueError(f"Reversed estimate for {key}")
+        low += lo
+        high += hi
+    return f"{len(graph)} open tasks | {low}–{high} person-days"
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tasks", nargs="+", help="Task IDs from docs/orche-2.0-work.csv")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--estimate", action="store_true",
+                      help="Sum remaining person-days including shared prerequisites once")
     mode.add_argument("--brief", action="store_true",
                       help="Show the task handoff without listing individual tests")
     mode.add_argument("--run", action="store_true", help="Run the listed checks in this checkout")
     args = parser.parse_args(argv)
     try:
+        if args.estimate:
+            print(estimate(args.tasks))
+            return 0
         if args.run:
             before = snapshot()
         checks, missing, brief = select(args.tasks)
     except (OSError, csv.Error, ValueError, KeyError, subprocess.SubprocessError) as exc:
-        parser.error(f"Cannot resolve task checks: {exc}")
+        parser.error(f"Cannot resolve task {'estimate' if args.estimate else 'checks'}: {exc}")
     print(f"Linked selectors only ({len(checks)}). No task acceptance implied.")
     if args.brief:
         print(*brief, sep="\n")

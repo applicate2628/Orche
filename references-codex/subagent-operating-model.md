@@ -6,7 +6,7 @@ This file keeps only Codex-specific runtime and repository concretization for th
 
 ### Task-first profile choice
 
-Use the [shared breadth evidence rule](../shared/references/subagent-operating-model.md#evidence-for-breadth-sensitive-model-selection) with the current host's admitted pairs. The Codex resolver describes choices; the Lead selects and justifies a pair before resolution. Neither a hint nor a model update changes the default, overrides a pin, or authorizes execution.
+Use the [shared breadth evidence rule](../shared/references/subagent-operating-model.md#evidence-for-breadth-sensitive-model-selection) with the current host's admitted pairs. The resolver describes choices. The Lead selects and justifies a pair, then passes the [caller's limits](../docs/agents-mode-reference.md#ordinary-native-caller-limits) with the approved scope for resolution. Neither a hint nor a model update changes the default, overrides a pin, or authorizes execution.
 
 ### Native context reuse
 

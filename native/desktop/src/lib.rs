@@ -1,5 +1,7 @@
 //! Read-only desktop state for the ledger's version 1 project overview.
-//! The caller owns the bounded read. No task, command or link is executed here.
+//! Overview owns selection and observations. Only the optional live adapter runs a read.
+
+pub mod live;
 
 use serde::Deserialize;
 use std::collections::HashSet;

@@ -532,6 +532,18 @@ def _read_regular_file_identity(path: Path, expected: os.stat_result) -> tuple[s
         os.close(descriptor)
 
 
+def _scratch_children(directory: Path) -> Iterator[os.DirEntry]:
+    """Keep repositories and linked worktrees under their own Git owner."""
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            # A directory, gitfile or incomplete marker all require separate review.
+            if entry.name.casefold() == ".git":
+                raise OwnedTreeClassificationError(
+                    "SCRATCH-INVENTORY-UNSAFE", "nested Git workspace requires separate review"
+                )
+            yield entry
+
+
 def classify_owned_tree(tree_root: Path, repository_root: Path) -> OwnedTreeSnapshot:
     """Completely classify one exact owned tree without mutating it.
 
@@ -566,8 +578,7 @@ def classify_owned_tree(tree_root: Path, repository_root: Path) -> OwnedTreeSnap
                 "SCRATCH-INVENTORY-LIMIT", "owned scratch tree exceeds entry limit"
             )
         try:
-            with os.scandir(directory) as entries:
-                ordered = sorted(entries, key=lambda entry: entry.name.casefold())
+            ordered = sorted(_scratch_children(directory), key=lambda entry: entry.name.casefold())
         except OSError as exc:
             raise OwnedTreeClassificationError(
                 "SCRATCH-INVENTORY-UNREADABLE", f"cannot enumerate {relative_directory.as_posix()}"
@@ -729,8 +740,7 @@ def snapshot_release_tree(
             rows.append(row)
         elif stat_module.S_ISDIR(info.st_mode):
             rows.append({"path": relative.as_posix(), "kind": "directory"})
-            with os.scandir(path) as entries:
-                children = sorted(entries, key=lambda entry: entry.name)
+            children = sorted(_scratch_children(path), key=lambda entry: entry.name)
             stack.extend((Path(entry.path), relative / entry.name) for entry in reversed(children))
         elif stat_module.S_ISREG(info.st_mode):
             files += 1

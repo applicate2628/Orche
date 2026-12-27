@@ -64,6 +64,21 @@ class CriticalReviewTriggerTests(unittest.TestCase):
         self.assertEqual(a["criticalCheckpoint"]["key"], b["criticalCheckpoint"]["key"])
         self.assertNotEqual(a["criticalCheckpoint"]["key"], c["criticalCheckpoint"]["key"])
 
+    def test_checkpoint_cannot_relax_or_overwrite_the_callers_effort_floor(self):
+        scope = {"readOnly": True, "routingConstraints": {"requiredEffort": "xhigh"}}
+        denied = self.result(approved=True, scope_json=json.dumps(scope))
+        self.assertEqual(denied["configurationDiagnostic"]["reason"], "effort-below-floor")
+        self.assertNotIn("invocation", denied)
+        allowed = self.result(approved=True, complexity=["method-uncertainty"], scope_json=json.dumps(scope))
+        self.assertEqual(allowed["invocation"]["reasoningEffort"], "xhigh")
+        self.assertEqual(allowed["approvedExecutionScope"], scope)
+        duplicate = self.select(scope_json='{"routingConstraints":{"requiredEffort":"xhigh","requiredEffort":"high"}}')
+        self.assertEqual(duplicate.returncode, 2)
+        self.assertNotIn("invocation", duplicate.stdout)
+        replaced = self.select(scope_json=json.dumps(scope), extra=("--approved-scope-json", '{"readOnly":true}'))
+        self.assertEqual(replaced.returncode, 2)
+        self.assertNotIn("invocation", replaced.stdout)
+
     def test_science_formulation_selects_a_distinct_author_role(self):
         for kind, role in (("mathematical-physical-model", "computational-scientist"),
                            ("algorithm", "algorithm-scientist")):

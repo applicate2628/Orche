@@ -45,11 +45,47 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
             "algorithm-scientist", "critical-design", host, repo_root=self.root, model_version=model_version,
         )
 
-    def resolve(self, desc, **options):
+    def resolve(self, desc, *, scope=None, **options):
         return self.resolver.resolve_ordinary_native_dispatch(
-            desc, caller_rationale="offline fixture", approved_execution_scope={"read": True},
+            desc, caller_rationale="offline fixture", approved_execution_scope={"read": True} if scope is None else scope,
             **options,
         )
+
+    def test_caller_limits_apply_to_effective_pair_and_task_separately(self):
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        host = {"explicitModelControl": True, "explicitReasoningEffortControl": True}
+        engineering = self.resolver.describe_ordinary_native_role_options(
+            "backend-engineer", "engineering", host, repo_root=self.root,
+        )
+        self.assertEqual(self.resolve(engineering)["status"], "resolved")
+        for scope in ({"readOnly": True}, {"write": False}, {"readOnly": "false"}, {"write": 1},
+                      {"routingConstraints": {}}, {"routingConstraints": None},
+                      {"routingConstraints": {"requiredEffort": []}},
+                      {"routingConstraints": {"requiredModelTier": "unknown"}},
+                      {"routingConstraints": {"requiredEffort": "high", "other": True}}):
+            with self.subTest(scope=scope):
+                denied = self.resolve(engineering, scope=scope, user_approved_launch=True)
+                self.assertEqual(denied["status"], "denied")
+                self.assertNotIn("invocation", denied)
+        scope = {"readOnly": True, "routingConstraints": {"requiredModelTier": "apex", "requiredEffort": "xhigh"}}
+        desc = self.describe({BASE: ["high", "xhigh"], NEXT: ["high", "xhigh"], "gpt-6.2-sol": ["xhigh"]})
+        for model, effort, reason in ((None, None, "effort-below-floor"),
+                                      (BASE, "high", "effort-below-floor"),
+                                      ("gpt-6.2-sol", "xhigh", "model-tier-below-floor")):
+            with self.subTest(model=model, effort=effort):
+                denied = self.resolve(desc, scope=scope, requested_model=model, requested_effort=effort,
+                                      user_approved_launch=True, preference_deviation_reason="Bounded test.")
+                self.assertEqual(denied["configurationDiagnostic"]["reason"], reason)
+                self.assertEqual(denied["fallback"], "none")
+                self.assertNotIn("invocation", denied)
+        selected = self.resolve(desc, scope=scope, requested_model=BASE, requested_effort="xhigh",
+                                preference_deviation_reason="Use this exact predecessor and effort.")
+        self.assertEqual(selected["invocation"]["model"], BASE)
+        self.assertEqual(selected["approvedExecutionScope"], scope)
+        engineering["mutationClass"] = "read-only"
+        denied = self.resolve(engineering, scope={"readOnly": True})
+        self.assertEqual(denied["configurationDiagnostic"]["reason"], "task-binding-changed")
+        self.assertNotIn("invocation", denied)
 
     def test_skill_only_task_default_survives_model_and_effort_selection(self):
         role = "performance-reviewer"
@@ -162,6 +198,9 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
                     self.assertEqual(selected["invocation"]["model"], pin)
                 latest = self.describe({pin: ["high"], NEXT: ["high"]}, model_version="latest")
                 self.assertEqual(self.resolve(latest, user_approved_launch=True)["invocation"]["model"], pin)
+                under = self.resolve(latest, scope={"routingConstraints": {"requiredEffort": "xhigh"}})
+                self.assertEqual(under["configurationDiagnostic"]["reason"], "effort-below-floor")
+                self.assertNotIn("invocation", under)
                 denied = self.resolve(self.describe({NEXT: ["high"]}), user_approved_launch=True)
                 self.assertEqual(denied["status"], "denied")
                 self.assertNotIn("invocation", denied)
