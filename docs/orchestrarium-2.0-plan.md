@@ -17,6 +17,7 @@ or merges.
 ## Contents
 
 - [Active delivery queue](#active-delivery-queue)
+  - [Requirements reconciliation](#december-27-requirements-reconciliation) · [All 1,060 IDs](orche-2.0-requirements.csv) · [Test results](#verification-and-failures) · [Work by slice](#work-to-add-to-the-existing-slices)
   - [Route and configuration redesign](#december-27-route-and-configuration-redesign)
     - [Decisions](#decisions-and-boundaries) · [Execution](#resolution-and-execution) · [Migration](#retiring-agents-mode) · [Delivery](#delivery-slices-and-evidence)
     - [Desktop client](#desktop-client-and-acceptance) · [Window and controls](#desktop-window-and-controls) · [Acceptance scenarios](#desktop-acceptance-scenarios)
@@ -76,6 +77,158 @@ what changed or remains unproven.
 The [outcome register](#outcome-register) tracks longer-term product work.
 The November delivery order and open-ticket table below are historical
 checkpoints, not instructions to repeat completed work or a second queue.
+
+### December 27 requirements reconciliation
+
+[Filter the 1,060-row evidence table](orche-2.0-requirements.csv) ·
+[Read the audited source](https://github.com/applicate2628/Orche/tree/390817d13de3c2317c83f559d03286770c5f66e9) ·
+[Return to delivery slices](#delivery-slices-and-evidence)
+
+**Start with the failing checks and the missing permission decisions.**
+Reuse the existing resolver, ledger, review state, installer and Codex tool
+scope. The highest-value integration test is one task from selection through
+refusal or an observed result. A desktop preview can use that same read path.
+Keep execution disabled for a route whose effective recipient, authority or
+required tools cannot be established.
+
+#### How to read the reconciliation
+
+Table 1 counts each registry ID once. A behavior can appear as a goal, a
+decision, an invariant and a test. Group fixes by their owner before sizing
+work. The counts measure historical statements, not engineering effort or
+product completion. A missing historical mechanism needs a decision on the
+surviving behavior before it becomes delivery scope.
+
+| Area | Met | Partial | Gap | Replaced | Deferred | Verify | Artifact | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline, packaging and lifecycle | 8 | 134 | 55 | 29 | 12 | 4 | 1 | 243 |
+| Routes, providers and tool grants | 10 | 180 | 50 | 30 | 3 | 6 | 2 | 281 |
+| Adapters, extensions and methods | 7 | 146 | 69 | 19 | 26 | 4 | 0 | 271 |
+| Goals, decisions, invariants and metrics | 12 | 167 | 44 | 19 | 8 | 13 | 2 | 265 |
+| **All IDs** | 37 | 627 | 218 | 97 | 49 | 27 | 5 | 1,060 |
+
+- **Met** requires the whole stated contract in the audited source and a
+  directly relevant passing check on that revision. For a governance rule
+  this can be a test of the rule itself. It gives no credit for observing a
+  live provider or enforcing that rule at an untested runtime boundary.
+- **Partial** identifies implemented behavior and an outstanding condition.
+  **Gap** means no matching mechanism or requested test was identified.
+  **Verify** needs an observation such as a measured latency or actual host behavior.
+- **Replaced** identifies a conflicting current decision. Preserve the
+  surviving behavior when changing the implementation. **Deferred** denotes
+  an independent or conditional project. Neither status grants release credit.
+  **Artifact** identifies a reference or example without a standalone obligation.
+
+Use the table's `queue` column to find the [primary workstream](#active-delivery-queue).
+The source and test coordinates are repository-relative paths and one-based
+lines in the audited tree, including references into the **prior** version of
+this plan. For a gap, the source is the closest existing boundary inspected.
+A direct check may establish only the implemented part of a partial row.
+A related check exercises a neighbor or prerequisite. A missing link means
+no relevant test was identified. The table cites one representative test
+per row, so a passing link cannot override an open finding.
+
+There are 572 direct links, 307 related links and 181 rows without a mapped
+test. They reference 391 distinct test functions in 130 files. To rerun a
+row, use its recorded revision and combine the test path without the line
+number, two colons and `test_case` as a pytest selector. For example,
+`python -m pytest tests/test_work_item_state_validator.py::test_pass_without_evidence_fails`.
+The selected functions include 373 with passing cases, 11 skipped in full,
+one with both passes and skips and six with a failure. A blank observation
+has no linked test. The larger case totals in Table 2 include parameter
+variants and neighboring checks, including failures outside those links.
+
+The source registry at version 1.6.5 has 782 entries retained in the main
+specification, 182 preserved through the registry alone, 64 additions in
+1.6.4 and 32 additions in 1.6.5. Its 70 separately qualified module entries
+are outside this denominator. Registry file digest (SHA-256)
+`f39f91a57bb42f53dd33deaeb893e655594c378c08fe17b31e7b3e66378d58fd`.
+
+- Match by ID and meaning. Of 904 supplied specification line references,
+  872 no longer land on a line containing the ID. For `MIG-RTR-001` and
+  `MIG-RTR-004` the current text points to a range. The retained definitions
+  supply the wrapper migration and rollback obligations.
+- The 19 historical implementation nodes name 129 distinct IDs as requirements
+  and 43 more as acceptance tests. The 888 remaining IDs have no direct edge
+  in those lists. `legacy_nodes` records the suffix after `ORCHE-IMPL-`.
+  A blank cell says nothing about implementation.
+- Exclude `CLAUDE-PUB-001`, `CODEX-PUB-001`, `ORCH-CMD-001` and
+  `FEM-HCURL-001` from delivery estimates as sample references.
+  `SHA-256` names the digest used by `TEST-PAR-026`. Keep the substantive
+  publication rule under `PUB-001`.
+
+#### Verification and failures
+
+Table 2 separates the original source audit from the update for
+[PR #190](https://github.com/applicate2628/Orche/pull/190). That change adds
+a narrowly scoped repair for two ownership receipts when a managed Codex
+member already has the reviewed desired bytes. The repair leaves the payload
+alone. It does not qualify a general takeover of edited files or rebind an
+active task. Coordinates were checked again against the merged tree.
+
+| Offline test selection | Cases | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: | ---: |
+| [Original tree](https://github.com/applicate2628/Orche/tree/9f9a29c45e948ac0cf08d1ade8642a60870dc08c) `9f9a29c4` | 1,052 | 1,028 | 9 | 15 |
+| [Updated tree](https://github.com/applicate2628/Orche/tree/390817d13de3c2317c83f559d03286770c5f66e9) `390817d1` | 792 | 750 | 16 | 26 |
+| **Distinct cases across both trees** | 1,634 | 1,580 | 16 | 38 |
+
+Linux, Python 3.12.16 and pytest 8.4.2. The selection includes the linked
+test functions and affected neighboring cases. It excludes full-suite,
+live provider, real desktop and installed cross-platform acceptance.
+Count each test module, class, function and parameter combination once per
+revision. The combined row uses the later result for the 210 repeated cases.
+The evidence table cites 82 functions from the original run and 309 from the
+updated tree. Every met row has its cited check passing on the updated tree.
+Windows-only, optional SDK and live-only skips remain open. A passed source test does
+not establish that a deployed client has applied the behavior.
+
+Table 3 groups the failing cases. These include existing test expectations that conflict
+with current behavior. Keep failures visible even when the likely repair
+is in a fixture. A failure before an assertion gives no evidence for it.
+
+| Cases | Where the check breaks | Required decision and regression check |
+| ---: | --- | --- |
+| 5 | Astra High or Extra high reaches profile selection or SDK binding where [native](../tests/test_role_policy_default_profile_floors.py), [critical review](../tests/test_critical_review_trigger.py) and [SDK](../tests/test_sdk_dispatch.py) fixtures expect a separate agreement. | Reconcile the fixtures with the [launch policy](../scripts/model_routing/launch_policy.py) and the [Lead contract](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route). Normal non-Max choice within scope needs no extra model-choice approval. Keep Max, task, spending and actual execution boundaries separate. Reaching a mocked binding proves no live launch. |
+| 5 | The [client table checks](../tests/test_common_skill_parity.py) expect the earlier Antigravity label. The [current link](../README.md#set-up-a-client) also names the design roles preview. The old literal masks several unrelated change checks. | Assert the client set, destinations and primary role independently. A changed link target or an unapproved client must still fail, even if descriptive copy changes. |
+| 3 | [Claude settings fixtures](../tests/test_claude_main_agent_binding.py) fail on preview with an unverified managed document and missing companion. The [installer](../scripts/production_installer.py) refuses that pair before the settings assertions. | Keep the refusal. Use a valid pair for preservation and repeat installation. Separately prove that the incomplete pair changes neither document. |
+| 1 | The [next round](../scripts/review_loop_state.py) freezes the file before comparing revisions. Rejection of unchanged input leaves a new snapshot. | Check the candidate revision before making a new snapshot visible or settle only the current attempt's proven file. Compare the entire review tree after refusal. |
+| 1 | A [cleanup test](../tests/test_review_loop_state_v2.py) calls the removed `_cleanup_if_unreferenced` helper. | Exercise current recovery through the supported entry point. Preserve unrelated targets and retain files of uncertain ownership. |
+| 1 | The [index precedence fixture](../tests/test_mutate_work_item.py) stops at `WI-TRIAL-COUNT` in [run_trial](../scripts/mutate-work-item.py) before inserting a conflicting index. | Reconcile the five-item trial with the current board renderer, then run the actual disagreement and repeat-render assertions. |
+
+#### Work to add to the existing slices
+
+Table 4 assigns each correction to the existing delivery queue. Keep
+independent changes separate. Failure examples below specify what would
+disprove completion. Reuse checks that already expose the failure.
+
+| Priority and slice | Existing owner and representative IDs | Next change and acceptance evidence |
+| --- | --- | --- |
+| First · 6 and 10 | D/E · `INV-010`, `INV-044`, `STATE-003` | Make an unchanged review attempt leave the prior round and its files unchanged. Preserve unknown earlier snapshots during recovery. Reach the index disagreement assertion with a valid lifecycle fixture and show that the board still derives from canonical work items. |
+| First · 1 and 4 | A/H · `SKM-014`, `INS-002`, `CFG-019` | Exercise clean and held instruction pairs, edited peers, interrupted receipt updates and recovery on the selected client. Compare every legacy key and its source before applying a sparse profile. Unknown settings, executable references or changed source bytes must never expand permission. |
+| First · 2 and 5 | C/F · `RTR-026`, `AUTH-013`, `TEST-AUTH-006` | Separate exact profile eligibility from approval to launch and spend. Trace requested and observed model, effort, billing origin and recipient through the existing request and result. Reject unproven funding for a restricted action. Exhaustion, model loss or provider failure must preserve account and billing scope. |
+| First · 5 | B/F/G · `TGR-001`, `TGR-004`, `TGR-014` | Before a managed child starts, require explicit built-in-only, resolved or explicit tool intent. Check the reason and required capabilities before accepting built-in-only. Reuse inherited denials, select the narrowest sufficient grant deterministically, bind its digest per attempt and require a newly approved attempt for expansion. |
+| Next · 5 and 7 | B/F · `TEST-TGR-001`, `TEST-TGR-010`, `TEST-TGR-011` | Show missing intent stops before spawn. A tool description or result cannot increase authority. Two parallel children with disjoint needs must never obtain the union of the tools. Include unavailable required tools, revocation, cancellation and retained evidence. |
+| Next · 2 and 7 | F/G · `CLEAN-005`, `CLEAN-008`, `TEST-ARCH-002` | [Selection](../scripts/sdk_execution/runtime.py) imports Copilot and [Copilot](../scripts/sdk_execution/copilot.py) imports private runtime authority checks back. Break the dependency at the existing request boundary. Prove equivalent acceptance and refusal before and after, including a stale request. The cycle alone does not demonstrate a startup failure. |
+| Next · 1, 4 and 8 | A/C/E · `INV-095`, `SKM-022`, `MIG-EXT-001` | Retain the selected skill identity, version, digest and effective generation for the life of the work item. An update must preserve the binding or stop for an explicit rebind. Reopen the desktop on that same state without a new dispatch. Test conflict, disablement and removal with an active consumer. |
+| Next · 3 and 9 | C/D/H · `EXP-005`, `TEST-TOK-001` through `008`, `NFR-TOOL-002` | Freeze matched quick-fix and feature tasks. Measure total tokens, handoffs, repeat reads, corrections, review, elapsed time and defects through acceptance. Preserve unknown usage. Report median and 95th percentile. Check the historical warm local readiness target under 100 ms separately from live probes. |
+| Before retiring a path · 10 | A/E/H · `PAR-001`, `PAR-008`, `PAR-023`, `INV-046` | Map retained behavior, replacements, reversibility and outstanding tests to the actual candidate. The [baseline pin](../baseline/orchestrarium-v1/baseline-pin.json) still marks signing pending. The [reviewed comparison](../baseline/orchestrarium-v1/reviewed-dispositions.json) names `726a0347`. Regenerate the relevant evidence before claiming parity or removing a supported route. |
+
+**All 32 additions in 1.6.5 concern tool scope.** The two tool rows
+above cover all six gaps. Another 25 IDs are partial and one needs measurement. Keep [Codex tool filtering](../scripts/sdk_execution/codex_tools.py)
+and its [negative cases](../tests/test_sdk_codex_tools.py). A filtered server
+list on one client cannot prove correct intent or grants on every client.
+Measure [accepted workflow cost](#4-empirical-evaluation-and-curated-outcome-feedback)
+separately. The [existing baseline generator](../scripts/baseline/build_target_effect_baseline.py)
+records file shape and still emits unknown runtime metrics.
+
+**Retire obsolete assumptions without losing the guarantees.** Keep one
+authoring source and [independent installed copies](npm-distribution-project.md)
+for selected clients. Preserve scoped child coordination under Root, separate
+native subscription use from externally invoked work, and keep a local Qwen
+endpoint distinct from a retired full provider mirror. A mandatory Node core,
+a second package graph and a service per registry are superseded. Generic
+third-party packages, method-provider switching, optional cross-host transfer
+and named preferences need an actual consumer before new infrastructure.
 
 ### December 27 route and configuration redesign
 
@@ -1109,6 +1262,8 @@ demonstrates application of a skill.
 
 ## Terms and Abbreviations
 
+- MCP means Model Context Protocol, the interface used here for tools.
+- A tool grant records which tools one attempt may use within the approved scope.
 - Exact profile: an admitted model and its model-local effort setting.
 - Lead: current orchestration owner, not a new scheduler.
 - Harness: the execution tools, instructions and environment around a model.
