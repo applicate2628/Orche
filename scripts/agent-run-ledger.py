@@ -2607,7 +2607,7 @@ def command_rollup(args: argparse.Namespace, *, ledger_resource_budget=None, tra
                 "malformedLines": malformed_total,
                 "perItem": dict(per_item),
             },
-            ensure_ascii=False, indent=2,
+            indent=2,
         ))
         return 0
 
@@ -2779,7 +2779,7 @@ def command_overview(args: argparse.Namespace, *, ledger_resource_budget=None,
                       "observedAt": observed_at, "state": state, "cause": cause,
                       "itemCount": item_count, "totalRuns": sum(row["totalRuns"] for row in rows) if complete else None,
                       "withEvidence": sum(row["withEvidence"] for row in rows) if complete else None,
-                      "items": rows}, ensure_ascii=False, indent=2))
+                      "items": rows}, indent=2))
     return 0
 
 

@@ -13,6 +13,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   presented as known in a summary and identify which conclusions this affects.
   Editorial advice stays separate from applicable submission requirements.
 
+- The [provider access map](docs/provider-access-policy.md) now distinguishes
+  MiniMax Code subscription use from separately billed model API calls. It
+  explains which automation interfaces the vendor documents without treating
+  them as an Orche installation, a live worker, or permission to spend quota.
+
+- The read-only task overview and JSON rollup now return the original Unicode
+  project and task names after JSON decoding, even through a Windows pipe whose
+  code page cannot represent those names. No journal or schema migration is needed.
+
+- SDK reviews now honor the caller's existing output byte limit whether the provider returns JSON text, supplies an already structured review, or the worker decodes a saved result. The same review fits or exceeds the selected budget consistently, including non-ASCII findings; the limit itself has not changed.
+
 ## 2026-12-27
 
 - If the publication gate cannot recheck its scanner after the child runs, its

@@ -282,6 +282,16 @@ class ReviewResult:
         if any(not isinstance(item, Finding) for item in self.findings):
             raise ValueError("invalid finding")
 
+    def _check_request(self, request: ExecutionRequest) -> None:
+        if request.result_kind != "review":
+            raise ValueError("review result kind required")
+        if (self.run_id, self.artifact_id, self.role) != (
+            request.external_evidence_run_id, request.artifact_id, request.role
+        ):
+            raise ValueError("review identity mismatch")
+        if len(json_text(self.to_dict()).encode("utf-8")) > request.max_output_bytes:
+            raise ValueError("review output too large")
+
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)
         result["findings"] = [asdict(item) for item in self.findings]
@@ -455,12 +465,9 @@ class ExecutionResult:
                 raise ValueError("invalid task result")
             validate_task(self.task.to_dict(), request=self.request)
         if self.review is not None:
-            if self.request.result_kind != "review":
-                raise ValueError("review result kind required")
-            if not isinstance(self.review, ReviewResult) or (
-                self.review.run_id, self.review.artifact_id, self.review.role
-            ) != (self.request.external_evidence_run_id, self.request.artifact_id, self.request.role):
+            if not isinstance(self.review, ReviewResult):
                 raise ValueError("review identity mismatch")
+            self.review._check_request(self.request)
 
     @property
     def sdk_execution(self) -> dict[str, Any] | None:
@@ -553,8 +560,6 @@ def validate_review(payload: object, *, request: ExecutionRequest | None = None)
             raise ValueError("review output too large")
         payload = strict_json(payload, max_bytes=request.max_output_bytes if request else 1_048_576)
     review = ReviewResult.from_dict(payload)
-    if request is not None and (review.run_id, review.artifact_id, review.role) != (
-        request.external_evidence_run_id, request.artifact_id, request.role
-    ):
-        raise ValueError("review identity mismatch")
+    if request is not None:
+        review._check_request(request)
     return review

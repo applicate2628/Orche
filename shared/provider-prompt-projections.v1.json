@@ -100,7 +100,7 @@
     "sdk_execution/contracts.py": {
       "source": "scripts/sdk_execution/contracts.py",
       "destination": "scripts/sdk_execution/contracts.py",
-      "sha256": "5c101249b5b385c822d2b4ccb7549278b2b4877f9d51232f2869e2c14cb9a450"
+      "sha256": "cf7303027465b07f6f655d8d215548533c1800f0a231788e109967d05921d371"
     },
     "sdk_execution/coordinator.py": {
       "source": "scripts/sdk_execution/coordinator.py",

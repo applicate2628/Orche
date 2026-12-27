@@ -1222,6 +1222,26 @@ def test_overview_distinguishes_absent_and_empty_sources(tmp_path):
     assert overview_snapshot(tmp_path) == before
 
 
+@pytest.mark.parametrize("command", ("overview", "rollup"))
+def test_read_only_json_reports_unicode_item_through_legacy_pipe(tmp_path, monkeypatch, command):
+    item = tmp_path / "work-items" / "active" / "task-\u7ba1\u7406"
+    item.mkdir(parents=True)
+    (item / "agent-runs.jsonl").write_bytes(b"")
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252:strict")
+    args = [sys.executable, "-B", str(LEDGER), "--work-item", str(item),
+            command, "--root", str(tmp_path)]
+    if command == "rollup":
+        args.append("--json")
+    result = subprocess.run(args, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    if command == "overview":
+        assert data["scope"]["workItem"] == data["items"][0]["workItem"] == item.name
+        assert data["state"] == "empty"
+    else:
+        assert data["perItem"] == {item.name: 0}
+
+
 def test_overview_incomplete_source_never_reports_zero_as_complete(tmp_path):
     item = prepare_valid_work_item(tmp_path)
     ledger = item / "agent-runs.jsonl"

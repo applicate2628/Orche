@@ -283,7 +283,10 @@ last complete same-scope snapshot, with its original observation time and
 the new error. A viewer timeout or missing response supplies no new snapshot.
 There is no atomic snapshot across independent journals and no new freshness
 threshold, retained cache, dispatch, mutation, or ownership authority.
-The legacy `rollup` command and its output remain unchanged.
+Both `overview` and `rollup --json` escape non-ASCII characters in their JSON
+output, so Unicode names survive even when the output pipe uses a legacy code
+page. Decoding the JSON returns the original names. The legacy rollup schema
+and human-readable summary remain unchanged.
 
 ## Installed Runtime Paths
 
