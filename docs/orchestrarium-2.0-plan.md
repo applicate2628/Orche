@@ -19,6 +19,7 @@ or merges.
 ## Contents
 
 - [Active delivery queue](#active-delivery-queue)
+  - [Historical work review](#december-27-historical-work-review)
   - [Requirements reconciliation](#december-27-requirements-reconciliation) · [All 1,060 IDs](orche-2.0-requirements.csv) · [Test results](#verification-and-failures) · [Work by slice](#work-to-add-to-the-existing-slices)
   - [Work packages and effort](#december-27-work-packages-and-effort) · [Task sheet](orche-2.0-work.csv) · [Windows delivery](#windows-cost-and-delivery-order) · [Additional scope](#scope-beyond-the-windows-candidate)
   - [Development workflow audit](#december-27-development-workflow-audit) · [Timings](#what-the-checks-cost) · [Actions by owner](#where-to-remove-repeated-work) · [Revised estimates](#revised-effort-and-acceptance)
@@ -84,6 +85,43 @@ what changed or remains unproven.
 The [outcome register](#outcome-register) tracks longer-term product work.
 The November delivery order and open-ticket table below are historical
 checkpoints, not instructions to repeat completed work or a second queue.
+
+### December 27 historical work review
+
+The [task sheet](orche-2.0-work.csv) remains the delivery queue. These are
+candidate inputs to its existing owners. A clean application check on an
+earlier revision leaves behavior, review and publication open. Recheck the
+receiving revision before integrating a candidate.
+
+| Existing owner | Candidate to examine | Acceptance on the receiving revision |
+| --- | --- | --- |
+| Windows package validation | Compare stable observations of a file through its path and its open handle. | Accept an unchanged file when the two clocks differ. Detect replacement and changes within either observation stream. Reuse the Windows validation tests. |
+| CFG1 and EVA1 | Review the read-only comparison and offline corpus together. Keep their acceptance decisions separate. | For CFG1 compare the five input layers, six presets and missing settings on both clients without writes. For EVA1 keep the participant input separate from expected results and reproduce both cases before measuring EVA2. |
+| OPS1 and RUN3 | Reconcile interrupted pipe handoff against [#175](https://github.com/applicate2628/Orche/pull/175) and [#183](https://github.com/applicate2628/Orche/pull/183). The historical patch conflicts with the receiving code. | Exercise both sides of the handoff, an interrupted close and descriptor reuse. Only the current owner may settle a handle. Keep the SDK work in [#199](https://github.com/applicate2628/Orche/pull/199) distinct. |
+| HUB1 | Distinguish a failed observation from a successful empty service list. MCPHub owns consistency of its cached rows and error. | Exercise both results through the optional adapter. Opening Orche stays passive. Verify Orche still works with the adapter disabled. |
+
+For an earlier routing or UI result, separate evidence review, offline
+replay and simulation. Bind an inspected frame to the build, scenario,
+visible detail and UI state. Replay only the recorded inputs with their
+original configuration and policy in isolated roots. Evaluate the route
+or refusal without dispatch. Missing or decision-changing redactions
+leave that historical outcome unconfirmed. Label simulated responses
+separately. They cannot establish what a live client did.
+
+MCPHub retains its own [delivery plan](https://github.com/applicate2628/mcp-local-hub/issues/700).
+Its status cache and independent scheduler test expectation belong to the
+corresponding Hub owners. Neither is an Orche runtime dependency.
+
+For work that creates a checkout, record its owner, base revision and
+purpose in the existing work item. Before disposition, inspect the index,
+working files, untracked inputs, incident-specific evidence, stashes and
+linked worktrees. Check that another worker can resume from the authorized
+repository. Preserve any unique or actively used state and record the
+remaining owner and reason. A missing Git directory or matching file
+alone cannot settle ownership. A read-only chat needs no checkout.
+
+Count the accepted portion of each task once. Keep the current estimates
+until the receiving checks establish the remaining scope and measured cost.
 
 ### December 27 requirements reconciliation
 

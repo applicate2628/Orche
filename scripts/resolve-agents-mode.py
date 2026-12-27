@@ -865,9 +865,8 @@ def parse_agents_mode_text(text: str, scalar_decoder: Any) -> dict[str, Any]:
 
 def canonical_defaults(repo_root: Path, provider: str, normalizer: Any) -> dict[str, Any]:
     template = repo_root / "shared" / "agents-mode.defaults.yaml"
-    missing_target = repo_root / ".scratch" / "__agents_mode_missing__"
     normalizer_provider = "codex" if provider == "codex" else "shared"
-    content = normalizer.normalize_file(str(template), str(missing_target), normalizer_provider)
+    content = normalizer.normalize_file(str(template), None, normalizer_provider)
     return parse_agents_mode_text(content, normalizer.decode_supported_yaml_scalar)
 
 
@@ -2921,7 +2920,10 @@ def layer_paths(provider: str, project_root: Path, home: Path) -> list[tuple[str
     ]
 
 
-def resolve(provider: str, project_root: Path, home: Path, repo_root: Path) -> dict[str, Any]:
+def resolve(
+    provider: str, project_root: Path, home: Path, repo_root: Path, *,
+    _input_layers: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     if provider in REMOVED_EXTERNAL_PROVIDERS:
         raise ValueError(
             "E_EXTERNAL_PROVIDER_REMOVED: "
@@ -2936,6 +2938,16 @@ def resolve(provider: str, project_root: Path, home: Path, repo_root: Path) -> d
 
     for rank, path in layer_paths(provider, project_root, home):
         if not path.is_file():
+            if _input_layers is not None:
+                try:
+                    path.lstat()
+                except FileNotFoundError:
+                    state = "absent"
+                except OSError:
+                    state = "not-read"
+                else:
+                    state = "not-file"
+                _input_layers.append({"rank": rank, "path": str(path), "state": state, "keys": ()})
             continue
         parsed = parse_agents_mode_text(
             path.read_text(encoding="utf-8"),
@@ -2944,9 +2956,13 @@ def resolve(provider: str, project_root: Path, home: Path, repo_root: Path) -> d
         # Read-only layers retain the explicit retired disable without rewriting
         # shared preferences or overriding a canonical choice in the same layer.
         legacy_reserve = parsed.get("externalClaudeApiMode")
-        if ("reserveResolver" not in parsed and isinstance(legacy_reserve, str)
-                and legacy_reserve.lower() == "disabled"):
+        legacy_alias = ("reserveResolver" not in parsed and isinstance(legacy_reserve, str)
+                        and legacy_reserve.lower() == "disabled")
+        if legacy_alias:
             parsed["reserveResolver"] = "disabled"
+        if _input_layers is not None:
+            _input_layers.append({"rank": rank, "path": str(path), "state": "read",
+                                  "keys": tuple(parsed), "legacyReserveAlias": legacy_alias})
         if "reserveResolver" in parsed:
             reserve_resolver_layers.append((rank, parsed["reserveResolver"]))
         for key, value in parsed.items():
@@ -2979,6 +2995,101 @@ def resolve(provider: str, project_root: Path, home: Path, repo_root: Path) -> d
         "rolePolicySource": str(role_policy_path),
     }
 
+
+def _comparison_value_is_safe(key: str, value: Any, schema: dict[str, Any]) -> bool:
+    # Unknown or custom data can contain arbitrary strings, including credentials.
+    # This preview exports only values with a documented, bounded vocabulary.
+    if key == "externalPriorityProfiles":
+        allowed_providers = set(
+            schema["productionAutoProviders"] + schema["explicitOnlyProviders"]
+            + schema["advisoryReviewSupplementalProviders"] + schema["exampleOnlyProviders"]
+        )
+        profiles = schema["priorityProfiles"]
+        return isinstance(value, dict) and all(
+            name in profiles and isinstance(lanes, dict) and all(
+                lane in profiles[name] and isinstance(order, list)
+                and all(isinstance(provider, str) and provider in allowed_providers for provider in order)
+                for lane, order in lanes.items()
+            ) for name, lanes in value.items()
+        )
+    if key == "externalOpinionCounts":
+        return isinstance(value, dict) and all(
+            lane in schema["externalOpinionCounts"] and type(count) is int and count >= 1
+            for lane, count in value.items()
+        )
+    allowed = next(record["allowed"] for record in schema["scalarKeys"] if record["name"] == key)
+    return (isinstance(value, str) and value in allowed and not value.startswith("<")
+            and not value.startswith("wrapper:"))
+
+
+def _comparison_effective(key: str, resolved: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
+    if key not in resolved["values"]:
+        return {"state": "absent"}
+    source = resolved["sources"][key]
+    value = resolved["values"][key]
+    supplied = source["rank"] != "defaults"
+    result = {"state": "supplied" if supplied else "default", "source": source}
+    if not _comparison_value_is_safe(key, value, schema):
+        return {**result, "redacted": True}
+    result["value"] = value
+    if supplied and isinstance(value, str):
+        if ((key in ("consultantMode", "reserveResolver") and value == "disabled")
+                or (key in ("delegationMode", "parallelMode") and value == "manual")):
+            result["intent"] = "explicit-restriction"
+        elif key in ("externalCodexProfile", "externalClaudeProfile") and value != "default":
+            result["intent"] = "explicit-pin"
+        elif key == "externalModelMode" and value == "pinned-top-pro":
+            result["intent"] = "explicit-pin-policy"
+    return result
+
+
+def compare_agents_mode(project_root: Path, home: Path, repo_root: Path) -> dict[str, Any]:
+    """Read both host overlays through the existing resolver; never apply settings."""
+    shared = repo_root / "shared"
+    schema = json.loads((shared / "agents-mode.schema.json").read_text(encoding="utf-8"))
+    preset_path = shared / "agents-mode.presets.json"
+    presets = json.loads(preset_path.read_text(encoding="utf-8"))
+    known = {row["name"] for row in schema["scalarKeys"]} | {
+        "externalPriorityProfiles", "externalOpinionCounts"}
+    providers, resolved = {}, {}
+    for provider in PROVIDER_DIRS:
+        inputs: list[dict[str, Any]] = []
+        actual = resolve(provider, project_root, home, repo_root, _input_layers=inputs)
+        resolved[provider] = actual
+        layers = []
+        for layer in inputs:
+            keys = set(layer["keys"])
+            supplied = keys & known
+            selected = {key for key in supplied if actual["sources"][key]["rank"] == layer["rank"]}
+            unknown = keys - known
+            if layer.get("legacyReserveAlias"):
+                unknown.discard("externalClaudeApiMode")
+            layers.append({
+                "rank": layer["rank"], "path": layer["path"], "state": layer["state"],
+                "selectedKeys": sorted(selected), "shadowedKeys": sorted(supplied - selected),
+                "unknownKeyCount": len(unknown),
+                **({"legacyReserveAlias": True} if layer.get("legacyReserveAlias") else {}),
+            })
+        providers[provider] = {"layers": layers, "reserveResolverTrust": actual["reserveResolverTrust"]}
+
+    keys = {}
+    for key in sorted(known):
+        pair = {provider: _comparison_effective(key, actual, schema) for provider, actual in resolved.items()}
+        codex, claude = pair["codex"], pair["claude"]
+        keys[key] = {
+            **pair,
+            "sameValue": (codex["value"] == claude["value"]
+                          if "value" in codex and "value" in claude else None),
+            "sameRank": (codex["source"]["rank"] == claude["source"]["rank"]
+                         if "source" in codex and "source" in claude else None),
+        }
+    return {
+        "schemaVersion": 1, "providers": providers, "keys": keys,
+        "historicalPresets": {
+            "source": str(preset_path), "order": presets["presetOrder"],
+            "expansions": {name: presets["presets"][name]["expansion"] for name in presets["presetOrder"]},
+        },
+    }
 
 
 # Task actions trigger contextual inputs, not new launch authority.
@@ -3203,6 +3314,8 @@ def main() -> int:
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--home", default=str(Path.home()))
     parser.add_argument("--repo-root", type=Path, help="Explicit source root outside a direct checkout invocation")
+    parser.add_argument("--compare-agents-mode", action="store_true",
+                        help="Compare Codex and Claude legacy preferences without applying settings")
     parser.add_argument("--resolve-role-dispatch", action="store_true")
     parser.add_argument("--resolve-external-dispatch", action="store_true")
     parser.add_argument("--ordinary-native-action", choices=("describe", "resolve"))
@@ -3284,8 +3397,15 @@ def main() -> int:
                   sys.stdout, sort_keys=True, separators=(",", ":"))
         sys.stdout.write("\n")
         return 0
-    if args.provider is None:
-        parser.error("--provider is required outside skill search")
+    if args.provider is None and not args.compare_agents_mode:
+        parser.error("--provider is required outside skill search or agents-mode comparison")
+    if args.compare_agents_mode:
+        allowed = {"compare_agents_mode", "project_root", "home", "repo_root", "json"}
+        if not args.json or any(
+            (default := parser.get_default(key)) is argparse.SUPPRESS or value != default
+            for key, value in vars(args).items() if key not in allowed
+        ):
+            parser.error("--compare-agents-mode requires --json and no provider or dispatch inputs")
     if worker_skill_id is not None and (args.ordinary_native_action != "resolve" or args.task_action is not None):
         flag = "--worker-skill-selection-json" if selected_skill is not None else "--worker-skill-id"
         parser.error(f"{flag} requires ordinary native resolve without --task-action")
@@ -3297,6 +3417,17 @@ def main() -> int:
     source_root = _source_layout_root(
         resolver_path, repo_root, project_root=project_root, home=home
     )
+    if args.compare_agents_mode:
+        if source_root is None:
+            parser.error("agents-mode comparison requires a source checkout")
+        try:
+            comparison = compare_agents_mode(project_root, home, source_root)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+            # Do not echo arbitrary configuration contents in a preview diagnostic.
+            parser.error("E_AGENTS_MODE_COMPARE_INPUT: unable to read comparison inputs")
+        json.dump(comparison, sys.stdout, indent=2, sort_keys=True)
+        sys.stdout.write("\n")
+        return 0
     dispatch_modes = sum(
         bool(value)
         for value in (
