@@ -15,6 +15,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- If the publication gate cannot recheck its scanner after the child runs, its
+  refusal now identifies the failed comparison or unavailable observation and
+  reports the child's exit only when its own supervisor certified it. Neither
+  that exit nor the diagnostic qualifies the transfer.
+
 - Scientific exposition now compares color choices on identical material and
   checks the exported text, shaded cells and embedded figures. Readers must be
   able to recover a finding and its limits without relying on hue. Screen
