@@ -25,6 +25,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   still confirming new roots. Repeated or unverified roots do not extend the
   inactivity window, and an incomplete scan still cannot authorize a push.
 - Operators can opt in to a private receipt for a reviewed history scan to locate a finding by object and path digest without exposing file contents. The receipt does not change the publication verdict or authorize a push.
+- Global Codex operators can explicitly reconcile both ownership receipts for
+  one existing managed non-Lead skill member already matching the verified
+  desired source. The reviewed exact selection permits a subsequent ordinary
+  update without rewriting the member; arbitrary edits, missing or
+  contradictory receipts still refuse, and ordinary checks are unchanged.
 
 
 - **Keep scientific conclusions checkable across formats.** The common `$scientific-exposition` skill helps authors and reviewers trace a result back to its evidence and preserve decisive assumptions when adapting a detailed report to slides. Layout checks keep equations connected to their premises and place units and caveats next to comparisons so that a single observation is less likely to be read as a proven advantage. Page-by-page reviews now track coverage, check references against the rendered layout and follow moved material through the revised document. Reviewers also check that symbols and visual cues retain their meaning and that readers can retrace the reported method. This helps catch results that depend on an unreported manual correction or on the comparison method itself.

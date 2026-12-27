@@ -259,6 +259,24 @@ class BundleIntentTests(unittest.TestCase):
                                              dry_run=False, selected_commit_journal_factory=factory)
                 external.assert_not_called()
 
+    def test_qualified_reconciliation_passes_reviewed_selection_and_factory(self):
+        from production_installer import _repo_root
+        import production_installer as backend
+        factory = object()
+        member = "references/current.md"
+        args = ["--global", "--update-owned-skill", "example",
+                "--reconcile-owned-skill-member", member]
+        self.assertIsNone(self.installer.bundle_selected_operation([*args, "--dry-run"]))
+        with (patch.object(backend, "_update_owned_skill", return_value=0) as sink,
+              patch.object(self.installer, "_run_production") as external):
+            operation = self.installer.bundle_selected_operation(
+                [*args, "--reconcile-skill-selection", "a" * 64])
+            self.assertEqual(operation(factory), 0)
+            sink.assert_called_once_with(_repo_root(Path(backend.__file__)), "example", dry_run=False,
+                                         selected_commit_journal_factory=factory,
+                                         reconcile_member=member, reconcile_selection="a" * 64)
+            external.assert_not_called()
+
     def test_no_selected_capability_for_other_valid_operations(self):
         for argv in (["--global", "--update-owned-skill=x", "--dry-run"],
                      ["--global", "--update-owned-skill", "x", "-DryRun"],

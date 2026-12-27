@@ -879,6 +879,10 @@ def _parser(provider: str, *, prog: str | None = None) -> argparse.ArgumentParse
                         help="Global Codex only: update the existing owned Lead, its composed runtime and receipts")
     parser.add_argument("--update-owned-skill", action="append", default=[], metavar="NAME",
                         help="Global Codex only: update one already owned non-Lead skill and its receipts")
+    parser.add_argument("--reconcile-owned-skill-member", action="append", metavar="RELATIVE",
+                        help="With --update-owned-skill: preview or explicitly reconcile one already-current member's receipts")
+    parser.add_argument("--reconcile-skill-selection", action="append", metavar="SHA256",
+                        help="Exact reviewed selection from a member reconciliation dry-run")
     parser.add_argument("--reviewed-codex-documents", action="append", metavar="MANIFEST",
                         help="Preview one reviewed global Codex document refresh; --apply requires its exact selection")
     parser.add_argument("--reviewed-codex-documents-selection", action="append", metavar="SHA256",
@@ -2217,6 +2221,8 @@ def _installer_failure_text(error: BaseException) -> str:
                 "Preserve local changes and use a supported repair or update that retains verified hotfixes. "
                 "Do not modify ownership records manually."
             )
+        if typed and identity == "E_CANONICAL_SKILL_RECONCILIATION_SELECTION":
+            additions.append("The reviewed reconciliation inputs changed. Preview the same member again; do not edit receipts.")
         if typed and identity == "E_HOOK_HEALTH_FAILED" and context == "health-client-resolution":
             additions.append("Make Codex available on PATH or set CODEX_BIN to its executable")
         if typed and identity == "E_SHARED_HOOK_RUNTIME" and context == "route-selection":
@@ -2480,6 +2486,7 @@ SLICE_A_FAILURE_IDS = frozenset(
         "E_CANONICAL_LEAD_ROLE_PROJECTION_INVALID",
         "E_CANONICAL_LEAD_POSTWRITE",
         "E_CANONICAL_SKILLS_RECEIPT_DRIFT",
+        "E_CANONICAL_SKILL_RECONCILIATION_SELECTION",
         "E_HOOK_INVENTORY_TARGET_INVALID",
         "E_HOOK_HEALTH_FAILED",
         "E_GLOBAL_HOME_AMBIGUOUS",
@@ -9423,7 +9430,8 @@ def _canonical_skill_snapshot_paths(
         assert skill.selection is not None
         for relative, value in skill.selection:
             prior = before.get(relative)
-            if prior != value and not (value is None and prior == "directory"):
+            if (relative != skill.reconciled_member and prior != value
+                    and not (value is None and prior == "directory")):
                 paths.add(root / relative)
     if plan.lead_receipt is not None:
         paths.add(target / _LEAD_RECEIPT_NAME)
@@ -10663,6 +10671,7 @@ class _CanonicalSkillPlan:
     source_absent: tuple[Path, ...] = ()
     full_selection: bool = True
     container_witnesses: tuple[tuple[Path, _PhysicalNode], ...] = ()
+    reconciled_member: str | None = None  # Receipt-only; never payload replacement or old ownership proof.
 
 
 _LEAD_RECEIPT_NAME = ".orchestrarium-lead-receipt.v1.json"
@@ -10858,13 +10867,15 @@ class _CanonicalSkillsPlan:
 def _plan_canonical_skill_members(
     skill: _CanonicalSkillPlan, installed: Path, managed_before: tuple[tuple[str, str], ...],
     selected: tuple[str, ...] | None, *, require_source_binding: bool = False,
+    reconcile_member: str | None = None,
 ) -> _CanonicalSkillPlan:
     """Derive the one B/S/D transition; physical extras supply no ownership."""
     if _tree_sha256(installed, ignore_runtime_cache=True) != skill.installed_digest:
         raise _InstallFailure.receipt_drift_value(f"authenticated tree {skill.name}")
     before = dict(_validate_nonlead_members(dict(managed_before)))
     observed = dict(_stage_tree_manifest(installed, ignore_runtime_cache=True))
-    if any(observed.get(relative) != value for relative, value in before.items()):
+    drift = {relative for relative, value in before.items() if observed.get(relative) != value}
+    if drift and reconcile_member is None:
         if require_source_binding:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
         raise _InstallFailure.receipt_drift_value(skill.name)
@@ -10878,6 +10889,13 @@ def _plan_canonical_skill_members(
         raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify", "source manifest")
     source = dict(source_manifest)
     _validate_nonlead_members(source)
+    if reconcile_member is not None:
+        if (not require_source_binding or selected != (reconcile_member,)
+                or drift != {reconcile_member}
+                or before.get(reconcile_member) in (None, "directory")
+                or observed.get(reconcile_member) in (None, "directory")
+                or observed[reconcile_member] != source.get(reconcile_member)):
+            raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
     if selected is None:
         names = set(before) | set(source)
     else:
@@ -10949,7 +10967,7 @@ def _plan_canonical_skill_members(
                    selection=selection, managed_after=desired, installed_witnesses=witnesses,
                    source_witnesses=source_witnesses,
                    source_absent=tuple(skill.source / relative for relative, value in selection if value is None),
-                   full_selection=selected is None,
+                   full_selection=selected is None, reconciled_member=reconcile_member,
                    container_witnesses=((installed.parent, _InstallTransaction._capture_node(installed.parent)),))
 
 
@@ -10975,7 +10993,16 @@ def _assert_canonical_member_state(
     original = dict(skill.installed_witnesses)
     expected = dict(skill.managed_after if after else skill.managed_before)
     changed = {installed / relative for relative, value in skill.selection
-               if dict(skill.managed_before).get(relative) != value}
+               if dict(skill.managed_before).get(relative) != value and relative != skill.reconciled_member}
+    if skill.reconciled_member is not None:
+        relative = skill.reconciled_member
+        for path, node in ((installed / relative, original[installed / relative]),
+                           (skill.source / relative, dict(skill.source_witnesses)[skill.source / relative])):
+            if (node.kind != "file" or not node.python_identity[1]
+                    or (os.name == "nt" and node.native_proof is None)
+                    or node.data != dict(skill.managed_after)[relative]):
+                raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
+            _assert_single_link_runtime_file(_InstallTransaction, path, node)
     current_image = dict(original)
     if transaction is not None:
         for record in transaction._slice_a_migrated:
@@ -11674,7 +11701,7 @@ def _apply_canonical_skills_plan(
             source_nodes = dict(skill.source_witnesses) if plan.stage is None else None
             relative_root = target_relative / skill.name
             if owner.dry_run:
-                pending = sum(before.get(relative) != value
+                pending = sum(relative != skill.reconciled_member and before.get(relative) != value
                               and not (value is None and before.get(relative) == "directory")
                               for relative, value in skill.selection)
                 protected = len(skill.installed_witnesses) - len(skill.managed_before) - 1
@@ -11687,7 +11714,7 @@ def _apply_canonical_skills_plan(
                 if not owner.dry_run:
                     owner._ensure_directory_path(owner.destination(relative_root / relative))
             for relative, value in skill.selection:
-                if value == "directory" or before.get(relative) == value:
+                if value == "directory" or before.get(relative) == value or relative == skill.reconciled_member:
                     continue
                 _assert_canonical_member_state(skill, target / skill.name, after=False, transaction=owner.transaction)
                 member = relative_root / relative
@@ -16912,7 +16939,8 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
 
 
 def _update_owned_skill(root: Path, name: str, *, dry_run: bool,
-                        selected_commit_journal=None, selected_commit_journal_factory=None) -> int:
+                        selected_commit_journal=None, selected_commit_journal_factory=None,
+                        reconcile_member=None, reconcile_selection=None) -> int:
     """Update one existing, jointly receipted Codex skill without a pack install.
 
     The optional internal journal scope is held by the admitted selected writer.
@@ -16938,13 +16966,14 @@ def _update_owned_skill(root: Path, name: str, *, dry_run: bool,
         return _update_owned_skill_bound(root, name, home, target, authority, skills, source,
             installed, factory, codec, map_path, receipt, dry_run=dry_run,
             selected_commit_journal=selected_commit_journal,
-            selected_commit_journal_factory=selected_commit_journal_factory, writer_check=writer_check)
+            selected_commit_journal_factory=selected_commit_journal_factory, writer_check=writer_check,
+            reconcile_member=reconcile_member, reconcile_selection=reconcile_selection)
 
 
 def _update_owned_skill_bound(root, name, home, target, authority, skills, source, installed,
                               factory, codec, map_path, receipt, *, dry_run,
                               selected_commit_journal, selected_commit_journal_factory,
-                              writer_check) -> int:
+                              writer_check, reconcile_member=None, reconcile_selection=None) -> int:
     read_transaction = _InstallTransaction([], enabled=False)
     read_owner = _CreateOnlyMutablePath(home, read_transaction, dry_run=True)
     skills_reader = _canonical_agents_writer(authority, read_owner)
@@ -16971,7 +17000,8 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
         raise ValueError("E_CANONICAL_SKILLS_RECEIPT_DRIFT: selected tree")
     member = _plan_canonical_skill_members(
         _CanonicalSkillPlan(name, factory, intended, observed, None, True),
-        installed, before_members, None, require_source_binding=True)
+        installed, before_members, None if reconcile_member is None else (reconcile_member,),
+        require_source_binding=True, reconcile_member=reconcile_member)
     before, after = dict(before_members), dict(member.managed_after)
     if (before.keys() != after.keys()
             or any((value == "directory") != (after[key] == "directory")
@@ -16987,6 +17017,20 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
     if record["files"].get(map_key) != hashlib.sha256(prior.payload).hexdigest():
         raise ValueError("E_PROVIDER_RECEIPT_DRIFT: selected member receipt mismatch")
     installed_nodes, source_nodes = dict(member.installed_witnesses), dict(member.source_witnesses)
+    if reconcile_member is not None:
+        prefix = _provider_payload_path(installed, bindings, logical=True).relative_to(home).as_posix()
+        expected_files = {prefix + "/" + path: digest for path, digest in before.items()
+                          if digest != "directory"}
+        expected_directories = {prefix, *(prefix + "/" + path for path, digest in before.items()
+                                          if digest == "directory")}
+        if ({path: digest for path, digest in record["files"].items()
+             if path.casefold().startswith(prefix.casefold() + "/")} != expected_files
+                or {path for path in record.get("directories", ())
+                    if path.casefold() == prefix.casefold()
+                    or path.casefold().startswith(prefix.casefold() + "/")} != expected_directories):
+            raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
+        _assert_single_link_runtime_file(read_transaction, receipt, receipt_node)
+        _assert_single_link_runtime_file(read_transaction, map_path, prior.native_node)
     outcomes = []
     journal_members = {}
 
@@ -17012,21 +17056,47 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
             raise ValueError("E_PROVIDER_RECEIPT_DRIFT: selected member preimage")
         if digest != after[member_path]:
             staged = factory / member_path
-            outcomes.append(_ReceiptOutcome(relative, "file",
-                _InstallTransaction._image_file_bytes(path, installed_nodes[path]),
-                _InstallTransaction._image_file_bytes(staged, source_nodes.get(staged),
-                    bytes_changed_message="E_CANONICAL_SKILLS_RECEIPT_DRIFT: source bytes")))
-            if selected_commit_journal_factory is not None and not dry_run:
-                bind_journal_member(relative, installed_nodes[path], after[member_path])
+            observed_bytes = _InstallTransaction._image_file_bytes(path, installed_nodes[path])
+            desired_bytes = _InstallTransaction._image_file_bytes(staged, source_nodes.get(staged),
+                bytes_changed_message="E_CANONICAL_SKILLS_RECEIPT_DRIFT: source bytes")
+            if member_path == reconcile_member:
+                if observed_bytes != desired_bytes:
+                    raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
+                outcomes.append(_ReceiptOutcome(relative, "file", observed_bytes, desired_bytes,
+                    intent="replace", adoption_sha256=after[member_path]))
+            else:
+                outcomes.append(_ReceiptOutcome(relative, "file", observed_bytes, desired_bytes))
+                if selected_commit_journal_factory is not None and not dry_run:
+                    bind_journal_member(relative, installed_nodes[path], after[member_path])
     pending = len(outcomes)
     if pending:
         outcomes.append(_ReceiptOutcome(map_key, "file", prior.payload, map_after))
     delta = _plan_receipt_changes(receipt_before, "codex", "global",
                                  tuple(outcomes), _markdown_document_context)
     if {item.path: item.route for item in delta.artifacts} != {
-            outcome.path: "recorded-proposal" for outcome in outcomes}:
+            outcome.path: ("selected-replacement-proposal" if outcome.intent == "replace" else "recorded-proposal")
+            for outcome in outcomes}:
         raise ValueError("E_PROVIDER_RECEIPT_DRIFT: selected receipt proposal")
     receipt_after = _serialize_receipt_delta(receipt_before, delta)
+    reconciliation = None
+    if reconcile_member is not None:
+        if pending != 1:
+            raise ValueError("E_PROVIDER_RECEIPT_DRIFT: reconciliation requires one member")
+        reconciliation = {
+            "status": "preview", "provider": "codex", "scope": "global",
+            "host": socket.gethostname(), "target": str(home), "skill": name,
+            "member": reconcile_member, "previousSha256": before[reconcile_member],
+            "desiredSha256": after[reconcile_member], "payloadWrites": 0,
+            "canonicalReceiptSha256": hashlib.sha256(prior.payload).hexdigest(),
+            "providerReceiptSha256": hashlib.sha256(receipt_before).hexdigest(),
+        }
+        # Rebind exact physical identities and the immutable pre/post-images.
+        # The digest is a reviewed selection precondition, not authorization.
+        token = hashlib.sha256(repr((reconciliation, os.name, authority, map_parents, receipt_parents,
+            prior.native_node, receipt_node, member, map_after, receipt_after)).encode("utf-8")).hexdigest()
+        reconciliation["selectionSha256"] = token
+        if not dry_run and token != reconcile_selection:
+            raise _InstallFailure("E_CANONICAL_SKILL_RECONCILIATION_SELECTION", "verify")
 
     def assert_receipts(owner, skills_owner, aggregate_node, nonlead_node, aggregate_bytes, nonlead_bytes):
         if (owner._assert_bound_file(receipt, aggregate_node, receipt_parents) != aggregate_bytes
@@ -17038,7 +17108,11 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
             plan, skills, root=root, claude_transport_root=None, dry_run=True)
         assert_receipts(read_owner, skills_reader, receipt_node, prior.native_node, receipt_before, prior.payload)
         if dry_run:
-            print(f"RESULT: DRY-RUN complete ({pending} selected skill files; no installed changes).")
+            if reconciliation is not None:
+                print(json.dumps(reconciliation, sort_keys=True))
+                print("RESULT: DRY-RUN complete (one member receipt reconciliation; no installed changes).")
+            else:
+                print(f"RESULT: DRY-RUN complete ({pending} selected skill files; no installed changes).")
         else:
             print("RESULT: OK - selected skill and receipts already current.")
         return 0
@@ -17059,6 +17133,12 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
             },
             "members": [journal_members[key] for key in sorted(journal_members)],
         }
+        if reconciliation is not None:
+            journal_binding["receiptOnlyReconciliation"] = {
+                "member": reconcile_member, "selectionSha256": reconciliation["selectionSha256"],
+                "previousSha256": before[reconcile_member], "currentSha256": after[reconcile_member],
+                "currentObject": list(installed_nodes[installed / reconcile_member].python_identity[:2]),
+            }
     paths = (*_canonical_skill_snapshot_paths(skills, plan), receipt)
     if authority is not None:
         authority.assert_current()
@@ -17099,7 +17179,10 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
                         for digest in (binding_digest, events_digest))):
             print(f"JOURNAL: selected commit confirmed operation={operation} "
                   f"binding-sha256={binding_digest} events-sha256={events_digest}")
-    print(f"RESULT: OK - updated {pending} selected skill files and their receipts.")
+    if reconciliation is not None:
+        print("RESULT: OK - reconciled one selected member's receipts; payload unchanged.")
+    else:
+        print(f"RESULT: OK - updated {pending} selected skill files and their receipts.")
     return 0
 
 def _finish_install_result(provider, target, dry_run, applied, primary, cleanup_error, *,
@@ -17468,9 +17551,18 @@ def _install_usage_error(provider: str, args: argparse.Namespace, register_hooks
             return 1, ('FAIL: E_CANONICAL_LEAD_POSIX_METADATA_UNSUPPORTED: '
                        'selected Lead apply needs descriptor-bound mode and xattr checks; no target changes started.')
         return None
+    if (args.reconcile_owned_skill_member is not None or args.reconcile_skill_selection is not None) and not args.update_owned_skill:
+        return 2, 'FAIL: reconciliation requires --update-owned-skill.'
     if args.update_owned_skill:
         defaults = vars(_parser(provider).parse_args([]))
-        allowed = {"global_install", "update_owned_skill", "dry_run"}
+        allowed = {"global_install", "update_owned_skill", "dry_run",
+                   "reconcile_owned_skill_member", "reconcile_skill_selection"}
+        member, selection = args.reconcile_owned_skill_member, args.reconcile_skill_selection
+        if (member is None and selection is not None or member is not None and (
+                len(member) != 1 or not member[0] or (args.dry_run and selection is not None)
+                or (not args.dry_run and (len(selection or ()) != 1
+                                         or re.fullmatch(r"[0-9a-f]{64}", selection[0]) is None)))):
+            return 2, 'FAIL: reconciliation needs a member dry-run or the exact reviewed selection.'
         if (provider != "codex" or not args.global_install or len(args.update_owned_skill) != 1
                 or any(value != defaults[key] for key, value in vars(args).items() if key not in allowed)):
             return 1, 'FAIL: --update-owned-skill is a separate global Codex operation.'
@@ -17566,10 +17658,13 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             return _finish_install_result(provider, None, args.dry_run, False, exc, None)
     if args.update_owned_skill:
         try:
-            journal = ({"selected_commit_journal_factory": selected_commit_journal_factory}
-                       if selected_commit_journal_factory is not None and not args.dry_run else {})
+            selected_options = ({"selected_commit_journal_factory": selected_commit_journal_factory}
+                                if selected_commit_journal_factory is not None and not args.dry_run else {})
+            if args.reconcile_owned_skill_member is not None:
+                selected_options.update(reconcile_member=args.reconcile_owned_skill_member[0],
+                    reconcile_selection=(args.reconcile_skill_selection or [None])[0])
             return _update_owned_skill(_repo_root(Path(__file__)), args.update_owned_skill[0],
-                                       dry_run=args.dry_run, **journal)
+                                       dry_run=args.dry_run, **selected_options)
         except (OSError, RuntimeError, ValueError) as exc:
             return _finish_install_result(provider, None, args.dry_run, False, exc, None)
     if args.reviewed_codex_documents is not None:

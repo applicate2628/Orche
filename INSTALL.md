@@ -928,6 +928,40 @@ files, other skills, settings, hooks and trust are not updated. `RESULT: OK`
 does not restart Codex or prove live skill discovery. Isolated fixture checks
 are not acceptance of a particular package or working profile.
 
+### Explicit receipt-only reconciliation for one member
+
+If a previously managed non-Lead member already contains the exact bytes of
+the independently verified desired package but both ownership receipts still
+hold its prior digest, the normal update above continues to refuse. Use this
+separate, opt-in recovery only after reviewing the current owner and content.
+For example, with the same verified source or retained package as the planned
+update:
+
+```sh
+python install.py --clients codex --global --update-owned-skill vak-dissertation-review --reconcile-owned-skill-member references/deliverables-and-pipeline.md --dry-run
+```
+
+Review the reported host, profile, skill, member, previous and desired digests,
+and the two receipt digests. Stop affected readers and writers. Explicitly
+select that preview with its `selectionSha256`, on the same target and with
+the same verified source, replacing `--dry-run` by
+`--reconcile-skill-selection SHA256`. A selection is a precondition, not
+permission; the operator must approve prospective ownership of this one
+existing file. The operation does not assert that the old receipts authorized
+the observed bytes or establish where those bytes came from.
+
+Both existing receipts must agree on the selected skill's managed membership;
+the selected ordinary, single-link file must match the desired source exactly,
+and every other managed member in that skill must retain its recorded bytes.
+The preview binds source and installed identities and both receipt preimages.
+Apply rechecks the selection under the existing receipt writer leases and
+settles only the two receipt effects in the existing transaction. It never
+writes or replaces the selected payload, adopts unknown files, or updates
+neighboring members. Unsupported paths, missing or contradictory evidence,
+arbitrary edits and changed selections remain refusals. After a successful
+reconciliation, separately preview the ordinary update or full pack install;
+its default ownership checks are unchanged. Do not edit receipts manually.
+
 ## Claude Code install details
 
 Use `python scripts/install-claude.py` or its thin POSIX launcher `scripts/install-claude.sh` when you want the Claude Code pack directly.
