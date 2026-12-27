@@ -96,6 +96,21 @@ def test_minimax_uses_advertised_model_and_thinking_effort_not_grok_config():
     assert not any(call[0] == 'authenticate' for call in connection.calls)
 
 
+@pytest.mark.parametrize('reason', [[], {}, 'unknown'], ids=['array', 'object', 'unknown-string'])
+def test_invalid_stop_reason_preserves_output_and_closes_once(reason):
+    class Bad(Connection):
+        async def prompt(self, session_id, prompt):
+            await super().prompt(session_id, prompt)
+            return {'stopReason': reason}
+
+    result, conn, _ = run(Bad)
+    assert result.execution_error == 'minimax_invalid_stop_reason'
+    assert result.status == 'incomplete' and result.provider_status is None and result.review is None
+    assert result.native_result_text == 'fixture answer' and result.native_thread_id == 'session-1'
+    assert result.cleanup_error == 'minimax_process_settlement_unavailable' and result.protocol_closed
+    assert conn.calls.count(('close_session', 'session-1')) == conn.calls.count(('close',)) == 1
+
+
 @pytest.mark.parametrize('change', ['missing_effort', 'unknown_model', 'readback_drift', 'duplicate_option'])
 def test_bad_catalog_or_readback_never_reaches_prompt(change):
     class Bad(Connection):

@@ -83,6 +83,22 @@ def test_public_low_level_model_selection_and_notification_drain():
     assert conn.calls[2][1] == {'sessionId': 's', 'modelId': MODEL+'/low'}
     assert conn.calls[1][1]['mcpServers'] == []
 
+@pytest.mark.parametrize('reason', [[], {}, 'unknown'], ids=['array', 'object', 'unknown-string'])
+def test_invalid_stop_reason_preserves_output_and_closes_once(reason):
+    class Bad(Connection):
+        async def send_request(self, method, params):
+            response = await super().send_request(method, params)
+            if method == 'session/prompt':
+                response['stopReason'] = reason
+            return response
+
+    result, conn, _ = run(Bad)
+    assert result.execution_error == 'mimo_invalid_stop_reason'
+    assert result.status == 'incomplete' and result.provider_status is None and result.review is None
+    assert result.native_result_text == 'answer' and result.native_thread_id == 's'
+    assert result.cleanup_error == 'mimo_process_settlement_unavailable' and not result.protocol_closed
+    assert [method for method, _ in conn.calls].count('close') == 1
+
 @pytest.mark.parametrize('mutation', ['collision','variant','catalog','missing'])
 def test_readback_rejects_unproven_effort(mutation):
     class Bad(Connection):
