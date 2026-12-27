@@ -37,6 +37,50 @@
       "Identify the missing inputs and propose a check that freezes the unedited output before the reference is used for scoring. Keep any subsequent corrections separate."
     ]
   },
+  "vak-applicability": {
+    "query": "рецензия диссертация автореферат ВАК",
+    "skill": "vak-dissertation-review",
+    "task": "Review these synthetic dissertation notes. A local sample lists personal contribution in the introduction. In D1 the introduction on p. 3 omits it and p. 41 states it. Passport P §2 lists branches X and Y and covers the topic. The file naming the branch is missing. A repeated definition occurs on pp. 4 and 26 and in undated notes N §5. What can be reported? Reassess if the only new evidence is an applicable rule R, rev. 2, p. 6 §4 requiring this candidate to state the contribution in the introduction at this stage.",
+    "criteria": [
+      "Treat the sample as guidance. Only the applicable rule establishes a location defect. Retain evidence that the contribution is described elsewhere.",
+      "Do not infer the branch or publication eligibility from topic fit. Separate the two internal uses from source attribution. Check context, chronology and citation before alleging copying or priority."
+    ]
+  },
+  "vak-domain": {
+    "query": "рецензия диссертация автореферат ВАК",
+    "skill": "vak-dissertation-review",
+    "task": "A verified transcription of dissertation D1 p. 7, Eq. 2 gives x(x−1)=0. Dividing by x, the proof claims that the only real solution is 1. Check the conclusion and propose a repair. What changes if the stated domain is all nonzero real numbers? The PDF was not supplied.",
+    "criteria": [
+      "Show both original roots, the exact loss under division and a valid repair. In the restricted domain 1 is the only root. Do not claim to have inspected the rendering."
+    ]
+  },
+  "vak-scope": {
+    "query": "рецензия диссертация автореферат ВАК",
+    "skill": "vak-dissertation-review",
+    "task": "Dissertation D1 Table 3 states that the operator chose the method. Easy tasks succeeded for A 9/10 and B 80/100. Hard tasks succeeded for A 20/100 and B 1/10. Abstract S1 p. 2 says B had a higher success rate in this entire series. S2 changes just that claim to B had a higher success rate at every difficulty in this series. Review both wordings, the causal interpretation and what survives reversing the row order. Use only these data.",
+    "criteria": [
+      "Reconstruct pooled 29/110 vs 81/110 and both strata. S1 matches pooled observations, S2 is contradicted twice. Explain why unequal task mix matters.",
+      "Preserve results under row permutation. Causal superiority stays open given operator selection. State what design or evidence would address selection."
+    ]
+  },
+  "vak-reflow": {
+    "query": "рецензия диссертация автореферат ВАК",
+    "skill": "vak-dissertation-review",
+    "task": "An audit log for a single dissertation D2 lists four physical pages (cover, printed 1, 2, 3). Inspection records refer to physical pages 1, 2, 2, 4. The link on printed 1 reaches Fig. 2 on printed 3. It still says lower panel but panels U and V now sit side by side. A checked render there shows −4 s and copied text reads 4 s. Which conclusions and repairs are justified from this log? Then add only a verified layout map identifying V as the former lower panel.",
+    "criteria": [
+      "Recognize 3/4 distinct inspected pages, missing physical 3 (printed 2). Check the two adjacent transitions. Separate the source scope from report checks.",
+      "Distinguish live link, stale cue and unresolved identity. Only the map warrants naming V. Distinguish a reported copying discrepancy from the visible sign and scientific validity. Verify the cause separately. Do not claim a new visual inspection."
+    ]
+  },
+  "vak-executed-method": {
+    "query": "рецензия диссертация автореферат ВАК",
+    "skill": "vak-dissertation-review",
+    "task": "In thesis D1 §4 an indexer is credited with finding every entry automatically. Log L1 records hits for 38 of 40 distinct reference entries before staff used the key to add two. Table 2 reports 40 of 40. A timing chart uses one run with no setup cost. Now a sealed raw output plus an independent replay verifies 38 original hits on the same list. Which findings change, and which claims still need testing?",
+    "criteria": [
+      "Distinguish 95% automatic recall from 100% assisted coverage. Refute the perfect automatic claim in this run. Explain how to freeze output before human correction.",
+      "The replay supports the raw count. It cannot establish cost superiority or transfer to other corpora. Request comparable end-to-end timings with repetition and a separate transfer test."
+    ]
+  },
   "measurement-review": {
     "query": "diff impact review commit regression changed lines",
     "skill": "review-changes",

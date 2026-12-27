@@ -251,11 +251,17 @@ class SkillWorkflowProbeTests(unittest.TestCase):
     def test_scientific_cases_are_offered_by_the_live_catalog(self):
         cases = probe.load_cases()
         rows, _ = probe.pack_catalog()
-        for name in ("scientific-transfer", "scientific-layout", "scientific-method"):
+        for name in ("scientific-transfer", "scientific-layout", "scientific-method",
+                     "vak-applicability", "vak-domain", "vak-scope", "vak-reflow", "vak-executed-method"):
             with self.subTest(case=name):
                 case = cases[name]
                 offered = probe.resolve(["--skill-query", case["query"]], rows)["skills"]
-                self.assertIn("pack:" + case["skill"], {row["id"] for row in offered})
+                expected = "pack:" + case["skill"]
+                self.assertIn(expected, {row["id"] for row in offered})
+                if name.startswith("vak-"):
+                    self.assertEqual(expected, "pack:vak-dissertation-review")
+                worker = probe.resolve(probe.RESOLVE_ARGS + ["--worker-skill-id", expected], rows)
+                self.assertEqual(worker["invocation"]["taskSkill"]["id"], expected)
 
     def test_confirmed_case_requires_actual_read_and_excludes_rubric(self):
         case = probe.load_cases()["mesh-importer"]

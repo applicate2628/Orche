@@ -12,8 +12,8 @@ that decision belongs to the диссертационный совет and ВА�
 formatting control and normative-compliance control under the selected requirements.
 
 **Contents:** [Input profile](#input-profile-and-applicability) · [Deliverables](#what-you-produce) ·
-[Discipline](#non-negotiable-discipline-the-hard-won-rules) · [Workflow](#workflow) ·
-[Scope](#scope-honesty) · [Terms](#terms-and-abbreviations).
+[Evidence](#from-evidence-to-a-finding) · [Discipline](#non-negotiable-discipline-the-hard-won-rules) ·
+[Workflow](#workflow) · [Scope](#scope-honesty) · [Terms](#terms-and-abbreviations).
 
 This file is the map. Each `references/` file holds the depth — read the relevant one when you
 reach that part of the work; don't load all of them up front.
@@ -71,13 +71,36 @@ Return the requested advisory findings with severity labels and proof under ever
    автореферат↔диссертация identity.
 3. **Новизна / ВАК-аудит** — научная новизна (form + substance), паспорт-специальности fit,
    ПП 842 compliance, publication/patent registry, **§ степень разработанности (ДО → приращение)**.
-4. **Русский язык и плагиат** — language proofread + borrowings (заимствования) + internal repeats.
+4. **Русский язык и атрибуция** — language proofread + borrowings (заимствования) + internal repeats.
 5. **Сводная рецензия** — executive summary + достоверность table + priority recommendations.
 6. **Предложения по усилению работы** — constructive, forward-looking "how to strengthen" (outside
    the defect review).
 
 Tone throughout: рекомендательный. Phrase findings as "рекомендуется…", not "обязан/провал".
-Mark severity `[КРИТ]` / `[ВАЖНО]` / `[КОСМ]` (red / amber / green).
+Mark priority by consequence under §9 of `references/verification-discipline.md`. Record evidence
+status and resolution separately. Label a supported issue or the urgency of an open question,
+explain its consequence and keep the text label visible. A preference alone carries no defect rating.
+
+## From evidence to a finding
+
+For each decisive claim record what follows, under which conditions, what would change the
+conclusion and which passages depend on it. Use the existing register. Choose the relevant checks
+in §1 of `references/verification-discipline.md`. Keep an unresolved question local to its claim.
+
+- Establish the rule, addressee, stage and required location before calling an omission a defect.
+  A local example alone gives guidance. Thematic fit cannot establish the degree branch.
+  A repeated passage calls for a comparison of its function, context, source and attribution.
+  Similarity alone establishes neither copying nor priority.
+- Test the inference as well as the evidence. Check excluded cases in a proof, the actual branch
+  that produced a number, group composition and selection before generalizing a comparison.
+  Separate automatic output from corrections made using the answer key. For a causal claim
+  with competing explanations name a design or evidence that would distinguish them.
+  Compare a summary with the original claim including qualifiers and quantifiers.
+- For a full page review of even one manuscript, account for every physical page, inspect the
+  render and transitions, and test whether links and position words still identify the intended
+  evidence. Give the distinct inspected count over the expected count and locate gaps.
+  Attribute log observations to the log. An unviewed page stays open. Follow §11 after reflow
+  or a change of evidence.
 
 ## Non-negotiable discipline (the hard-won rules)
 
@@ -88,9 +111,9 @@ These exist because each was learned by getting it wrong once. Full detail + the
   plus the exact relevant location in every supporting source. An internal comparison needs both
   locations. A title, DOI/URL or unbound instrumental result alone does not close a finding.
   Apply §1 of `references/verification-discipline.md`; missing support leaves it unverified.
-- **Judge formula STRUCTURE by visual render, never by the OCR/text layer.** Cyrillic + math text
-  layers are garbled; misreading them produces false "errors". Render the page (`pdftoppm`) and look.
-- **No fabricated references.** Every reference you propose (DOI, first source for a borrowing, a
+- **Judge formula STRUCTURE by visual render, never by the OCR/text layer.** Cyrillic and math text
+  layers can be damaged; misreading them produces false "errors". Render the page (`pdftoppm`) and look.
+- **No fabricated references.** Every reference you propose (DOI, source for a textual parallel, a
   предшественник) must be one you actually retrieved this session. Target: zero fabrications.
 - **Verify arithmetic with a calculator/Wolfram**, not by eye — units, conversions, percentages,
   trig. Cite the provenance triad for any computed value (formula/model · code path · inputs).

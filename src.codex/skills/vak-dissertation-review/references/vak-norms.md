@@ -61,8 +61,9 @@ remains advisory.
 
 - **п.5.3.1** — Введение contains 8 elements: актуальность; степень разработанности темы; цели и
   задачи; научная новизна; теоретическая и практическая значимость; методология и методы;
-  положения, выносимые на защиту; степень достоверности и апробация результатов. (Объект/предмет,
-  личный вклад, публикации, структура — by the council's/university's practice.) The автореферат does
+  положения, выносимые на защиту; степень достоверности и апробация результатов. Check объект/предмет,
+  личный вклад, публикации and структура individually against any applicable additional rule.
+  A local convention or sample alone cannot establish a requirement. The автореферат does
   not replace Введение.
 - For a **manuscript dissertation**: **п.5.3.4** — chapters start on a new page;
   **п.5.3.7** — поля (25/10/20 mm); **п.5.3.8** — page-number position; **п.5.4** — список
@@ -122,10 +123,14 @@ work's established profile and the version/date discipline above.
 
 ## Паспорт научной специальности
 
-The official passport lists numbered research directions and the отрасль(и) (e.g. технические and/или
-физико-математические науки) for which the degree may be awarded. Use it to: (1) map each result to a
-direction (in-profile / on-the-edge / outside); (2) determine the dominant отрасль and recommend it
-explicitly, since it governs which journals count. Verify the work's specialty code and official
+Map a result to a numbered direction using the object, method and contribution. State any
+boundary or competing fit. Use the applicable passport to identify possible branches (отрасли).
+Establish the branch of the actual proceeding from its dated case documents. If the record is
+unavailable or conflicting, keep any branch-dependent publication assessment conditional for
+each admissible branch under §10 of `verification-discipline.md`. Do not select a branch from
+the topic or from whichever journal count is most favorable.
+
+Verify the work's specialty code and official
 name as a pair against the official passport edition applicable to the case under the version/date
 discipline above; a current passport does not replace the relevant historical one.
 
