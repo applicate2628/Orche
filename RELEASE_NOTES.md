@@ -7,6 +7,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- Installer preflight and identity checks are stricter before any write: an
+  implicit lifecycle preview now reports every selected client instead of
+  stopping at the first failure, a project install verifies that the global
+  Codex policy it reuses has not drifted before recording its receipt,
+  relative installer links are resolved from their observed physical parent,
+  and an already-current selected Lead can be verified on POSIX systems
+  without xattr support while a changed Lead still refuses before writing.
+  Operators see complete preview results and earlier, safer refusals instead
+  of partial or misdirected installation state.
+
 - History checks count each distinct, verified receiver root as progress. Long
   selections can finish with a warning instead of timing out while Git is
   still confirming new roots. Repeated or unverified roots do not extend the

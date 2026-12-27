@@ -69,6 +69,7 @@ def test_snapshot_selects_relative_leaf_from_physical_parent(tmp_path: Path, mon
             with pytest.raises(ValueError, match=message):
                 installer._transaction_snapshot_paths((logical,))
 
+
 def test_tree_identity_separates_legacy_stream_twins(tmp_path: Path) -> None:
     stock, twin = tmp_path / "stock", tmp_path / "twin"
     stock.mkdir()
