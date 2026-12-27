@@ -1,5 +1,9 @@
 # Agents-Mode Reference
 
+> **Deprecated for new development in the proposed architecture.** Existing
+> installations still use this format. Leave files in place. See the
+> [migration and compatibility plan](orchestrarium-2.0-plan.md#retiring-agents-mode).
+
 Canonical value-by-value operator reference for pack-local `agents-mode` files. Keep full `value | meaning` semantics here and let root manuals or provider contracts link here instead of duplicating the same tables in multiple places.
 
 ## Native Luna mechanical policy
