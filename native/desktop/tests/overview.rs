@@ -1,4 +1,4 @@
-use orche_desktop::{Failure, Overview, Project, State};
+use orche_desktop::{Failure, Navigation, Overview, Project, State};
 use serde_json::{Value, json};
 
 // Also checked against the real command by tests/test_agent_run_ledger.py.
@@ -14,6 +14,44 @@ fn project() -> Project {
 fn observe(view: &mut Overview, bytes: &[u8]) {
     let request = view.refresh().unwrap();
     assert!(view.receive(request.finish(Ok(bytes))).is_none());
+}
+
+#[test]
+fn keyboard_moves_from_focus_or_selection_by_name_in_current_order_without_reading() {
+    use Navigation::*;
+    let mut view = Overview::new(project());
+    assert_eq!(view.navigate(Next, None), None);
+    let mut data: Value = serde_json::from_slice(SAMPLE).unwrap();
+    for name in ["second", "third"] {
+        let mut row = data["items"][0].clone();
+        row["workItem"] = json!(name);
+        row["source"] = json!(format!("work-items/active/{name}/agent-runs.jsonl"));
+        row["evidenceLinks"] = json!([]);
+        row["withEvidence"] = json!(0);
+        data["items"].as_array_mut().unwrap().push(row);
+    }
+    data["itemCount"] = json!(3);
+    data["totalRuns"] = json!(3);
+    observe(&mut view, data.to_string().as_bytes());
+    assert_eq!(view.navigate(Next, None), Some(0));
+    assert_eq!(view.selected(), Some("ledger-helper"));
+    assert_eq!(view.navigate(Previous, None), Some(0));
+    assert_eq!(view.navigate(Last, None), Some(2));
+    assert_eq!(view.navigate(Next, None), Some(2));
+    assert_eq!(view.selected(), Some("third"));
+
+    data["items"].as_array_mut().unwrap().reverse();
+    observe(&mut view, data.to_string().as_bytes());
+    assert_eq!(view.selected(), Some("third"));
+    assert_eq!(view.navigate(Next, None), Some(1));
+    assert_eq!(view.selected(), Some("second"));
+    // Tab moved focus to the first row, without changing the selection.
+    assert_eq!(view.navigate(Next, Some("third")), Some(1));
+    assert_eq!(view.navigate(Previous, None), Some(0));
+    assert_eq!(view.selected(), Some("third"));
+    assert_eq!(view.navigate(Next, Some("removed")), Some(1));
+    assert_eq!(view.navigate(First, None), Some(0));
+    assert!(!view.loading());
 }
 
 #[test]
@@ -42,6 +80,7 @@ fn keeps_selection_and_marks_only_same_scope_data_stale_on_failure() {
     let request = view.refresh().unwrap();
     view.receive(request.finish(Err(Failure::Timeout)));
     assert!(matches!(view.latest(), Some(Err(Failure::Timeout))));
+    assert_eq!(view.navigate(Navigation::Next, Some("ledger-helper")), None);
     assert_eq!(view.stale().unwrap().observed_at, "2026-12-27T10:00:00Z");
     observe(&mut view, SAMPLE);
     assert_eq!(view.selected(), Some("ledger-helper"));
@@ -72,6 +111,7 @@ fn distinguishes_unknown_totals_from_zero_and_removes_only_confirmed_absences() 
     let missing = view.latest().unwrap().unwrap();
     assert_eq!(missing.state, State::Missing);
     assert_eq!(missing.total_runs, None);
+    assert_eq!(view.navigate(Navigation::Last, None), None);
     assert_eq!(view.selected(), Some("ledger-helper"));
     assert_eq!(view.stale().unwrap().total_runs, Some(1));
     data["itemCount"] = json!(0);
@@ -91,6 +131,7 @@ fn distinguishes_unknown_totals_from_zero_and_removes_only_confirmed_absences() 
     }
     observe(&mut view, data.to_string().as_bytes());
     assert_eq!(view.latest().unwrap().unwrap().total_runs, Some(0));
+    assert_eq!(view.navigate(Navigation::Previous, None), None);
     assert!(view.selected().is_none());
     assert!(view.stale().is_none());
 }

@@ -181,9 +181,7 @@ def test_checker_and_runbook_reject_removed_scratch_contract_tokens(tmp_path: Pa
         "scripts/agent-run-ledger.py",
         "scripts/mutate-work-item.py",
         "docs/work-item-execution-tracking.md",
-        "README.md",
-        "INSTALL.md",
-        "shared/references/subagent-operating-model.md",
+        *checker.RECOVERY_POINTERS,
     ):
         source, target = ROOT / relative, tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)

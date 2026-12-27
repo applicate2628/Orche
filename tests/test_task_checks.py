@@ -100,3 +100,28 @@ def test_estimate_deduplicates_dependencies_and_stops_at_accepted_rows(tmp_path,
         with pytest.raises(SystemExit, match="2"):
             task_checks.main(["--estimate", "A", task])
         assert not capsys.readouterr().out
+
+
+def test_breakdown_attributes_checks_once_and_refuses_stale_totals(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(task_checks, "DOCS", tmp_path)
+    sheet = tmp_path / "orche-2.0-work.csv"
+    rows = (
+        "task,scope,work,requires,change_low,change_high,check_low,check_high,total_low,total_high\n"
+        "A,Windows,Refactor,D,1,2,0.5,1,1.5,3\n"
+        "B,Windows,Integration,A,2,4,1,2,3,6\n"
+        "C,Windows,Check,A B,0,0,2,3,2,3\n"
+        "D,Windows accepted,Change,,4,5,1,2,5,7\n"
+    )
+    sheet.write_text(rows, encoding="utf-8")
+    assert task_checks.main(["--breakdown", "A", "C"]) == 0
+    output = capsys.readouterr().out
+    assert "3 open tasks | 6.5–12 person-days" in output
+    assert "Refactor | 1 | 1–2 | 0.5–1 | 1.5–3" in output
+    assert "Total | 3 | 3–6 | 3.5–6 | 6.5–12" in output
+    assert "No open prerequisites | A\n" in output
+    for replacement in ("1,2,0.5,1,1.5,4", "1,2,1,0.5,2,2.5", "1,2,,1,1.5,3"):
+        sheet.write_text(rows.replace("1,2,0.5,1,1.5,3", replacement), encoding="utf-8")
+        for mode in ("--estimate", "--breakdown"):
+            with pytest.raises(SystemExit, match="2"):
+                task_checks.main([mode, "C"])
+            assert not capsys.readouterr().out

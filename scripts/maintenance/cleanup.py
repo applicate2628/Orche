@@ -534,10 +534,17 @@ def _read_regular_file_identity(path: Path, expected: os.stat_result) -> tuple[s
 
 def _scratch_children(directory: Path) -> Iterator[os.DirEntry]:
     """Keep repositories and linked worktrees under their own Git owner."""
+    # Bare and separate Git directories have no enclosing .git marker.
+    # Recognize their layout within one directory without reading Git data.
+    git_parts = set()
     with os.scandir(directory) as entries:
         for entry in entries:
-            # A directory, gitfile or incomplete marker all require separate review.
-            if entry.name.casefold() == ".git":
+            name = entry.name.casefold()
+            if name in {"head", "objects", "refs"}:
+                expected = entry.is_file if name == "head" else entry.is_dir
+                if entry.is_symlink() or expected(follow_symlinks=False):
+                    git_parts.add(name)
+            if name == ".git" or len(git_parts) == 3:
                 raise OwnedTreeClassificationError(
                     "SCRATCH-INVENTORY-UNSAFE", "nested Git workspace requires separate review"
                 )

@@ -2,8 +2,9 @@
 
 use gpui_kit::{component::button::*, *};
 use orche_desktop::live::{DEADLINE, Ledger, Pending, read_snapshot};
-use orche_desktop::{Failure, Overview, Project, Read as Request, State};
+use orche_desktop::{Failure, Navigation, Overview, Project, Read as Request, State};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::io::{self, IsTerminal};
 use std::path::Path;
 use std::rc::Rc;
@@ -19,9 +20,46 @@ struct Live {
 struct WindowView {
     view: Overview,
     live: Option<Live>,
+    focus: FocusHandle,
+    projects: Vec<FocusHandle>,
+    tasks: HashMap<String, FocusHandle>,
+    project_scroll: ScrollHandle,
+    task_scroll: ScrollHandle,
 }
 
-fn input() -> Result<WindowView, &'static str> {
+enum Shortcut {
+    Task(Navigation),
+    Project(Navigation),
+    Refresh,
+}
+
+fn shortcut(key: &str, modifiers: &Modifiers, live: bool, held: bool) -> Option<Shortcut> {
+    use Navigation::*;
+    let ctrl = Modifiers {
+        control: true,
+        ..Default::default()
+    };
+    if *modifiers == Modifiers::default() {
+        return match key {
+            "up" => Some(Shortcut::Task(Previous)),
+            "down" => Some(Shortcut::Task(Next)),
+            "home" => Some(Shortcut::Task(First)),
+            "end" => Some(Shortcut::Task(Last)),
+            "f5" if live && !held => Some(Shortcut::Refresh),
+            _ => None,
+        };
+    }
+    if live && !held && *modifiers == ctrl {
+        return match key {
+            "pageup" => Some(Shortcut::Project(Previous)),
+            "pagedown" => Some(Shortcut::Project(Next)),
+            _ => None,
+        };
+    }
+    None
+}
+
+fn input() -> Result<(Overview, Option<Live>), &'static str> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let (host, root) = match args.as_slice() {
         [mode, python, source, host, first, rest @ ..] if mode == "--live" => {
@@ -39,13 +77,13 @@ fn input() -> Result<WindowView, &'static str> {
                 roots,
                 pending: Rc::default(),
             };
-            return Ok(WindowView {
-                view: Overview::new(Project {
+            return Ok((
+                Overview::new(Project {
                     host: host.clone(),
                     root: first.clone(),
                 }),
-                live: Some(live),
-            });
+                Some(live),
+            ));
         }
         [host, root] => (host.clone(), root.clone()),
         _ => {
@@ -72,13 +110,89 @@ fn input() -> Result<WindowView, &'static str> {
         })?;
     view.receive(request.finish(Ok(&bytes)));
     match view.latest() {
-        Some(Ok(_)) => Ok(WindowView { view, live: None }),
+        Some(Ok(_)) => Ok((view, None)),
         Some(Err(Failure::WrongScope)) => Err("Unexpected overview host, project or source."),
         _ => Err("Invalid project overview. Expected UTF-8 version 1 JSON."),
     }
 }
 
 impl WindowView {
+    /// Surviving rows retain their handles. Recover only if the removed row still has focus.
+    fn recover_focus(&self, removed: HashMap<String, FocusHandle>, window: &Window) {
+        if let Some(old) = removed
+            .into_values()
+            .find(|handle| handle.is_focused(window))
+        {
+            let page = self.focus.clone();
+            window.on_next_frame(move |window, cx| {
+                if old.is_focused(window) {
+                    window.focus(&page, cx);
+                }
+            });
+        }
+    }
+
+    fn switch(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(live) = &self.live else { return };
+        let root = live.roots[index].clone();
+        if root != self.view.project().root {
+            self.tasks.clear();
+            self.task_scroll = ScrollHandle::new();
+        }
+        window.focus(&self.projects[index], cx);
+        self.project_scroll.scroll_to_item(index);
+        let host = self.view.project().host.clone();
+        let request = self.view.switch(Project { host, root });
+        self.start(request, cx);
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let request = self.view.refresh();
+        self.start(request, cx);
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        match shortcut(
+            &stroke.key,
+            &stroke.modifiers,
+            self.live.is_some(),
+            event.is_held,
+        ) {
+            Some(Shortcut::Refresh) => self.refresh(cx),
+            Some(Shortcut::Project(direction)) => {
+                let Some(live) = &self.live else { return };
+                let current = live
+                    .roots
+                    .iter()
+                    .position(|root| *root == self.view.project().root);
+                if let Some(index) = direction.target(current, live.roots.len())
+                    && Some(index) != current
+                {
+                    self.switch(index, window, cx);
+                }
+            }
+            Some(Shortcut::Task(direction)) => {
+                let focused = self
+                    .tasks
+                    .iter()
+                    .find(|(_, focus)| focus.is_focused(window))
+                    .map(|(name, _)| name.as_str());
+                if let Some(index) = self.view.navigate(direction, focused) {
+                    if let Some(handle) = self.view.selected().and_then(|name| self.tasks.get(name))
+                    {
+                        window.focus(handle, cx);
+                    }
+                    // The first child is the list caption.
+                    self.task_scroll.scroll_to_item(index + 1);
+                    cx.notify();
+                }
+            }
+            None => return,
+        }
+        cx.stop_propagation();
+    }
+
     fn start(&mut self, request: Option<Request>, cx: &mut Context<Self>) {
         cx.notify();
         let (Some(live), Some(read)) = (&self.live, request) else {
@@ -144,7 +258,7 @@ fn caption(text: impl Into<SharedString>) -> Div {
 }
 
 impl Render for WindowView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let project = self.view.project();
         let selected = self.view.selected();
         let mut header = div()
@@ -165,32 +279,28 @@ impl Render for WindowView {
                 .id("project-actions")
                 .flex()
                 .gap_2()
+                .track_scroll(&self.project_scroll)
                 .overflow_x_scroll();
             for (index, root) in live.roots.iter().enumerate() {
                 let active = *root == project.root;
-                let target = root.clone();
                 let button = Button::new(format!("project-{index}"))
                     .label(root.clone())
                     .aria_selected(active)
+                    .track_focus(&self.projects[index])
                     .tab_stop(true)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let host = this.view.project().host.clone();
-                        let request = this.view.switch(Project {
-                            host,
-                            root: target.clone(),
-                        });
-                        this.start(request, cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.switch(index, window, cx);
                     }));
                 actions = actions.child(if active { button.primary() } else { button });
             }
             let refresh = Button::new("refresh")
-                .label("Обновить")
+                .label("Обновить  F5")
                 .tab_stop(true)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let request = this.view.refresh();
-                    this.start(request, cx);
-                }));
+                .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
             header = header.child(div().flex().gap_2().child(refresh).child(actions));
+            if live.roots.len() > 1 {
+                header = header.child(caption("Ctrl+PageUp / PageDown   ·   Сменить проект"));
+            }
         }
         if self.view.loading() && !matches!(self.view.latest(), Some(Ok(_))) {
             header = header.child(caption("Читаю журнал…"));
@@ -203,15 +313,20 @@ impl Render for WindowView {
             )));
         }
         let page = div()
+            .id("overview")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key_down))
             .size_full()
             .flex()
             .flex_col()
             .bg(rgb(0xffffff))
             .text_color(rgb(0x172235))
             .text_size(px(15.));
+        let mut previous = std::mem::take(&mut self.tasks);
         let data = match self.view.latest() {
             Some(Ok(data)) => data,
             Some(Err(reason)) => {
+                self.recover_focus(previous, window);
                 return page.child(
                     header
                         .child(failure_message(reason))
@@ -237,22 +352,31 @@ impl Render for WindowView {
             .p_4()
             .w(px(288.))
             .bg(rgb(0xf5f7fb))
+            .track_scroll(&self.task_scroll)
             .overflow_y_scroll()
-            .child(caption("Задачи проекта"));
+            .child(caption("Задачи   ·   ↑ ↓   Home / End"));
+        self.tasks.reserve(data.items.len());
         for row in &data.items {
             let name = row.work_item.clone();
             let picked = selected == Some(name.as_str());
+            let (key, handle) = previous
+                .remove_entry(&name)
+                .unwrap_or_else(|| (name.clone(), cx.focus_handle()));
+            self.tasks.insert(key, handle.clone());
             let button = Button::new(name.clone())
                 .label(name.clone())
                 .aria_selected(picked)
+                .track_focus(&handle)
                 .tab_stop(true)
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     if this.view.select(&name) {
+                        window.focus(&handle, cx);
                         cx.notify();
                     }
                 }));
             list = list.child(if picked { button.primary() } else { button });
         }
+        self.recover_focus(previous, window);
 
         let mut detail = div()
             .id("details")
@@ -328,7 +452,7 @@ impl Render for WindowView {
 }
 
 fn main() -> std::process::ExitCode {
-    let mut view = match input() {
+    let (view, live) = match input() {
         Ok(view) => view,
         Err(message) => {
             eprintln!("{message}");
@@ -341,7 +465,7 @@ fn main() -> std::process::ExitCode {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            let pending = view.live.as_ref().map(|live| live.pending.clone());
+            let pending = live.as_ref().map(|live| live.pending.clone());
             cx.on_window_closed(move |cx, _| {
                 if let Some(task) = &pending {
                     task.take();
@@ -349,11 +473,23 @@ fn main() -> std::process::ExitCode {
                 cx.quit();
             })
             .detach();
-            let window = gpui_kit::open_window(WindowOptions::default(), cx, move |_, cx| {
+            let window = gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(move |cx| {
+                    let focus = cx.focus_handle();
+                    window.focus(&focus, cx);
+                    let mut view = WindowView {
+                        view,
+                        projects: (0..live.as_ref().map_or(0, |l| l.roots.len()))
+                            .map(|_| cx.focus_handle())
+                            .collect(),
+                        live,
+                        focus,
+                        tasks: HashMap::new(),
+                        project_scroll: ScrollHandle::new(),
+                        task_scroll: ScrollHandle::new(),
+                    };
                     if view.live.is_some() {
-                        let initial = view.view.refresh();
-                        view.start(initial, cx);
+                        view.refresh(cx);
                     }
                     view
                 })
@@ -371,5 +507,47 @@ fn main() -> std::process::ExitCode {
         std::process::ExitCode::SUCCESS
     } else {
         std::process::ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Modifiers, Navigation, Shortcut, shortcut};
+
+    #[test]
+    fn only_explicit_live_shortcuts_may_start_reads() {
+        let plain = Modifiers::default();
+        let ctrl = Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        let extra = Modifiers {
+            control: true,
+            shift: true,
+            ..Default::default()
+        };
+        assert!(matches!(
+            shortcut("f5", &plain, true, false),
+            Some(Shortcut::Refresh)
+        ));
+        assert!(matches!(
+            shortcut("pageup", &ctrl, true, false),
+            Some(Shortcut::Project(Navigation::Previous))
+        ));
+        assert!(matches!(
+            shortcut("pagedown", &ctrl, true, false),
+            Some(Shortcut::Project(Navigation::Next))
+        ));
+        for (key, modifiers) in [("f5", &plain), ("pageup", &ctrl), ("pagedown", &ctrl)] {
+            assert!(shortcut(key, modifiers, false, false).is_none());
+            assert!(shortcut(key, modifiers, true, true).is_none());
+            assert!(shortcut(key, &extra, true, false).is_none());
+        }
+        assert!(matches!(
+            shortcut("down", &plain, false, true),
+            Some(Shortcut::Task(Navigation::Next))
+        ));
+        assert!(shortcut("tab", &plain, true, false).is_none());
+        assert!(shortcut("pageup", &plain, true, false).is_none());
     }
 }

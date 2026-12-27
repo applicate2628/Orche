@@ -2400,6 +2400,14 @@ def test_native_role_config_mapping_collision_is_preserved_without_mutation(
         assert not (project / ".codex" / "agents" / "analyst.toml").exists()
 
 
+def _seed_codex_writer_markers(project: Path) -> None:
+    """Include persistent lease markers in the apply baseline, never in a preview."""
+    slots = (project / ".agents/skills" / installer._NONLEAD_RECEIPT_NAME,
+             project / ".codex" / installer._PROVIDER_RECEIPT_NAME)
+    with installer._install_receipt_writers(ROOT, slots, dry_run=False, fresh_allowed=True) as check:
+        check()
+
+
 @pytest.mark.parametrize(
     "payload",
     (
@@ -2421,6 +2429,8 @@ def test_inline_agents_table_fails_before_transaction_without_mutation(
     config = project / ".codex" / "config.toml"
     config.parent.mkdir(parents=True)
     config.write_bytes(payload)
+    if not dry_run:
+        _seed_codex_writer_markers(project)
     before = _no_follow_inventory(project)
     config_identity = installer._CreateOnlyMutablePath._identity(config)
 
@@ -2482,6 +2492,7 @@ def test_proposed_native_config_payload_is_reparsed_before_transaction(
     config = project / ".codex" / "config.toml"
     config.parent.mkdir(parents=True)
     config.write_bytes(b"# preserve\n")
+    _seed_codex_writer_markers(project)
     before = _no_follow_inventory(project)
     config_identity = installer._CreateOnlyMutablePath._identity(config)
 
@@ -3270,6 +3281,7 @@ def test_global_codex_linked_role_leaf_is_not_overwritten(tmp_path: Path) -> Non
     except OSError as exc:
         pytest.skip(f"file or directory symlink unavailable: {exc}")
 
+    _seed_codex_writer_markers(home)
     home_before = _no_follow_inventory(home)
     backing_before = _no_follow_inventory(backing)
     result = _observe_codex_install(["--global", "--force"], home=home)
@@ -4407,6 +4419,7 @@ def test_customized_disabled_luna_role_remains_a_collision(
     role = agents / f"{name}.toml"
     customized = DISABLED_LUNA_MIGRATABLE_ROLE_BYTES[name] + b"# operator change\n"
     role.write_bytes(customized)
+    _seed_codex_writer_markers(project)
     before = _no_follow_inventory(project)
     role_identity = installer._CreateOnlyMutablePath._identity(role)
 
@@ -4500,6 +4513,79 @@ def test_intermediate_role_with_operator_comment_is_preserved(
     registrations = tomllib.loads((project / ".codex/config.toml").read_text())["agents"]
     assert registrations[name] == _expected_native_role_mappings()[name]
     assert project / ".codex" / registrations[name]["config_file"] == role
+
+
+@pytest.mark.parametrize(("feature", "registration", "file_state", "file_claim", "config_claim"), (
+    ("true", "missing", "edited", "drift", "drift"),
+    ("false", "foreign", "edited", "drift", "drift"),
+    (None, "stock", "stock", "unclaimed", "unclaimed"),
+    ("true", "stock", "edited", "drift", "match"),
+    ("false", "edited", "stock", "match", "drift"),
+))
+def test_native_role_preview_compares_file_and_registration_without_adoption(
+    tmp_path: Path, feature: str | None, registration: str, file_state: str,
+    file_claim: str, config_claim: str,
+) -> None:
+    project = tmp_path / "project"
+    target = project / ".codex"
+    (target / "agents").mkdir(parents=True)
+    name = "backend-engineer"
+    expected = _expected_native_role_mappings()[name]
+    stock = (ROOT / "src.codex" / expected["config_file"]).read_bytes()
+    role = target / expected["config_file"]
+    role.write_bytes(stock if file_state == "stock" else stock + b"# operator edit\n")
+    config = f"[features]\nmulti_agent_v2 = {feature}\n" if feature else ""
+    if registration != "missing":
+        path = "private/operator.toml" if registration == "foreign" else expected["config_file"]
+        description = "edited" if registration == "edited" else expected["description"]
+        config += (f'[agents.{name}]\ndescription = {json.dumps(description)}\n'
+                   f'config_file = "{path}"\n')
+    (target / "config.toml").write_text(config, encoding="utf-8")
+    if feature is not None:
+        codec = installer._provider_ownership_module(ROOT)
+        (target / codec.RECEIPT_NAME).write_bytes(codec.encode_record(
+            {f'.codex/{expected["config_file"]}': hashlib.sha256(stock).hexdigest()},
+            "codex", "project",
+            configs={".codex/config.toml": {"kind": "native-roles", "roles": {name: expected}}},
+        ))
+    before = _no_follow_inventory(project)
+    result = _observe_codex_install([
+        "--target", str(project), "--force", "--allow-unsafe-target",
+        "--no-hypothesis-hook", "--dry-run",
+    ])
+    if registration == "foreign":
+        _assert_observed_validation(result, f"E_CREATE_ONLY_COLLISION: agents.{name}")
+        assert "private/operator.toml" not in result.stdout + result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert _no_follow_inventory(project) == before
+    row = next(line for line in result.stdout.splitlines() if f"Native role {name} " in line)
+    assert f"file={file_state}" in row and f"registration={registration}" in row
+    assert f"file-claim={file_claim}" in row and f"registration-claim={config_claim}" in row
+    assert f"multi_agent_v2={feature or 'unset'}" in result.stdout
+    assert f"receipt={'present' if feature is not None else 'absent'}" in result.stdout
+
+
+def test_native_role_preview_refuses_receipt_drift(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / ".codex"
+    target.mkdir()
+    codec = installer._provider_ownership_module(ROOT)
+    receipt = target / codec.RECEIPT_NAME
+    foreign = codec.encode_record({}, "codex", "project")
+    preflight = installer._preflight_codex_native_roles
+
+    def publish_after_preview(*args, **kwargs):
+        plan = preflight(*args, **kwargs)
+        receipt.write_bytes(foreign)
+        return plan
+
+    monkeypatch.setattr(installer, "_preflight_codex_native_roles", publish_after_preview)
+    result = _observe_codex_install([
+        "--target", str(tmp_path), "--force", "--allow-unsafe-target",
+        "--no-hypothesis-hook", "--dry-run",
+    ])
+    _assert_observed_validation(result, "E_PROVIDER_RECEIPT_DRIFT")
+    assert receipt.read_bytes() == foreign
 
 
 def test_owned_profession_instruction_mutation_is_rejected_before_native_role_plan(
@@ -4656,6 +4742,7 @@ def test_stock_registration_wrong_config_file_is_rejected_without_mutation(tmp_p
     config.write_bytes(payload)
     parsed = tomllib.loads(payload.decode())["agents"]["mechanical-worker"]
     assert parsed["config_file"] == "agents/operator-worker.toml"
+    _seed_codex_writer_markers(project)
     before = _no_follow_inventory(project)
     config_identity = installer._CreateOnlyMutablePath._identity(config)
     result = _observe_codex_install(["--target", str(project), "--force", "--allow-unsafe-target"])

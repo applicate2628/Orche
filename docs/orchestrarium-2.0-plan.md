@@ -66,17 +66,17 @@ what changed or remains unproven.
 ### Four parallel starts
 
 The [task sheet](orche-2.0-work.csv) is the queue. Use the source checkpoint
-[6192945d](https://github.com/applicate2628/Orche/tree/6192945d3706d02c1a74ceff96fcf375553f7f20)
+[88d7837a](https://github.com/applicate2628/Orche/tree/88d7837ac710b4a5d38c852f95156f8cec4e9a2e)
 for the [remaining effort](#desktop-delivery-order). This supersedes older
 work orders and totals. Installation, a live model comparison and visual
 acceptance of a running window still need their own evidence.
 
 | Start | Owner and first result | Exit check |
 | --- | --- | --- |
-| Plan and evidence | H and G reconcile accepted source tasks and their remaining dependencies. | Trace each credit to a merged change. Preserve the original 1,060 assessments and show added scope separately. |
-| Drafts and workspaces | A and E start with the [journal and Windows intersections](#draft-integration-order). Use the existing review branch for each fix. | Test the combined behavior. Recheck owners and recovery on GitHub before moving any workspace. |
+| Plan and evidence | H and G use the [effort breakdown](#desktop-delivery-order) to reconcile costs and identify tasks without open prerequisites. | Trace each credit to a merged change. Preserve the original 1,060 assessments and show added scope separately. |
+| Drafts and workspaces | A and E start with the [journal and Windows intersections](#draft-integration-order). Use the existing review branch for each fix. | Keep separate Git storage under its own owner. Recheck writers and recovery on GitHub before moving any workspace. |
 | Read-only desktop | B consumes the [version 1 overview](work-item-execution-tracking.md#scoped-read-overview-version-1) in GUI1. H prepares GUI0 on the same fixtures. | Switch A → B → A during a read. Reject a late reply, preserve selection on a fresh same-project read and show missing data without fabricating zero. |
-| Routing and role ownership | C starts ROU1 and B starts CLS1. A can inspect OWN1 separately. | A profile change cannot grant write access. Preview an edited role with an absent or foreign registration and prove that the files and receipt are untouched. |
+| Routing and role ownership | C starts ROU1 and B starts CLS1. A compares role files, registrations and receipt claims in the OWN1 dry run. | A profile change cannot grant write access. Preview an edited role with an absent or foreign registration and prove that the files and receipt are untouched. |
 
 #### Gaps and ownership
 
@@ -94,9 +94,13 @@ acceptance of a running window still need their own evidence.
   Ordinary resolution in this draft also enforces explicit read-only scope
   and independent caller minima for model tier and reasoning effort. Check
   the effective selection, including pins and aliases. Keep ROU2 open for
-  dispatch-time binding and verification on return. For OWN1, extend the
-  existing native role preflight in `production_installer.py`. Show the
-  file and registration alongside the receipt before any adoption.
+  dispatch-time binding and verification on return.
+- **Role ownership.** For OWN1 the Codex installer dry run reports each
+  inspected role file and registration separately. It compares each with
+  the recorded claim in the provider receipt. A matching stock file alone
+  cannot establish ownership. Stop at a conflicting registration without
+  following its path. Keep explicit adoption, removal and recovery open.
+  The preview must leave the configuration, files and receipt untouched.
 - **Assistants and ChatGPT.** AST1 covers one chat without project files
   and one review of a selected document with references to the supplied
   passages. A plain answer requires no repository, worktree or background job.
@@ -114,9 +118,10 @@ acceptance of a running window still need their own evidence.
   Verify identity in trash and an empty second pass for the settled items.
   Keep unique evidence with its owner. No timed purge or automatic cleanup on read.
   The draft refuses parent-level disposition when a nested directory contains
-  a Git marker, including a worktree registration file. Review that checkout
-  separately. Ownership, writer and recovery checks remain necessary even
-  when a marker is absent.
+  a Git marker, including a worktree registration file. It also retains a
+  bare or separate Git directory with `HEAD`, `objects` and `refs` together.
+  Review these independently. An incomplete store may lack those markers.
+  Ownership, writer and recovery checks still apply.
 - **Rust migration.** Keep the [native operations inventory](native-operations-rust-project.md)
   as the authority. Separate the desktop from the execution core. First
   qualify existing native operations and the scanner against their own
@@ -139,11 +144,17 @@ acceptance of a running window still need their own evidence.
 #### Draft integration order
 
 The SDK change [#199](https://github.com/applicate2628/Orche/pull/199)
-landed at the source checkpoint. RUN2 is accepted once. The runtime now
+is included in the source checkpoint. RUN2 is accepted once. The runtime now
 owns request validation and preparation for Copilot. Both import orders
 work. RUN3 preserves the initial failure and cancellation on the covered
 child path. End-to-end cancellation, descendant settlement and reconciliation
 after an uncertain effect remain open. INT3 still needs a direct client run.
+
+[#203](https://github.com/applicate2628/Orche/pull/203) separates navigation
+checks for retained ZIP attachments from accidental text decoding. It leaves
+the nested workspace and recovery cases open. The only overlap with this
+draft was the order of entries in the release notes. Combining the two
+revisions preserved both entries and changed no estimate.
 
 The following drafts have separate owners.
 Reread each head before integration. A clean text merge still needs the
@@ -974,7 +985,15 @@ decisions or units. It never runs checks or changes a task's status.
 ```sh
 python scripts/maintenance/task_checks.py --estimate QA1
 python scripts/maintenance/task_checks.py --estimate QA1 HUB3
+python scripts/maintenance/task_checks.py --breakdown QA1
+python scripts/maintenance/task_checks.py --breakdown QA1 HUB3
 ```
+
+The breakdown groups the same tasks by primary work type. It validates
+both ends of each range against the sum of changes and checks. The last
+line lists tasks with no open prerequisites in the sheet. Check ownership
+and shared files before starting them in parallel. Review is included
+in the checks column even for implementation tasks. See Table 19.
 
 **Table 16a. Reconciliation of the standalone Windows estimate**
 
@@ -1037,14 +1056,16 @@ chain runs through ROU1, CFG2, OWN4, CFG3, GUI3, GUI5 and QA1, totaling
 
 **Table 19. Current Windows composition in the task sheet**
 
-| Primary type | Tasks including connector | Changes | Checks and review | Total |
+| Primary type | Tasks | Changes | Checks and review | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Behavior | 18 | 42–76 | 26–46 | 68–122 |
-| Integration | 17 | 32.5–63 | 27.5–52 | 60–115 |
+| Integration | 15 | 28.5–55 | 24.5–46 | 53–101 |
 | Refactoring | 2 | 4–6 | 2–4 | 6–10 |
-| Dedicated checks | 4 | 0 | 14–25 | 14–25 |
+| Dedicated checks | 3 | 0 | 12–21 | 12–21 |
+| **Windows alone** | **38** | **74.5–137** | **64.5–117** | **139–254** |
+| Optional connector integration | 2 | 4–8 | 3–6 | 7–14 |
+| Optional connector checks | 1 | 0 | 2–4 | 2–4 |
 | **Windows + Hub** | **41** | **78.5–145** | **69.5–127** | **148–272** |
-| Windows scope alone | 38 | 74.5–137 | 64.5–117 | 139–254 |
 
 With the connector, Operations takes the total to 46 tasks and 174–324 days.
 Adding Matrix reaches 53 and 235–448 before qualification units, or
@@ -1459,7 +1480,10 @@ qualification, not an installed or tested desktop stack.
   in #198. The [desktop preview](../native/desktop/README.md) accepts a
   single snapshot or uses an explicitly selected local interpreter and
   Orche checkout to read projects on demand. Repeated requests coalesce.
-  Keep GUI1 and GUI0 open for window, keyboard and visual acceptance.
+  Arrow keys, Home and End navigate tasks locally. Live mode adds F5
+  for refresh and Ctrl+PageUp or Ctrl+PageDown for project switching.
+  Keep GUI1 and GUI0 open until an isolated window confirms keyboard
+  focus, scrolling, refresh after row removal and visual continuity.
 
 - Preview the effective change using the resolver. Keep recipients, funding,
   data scope and material changes visible without expanding diagnostics.

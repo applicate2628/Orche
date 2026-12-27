@@ -2722,25 +2722,7 @@ def test_checker_enforces_migration_schema_runbook_fixture_and_pointer_parity(tm
     assert telemetry["canonical-command-blocks"] == 3
     assert telemetry["failure-ids"] >= 16
 
-    copied = (
-        "shared/schemas/agent-runs.schema.json",
-        "scripts/validate-work-item-state.py",
-        "scripts/agent-run-ledger.py",
-        "scripts/mutate-work-item.py",
-        "docs/work-item-execution-tracking.md",
-        "README.md",
-        "INSTALL.md",
-        "shared/references/subagent-operating-model.md",
-        "tests/fixtures/legacy-obligation-migration/baseline.json",
-        "tests/fixtures/agent-run-ledger/legacy-obligation-migration-v2/agent-runs.jsonl",
-        "tests/fixtures/agent-run-ledger/legacy-obligation-migration-v2/expected.json",
-    )
-    for relative in copied:
-        source = ROOT / relative
-        target = tmp_path / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-
+    copied_migration_contract_root(tmp_path)
     checker.check_legacy_migration_contract(tmp_path)
     runbook = tmp_path / "docs" / "work-item-execution-tracking.md"
     original = runbook.read_bytes()
@@ -2826,12 +2808,11 @@ def test_rollup_exposes_raw_and_effective_migration_counts(tmp_path: Path) -> No
 
 
 def copied_migration_contract_root(tmp_path: Path) -> Path:
+    checker = load_script(ROOT / "scripts" / "check-agent-run-ledger-contract.py", "migration_documentation_sources")
     copied_files = (
         "tests/fixtures/legacy-obligation-migration/baseline.json",
-        "README.md",
-        "INSTALL.md",
+        *checker.RECOVERY_POINTERS,
         "docs/work-item-execution-tracking.md",
-        "shared/references/subagent-operating-model.md",
         "shared/schemas/agent-runs.schema.json",
         "scripts/agent-run-ledger.py",
         "scripts/check-work-items-state.py",

@@ -177,6 +177,28 @@ pub struct Overview {
     problem: Option<Result<Snapshot, Failure>>,
 }
 
+#[derive(Clone, Copy)]
+pub enum Navigation {
+    Previous,
+    Next,
+    First,
+    Last,
+}
+
+impl Navigation {
+    /// Keep navigation inside the visible list. With no anchor, enter from the matching end.
+    pub fn target(self, current: Option<usize>, len: usize) -> Option<usize> {
+        let last = len.checked_sub(1)?;
+        let current = current.filter(|&index| index <= last);
+        Some(match self {
+            Self::Previous => current.map_or(last, |index| index.saturating_sub(1)),
+            Self::Next => current.map_or(0, |index| (index + 1).min(last)),
+            Self::First => 0,
+            Self::Last => last,
+        })
+    }
+}
+
 impl Overview {
     pub fn new(project: Project) -> Self {
         Self {
@@ -221,6 +243,18 @@ impl Overview {
             return true;
         }
         false
+    }
+
+    /// Tab can focus a row without selecting it. Resolve both anchors by name after a refresh.
+    pub fn navigate(&mut self, direction: Navigation, focused: Option<&str>) -> Option<usize> {
+        let rows = &self.latest()?.ok()?.items;
+        let locate = |name: &str| rows.iter().position(|row| row.work_item == name);
+        let current = focused
+            .and_then(locate)
+            .or_else(|| self.selected().and_then(locate));
+        let index = direction.target(current, rows.len())?;
+        self.selected = Some(rows[index].work_item.clone());
+        Some(index)
     }
 
     pub fn switch(&mut self, project: Project) -> Option<Read> {

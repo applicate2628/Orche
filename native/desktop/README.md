@@ -11,10 +11,12 @@ a job, open an artifact or modify a project.
 Run these commands at the Orche source root. The Windows reference
 toolchain is Rust 1.100.0 (2024 edition) for x86-64 MSVC. Use the committed
 lockfile. The first command checks state against the shared ledger fixture.
-Only the second command needs the GPUI window dependencies.
+The other two need the GPUI window dependencies. The shortcut test does
+not open a window.
 
 ```sh
 cargo test --locked --manifest-path native/desktop/Cargo.toml --target-dir .scratch/desktop
+cargo test --locked --manifest-path native/desktop/Cargo.toml --target-dir .scratch/desktop --features window --bin orche-desktop
 cargo build --locked --manifest-path native/desktop/Cargo.toml --target-dir .scratch/desktop --features window
 ```
 
@@ -82,8 +84,28 @@ and limits input to 8 MiB per read. The 30 s timeout covers the live
 overview command or the one-shot pipe read. It does not apply to the
 upstream command in the one-shot example.
 
-Keyboard navigation and visual acceptance in an isolated session remain
-in the [desktop plan](../../docs/orchestrarium-2.0-plan.md#desktop-implementation-and-verification).
+### Keyboard navigation
+
+| Keys | Effect |
+| --- | --- |
+| Tab / Shift+Tab | Move focus between controls without changing the selected task. |
+| ↑ / ↓ | Select the previous or next visible task from the focused row or the current selection. With neither, ↑ starts at the end and ↓ at the beginning. |
+| Home / End | Select the first or last task. |
+| Ctrl+PageUp / Ctrl+PageDown | In live mode, switch to the previous or next project in launch order. Stop at the ends. |
+| F5 | In live mode, refresh the current project. |
+
+Holding a key can repeat task navigation. Only a fresh key press can
+switch projects or refresh. A refresh keeps the focus handle for
+each surviving task by name, even if its position changes. When the focused
+task disappears, the overview receives focus. A failed read leaves no
+selectable stale rows. After recovery the previous selection can reappear
+if it is still present. Switching projects clears the task selection.
+
+The headless tests cover navigation and read state. In an isolated graphical
+session, also verify focus and scrolling on a long list, a refresh with
+reordered and removed rows, an unavailable project and a rapid A → B → A
+switch. Visual acceptance remains in the
+[desktop plan](../../docs/orchestrarium-2.0-plan.md#desktop-implementation-and-verification).
 
 ## Terms and Abbreviations
 

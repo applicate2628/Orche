@@ -10414,9 +10414,62 @@ def _migrate_native_role_controls(payload: bytes, parsed: dict[str, Any], profil
         return None
 
 
+def _check_native_role_directory(target_agents: Path) -> None:
+    try:
+        target_metadata = target_agents.lstat()
+    except FileNotFoundError:
+        return
+    if (
+        not stat.S_ISDIR(target_metadata.st_mode)
+        or target_agents.is_symlink()
+        or _is_reparse_metadata(target_metadata)
+    ):
+        raise ValueError("E_CREATE_ONLY_TYPE_COLLISION: agents")
+    for entry in sorted(os.scandir(target_agents), key=lambda candidate: candidate.name):
+        if entry.name == CODEX_ROLE_MANIFEST:
+            raise ValueError(f"E_CREATE_ONLY_COLLISION: agents/{entry.name}")
+
+
+def _preview_native_role(name: str, expected: dict, actual: object, installed_digest: str | None,
+                         stock_digest: str, receipt: dict, *, collision: bool = False) -> None:
+    """Show observed evidence only. A stock file or matching claim grants no authority."""
+    if installed_digest is None:
+        file_state = "missing"
+    elif installed_digest == stock_digest:
+        file_state = "stock"
+    elif (installed_digest in _STOCK_NATIVE_ROLE_MIGRATION_SHA256.get(name, ())
+          or installed_digest == _ASTRA_62_FACTORY_ROLES.get(name)):
+        file_state = "prior"
+    else:
+        file_state = "edited"
+    if collision:
+        registration = "foreign"
+    elif actual is None:
+        registration = "missing"
+    elif actual == expected:
+        registration = "stock"
+    elif actual in _STOCK_NATIVE_ROLE_REGISTRATION_PRIORS.get(name, ()):
+        registration = "prior"
+    else:
+        registration = "edited"
+
+    def claim(recorded, observed):
+        if recorded is None:
+            return "unclaimed"
+        return "match" if recorded == observed else "drift"
+
+    native = get_client("codex")["native_config"]
+    file_key = (Path(native).parent / expected["config_file"]).as_posix()
+    roles = receipt.get("configs", {}).get(native, {}).get("roles", {})
+    print(f"  [dry-run] Native role {name} file={file_state} registration={registration} "
+          f"file-claim={claim(receipt.get('files', {}).get(file_key), installed_digest)} "
+          f"registration-claim={claim(roles.get(name), actual)}")
+
+
 def _preflight_codex_native_roles(
     root: Path, source_agents: Path, target_agents: Path, config_path: Path,
     *, prior_factory_pair: tuple[tuple[Path, str], ...] = (),
+    preview_record: dict | None = None,
 ) -> _CodexNativeRolesPlan:
     """Classify the complete native-role/config change before transaction entry."""
 
@@ -10442,6 +10495,10 @@ def _preflight_codex_native_roles(
     if _uses_root_inline_table(config_text, parsed, "agents"):
         raise ValueError("E_CREATE_ONLY_CONFIG_INLINE_AGENTS")
 
+    if preview_record is not None:
+        flag = (features or {}).get("multi_agent_v2")
+        print(f"  [dry-run] Native roles multi_agent_v2={str(flag).lower() if flag is not None else 'unset'} "
+              f"receipt={'present' if preview_record else 'absent'}")
     payload = original_config
     expected_by_name = {
         registration.name: {
@@ -10458,6 +10515,15 @@ def _preflight_codex_native_roles(
             if (isinstance(actual, dict) and actual.get("config_file") == expected["config_file"]
                 and type(actual.get("description")) is str and actual["description"].strip()):
                 continue
+            if preview_record is not None:
+                # The foreign path is untrusted. Inspect only the expected manifest leaf.
+                _check_native_role_directory(target_agents)
+                role = manifest["roles"][name]
+                observed = _preflight_native_regular_file(
+                    target_agents / role["relativePath"], Path(expected["config_file"]))
+                digest = hashlib.sha256(observed).hexdigest() if observed is not None else None
+                _preview_native_role(name, expected, actual, digest, role["sha256"],
+                                     preview_record, collision=True)
             raise ValueError(f"E_CREATE_ONLY_COLLISION: agents.{name}")
         payload = _replace_stock_registration_description(
             payload, name, str(actual["description"]), str(expected["description"])
@@ -10503,21 +10569,7 @@ def _preflight_codex_native_roles(
         )
     _parse_codex_config(payload)
 
-    try:
-        target_metadata = target_agents.lstat()
-    except FileNotFoundError:
-        target_metadata = None
-    if target_metadata is not None:
-        if (
-            not stat.S_ISDIR(target_metadata.st_mode)
-            or target_agents.is_symlink()
-            or _is_reparse_metadata(target_metadata)
-        ):
-            raise ValueError("E_CREATE_ONLY_TYPE_COLLISION: agents")
-        for entry in sorted(os.scandir(target_agents), key=lambda candidate: candidate.name):
-            if entry.name == CODEX_ROLE_MANIFEST:
-                raise ValueError(f"E_CREATE_ONLY_COLLISION: agents/{entry.name}")
-
+    _check_native_role_directory(target_agents)
     role_files: list[_NativeRoleFilePlan] = []
     contract_reader = _load_module_from_path(
         "orchestrarium_native_role_contract", root / "scripts/resolve-agents-mode.py")
@@ -10535,6 +10587,9 @@ def _preflight_codex_native_roles(
             hashlib.sha256(installed).hexdigest() if installed is not None else None
         )
         source_digest = hashlib.sha256(source_payload).hexdigest()
+        if preview_record is not None:
+            _preview_native_role(name, expected_by_name[name], agents_config.get(name),
+                                 installed_digest, source_digest, preview_record)
         accepted_prior = None
         configured = False
         if installed_digest is not None and installed_digest != source_digest:
@@ -15311,6 +15366,18 @@ def _provider_ownership_module(root: Path):
     return _load_module_from_path("orche_provider_ownership", root / "scripts/installation/ownership.py")
 
 
+def _read_provider_ownership(root: Path, target: Path, owner: _CreateOnlyMutablePath,
+                             provider: str, mode: str) -> tuple[str | None, dict]:
+    receipt_path = owner.destination((target / _PROVIDER_RECEIPT_NAME).relative_to(owner.anchor))
+    if receipt_path.exists() and receipt_path.stat().st_size > 4 * 1024 * 1024:
+        raise ValueError("E_PROVIDER_RECEIPT_INVALID: size")
+    before = _read_owned_text(receipt_path, owner, preserve_newlines=True)
+    record = (_provider_ownership_module(root).decode_record(
+        before.encode("utf-8"), provider, "global" if mode == "global" else "project")
+        if before is not None else {})
+    return before, record
+
+
 def _provider_configuration_module(root: Path):
     return _load_module_from_path("orche_provider_configuration", root / "scripts/installation/configuration.py")
 
@@ -17968,12 +18035,17 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             assert codex_agents_target is not None
             prior_factory_pair = _native_role_factory_pair(
                 canonical_plan, canonical_lead, global_install=mode == "global")
+            preview_record = None
+            if args.dry_run:
+                preview_before, preview_record = None, {}
+                if target.parent.is_dir():
+                    reader = _CreateOnlyMutablePath(
+                        target.parent, _InstallTransaction([], enabled=False), dry_run=True)
+                    preview_before, preview_record = _read_provider_ownership(
+                        root, target, reader, provider, mode)
             codex_native_role_plan = _preflight_codex_native_roles(
-                root,
-                source / "agents",
-                codex_agents_target,
-                target / "config.toml",
-                prior_factory_pair=prior_factory_pair,
+                root, source / "agents", codex_agents_target, target / "config.toml",
+                prior_factory_pair=prior_factory_pair, preview_record=preview_record,
             )
         assert canonical_plan is not None
         if args.dry_run and args.replace_modified_lead:
@@ -18146,14 +18218,10 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             if hook_localization is not None:
                 _apply_hook_file_localization(hook_localization, transaction, create_only)
                 print("  Hook file localized" if not args.dry_run else "  [dry-run] hook file localization selected")
-            receipt_path = target / ".orche-install.v1.json"
-            create_only.destination(receipt_path.relative_to(create_only.anchor))
-            if receipt_path.exists() and receipt_path.stat().st_size > 4 * 1024 * 1024:
-                raise ValueError("E_PROVIDER_RECEIPT_INVALID: size")
-            ownership_before = _read_owned_text(receipt_path, create_only, preserve_newlines=True)
-            previous_record = (_provider_ownership_module(root).decode_record(
-                ownership_before.encode("utf-8"), provider,
-                "global" if mode == "global" else "project") if ownership_before is not None else {})
+            ownership_before, previous_record = _read_provider_ownership(
+                root, target, create_only, provider, mode)
+            if provider == "codex" and args.dry_run and preview_before != ownership_before:
+                raise ValueError("E_PROVIDER_RECEIPT_DRIFT")
             if (provider == "codex" and prior_factory_pair == _ASTRA_62_FACTORY_PAIR
                     and any(item.accepted_prior in _ASTRA_62_FACTORY_ROLES.values()
                             for item in codex_native_role_plan.role_files)):

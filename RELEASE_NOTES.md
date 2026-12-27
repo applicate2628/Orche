@@ -28,19 +28,27 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   `python scripts/maintenance/task_checks.py --estimate QA1` to count open
   Windows work including shared prerequisites. Add `HUB3` for the optional
   MCPHub integration. Classification, chat and document assistance and
-  project hygiene are included in both estimates.
+  project hygiene are included in both estimates. Use `--breakdown`
+  instead of `--estimate` to see changes and checks by work type and
+  identify tasks without open prerequisites.
 - Task-specific defaults apply to skill-only roles. Ordinary selection
   rejects a write-capable task under explicit read-only limits. A pin or
   default must meet both caller limits for model tier and reasoning effort.
   Invalid mutation classes, conflicting mechanical role assignments and
   duplicate scope fields stop selection before an invocation is returned.
+- A Codex installer dry run now shows role files and registrations beside
+  their separate receipt claims so operators can review mismatches before
+  making changes.
 - The [desktop preview](native/desktop/README.md) can switch between
   explicitly selected local projects and refresh the selected task from
   the journal. Late replies cannot replace another project's data. The
   single-snapshot mode still works without starting a reader process.
+  Use the arrow keys, Home and End to navigate tasks. Live mode also
+  offers F5 to refresh and Ctrl+PageUp or Ctrl+PageDown to switch projects.
 - Closing work or releasing retained evidence now stops at a nested Git
-  checkout, including a linked worktree. Review it separately so proof for
-  the parent folder cannot dispose of another project's changes.
+  checkout, a linked worktree or recognizable bare or separate Git
+  storage. Review it separately so proof for the parent folder cannot
+  dispose of another project's changes.
 
 - The agent-run ledger offers a scoped read-only overview for CLI and desktop
   consumers, with counts, confined artifact links and observation times. It

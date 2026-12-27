@@ -70,7 +70,23 @@ def select(tasks: list[str]) -> tuple[dict[str, list[str]], list[str], list[str]
     return dict(sorted(checks.items())), missing, brief
 
 
-def estimate(tasks: list[str]) -> str:
+def _bounds(item: dict[str, str], field: str) -> tuple[Decimal, Decimal]:
+    values = (item[field + "_low"], item[field + "_high"])
+    if not all(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value) for value in values):
+        raise ValueError(f"Missing or invalid {field} estimate for {item['task']}")
+    low, high = map(Decimal, values)
+    if high < low:
+        raise ValueError(f"Reversed {field} estimate for {item['task']}")
+    return low, high
+
+
+def _interval(bounds: list[tuple[Decimal, Decimal]]) -> str:
+    low = sum((v[0] for v in bounds), Decimal(0))
+    high = sum((v[1] for v in bounds), Decimal(0))
+    return f"{low.normalize():f}–{high.normalize():f}"
+
+
+def estimate(tasks: list[str], *, breakdown: bool = False) -> str:
     """Count reachable tasks with fixed estimates once, stopping at accepted work."""
     work = _index("work", "task")
     pending = tasks.copy()
@@ -86,20 +102,40 @@ def estimate(tasks: list[str]) -> str:
         graph[key] = dependencies
         pending.extend(dependencies)
 
-    low = high = Decimal(0)
+    totals, changes, checks = {}, {}, {}
+    groups: dict[str, list[str]] = {}
     # Reject a cycle before reporting any subtotal. Accepted leaves have no cost.
     for key in TopologicalSorter(graph).static_order():
         if key not in graph:
             continue
-        bounds = (work[key]["total_low"], work[key]["total_high"])
-        if not all(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value) for value in bounds):
-            raise ValueError(f"Missing or invalid estimate for {key}")
-        lo, hi = map(Decimal, bounds)
-        if hi < lo:
-            raise ValueError(f"Reversed estimate for {key}")
-        low += lo
-        high += hi
-    return f"{len(graph)} open tasks | {low}–{high} person-days"
+        item = work[key]
+        totals[key] = _bounds(item, "total")
+        if breakdown or any(col in item for col in ("change_low", "change_high", "check_low", "check_high")):
+            changes[key] = _bounds(item, "change")
+            checks[key] = _bounds(item, "check")
+            if any(changes[key][i] + checks[key][i] != totals[key][i] for i in (0, 1)):
+                raise ValueError(f"Changes and checks do not match the total for {key}")
+        if breakdown:
+            if not item["work"].strip():
+                raise ValueError(f"Missing work type for {key}")
+            groups.setdefault(item["work"], []).append(key)
+
+    summary = f"{len(graph)} open tasks | {_interval(list(totals.values()))} person-days"
+    if not breakdown:
+        return summary
+
+    def row(label: str, keys: list[str]) -> str:
+        costs = [_interval([column[k] for k in keys]) for column in (changes, checks, totals)]
+        return " | ".join([label, str(len(keys)), *costs])
+
+    ready = sorted(key for key, deps in graph.items() if graph.keys().isdisjoint(deps))
+    return "\n".join([
+        summary,
+        "Work type | Tasks | Changes | Checks and review | Total",
+        *(row(name, keys) for name, keys in sorted(groups.items())),
+        row("Total", list(graph)),
+        "No open prerequisites | " + (", ".join(ready) or "none"),
+    ])
 
 
 def main(argv=None) -> int:
@@ -108,19 +144,21 @@ def main(argv=None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--estimate", action="store_true",
                       help="Sum remaining person-days including shared prerequisites once")
+    mode.add_argument("--breakdown", action="store_true",
+                      help="Show remaining effort by work type and tasks with no open prerequisites")
     mode.add_argument("--brief", action="store_true",
                       help="Show the task handoff without listing individual tests")
     mode.add_argument("--run", action="store_true", help="Run the listed checks in this checkout")
     args = parser.parse_args(argv)
     try:
-        if args.estimate:
-            print(estimate(args.tasks))
+        if args.estimate or args.breakdown:
+            print(estimate(args.tasks, breakdown=args.breakdown))
             return 0
         if args.run:
             before = snapshot()
         checks, missing, brief = select(args.tasks)
     except (OSError, csv.Error, ValueError, KeyError, subprocess.SubprocessError) as exc:
-        parser.error(f"Cannot resolve task {'estimate' if args.estimate else 'checks'}: {exc}")
+        parser.error(f"Cannot resolve task {'estimate' if args.estimate or args.breakdown else 'checks'}: {exc}")
     print(f"Linked selectors only ({len(checks)}). No task acceptance implied.")
     if args.brief:
         print(*brief, sep="\n")
