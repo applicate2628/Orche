@@ -7,6 +7,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- The [Orche plan](docs/orchestrarium-2.0-plan.md#four-parallel-starts)
+  credits four more source deliveries. Its remaining Windows estimates
+  include classification, assistant workflows and project hygiene.
+  The optional MCPHub adapter and future service boundary are costed separately.
+- Task-specific profile defaults now apply to roles defined only by a skill.
+  Invalid mutation classes and contradictory mechanical role assignments
+  fail before dispatch selection. Eligible explicit choices are preserved.
+- The optional [desktop preview](native/desktop/README.md) reads a single
+  project snapshot. Select an item to inspect counts and evidence paths.
+  The viewer does not start work or change settings. Live refresh and
+  multi-project navigation remain open.
+
 - Maintainers can [compare existing Codex and Claude Code preferences](docs/agents-mode-reference.md)
   from a source checkout without writing settings. The comparison reports known
   effective and shadowed keys, provenance and reference preset expansions while

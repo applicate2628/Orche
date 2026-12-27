@@ -1,0 +1,268 @@
+//! Read-only desktop state for the ledger's version 1 project overview.
+//! The caller owns the bounded read. No task, command or link is executed here.
+
+use serde::Deserialize;
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// The producer's host and canonical root, chosen before starting the read.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Project {
+    pub host: String,
+    pub root: String,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Complete,
+    Empty,
+    Missing,
+    Incomplete,
+    Stale,
+}
+
+impl State {
+    fn known(&self) -> bool {
+        matches!(self, Self::Complete | Self::Empty)
+    }
+
+    fn accepts_counts(&self, runs: Option<u64>, evidence: Option<u64>) -> bool {
+        match (runs, evidence) {
+            (Some(n), Some(m)) => self.known() && m <= n && (*self != Self::Empty || n == 0),
+            (None, None) => !self.known(),
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Scope {
+    host: String,
+    root: String,
+    active_dir: String,
+    // A project read must explicitly report null, never a narrower item.
+    #[serde(rename = "workItem")]
+    _project_only: (),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub work_item: String,
+    pub source: String,
+    pub observed_at: String,
+    pub state: State,
+    pub cause: Option<String>,
+    pub total_runs: Option<u64>,
+    pub with_evidence: Option<u64>,
+    /// Display only. Opening a path requires a fresh check by the artifact owner.
+    pub evidence_links: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    schema_version: u32,
+    scope: Scope,
+    pub source: String,
+    pub observed_at: String,
+    pub state: State,
+    pub cause: Option<String>,
+    pub item_count: Option<usize>,
+    pub total_runs: Option<u64>,
+    pub with_evidence: Option<u64>,
+    pub items: Vec<Item>,
+}
+
+impl Snapshot {
+    // A partial collection can still have complete rows. Only complete
+    // observations may supply totals or invalidate a previous selection.
+    fn consistent(&self) -> bool {
+        let size_ok = match self.item_count {
+            Some(n) => n == self.items.len() && (n > 0 || self.state == State::Empty),
+            None => !self.state.known(),
+        };
+        if !size_ok
+            || !self
+                .state
+                .accepts_counts(self.total_runs, self.with_evidence)
+        {
+            return false;
+        }
+        let mut names = HashSet::with_capacity(self.items.len());
+        for row in &self.items {
+            if row.work_item.is_empty()
+                || !names.insert(&row.work_item)
+                || row.source
+                    != format!(
+                        "{}/{}/{}",
+                        self.scope.active_dir, row.work_item, self.source
+                    )
+                || !row.state.accepts_counts(row.total_runs, row.with_evidence)
+                || (!row.state.known() && !row.evidence_links.is_empty())
+            {
+                return false;
+            }
+        }
+        if !self.state.known() {
+            return true;
+        }
+        let any_complete = self.items.iter().any(|row| row.state == State::Complete);
+        if (self.state == State::Complete) != any_complete {
+            return false;
+        }
+        let sums = self
+            .items
+            .iter()
+            .try_fold((0_u64, 0_u64), |(runs, evidence), row| {
+                Some((
+                    runs.checked_add(row.total_runs?)?,
+                    evidence.checked_add(row.with_evidence?)?,
+                ))
+            });
+        sums == self.total_runs.zip(self.with_evidence)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    Timeout,
+    Unavailable,
+    WrongScope,
+    InvalidResponse,
+}
+
+pub struct Read(Arc<Project>);
+pub struct Reply(Arc<Project>, Result<Snapshot, Failure>);
+
+impl Read {
+    pub fn project(&self) -> &Project {
+        &self.0
+    }
+
+    /// Consume the request once, decoding successful output off the UI thread.
+    pub fn finish(self, result: Result<&[u8], Failure>) -> Reply {
+        let decoded = result.and_then(|bytes| {
+            let data: Snapshot =
+                serde_json::from_slice(bytes).map_err(|_| Failure::InvalidResponse)?;
+            if data.schema_version != 1 {
+                return Err(Failure::InvalidResponse);
+            }
+            if data.scope.host != self.0.host
+                || data.scope.root != self.0.root
+                || data.scope.active_dir != "work-items/active"
+                || data.source != "agent-runs.jsonl"
+            {
+                return Err(Failure::WrongScope);
+            }
+            if !data.consistent() {
+                return Err(Failure::InvalidResponse);
+            }
+            Ok(data)
+        });
+        Reply(self.0, decoded)
+    }
+}
+
+pub struct Overview {
+    project: Arc<Project>,
+    active: Option<Arc<Project>>,
+    queued: bool,
+    selected: Option<String>,
+    complete: Option<Snapshot>,
+    problem: Option<Result<Snapshot, Failure>>,
+}
+
+impl Overview {
+    pub fn new(project: Project) -> Self {
+        Self {
+            project: Arc::new(project),
+            active: None,
+            queued: false,
+            selected: None,
+            complete: None,
+            problem: None,
+        }
+    }
+
+    pub fn project(&self) -> &Project {
+        &self.project
+    }
+
+    pub fn loading(&self) -> bool {
+        self.active.is_some()
+    }
+
+    pub fn latest(&self) -> Option<Result<&Snapshot, Failure>> {
+        match &self.problem {
+            Some(problem) => Some(problem.as_ref().map_err(|e| *e)),
+            None => self.complete.as_ref().map(Ok),
+        }
+    }
+
+    /// A separate fallback, never presented as the current observation.
+    pub fn stale(&self) -> Option<&Snapshot> {
+        self.problem.as_ref().and(self.complete.as_ref())
+    }
+
+    pub fn selected(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
+    pub fn select(&mut self, name: &str) -> bool {
+        if let Some(Ok(data)) = self.latest()
+            && data.items.iter().any(|item| item.work_item == name)
+        {
+            self.selected = Some(name.to_owned());
+            return true;
+        }
+        false
+    }
+
+    pub fn switch(&mut self, project: Project) -> Option<Read> {
+        if *self.project != project {
+            // Each visit has a distinct identity, including A -> B -> A.
+            self.project = Arc::new(project);
+            self.complete = None;
+            self.problem = None;
+            self.selected = None;
+        }
+        self.refresh()
+    }
+
+    pub fn refresh(&mut self) -> Option<Read> {
+        if self.loading() {
+            self.queued = true;
+            return None;
+        }
+        self.active = Some(self.project.clone());
+        Some(Read(self.project.clone()))
+    }
+
+    /// Settle the outstanding read and return at most one coalesced refresh.
+    pub fn receive(&mut self, Reply(visit, result): Reply) -> Option<Read> {
+        if !self.active.as_ref().is_some_and(|p| Arc::ptr_eq(p, &visit)) {
+            return None;
+        }
+        self.active = None;
+        if Arc::ptr_eq(&visit, &self.project) {
+            match result {
+                Ok(data) if data.state.known() => {
+                    self.selected = self
+                        .selected
+                        .take()
+                        .filter(|name| data.items.iter().any(|item| item.work_item == *name));
+                    self.complete = Some(data);
+                    self.problem = None;
+                }
+                other => self.problem = Some(other),
+            }
+        }
+        if std::mem::take(&mut self.queued) {
+            return self.refresh();
+        }
+        None
+    }
+}

@@ -43,8 +43,14 @@ _EXTERNAL_DISPOSITION_AVAILABILITY_PAIRS = frozenset(
         ("classifier-only", "unavailable"),
     }
 )
-_MECHANICAL_ROLES = frozenset({"mechanical-scout", "mechanical-worker"})
-_MECHANICAL_TASK_CLASSES = frozenset({"micro", "mechanical-read", "mechanical"})
+_TASK_SANDBOX = {"read-only": "read-only", "bounded-write": "workspace-write"}
+# The mechanical plan fixes the role and allowed effects independently of its model.
+_MECHANICAL_TASK_CLASSES = {
+    "micro": ("mechanical-scout", "read-only"),
+    "mechanical-read": ("mechanical-scout", "read-only"),
+    "mechanical": ("mechanical-worker", "bounded-write"),
+}
+_MECHANICAL_ROLES = frozenset(role for role, _ in _MECHANICAL_TASK_CLASSES.values())
 _LUNA_ALLOWED_REASONING_EFFORTS = ("high", "xhigh", "max")
 _LUNA_OPERATION_SCHEMA_V1 = {
     "path-kind": frozenset({"path"}),
@@ -631,6 +637,7 @@ def validate_luna_execution_plan(
     if (
         plan["version"] != "LunaExecutionContractV1"
         or not _valid_luna_identifier(plan["probeId"])
+        or not isinstance(role, str)
         or role not in _MECHANICAL_ROLES
         or plan["decisionAuthority"] != "none"
         or plan["objectiveOracle"] != "caller-required"
@@ -654,11 +661,15 @@ def validate_luna_execution_plan(
     ):
         return _luna_validation_result("E_LUNA_PRECONDITION_FAILED")
 
+    task = plan["taskClass"]
+    if (
+        not isinstance(task, str)
+        or task not in _MECHANICAL_TASK_CLASSES
+        or _MECHANICAL_TASK_CLASSES[task][0] != role
+    ):
+        return _luna_validation_result("E_LUNA_PLAN_INVALID")
     if role == "mechanical-scout":
-        if (
-            plan["taskClass"] not in {"micro", "mechanical-read"}
-            or plan["expectedFactsVersion"] != "ScoutFactsV1"
-        ):
+        if plan["expectedFactsVersion"] != "ScoutFactsV1":
             return _luna_validation_result("E_LUNA_PLAN_INVALID")
         for ordinal, operation in enumerate(plan["operations"]):
             stable_id = _validate_luna_operation(
@@ -669,11 +680,7 @@ def validate_luna_execution_plan(
             if stable_id is not None:
                 return _luna_validation_result(stable_id)
     else:
-        if (
-            plan["taskClass"] != "mechanical"
-            or len(plan["allowedTools"]) != 1
-            or len(plan["operations"]) != 1
-        ):
+        if len(plan["allowedTools"]) != 1 or len(plan["operations"]) != 1:
             return _luna_validation_result("E_LUNA_PLAN_INVALID")
         stable_id = _validate_luna_worker_operation(
             plan["operations"][0],
@@ -870,6 +877,10 @@ def canonical_defaults(repo_root: Path, provider: str, normalizer: Any) -> dict[
     return parse_agents_mode_text(content, normalizer.decode_supported_yaml_scalar)
 
 
+def _task_default_profile(role: dict[str, Any], task_class: str) -> str:
+    return role.get("taskDefaultProfiles", {}).get(task_class, role["defaultProfile"])
+
+
 def load_role_policy(repo_root: Path, *, source_bytes: bytes | None = None) -> tuple[dict[str, Any], Path]:
     path = repo_root / "shared" / "role-routing-policy.v1.json"
     if not _ordinary_file(path):
@@ -982,7 +993,12 @@ def load_role_policy(repo_root: Path, *, source_bytes: bytes | None = None) -> t
             raise ValueError(f"E_ROLE_POLICY_INVALID: task {task_name} floor")
         admissible_profiles = task.get("admissibleProfiles")
         if task_name in _MECHANICAL_TASK_CLASSES:
-            if admissible_profiles is not None:
+            required_role, required_mutation = _MECHANICAL_TASK_CLASSES[task_name]
+            if (
+                admissible_profiles is not None
+                or task.get("mutationClass") != required_mutation
+                or eligibility.get(task_name) != [required_role]
+            ):
                 raise ValueError(f"E_ROLE_POLICY_INVALID: task {task_name} mechanical corridor")
         elif (
             not isinstance(admissible_profiles, list)
@@ -999,7 +1015,7 @@ def load_role_policy(repo_root: Path, *, source_bytes: bytes | None = None) -> t
                 raise ValueError(
                     f"E_ROLE_POLICY_INVALID: task {task_name} unknown role {role_name}"
                 )
-            default_profile = role_catalog[role_name].get("taskDefaultProfiles", {}).get(task_name, role_catalog[role_name]["defaultProfile"])
+            default_profile = _task_default_profile(role_catalog[role_name], task_name)
             profile = profiles[default_profile]
             if task_name in _MECHANICAL_TASK_CLASSES and (
                 model_index[profile["modelTier"]] < model_index[required_model]
@@ -1044,11 +1060,11 @@ def load_role_policy(repo_root: Path, *, source_bytes: bytes | None = None) -> t
             or any(task not in task_classes for task in allowed)
             or not isinstance(mutation_classes, list)
             or not mutation_classes
-            or len(mutation_classes) != len(set(mutation_classes))
             or any(
-                mutation not in {"read-only", "bounded-write"}
+                not isinstance(mutation, str) or mutation not in _TASK_SANDBOX
                 for mutation in mutation_classes
             )
+            or len(mutation_classes) != len(set(mutation_classes))
             or realization.get("independentVerification") is not True
             or not isinstance(realization.get("executionDisposition"), str)
             or realization.get("executionDisposition")
@@ -1076,6 +1092,11 @@ def load_role_policy(repo_root: Path, *, source_bytes: bytes | None = None) -> t
             raise ValueError(
                 f"E_ROLE_POLICY_INVALID: {provider} advisory task classes"
             )
+    # Preserve the more specific mechanical and advisory diagnostics above.
+    for task_name, task in task_classes.items():
+        mutation = task.get("mutationClass")
+        if not isinstance(mutation, str) or mutation not in _TASK_SANDBOX:
+            raise ValueError(f"E_ROLE_POLICY_INVALID: task {task_name} mutation class")
     return policy, path
 
 
@@ -1294,7 +1315,7 @@ def _load_role_dispatch_contract(
                 requested_effort=None,
                 sandbox=None,
             )
-        profile_name = roles[role_name].get("taskDefaultProfiles", {}).get(task_class, roles[role_name]["defaultProfile"])
+        profile_name = _task_default_profile(roles[role_name], task_class)
         profile = policy["profiles"][profile_name]
         model_index = {
             value: index for index, value in enumerate(policy["modelTierOrder"])
@@ -1373,11 +1394,7 @@ def _load_role_dispatch_contract(
             linked_authority.assert_current()
         role_toml = validate_native_role_configuration(role_bytes, role_name, record, manifest["schemaVersion"])
         sandbox = role_toml.get("sandbox_mode")
-        expected_sandbox = (
-            "read-only"
-            if task["mutationClass"] == "read-only"
-            else "workspace-write"
-        )
+        expected_sandbox = _TASK_SANDBOX[task["mutationClass"]]
         profile_matches = (
             "model" not in role_toml and "model_reasoning_effort" not in role_toml
             if role_name == "default"
@@ -1769,7 +1786,7 @@ def _describe_ordinary_native_role_options_in_layout(
             return _ordinary_native_denied(
                 task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID"
             )
-        profile_name = skill_only["defaultProfile"]
+        profile_name = _task_default_profile(skill_only, task_class)
         profile = policy["profiles"][profile_name]
         instructions = (
             f"Activate ${role} and apply its current SKILL.md contract under AGENTS.md "

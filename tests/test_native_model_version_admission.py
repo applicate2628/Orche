@@ -51,6 +51,42 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
             **options,
         )
 
+    def test_skill_only_task_default_survives_model_and_effort_selection(self):
+        role = "performance-reviewer"
+        skill = Path("src.codex/skills") / role
+        shutil.copytree(ROOT / skill, self.root / skill)
+        self.policy["skillOnlyRoles"][role]["taskDefaultProfiles"] = {"review": "frontier-xhigh"}
+        self.source(self.policy["codexModelUpgrades"])
+        desc = self.resolver.describe_ordinary_native_role_options(
+            role, "review", {"explicitModelControl": True, "explicitReasoningEffortControl": True},
+            repo_root=self.root,
+        )
+        default = self.resolve(desc)
+        self.assertEqual((default["resolvedProfile"], default["resolvedEffort"]), ("frontier-xhigh", "xhigh"))
+        self.assertEqual(desc["mutationClass"], "read-only")
+        explicit = self.resolve(desc, requested_model=default["resolvedModel"], requested_effort="high",
+                                preference_deviation_reason="Separate permitted effort for this review")
+        self.assertEqual(explicit["resolvedProfile"], "frontier-high")
+        self.assertEqual(explicit["approvedExecutionScope"], {"read": True})
+
+    def test_mechanical_dispatch_refuses_inconsistent_task_rights(self):
+        for task, role, mutation in (
+            ("mechanical-read", "mechanical-scout", "read_only"),
+            ("micro", "mechanical-scout", "bounded-write"),
+            ("mechanical", "mechanical-worker", "read-only"),
+            ("mechanical", "mechanical-scout", "bounded-write"),
+        ):
+            with self.subTest(task=task, role=role, mutation=mutation):
+                with (
+                    mock.patch.dict(self.policy["taskClasses"][task], mutationClass=mutation),
+                    mock.patch.dict(self.policy["taskRoleEligibility"], {task: [role]}),
+                ):
+                    self.source(self.policy["codexModelUpgrades"])
+                result = self.resolver.resolve_role_dispatch(task, role, "enabled", repo_root=self.root)
+                self.assertEqual(result["stableId"], "E_ROLE_POLICY_INVALID")
+                self.assertIsNone(result["sandbox"])
+                self.assertNotIn("executionContract", result)
+
     def test_policy_can_admit_chain_without_a_second_code_allowlist(self):
         self.source({BASE: CURRENT, CURRENT: NEXT, NEXT: LATER})
         all_pairs = {model: ["high"] for model in (CURRENT, LATER, BASE, NEXT)}

@@ -1,6 +1,6 @@
 # Orche 2.0 product plan
 
-**Windows delivery** · [40 tasks and 144–262 person-days alone, 43 and 153–280 with optional MCPHub](#december-27-approved-desktop-and-optional-mcphub).
+**Windows delivery** · [39 tasks and 140–257 person-days alone, 42 and 149–275 with optional MCPHub](#desktop-delivery-order).
 [Approved desktop](#approved-workbench) · [Interactive mockup](../assets/orche-desktop-workbench.html) ·
 [Hub audit](#mcphub-source-audit) · [Owners](#active-delivery-queue)
 
@@ -19,6 +19,7 @@ or merges.
 ## Contents
 
 - [Active delivery queue](#active-delivery-queue)
+  - [Four parallel starts](#four-parallel-starts) · [Product boundaries](#gaps-and-ownership) · [Draft reconciliation](#draft-integration-order)
   - [Historical work review](#december-27-historical-work-review)
   - [Requirements reconciliation](#december-27-requirements-reconciliation) · [All 1,060 IDs](orche-2.0-requirements.csv) · [Test results](#verification-and-failures) · [Work by slice](#work-to-add-to-the-existing-slices)
   - [Work packages and effort](#december-27-work-packages-and-effort) · [Task sheet](orche-2.0-work.csv) · [Windows delivery](#windows-cost-and-delivery-order) · [Additional scope](#scope-beyond-the-windows-candidate)
@@ -62,6 +63,95 @@ what changed or remains unproven.
 | G | [Shared rules](../shared/AGENTS.shared.md), project map and [dissertation review](../src.codex/skills/vak-dissertation-review/SKILL.md) | Check that the consumer and map reflect the owning rule. For material claims, match the document passage to its supporting source. |
 | H | Lead, independent quality assurance and [installation owners](../INSTALL.md) | Check the assembled revision against the affected contracts. Distinguish publication, local installation and observed use. Close each ticket against its own promise; a shared file is not a local receipt. Check accessibility after refresh, reconnect and reopen; measure list responsiveness when a delay is observed. |
 
+### Four parallel starts
+
+The [task sheet](orche-2.0-work.csv) is the queue. Use the source checkpoint
+[3ac35f5d](https://github.com/applicate2628/Orche/tree/3ac35f5d6ad6cf49c00a03635be10f4c9e6a070d)
+for the [remaining effort](#desktop-delivery-order). This supersedes older
+work orders and totals. Installation, a live model comparison and visual
+acceptance of a running window still need their own evidence.
+
+| Start | Owner and first result | Exit check |
+| --- | --- | --- |
+| Plan and evidence | H and G reconcile accepted source tasks and their remaining dependencies. | Trace each credit to a merged change. Preserve the original 1,060 assessments and show added scope separately. |
+| Drafts and workspaces | A and E start with the [journal and Windows intersections](#draft-integration-order). Use the existing review branch for each fix. | Test the combined behavior. Recheck owners and recovery on GitHub before moving any workspace. |
+| Read-only desktop | B consumes the [version 1 overview](work-item-execution-tracking.md#scoped-read-overview-version-1) in GUI1. H prepares GUI0 on the same fixtures. | Switch A → B → A during a read. Reject a late reply, preserve selection on a fresh same-project read and show missing data without fabricating zero. |
+| Routing and role ownership | C starts ROU1 and B starts CLS1. A can inspect OWN1 separately. | A profile change cannot grant write access. Preview an edited role with an absent or foreign registration and prove that the files and receipt are untouched. |
+
+#### Gaps and ownership
+
+- **Classification and policy.** CLS1 identifies the requested output,
+  permitted effects and evidence needed for conversation, document review,
+  inspection or code change. ROU1 owns the role and capability floor.
+  BIL1–3 own funding and recipients. MCP1–3 own tool grants. ROU2 binds
+  the attempt and compares effective settings at dispatch. ROU3 explains
+  rejection and alternatives. An ambiguous request cannot authorize a write.
+  A change of profile, provider or client cannot relax the task or project
+  restrictions. Trace the same read-only request through two profiles and
+  reject invalid mutation classes before returning a dispatch decision.
+  The first resolver change checks the mutation class and the role assigned
+  to a mechanical task. It honors task-specific defaults for skill-only roles.
+  ROU1 stays open for additional caller constraints. For OWN1, extend the
+  existing native role preflight in `production_installer.py`. Show the
+  file and registration alongside the receipt before any adoption.
+- **Assistants and ChatGPT.** AST1 covers one chat without project files
+  and one review of a selected document with references to the supplied
+  passages. A plain answer requires no repository, worktree or background job.
+  If the source cannot be read, keep the claim unresolved. Editing, sending
+  and invoking tools are separate effects. Test a refused edit and a lost
+  handoff. A simulated client can check the contract but cannot qualify live
+  ChatGPT behavior. An additional provider adapter needs separate sizing.
+- **Project hygiene.** HYG1 joins existing lifecycle and cleanup observations.
+  [The classifier](../scripts/maintenance/cleanup.py) remains read-only.
+  The authorized artifact owner alone performs a move.
+  The creator records purpose, scope, base, writer and recovery location.
+  On interruption or close, preview owned items, reasons to retain them and
+  the proposed destination. Recheck the [workspace conditions](#december-27-historical-work-review)
+  immediately before any authorized move. Retain changes made after preview.
+  Verify identity in trash and an empty second pass for the settled items.
+  Keep unique evidence with its owner. No timed purge or automatic cleanup on read.
+- **Rust migration.** Keep the [native operations inventory](native-operations-rust-project.md)
+  as the authority. Separate the desktop from the execution core. First
+  qualify existing native operations and the scanner against their own
+  baselines. After RUN3 settles cancellation and recovery, use REF1 for one
+  measured command and one hook family. Compare Python and Rust on the same
+  inputs, structured output, errors, refusal before effects, cancellation
+  and latency. Keep a reversible selection until parity and a measured
+  benefit are established. REF2 checks dependencies. REF3–4 keep policy in
+  one source across packs. There is no allowance for a wholesale rewrite.
+- **Possible server boundary.** SRV1 is an optional contract exercise.
+  Replay one versioned observation and one interrupted command against a
+  local substitute. Preserve caller, host, project, attempt, policy revision,
+  expiry, recipients and result ownership. Revoke before execution, lose
+  a reply and reconcile without repeating an effect. Orche keeps work and
+  execution state. MCPHub keeps its inventory, service status and lifecycle.
+  Each can run alone. A server, shared database, network listener, new
+  transport and cross-product authentication remain outside this estimate.
+  See [independent products](#independent-products-and-compatible-behavior).
+
+#### Draft integration order
+
+This comparison uses the draft heads below against the source checkpoint.
+Reread each head before integration. A clean text merge still needs the
+affected behavior checks. Do not count an existing draft implementation twice.
+
+| Existing PR and inspected head | Owner and next check |
+| --- | --- |
+| [#181](https://github.com/applicate2628/Orche/pull/181) `51f0d3bf` | E resolves the journal capture overlap. Preserve refusal on inaccessible metadata and bounded image reads during migration and recovery. Measure ordinary append separately under [#116](https://github.com/applicate2628/Orche/issues/116). |
+| [#175](https://github.com/applicate2628/Orche/pull/175) `ffcf9992` and [#183](https://github.com/applicate2628/Orche/pull/183) `5efd86ca` | A and E check console-free launches and single ownership of Windows pipes together. Interrupt handoff and close, reuse a descriptor and preserve the original failure. Use missing cases from past work without transplanting the obsolete implementation. |
+| [#199](https://github.com/applicate2628/Orche/pull/199) `59a714de` | F checks request authority and settlement under RUN2–3. Revalidate the changed projection digests alongside #183. Keep SDK-level evidence separate from Windows recovery. |
+| [#109](https://github.com/applicate2628/Orche/pull/109) `426593fe` and [#186](https://github.com/applicate2628/Orche/pull/186) `e7e2148b` | A reconciles shared hook fixtures in `test_shared_hooks_only.py`. Keep ordinary and retained layouts, interrupted commit, inaccessible peer and unrelated registrations. |
+| [#184](https://github.com/applicate2628/Orche/pull/184) `bb334c17` and [#182](https://github.com/applicate2628/Orche/pull/182) `f1b027c9` | A and H check metadata and identity preflight before effects, then discovery filters and the updated Antigravity bridge fixture. |
+
+On #199 at this checkpoint, 33 projection digests matched and 257 targeted
+SDK tests passed on Linux. The Windows mapped-drive case was skipped.
+This does not settle the live client or the other drafts.
+
+At this checkpoint #181 has a code conflict. #181, #184 and #186 also
+need release-note reconciliation. OPS1 keeps its 4–8 days for interactions
+between the original seven drafts. RUN2–3 cover the eighth. Preserve
+branches and uncertain historical inputs until the receiving checks pass.
+
 ### December 22 delivery reconciliation
 
 - A/H — Distribution candidate preparation shipped in [PR #148](https://github.com/applicate2628/Orche/pull/148).
@@ -88,15 +178,14 @@ checkpoints, not instructions to repeat completed work or a second queue.
 
 ### December 27 historical work review
 
-The [task sheet](orche-2.0-work.csv) remains the delivery queue. These are
-candidate inputs to its existing owners. A clean application check on an
-earlier revision leaves behavior, review and publication open. Recheck the
-receiving revision before integrating a candidate.
+[PR #200](https://github.com/applicate2628/Orche/pull/200) delivered the
+Windows validation correction, CFG1 and the EVA1 corpus. The first two rows
+record their acceptance criteria. The remaining rows are follow-up work.
 
-| Existing owner | Candidate to examine | Acceptance on the receiving revision |
+| Existing owner | Scope | Acceptance on the receiving revision |
 | --- | --- | --- |
-| Windows package validation | Compare stable observations of a file through its path and its open handle. | Accept an unchanged file when the two clocks differ. Detect replacement and changes within either observation stream. Reuse the Windows validation tests. |
-| CFG1 and EVA1 | Review the read-only comparison and offline corpus together. Keep their acceptance decisions separate. | For CFG1 compare the five input layers, six presets and missing settings on both clients without writes. For EVA1 keep the participant input separate from expected results and reproduce both cases before measuring EVA2. |
+| Windows package validation | Shipped in #200. Compare stable observations through the path and open handle. | Accept an unchanged file when the two clocks differ. Detect replacement and changes within either observation stream. Reuse the Windows validation tests. |
+| CFG1 and EVA1 | Shipped in #200. Keep the two source results separate from live evaluation. | For CFG1 compare the five input layers, six presets and missing settings on both clients without writes. For EVA1 keep the participant input separate from expected results and reproduce both cases before measuring EVA2. |
 | OPS1 and RUN3 | Reconcile interrupted pipe handoff against [#175](https://github.com/applicate2628/Orche/pull/175) and [#183](https://github.com/applicate2628/Orche/pull/183). The historical patch conflicts with the receiving code. | Exercise both sides of the handoff, an interrupted close and descriptor reuse. Only the current owner may settle a handle. Keep the SDK work in [#199](https://github.com/applicate2628/Orche/pull/199) distinct. |
 | HUB1 | Distinguish a failed observation from a successful empty service list. MCPHub owns consistency of its cached rows and error. | Exercise both results through the optional adapter. Opening Orche stays passive. Verify Orche still works with the adapter disabled. |
 
@@ -843,7 +932,7 @@ on the bridge fixture. No combined draft result is claimed.
 
 **Decision.** Deliver the [three-tab desktop](#approved-workbench) as a
 separate Orche client. Keep MCPHub independently installable and useful.
-Budget **144–262 person-days for Windows alone** or **153–280 including the
+Budget **140–257 person-days for Windows alone** or **149–275 including the
 optional connector**. The [offline mockup](../assets/orche-desktop-workbench.html)
 records the accepted interactions. Download it and open the file locally.
 All machines, loads, prices, results and permissions in it are examples.
@@ -854,74 +943,90 @@ The mockup implements no native client and communicates with neither product.
 
 #### Desktop delivery order
 
-Start from [Orche 33e5af28](https://github.com/applicate2628/Orche/tree/33e5af28d498637ca02e627bcdd9968485f6dcbd)
-and [Table 15](#remaining-delivery-options). The [task sheet](orche-2.0-work.csv)
-retains the original 82 tasks and adds six with no invented requirement IDs.
-All 1,060 historical assessments and their mappings stay unchanged. Exclude
-FIX1–5 once. Sum the two endpoints separately, using eight hours per day.
-These are estimates of engineering work, including checks and review.
-They do not predict calendar time or deduct unmeasured savings.
+Use [the task sheet](orche-2.0-work.csv) at this revision. Its 92 rows
+retain the original effort and requirement links. Nine rows now have scope
+`Windows accepted` and contribute zero remaining effort. Select exact scope
+`Windows` and optionally `Hub`. Use eight hours per person-day. The estimates
+include checks and review. They measure engineering effort, not elapsed time.
 
-**Table 17. Increment above the previous 37 Windows tasks, person-days**
+**Table 16a. Reconciliation of the standalone Windows estimate**
+
+| Step | Change in tasks | Change in person-days | Remaining |
+| --- | ---: | ---: | ---: |
+| [Desktop baseline](https://github.com/applicate2628/Orche/pull/197) after [FIX1–5](https://github.com/applicate2628/Orche/pull/196) | — | — | 40 · 144–262 |
+| [RUN1](https://github.com/applicate2628/Orche/pull/195) terminal identity and stop validation | −1 | −2 to −4 | 39 · 142–258 |
+| [RUN4](https://github.com/applicate2628/Orche/pull/198) scoped read command | −1 | −3 to −5 | 38 · 139–253 |
+| [CFG1 and EVA1](https://github.com/applicate2628/Orche/pull/200) settings comparison and offline controls | −2 | −9 to −16 | 36 · 130–237 |
+| CLS1 classification, AST1 assistant use and HYG1 project hygiene | +3 | +10 to +20 | **39 · 140–257** |
+
+The 14–25 days removed are prior estimates of delivered scope. No saving in
+human labor is inferred. EVA2 still requires isolated participant inputs,
+actual attempts, matched quality, retries, cost and time through acceptance.
+Historical evidence IDs retain their original assessment revision.
+
+**Table 17. Added work by scope, person-days**
 
 | Task | What the earlier estimate did not cover | Changes | Checks | Total |
 | --- | --- | ---: | ---: | ---: |
 | OBS1 | Read resource and execution samples across up to three prepared PCs using one existing authorized transport. Include unavailable counters and late replies. | 3–6 | 2–4 | 5–10 |
 | GUI6 | Join attention, host load and aligned agent intervals. Retain one selection across views. | 2–4 | 1–2 | 3–6 |
 | BIL3 | Reserve a limit for one metered probe, handle contention and reconcile an uncertain charge. | 2–4 | 1–2 | 3–6 |
-| **Standalone increment** | **No dependency on Hub** | **7–14** | **4–8** | **11–22** |
+| **Earlier standalone increment** | **Already in the 40-task baseline** | **7–14** | **4–8** | **11–22** |
+| CLS1 | Four intent classes at one caller, with a profile-change control. | 2–4 | 1–2 | 3–6 |
+| AST1 | One chat and one cited review, including missing access and a refused effect. | 1–2 | 2–4 | 3–6 |
+| HYG1 | One lifecycle preview and a reversible cleanup check with interrupted and changed inputs. | 2–4 | 2–4 | 4–8 |
+| **New standalone increment** | **Additional work beyond the 36 remaining tasks** | **5–10** | **5–10** | **10–20** |
 | HUB1 | Opt-in status adapter, explicit diagnostic consent and safe handoff to an independent panel. | 2–4 | 1–2 | 3–6 |
 | HUB2 | Bind one of two read operations to a single prepared client, server and attempt. Confirm inventory, return path and uncertain outcomes. | 2–4 | 2–4 | 4–8 |
 | HUB3 | Verify both installation orders, version skew, detach, upgrade and removal on Windows. | 0 | 2–4 | 2–4 |
 | **Optional connector** | **Orche integration work only** | **4–8** | **5–10** | **9–18** |
 
-The earlier 5–10 day sketch covered a status display and one read path.
-Handoff and probe semantics add 1–2, the second selection and loss checks
-add 1–2, and cross-product receiving adds 2–4. Replace that sketch with
-9–18. Keep MCP1–3 (9–16), GUI0–5 (26–45), RUN3–5, the model probes and
-QA1 inside the old 133–240. Existing GUI2 owns the basic tree and preview.
-GUI6 owns the linked views, and GUI5 receives the expanded window.
-The seven GUI tasks alone cost 29–51. GUI5 with its distinct open
-predecessors costs 106–188 across 28 tasks, already within Windows.
+The estimates assume existing owners and prepared clients. The lower
+end covers their ordinary paths and specified controls. The upper end
+allows for integration and rework at those boundaries. Seven GUI tasks
+account for 29–51 days. GUI5 plus distinct open predecessors spans 26
+tasks and 100–178 days, already included. MCP1–3 are Orche tool controls
+even when the optional Hub connector is absent.
 
 **Table 18. Delivery milestones, cumulative open tasks and person-days**
 
 | Milestone | Add these targets with all predecessors | Standalone | With connector |
 | --- | --- | ---: | ---: |
-| 1. Read projects and evidence | GUI0 | 3 · 12–20 | 3 · 12–20 |
-| 2. Explain route, limits and host load | CFG1, GUI2, OBS1, BIL3, optionally HUB1 | 14 · 48–84 | 15 · 51–90 |
-| 3. Follow real workers and returns | INT1, INT2, INT4, GUI6 | 23 · 74–135 | 24 · 77–141 |
-| 4. Migrate and restore settings | CFG3 | 29 · 102–183 | 30 · 105–189 |
-| 5. Reopen, cancel and review | GUI5, optionally HUB2 | 32 · 115–207 | 34 · 122–221 |
-| 6. Check Copilot and both submodel pilots | INT3, INT6 | 36 · 126–229 | 38 · 133–243 |
-| 7. Receive the selected build | QA1, optionally HUB3 | **40 · 144–262** | **43 · 153–280** |
+| 1. Read projects and evidence | GUI0 | 2 · 9–15 | 2 · 9–15 |
+| 2. Explain route, limits and host load | GUI2, OBS1, BIL3, optionally HUB1 | 13 · 44–78 | 14 · 47–84 |
+| 3. Follow real workers and returns | INT1, INT2, INT4, GUI6 | 21 · 68–125 | 22 · 71–131 |
+| 4. Migrate and restore settings | CFG3 | 27 · 96–173 | 28 · 99–179 |
+| 5. Reopen, cancel and review | GUI5, optionally HUB2 | 30 · 109–197 | 32 · 116–211 |
+| 6. Check Copilot and both submodel pilots | INT3, INT6 | 34 · 120–219 | 36 · 127–233 |
+| 7. Receive the build including assistant and cleanup checks | QA1, optionally HUB3 | **39 · 140–257** | **42 · 149–275** |
 
 For each column take the union through that row, following `requires`
-recursively. Never add cumulative rows. QA1 closes the independent product.
-HUB3 is separate and cannot hold up QA1. Start RUN4 alongside CFG1,
-OWN1, ROU1 and EVA1. The longest internal chain still runs from CFG1
-through CFG2, OWN4, CFG3, GUI3 and GUI5 to QA1 (35–62 days before waits).
+recursively and stopping at accepted rows. Sum low and high separately.
+Never add cumulative rows. QA1 includes AST1 and HYG1. HUB3 cannot hold
+up QA1. Start GUI1 alongside OWN1, CLS1 and ROU1. The longest dependency
+chain runs through ROU1, CFG2, OWN4, CFG3, GUI3, GUI5 and QA1, totaling
+34–60 person-days before waits. Partial code receives no extra discount.
 
 **Table 19. Current Windows composition in the task sheet**
 
 | Primary type | Tasks including connector | Changes | Checks and review | Total |
 | --- | ---: | ---: | ---: | ---: |
-| Behavior | 19 | 43–77 | 27–48 | 70–125 |
-| Integration | 15 | 29.5–57 | 23.5–44 | 53–101 |
-| Refactoring | 4 | 7.5–13 | 3.5–7 | 11–20 |
-| Dedicated checks | 5 | 0 | 19–34 | 19–34 |
-| **Windows + Hub** | **43** | **80–147** | **73–133** | **153–280** |
-| Windows scope alone | 40 | 76–139 | 68–123 | 144–262 |
+| Behavior | 18 | 42–76 | 26–46 | 68–122 |
+| Integration | 17 | 32.5–63 | 27.5–52 | 60–115 |
+| Refactoring | 3 | 4.5–8 | 2.5–5 | 7–13 |
+| Dedicated checks | 4 | 0 | 14–25 | 14–25 |
+| **Windows + Hub** | **42** | **79–147** | **70–128** | **149–275** |
+| Windows scope alone | 39 | 75–139 | 65–118 | 140–257 |
 
-Filter `Windows` excluding FIX1–5, optionally add `Hub`. With both scopes,
-including Operations reaches 48 tasks and 179–332 days. Adding Matrix
-reaches 55 and 240–456 before qualification units, or **266–508** with
-52 OSQA checks. All 78 open fixed estimates total **407–785**, or
-**433–837** with the same 52 checks. Subtract 9–18 for each standalone
-scenario. Keep [Table 8](#scope-beyond-the-windows-candidate) boundaries
-for PLT7, three unpriced decisions and other optional work. No second host
-writer, hosted telemetry, new transport, unrestricted tools, new Hub
-identity or rewrite of either frontend is included.
+With the connector, Operations takes the total to 47 tasks and 175–327 days.
+Adding Matrix reaches 54 and 236–451 before qualification units, or
+**262–503** with 52 OSQA checks. SRV1 adds 1–2 days of contract work and
+1–2 days of testing only in Advanced. All 78 open fixed estimates total
+**405–784**, or **431–836** with the 52 checks. Subtract 9–18 for each
+standalone scenario. The two unit prices and three unsized decisions remain
+separate. Keep the [scope limits](#scope-beyond-the-windows-candidate)
+for additional providers, codecs and platforms. No unrestricted tool access,
+new server implementation or MCPHub-owned development is included.
 
 Re-estimate after sampling one disconnected PC, testing an installed
 client's exact tool visibility and exercising both upgrade orders. Record
@@ -1255,7 +1360,7 @@ blocks its own support claim only.
 These 8–16 days assume existing Go and web owners, one supported Windows
 target and focused Hub tests. They are an independent planning allowance,
 outside the Orche task sheet. Both product scopes together would cost
-161–296 days if all three additions were commissioned. Until then support
+157–291 days if all three additions were commissioned. Until then support
 explicit diagnostics and manual panel selection where necessary. Qualify
 an automatic passive read or precise navigation only after its contract
 exists. This plan commissions no Hub changes.
@@ -1312,22 +1417,21 @@ qualification, not an installed or tested desktop stack.
   keep settings, authorization, execution, cancellation and recovery. No new
   daemon or database. Keep the existing Python SDK boundary during Rust migration.
 - Start slice 8 with a read-only window independent of route changes.
-  Use [rollup](work-item-execution-tracking.md#roll-up-ledger-events) for
-  per-item event counts and aggregate evidence coverage. `totalRuns` counts
-  included events. It cannot establish active agents, progress, spend or
-  parentage. Use explicit Goal observation for enrolled goals only. Require an
+  Use the [version 1 overview](work-item-execution-tracking.md#scoped-read-overview-version-1)
+  for per-item event counts and evidence links. `totalRuns` counts included
+  events. It cannot establish active agents, progress, spend or parentage.
+  Use explicit Goal observation for enrolled goals only. Require an
   authoritative read for any other live fields before showing them.
 - Begin with explicit refresh, one outstanding read and coalesced requests.
-  Bind the response to the selected root, source and request generation.
-  Discard late results. Never substitute the previous root's data. Keep the
-  last complete same-scope snapshot marked stale on errors, with observation
-  time and cause. A nonzero `malformedLines` means incomplete even on exit 0.
-  At the reviewed revision, an absent active directory and an empty one
-  both yield zero items. One item without a ledger yields zero events and
-  zero errors. A zero-byte ledger and a truncated record each yield one
-  error. Have the read owner distinguish source availability from completeness
-  per scope. Until then, report only what was observed. Never diagnose a
-  specific parse error or infer idle workers from these counts.
+  Bind each response to the selected host, root, source and request generation.
+  Discard late results. Preserve the last complete same-scope observation
+  separately with its time and the new failure. Distinguish complete, empty,
+  missing, incomplete and stale. An unknown count stays unknown. A partial
+  collection may still have useful individual rows. The read command shipped
+  in #198. The [first desktop source](../native/desktop/README.md) consumes
+  one externally produced snapshot on standard input. Connecting the live
+  launcher, project switching, and visual and keyboard checks remain open.
+
 - Preview the effective change using the resolver. Keep recipients, funding,
   data scope and material changes visible without expanding diagnostics.
   Save through the existing owner after checking source revisions, then
