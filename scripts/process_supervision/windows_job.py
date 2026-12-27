@@ -412,6 +412,8 @@ class WindowsJobProcessV1:
             self._handles[f"{name}_parent"] = None
         try:
             slot.close(by_job=True)
+        except OSError:
+            self._issues.append("WJOB-FD-CLOSE")
         except BaseException:
             self._issues.append("WJOB-FD-CLOSE")
             raise

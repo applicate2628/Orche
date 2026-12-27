@@ -529,7 +529,7 @@ def test_interrupted_early_job_close_preserves_failed_stop_and_drains_distinct_r
         ),
     )
     owner = j.WindowsJobProcessV1(api)
-    owner._fds.update(stdin=0)
+    owner._fds["stdin"].fd = 0
     owner._handles.update(thread=22, process=23, stdin_child=25, job=24)
     owner._pid = 777
     monkeypatch.setattr(j, "os", SimpleNamespace(close=close_fd))
@@ -579,7 +579,7 @@ def test_interrupted_crt_close_is_not_reissued_and_drains_native_owner(monkeypat
 
     api = SimpleNamespace(close=close_handle, k32=SimpleNamespace(QueryInformationJobObject=account))
     owner = j.WindowsJobProcessV1(api)
-    owner._fds.update(stdin=0, stdout=31, stderr=32)
+    owner._fds["stdin"].fd, owner._fds["stdout"].fd, owner._fds["stderr"].fd = 0, 31, 32
     owner._handles.update(thread=22, process=23, job=24)
     owner._pid, owner._exit_code = 777, 0  # Direct exit has already been observed.
     monkeypatch.setattr(j, "os", SimpleNamespace(close=close_fd))
