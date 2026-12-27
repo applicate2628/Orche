@@ -225,9 +225,10 @@ class MiniMaxAcpExchange:
             self._config(response)
             response = await self._call('prompt', 'session/prompt', session_id=identity,
                                         prompt=[{'type': 'text', 'text': request.prompt}])
-            stop_reason = response.get('stopReason')
-            if stop_reason not in {'end_turn', 'cancelled', 'refusal', 'max_tokens', 'max_turn_requests'}:
+            reason = response.get('stopReason')
+            if not isinstance(reason, str) or reason not in {'end_turn', 'cancelled', 'refusal', 'max_tokens', 'max_turn_requests'}:
                 raise MiniMaxAcpError('minimax_invalid_stop_reason')
+            stop_reason = reason
             self.cancel_acknowledged = self.cancel_sent and stop_reason == 'cancelled'
         except MiniMaxAcpError as exc:
             error = str(exc)

@@ -496,12 +496,28 @@ def test_structured_output_never_falls_back_to_prose_or_wrong_identity(payload):
     {"permission_denials": ["Read"]}, {"deferred_tool_use": {"id": "pending"}},
     {"errors": ["synthetic error"]}, {"api_error_status": 429},
     {"terminal_reason": "max_turns"}, {"model_usage": {"other-model": {}}},
-    {"origin": {"kind": "task-notification"}}, {"session_id": "wrong"},
+    {"origin": {"kind": "task-notification"}},
 ])
 def test_contradictory_or_incomplete_terminal_fails_closed(changes):
     client = FakeClient(); client.terminal_change = changes
     result, _ = execute(client)
     assert result.status == "incomplete" and result.review is None
+
+
+@pytest.mark.parametrize("before_init", [False, True], ids=["foreign-session", "before-init"])
+def test_unowned_terminal_does_not_settle_pending_query(before_init):
+    client = FakeClient()
+    if before_init:
+        async def early_result():
+            yield ResultMessage(session_id=client.options["session_id"], structured_output=review_payload())
+        client.receive_response = early_result
+    else:
+        client.terminal_change["session_id"] = "foreign-session"
+    result, _ = execute(client)
+    assert result.status == "incomplete" and result.execution_error == "native_session_mismatch"
+    assert result.provider_status is None and result.review is None
+    assert result.protocol_closed and result.cleanup_error is None
+    assert client.calls.count("query") == client.calls.count("interrupt") == client.calls.count("disconnect") == 1
 
 
 def test_account_before_connection_and_after_public_init_are_verified():
@@ -707,6 +723,7 @@ def test_usage_bound_failure_keeps_acquired_terminal_and_review():
     assert result.provider_status == "completed" and result.status == "incomplete"
     assert result.execution_error == "usage_limit_exceeded" and result.review is not None
     assert result.usage is None and result.protocol_closed
+    assert "interrupt" not in client.calls
 
 
 def test_missing_terminal_interrupts_and_never_replays():

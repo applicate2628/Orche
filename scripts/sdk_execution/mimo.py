@@ -225,9 +225,10 @@ class MimoAcpExchange:
                 raise MimoAcpError('mimo_command_prompt_unsupported')
             response = await self._call('session/prompt', {'sessionId': self.session_id,
                 'prompt': [{'type': 'text', 'text': request.prompt}]})
-            stop = response.get('stopReason')
-            if stop not in {'end_turn', 'cancelled', 'refusal', 'max_tokens', 'max_turn_requests'}:
+            reason = response.get('stopReason')
+            if not isinstance(reason, str) or reason not in {'end_turn', 'cancelled', 'refusal', 'max_tokens', 'max_turn_requests'}:
                 raise MimoAcpError('mimo_invalid_stop_reason')
+            stop = reason
             self.cancel_acknowledged = self.cancel_sent and stop == 'cancelled'
         except MimoAcpError as exc:
             error = str(exc)

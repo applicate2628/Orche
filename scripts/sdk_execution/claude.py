@@ -689,9 +689,9 @@ class ClaudeReviewAdapter:
                 if not isinstance(data, dict):
                     raise AdapterError("invalid_sdk_message")
                 kind = data.get("type")
-                if kind == "ResultMessage":
-                    # Retain the acquired provider terminal independently of sink,
-                    # interpretation and later protocol-cleanup failures.
+                if kind == "ResultMessage" and init_seen and data.get("session_id") == self._session_id:
+                    # Only our initialized session can end the pending query.
+                    # Retain its terminal even if capture, interpretation or cleanup fails.
                     terminal_seen = True
                     if data.get("terminal_reason") in {"aborted_streaming", "aborted_tools"}:
                         provider_status = "interrupted"
@@ -729,7 +729,7 @@ class ClaudeReviewAdapter:
                         **({"continuationSourceSha256": request.native_continuation.source_sha256} if request.native_continuation else {}),
                     })
                 elif kind == "ResultMessage":
-                    if not init_seen or data.get("session_id") != self._session_id:
+                    if not terminal_seen:
                         raise AdapterError("native_session_mismatch")
                     if data.get("origin") not in (None, {"kind": "human"}):
                         raise AdapterError("unadmitted_injected_turn")

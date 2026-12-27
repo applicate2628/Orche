@@ -75,6 +75,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   The VAK review connects each key conclusion to its evidence, checks what changes after
   reflow and keeps urgent questions open until the relevant evidence arrives.
 
+- Claude SDK requests now count a terminal as received only from their own
+  initialized session. A foreign or premature terminal no longer suppresses
+  ordinary interruption and cleanup of the pending query. MiMo and MiniMax SDK
+  requests report a typed invalid-stop-reason error for non-string reasons,
+  retaining available partial text and closing the connection. Provider routes
+  and authorization are unchanged.
+
 ## 2026-12-26
 
 - Codex publication guidance now points to the selected installation's standard

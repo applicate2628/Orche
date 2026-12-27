@@ -74,7 +74,7 @@
     },
     "sdk_execution/claude.py": {
       "source": "scripts/sdk_execution/claude.py",
-      "sha256": "f6b5efb327dd44cdbbcc8221bf1c5aa1513abb0be4b593263667b5d4e21b89e0",
+      "sha256": "4bba7de9da5dc09ea1e83f9536db13c7cae52669935320bcaff761dcf31097b5",
       "destination": "scripts/sdk_execution/claude.py"
     },
     "sdk_execution/copilot.py": {
@@ -139,12 +139,12 @@
     },
     "sdk_execution/mimo.py": {
       "source": "scripts/sdk_execution/mimo.py",
-      "sha256": "10fd4047e3c4768506a5e4a33125391b4b00f9274df73b4f98c85f464559e20a",
+      "sha256": "81b8b06866fc39f87261772e8fe2c348dcb05ca238e51420c14572347d4188bc",
       "destination": "scripts/sdk_execution/mimo.py"
     },
     "sdk_execution/minimax.py": {
       "source": "scripts/sdk_execution/minimax.py",
-      "sha256": "d1c3262bdc41f80a24e1632a96793ede12b52a329296dd75c315d932e10fb511",
+      "sha256": "08d806d036608c5d1a178ff0ce1cde00c788e32df07e553a49853a29eda47a86",
       "destination": "scripts/sdk_execution/minimax.py"
     },
     "sdk_execution/receiving.py": {
