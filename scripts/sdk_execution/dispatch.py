@@ -724,50 +724,11 @@ def _require_disjoint(workspace: Path, target: Path, *, directory=False):
         raise DispatchError("E_CODEX_SDK_WRITE_TARGET_OVERLAP")
 
 
-def _policy_comparison_path(path: Path) -> Path:
-    value = os.path.normcase(os.path.abspath(path))
-    # Windows junction readlink uses extended paths. Normalize only comparison;
-    # keep original paths for filesystem operations and the existing loader.
-    if os.name == "nt":
-        if value.startswith("\\\\?\\unc\\"):
-            value = "\\\\" + value[8:]
-        elif value.startswith("\\\\?\\"):
-            value = value[4:]
-    return Path(value)
-
-
 def _require_policy_custody(workspace: Path, runtime_namespace):
-    # The policy owner supports logical installations with symlink participants.
-    # Protect both selected namespace and resolved companion without forbidding
-    # that supported layout or executing policy bytes before checking custody.
     namespace = Path(runtime_namespace) if runtime_namespace is not None else Path(os.path.abspath(_owner().__file__)).parent
-    if not namespace.is_absolute():
+    if (not namespace.is_absolute()
+            or runtime._worker_namespace_overlaps(workspace, namespace, namespace / "model_routing" / "launch_policy.py")):
         raise DispatchError("E_CODEX_SDK_WRITE_POLICY_CUSTODY")
-    selected = namespace / "model_routing" / "launch_policy.py"
-    # Protect every link participant, not just the final target: an external
-    # policy can resolve through a worker-writable intermediate directory/link.
-    workspace = _policy_comparison_path(workspace)
-    pending = [namespace, selected]
-    seen = set()
-    while pending:
-        path = pending.pop()
-        logical = _policy_comparison_path(path)
-        if logical in seen:
-            continue
-        seen.add(logical)
-        if logical.is_relative_to(workspace):
-            raise DispatchError("E_CODEX_SDK_WRITE_POLICY_CUSTODY")
-        resolved = _policy_comparison_path(path.resolve(strict=True))
-        if resolved.is_relative_to(workspace):
-            raise DispatchError("E_CODEX_SDK_WRITE_POLICY_CUSTODY")
-        if path == namespace and workspace.is_relative_to(resolved):
-            raise DispatchError("E_CODEX_SDK_WRITE_POLICY_CUSTODY")
-        pending.extend(path.parents)
-        metadata = path.lstat()
-        if stat.S_ISLNK(metadata.st_mode) or bool(getattr(metadata, "st_file_attributes", 0) & 0x400):
-            target = Path(os.readlink(path))
-            pending.append(target if target.is_absolute() else path.parent / target)
-
 
 
 def _utc_now():
@@ -871,9 +832,12 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
         raise DispatchError("E_CLAUDE_SDK_API_AUTH_REQUIRED") from None
     auth_snapshot = None
     if provider == "codex":
-        home = Path(source_environment.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve(strict=False)
+        selected_home = Path(source_environment.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+        home = selected_home.resolve(strict=False)
         selection = runtime.CodexRuntimeSelection(
             executable=str(executable), executable_sha256=digest.hexdigest(), codex_home=str(home),
+            default_hook_home=(str(selected_home) if "CODEX_HOME" not in source_environment
+                               and selected_home != home else None),
             auth_mode=auth.mode, expected_account_email=binding["expectedAccountEmail"],
             work_item=str(item), ledger_max_events=int(options[1]) if options else None,
             ledger_max_bytes=int(options[3]) if options else None,

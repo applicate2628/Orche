@@ -26,6 +26,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   child fails. Both paths record the secondary step and error type without
   copying private error text into the diagnostic.
 
+- Codex SDK dispatch keeps a linked default profile's name for its hook check.
+  The worker still uses the same physical profile. A stable link no longer loses
+  its inventory identity; a changed target cannot start that worker. No hook
+  settings, account selection, or write access are changed.
+
 - Copilot request selection and prepared Host profile checks now share the
   existing runtime request owner, removing its dependency on the Copilot
   adapter. Existing request values, authorization checks and SDK paths are
