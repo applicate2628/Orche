@@ -19,7 +19,8 @@ or merges.
 - [Active delivery queue](#active-delivery-queue)
   - [Route and configuration redesign](#december-27-route-and-configuration-redesign)
     - [Decisions](#decisions-and-boundaries) · [Execution](#resolution-and-execution) · [Migration](#retiring-agents-mode) · [Delivery](#delivery-slices-and-evidence)
-    - [Desktop client](#desktop-client-and-acceptance) · [SDK submodel pilot](#sdk-submodel-pilot) · [Integration](#integration-with-other-work)
+    - [Desktop client](#desktop-client-and-acceptance) · [Window and controls](#desktop-window-and-controls) · [Acceptance scenarios](#desktop-acceptance-scenarios)
+    - [SDK submodel pilot](#sdk-submodel-pilot) · [Integration](#integration-with-other-work)
 - [Cross-stage invariants](#cross-stage-invariants)
 - [November delivery history](#current-delivery-order-and-completed-work)
 - [2026-11-24 audit context](#2026-11-24-audit-context)
@@ -77,6 +78,13 @@ The November delivery order and open-ticket table below are historical
 checkpoints, not instructions to repeat completed work or a second queue.
 
 ### December 27 route and configuration redesign
+
+**Source update to the December 22 checkpoint.** At `83577796` both installer
+diagnostic changes ([first](https://github.com/applicate2628/Orche/commit/6847bc88146243ecf90851ab9fc521a7058c0481),
+[follow-up](https://github.com/applicate2628/Orche/commit/ae230dd1cab0509b5f6926993634aeefa45ed5d7))
+are in main. [PR #146](https://github.com/applicate2628/Orche/pull/146) landed
+the Copilot preview and staged asset checks. The desktop must distinguish
+that preview from [actual installation and first use](sdk-execution.md).
 
 This is a design proposal and work breakdown for the [active queue](#active-delivery-queue).
 It supersedes a settings-only migration. Deprecate agents-mode for **new**
@@ -202,6 +210,74 @@ revision and affected behavior.
 
 #### Desktop client and acceptance
 
+**December 27 design baseline for slice 8.** Use one compact native window
+for several projects and concurrent tasks. The first delivery is a read-only
+overview. Figure 8.1 shows the agreed direction for the later task view. The
+layout and interactions guide implementation. Platform support, live model
+access and installed behavior still require separate evidence.
+
+##### Desktop window and controls
+
+![Orche Desktop. Tasks on the left, a blocked Claude Code to Qwen test and a local alternative on the right, and a journal status bar below.](../assets/orche-desktop-tasks.svg)
+
+*Figure 8.1. Tasks, with synthetic data and Russian labels. The selected test
+would send a local response to an external host. No request has been sent.*
+
+Keep the computer, project and revision visible when switching views. Show
+the working root, source, last error and observation time for that scope.
+Use three tabs. Keep related controls beside the affected task or connection.
+Expand technical detail on demand. Keep the decision and its consequences
+visible before confirmation. Table 8.1 maps each area to the behavior it needs.
+
+**Table 8.1. Desktop interactions and their effects**
+
+| Where | What the user can inspect or change | What the operation must preserve |
+| --- | --- | --- |
+| Overview · Обзор | Select a project. Compare tasks, event counts and available evidence. Open a row or refresh from the status bar. | Read only. Distinguish missing, incomplete, stale and empty sources. Show an artifact link only when the evidence owner supplies one. |
+| Tasks · Задачи | Select a task on the left. Inspect the Lead, workers, reviewers, attempts, dependencies and results on the right. | Draw parent and child relationships only from confirmed identities. Keep role, parent, session action and lifetime separate. Show unknown children and ongoing parallel work explicitly. |
+| Connections · Подключения | Inspect the personal external access switch, priority and mode per target (Auto, Reserve, Off). Distinguish Codex, Claude Code and Copilot from local inference and external API targets. | Show configured, available and verified states separately. A project may narrow access. Reserve follows the [pre-authorized selection rule](#resolution-and-execution). No implicit change of account or funding. |
+| Model choice | Compare automatic selection, a current alias such as `latest` and a pinned version. Show requested, resolved and observed model and reasoning effort, availability and dated quota information. | Keep per-run choices separate from saved preferences. Recheck before dispatch. Keep explicit pins, Max approval and unknown or stale limits visible. |
+| Route comparison | Show the host, executor, model, reason for selection and rejected alternatives for the selected task. | Show the cost or uncertainty and the source of payment for each leg. A successful protocol test alone cannot authorize work. |
+| Data and tools | Show recipients, data leaving the project, processing boundary and available tools. | Distinguish local-only and Russia-only. Include the parent receiving the reply. Require evidence for restricted routes and enforce per-attempt tool grants. Separate subscription automation, API billing and local execution. |
+| Testing and work | Compare a local test with a host-assisted test. Keep test, install and production launch as separate actions. | Use synthetic input first. Keep the [Qwen and Luna pilots](#sdk-submodel-pilot) separate from authorized Astra work. A prior test cannot promote a changed route. |
+| Diagnostics · Диагностика | Expand protocol, actual model identifier, settings sources, journal, errors, usage and refusal reasons for the selected attempt. | Keep host and child usage separate. Show unknown costs as unknown. Exclude secrets. Preserve selection and log position on updates. |
+| Settings in context | Inspect scope, current value and inheritance. Edit a draft, preview the difference, apply, read back or roll back. | Distinguish leave unchanged, inherit and disable. Use [the migration owner](#retiring-agents-mode). Retain the draft with its original project on conflict. Saving starts no test, installation or task. |
+
+##### Desktop acceptance scenarios
+
+Use these checks in delivery order. Each new control depends on its own
+headless operation. Keep unsupported actions unavailable with a reason.
+
+1. **8a · Observe.** Refresh a long list, switch projects A → B → A and
+   disconnect. Reject late reads. Keep the last complete observation only
+   for the matching scope with its age and error. Check keyboard focus and
+   selection. Never turn event counts into progress or live worker counts.
+2. **8b · Explain.** In Figure 8.1 the external Claude host would see the
+   answer from local Qwen. Block that path before sending. Selecting the
+   local stand-in changes the preview only. Check every recipient again.
+   A local simulation cannot qualify the separate Claude SDK exchange.
+3. **8c · Configure.** Change one connection. Show the unsaved draft in the
+   status bar. Discard it and verify the saved value is unchanged. Edit
+   again, preview, apply and verify the saved value. Test rollback of that
+   applied change. Change a source during preview and confirm
+   that the stale write is refused with the draft intact. Re-evaluate the
+   next attempt without rewriting an active run or its recorded result.
+4. **8d · Follow and cancel.** Close and reopen during review. Recover the
+   same operation by identifier. Refresh only reads status. In particular,
+   [dispatch can start work when a receipt is missing](../scripts/sdk_execution/runtime.py).
+   Address cancellation to the live owner and distinguish a request from
+   confirmed termination of each child. A lost owner leaves an unresolved
+   outcome. Reconcile before any retry. Distinguish [status from a readable
+   result](sdk-execution.md), automatic checks, independent review, acceptance,
+   publication, installation and observed use. A green check alone cannot
+   close the task.
+5. **8e · Reopen.** From the tray return to the selected task, refresh the
+   summary or exit the viewer. Closing it neither stops nor repeats work.
+   Keep the ordinary window accessible if the tray fails. Check the same
+   operation from the command line with the window closed.
+
+##### Desktop implementation and verification
+
 Select Rust 2024, [GPUI Kit](https://docs.rs/crate/gpui-kit/latest) 1.1.0
 with standard [GPUI](https://github.com/zed-industries/gpui) 0.3.0 and the
 Kit component layer for the first prototype. Add [tray-icon](https://docs.rs/tray-icon/latest/tray_icon/)
@@ -235,12 +311,12 @@ qualification, not an installed or tested desktop stack.
   error. Have the read owner distinguish source availability from completeness
   per scope. Until then, report only what was observed. Never diagnose a
   specific parse error or infer idle workers from these counts.
-- Next show one task, proposed route and reasons together. Keep advanced
-  provider, dialect, model ID, billing source, recipients and tool details
-  expandable. Preview the effective change using the resolver. Save through
-  the existing owner after revision checks, then re-read. Saving cannot run
-  a test. Separate test and work actions. Use [UI continuity](../shared/references/ui-transition-continuity.md)
-  for selection, focus, draft edits and the visible log position.
+- Preview the effective change using the resolver. Keep recipients, funding,
+  data scope and material changes visible without expanding diagnostics.
+  Save through the existing owner after checking source revisions, then
+  re-read. Apply [UI continuity](../shared/references/ui-transition-continuity.md)
+  to selection, focus, draft edits and the visible log position. Extend the
+  existing test matrix to GPUI before claiming visual acceptance.
 - Route tray actions to the UI loop. Create the icon only on the supported
   thread after the platform loop starts. Evaluate KSNI on Linux separately
   from window support. Without a usable tray, keep ordinary window access.
@@ -1038,6 +1114,8 @@ demonstrates application of a skill.
 - Harness: the execution tools, instructions and environment around a model.
 - npm: package registry/tooling ecosystem; no package or command is selected here.
 - CAD / UI / CLI: computer-aided design / user interface / command-line interface.
+- GUI: graphical user interface. GPUI is the Rust framework selected for the desktop prototype.
+- API: application programming interface. A model API can have a different recipient and billing source from the agent calling it.
 - POSIX: portable operating-system interface family used by Unix-like systems.
 - PR: pull request; a proposal is not evidence that its changes have landed.
 - Admission: existing permission and policy eligibility, distinct from ranking.

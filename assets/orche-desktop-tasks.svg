@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="558" viewBox="0 0 1000 558" role="img" aria-labelledby="title desc" xml:lang="ru">
+  <title id="title">Orche Desktop · Задачи</title>
+  <desc id="desc">Демонстрационный проект. Выбран тест API с Qwen. Ответ ушёл бы внешнему Claude, поэтому проверка заблокирована. Рядом можно выбрать локальный стенд.</desc>
+  <style>
+    text { font-family: 'Segoe UI', 'DejaVu Sans', sans-serif; font-size: 15px; fill: #182232 }
+    .small { font-size: 13px }
+    .bold { font-weight: bold }
+    .title { font-size: 20px; font-weight: bold }
+    .sub { fill: #586579 }
+    .blue { fill: #2357b6 }
+    .warn { fill: #88500e }
+    .rule { stroke: #dfe4ec; fill: none }
+    .icon { stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; fill: none }
+  </style>
+  <rect x="1" y="1" width="998" height="556" rx="12" fill="#f6f8fb" stroke="#dfe4ec"/>
+  <path fill="white" d="M2 57H998V508H283V105H2Z"/>
+  <path class="rule" d="M1 57H999M1 105H999M283 105V508M1 508H999M137 19V39"/>
+  <rect x="20" y="15" width="28" height="28" rx="8" fill="#295dc5"/>
+  <g class="icon" color="white">
+    <rect x="26" y="21" width="7" height="7" rx="2"/>
+    <rect x="35" y="30" width="7" height="7" rx="2"/>
+    <path d="M29 28V33H35"/>
+  </g>
+  <text x="58" y="36" class="title">Orche</text>
+  <text x="156" y="35" class="sub">ПК 01</text>
+  <text x="222" y="35" class="sub">/</text>
+  <text x="246" y="35" class="bold">Orche</text>
+  <text x="322" y="35" class="sub small">main</text>
+  <rect x="726" y="16" width="252" height="26" rx="5" fill="#e7efff"/>
+  <text x="852" y="34" text-anchor="middle" class="small blue">Демо · без отправки данных</text>
+  <g class="icon" color="#586579">
+    <rect x="24" y="73" width="16" height="15" rx="2"/>
+    <path d="M24 78H40M30 78V88M255 76L251 80L256 85L260 81M253 82L249 86M266 87L270 83L265 78L261 82M268 80L272 76"/>
+  </g>
+  <path class="icon" color="#2357b6" d="M139 73V86H145M139 78H145M144 73H153M149 78H153M149 86H153"/>
+  <text x="49" y="86" class="sub">Обзор</text>
+  <text x="162" y="86" class="blue bold">Задачи</text>
+  <text x="280" y="86" class="sub">Подключения</text>
+  <path d="M122 104H242" stroke="#2357b6" stroke-width="3"/>
+  <text x="22" y="139" class="sub small bold" letter-spacing="1">ЗАДАЧИ ПРОЕКТА</text>
+  <rect x="11" y="155" width="260" height="78" rx="8" fill="#e7efff"/>
+  <text x="23" y="184" class="blue bold">Тест API с Qwen</text>
+  <g class="icon" color="#88500e">
+    <rect x="24" y="202" width="12" height="10" rx="2"/>
+    <path d="M27 202V200A3 3 0 0 1 33 200V202"/>
+    <circle cx="30" cy="367" r="7"/>
+    <path d="M30 363V367L34 369"/>
+  </g>
+  <text x="44" y="211" class="small warn">Заблокировано</text>
+  <text x="23" y="265" class="bold">Ревью изменений</text>
+  <path class="icon" color="#2357b6" d="M22 286H26L29 279L33 293L36 286H39"/>
+  <text x="44" y="291" class="small blue">В работе</text>
+  <text x="23" y="346" class="bold">Проверка установки</text>
+  <text x="44" y="372" class="small warn">Ждёт приёмки</text>
+  <text x="308" y="143" class="title">Тест API с Qwen</text>
+  <rect x="509" y="122" width="103" height="26" rx="5" fill="#e7efff"/>
+  <text x="560" y="140" text-anchor="middle" class="small blue">Испытание</text>
+  <text x="308" y="169" class="sub">Ограничение задачи · данные остаются на этом ПК</text>
+  <rect x="308" y="188" width="329" height="41" rx="7" fill="#e7efff" stroke="#2357b6"/>
+  <rect x="645" y="188" width="329" height="41" rx="7" fill="white" stroke="#dfe4ec"/>
+  <path class="icon" color="#2357b6" d="M373 213H362A5 5 0 1 1 364 203A7 7 0 0 1 376 206A4 4 0 0 1 373 213Z"/>
+  <text x="390" y="214" class="blue bold">Claude Code → Qwen</text>
+  <g class="icon" color="#586579">
+    <rect x="676" y="200" width="18" height="13" rx="2"/>
+    <path d="M685 213V217M680 217H690"/>
+  </g>
+  <text x="704" y="214">Локальный стенд → Qwen</text>
+  <rect x="308" y="244" width="666" height="89" rx="9" fill="#fff5e5"/>
+  <path class="icon" color="#88500e" d="M323 260L331 257L339 260V267Q339 273 331 277Q323 273 323 267ZM331 262V267M331 271V271.5"/>
+  <text x="351" y="272" class="warn bold">Запуск заблокирован</text>
+  <text x="351" y="297" class="warn">Qwen работает на этом ПК, но ответ вернётся внешнему Claude.</text>
+  <text x="351" y="319" class="warn">Для этой задачи все данные должны остаться на ПК.</text>
+  <text x="308" y="361" class="sub">Получатели</text>
+  <text x="464" y="361">Claude Code с внешней моделью и локальная Qwen</text>
+  <text x="308" y="393" class="sub">Данные</text>
+  <text x="464" y="393">Тестовая строка и ответ модели, без файлов проекта</text>
+  <text x="308" y="425" class="sub">Оплата</text>
+  <text x="464" y="425">Вызов Claude учитывается отдельно. Цена неизвестна</text>
+  <path class="rule" d="M308 447H974"/>
+  <path class="icon" color="#2357b6" d="M310 473L315 478L320 473"/>
+  <text x="330" y="481" class="blue">Диагностика</text>
+  <rect x="831" y="458" width="143" height="37" rx="7" fill="#f6f8fb" stroke="#dfe4ec"/>
+  <g class="icon" color="#586579">
+    <rect x="845" y="474" width="13" height="10" rx="2"/>
+    <path d="M848 474V471A3.5 3.5 0 0 1 855 471V474"/>
+  </g>
+  <text x="869" y="482" class="sub">Проверить</text>
+  <text x="21" y="538" class="sub small">Журналы задач · 12:42:10 МСК</text>
+  <rect x="865" y="518" width="113" height="30" rx="6" fill="white" stroke="#dfe4ec"/>
+  <path class="icon" color="#586579" d="M892 531A6 6 0 1 0 892 535M892 526V531H887"/>
+  <text x="900" y="538" class="sub small">Обновить</text>
+</svg>
