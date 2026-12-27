@@ -916,13 +916,16 @@ def setup_environment(provider: str, directory: str, *, apply: bool = False,
                 local_install = [str(python), "-I", "-m", "pip", "--isolated", "install",
                                  "--disable-pip-version-check", "--no-cache-dir", "--no-index",
                                  "--no-deps", "--require-hashes", "-r", str(requirements)]
-                for command in (local_install, check):
-                    if (result := status(command)):
-                        return report_failure(result)
-                if _missing_copilot_wheels(python, target, locked, environment) != set():
-                    return report_failure(_PACKAGE_UNKNOWN)
+                if (result := status(local_install)):
+                    return report_failure(result)
+            # An earlier pip check may have failed after all wheel metadata was
+            # written. Matching metadata alone cannot settle a retry.
+            if (result := status(check)):
+                return report_failure(result)
+            if missing and _missing_copilot_wheels(python, target, locked, environment) != set():
+                return report_failure(_PACKAGE_UNKNOWN)
             success = True
-            print("Exact local SDK package metadata present; existing matching distributions retained.", flush=True)
+            print("Exact local SDK package metadata present and pip check passed; existing matching distributions retained.", flush=True)
             if runtime_checked:
                 print("Matching pinned runtime archive bytes verified; not unpacked or executed.", flush=True)
             print("CLI selection unchanged. Native runtime and adapter compatibility remain separate.", flush=True)

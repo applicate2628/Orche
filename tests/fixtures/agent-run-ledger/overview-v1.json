@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "scope": {
+    "host": "fixture-host",
+    "root": "/fixture/project",
+    "activeDir": "work-items/active",
+    "workItem": null
+  },
+  "source": "agent-runs.jsonl",
+  "observedAt": "2026-12-27T10:00:00Z",
+  "state": "complete",
+  "cause": null,
+  "itemCount": 1,
+  "totalRuns": 1,
+  "withEvidence": 1,
+  "items": [
+    {
+      "workItem": "ledger-helper",
+      "source": "work-items/active/ledger-helper/agent-runs.jsonl",
+      "observedAt": "2026-12-27T10:00:01Z",
+      "state": "complete",
+      "cause": null,
+      "totalRuns": 1,
+      "withEvidence": 1,
+      "evidenceLinks": [
+        "work-items/active/ledger-helper/reviews/qa.md"
+      ]
+    }
+  ]
+}

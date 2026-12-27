@@ -1179,6 +1179,166 @@ def test_rollup_counts_duplicate_key_ledger_line_as_malformed(tmp_path: Path):
     assert "total runs: 0" in result.stdout
 
 
+# --- RUN4: scope-bound read projection shared by CLI and desktop ----------------
+
+def read_overview(root, item=None):
+    args = [sys.executable, "-B", str(LEDGER)]
+    if item is not None:
+        args += ["--work-item", str(item)]
+    return subprocess.run(args + ["overview", "--root", str(root)], text=True, capture_output=True)
+
+
+def overview_event(item):
+    return {
+        "schemaVersion": 1, "runId": "fixture-old-run", "workItem": item.name,
+        "role": "qa-engineer", "executionRole": "internal", "status": "completed",
+        "gate": "PASS", "scope": ["fixture"], "artifact": "reviews/qa.md",
+        "evidence": [{"kind": "command", "ref": "fixture-private-command"}],
+        "startedAt": "2026-05-03T10:00:00Z", "updatedAt": "2026-05-03T10:05:00Z",
+    }
+
+
+def overview_snapshot(root):
+    return {path.relative_to(root).as_posix(): path.read_bytes() if path.is_file() else None
+            for path in root.rglob("*")}
+
+
+def test_overview_distinguishes_absent_and_empty_sources(tmp_path):
+    result = read_overview(tmp_path)
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["state"] == "missing" and data["itemCount"] is None and data["totalRuns"] is None
+    active = tmp_path / "work-items" / "active"
+    active.mkdir(parents=True)
+    data = json.loads(read_overview(tmp_path).stdout)
+    assert data["state"] == "empty" and data["itemCount"] == 0 and data["totalRuns"] == 0
+    item = prepare_valid_work_item(tmp_path)
+    data = json.loads(read_overview(tmp_path, item).stdout)
+    assert data["state"] == "missing" and data["items"][0]["totalRuns"] is None
+    (item / "agent-runs.jsonl").write_bytes(b"")
+    before = overview_snapshot(tmp_path)
+    data = json.loads(read_overview(tmp_path, item).stdout)
+    assert data["state"] == "empty" and data["itemCount"] == 1 and data["totalRuns"] == 0
+    assert overview_snapshot(tmp_path) == before
+
+
+def test_overview_incomplete_source_never_reports_zero_as_complete(tmp_path):
+    item = prepare_valid_work_item(tmp_path)
+    ledger = item / "agent-runs.jsonl"
+    ledger.write_text(json.dumps(overview_event(item)) + "\n{truncated", encoding="utf-8")
+    before = overview_snapshot(tmp_path)
+    data = json.loads(read_overview(tmp_path).stdout)
+    assert data["state"] == "incomplete" and data["totalRuns"] is None
+    row = data["items"][0]
+    assert row["state"] == "incomplete" and row["totalRuns"] is None and row["evidenceLinks"] == []
+    assert overview_snapshot(tmp_path) == before
+
+
+def test_overview_historical_event_is_fresh_observation_and_links_stay_scoped(tmp_path):
+    from datetime import UTC, datetime
+
+    root = tmp_path / "a"
+    item = prepare_valid_work_item(root)
+    (item / "agent-runs.jsonl").write_text(json.dumps(overview_event(item)) + "\n", encoding="utf-8")
+    other = prepare_valid_work_item(tmp_path / "b")
+    (other / "agent-runs.jsonl").write_text(json.dumps(overview_event(other)) + "\n", encoding="utf-8")
+    before = overview_snapshot(tmp_path)
+    result = read_overview(root)
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["schemaVersion"] == 1 and data["scope"]["root"] == str(root.resolve())
+    assert data["scope"]["host"] and data["source"] == "agent-runs.jsonl"
+    assert data["state"] == "complete" and data["itemCount"] == 1 and data["totalRuns"] == 1
+    row = data["items"][0]
+    assert row["state"] == "complete" and row["totalRuns"] == row["withEvidence"] == 1
+    fixture = json.loads((ROOT / "tests/fixtures/agent-run-ledger/overview-v1.json").read_text(encoding="utf-8"))
+    fixture["scope"].update(host=data["scope"]["host"], root=str(root.resolve()))
+    fixture["observedAt"] = data["observedAt"]
+    fixture["items"][0]["observedAt"] = row["observedAt"]
+    assert data == fixture
+    assert "fixture-private-command" not in result.stdout
+    assert abs((datetime.now(UTC) - datetime.fromisoformat(data["observedAt"])).total_seconds()) < 60
+    assert data["observedAt"] != overview_event(item)["updatedAt"]
+    scoped = read_overview(root, other)
+    assert scoped.returncode != 0
+    assert overview_snapshot(tmp_path) == before
+
+
+def test_overview_preserves_complete_item_when_another_journal_is_missing(tmp_path):
+    good = prepare_valid_work_item(tmp_path)
+    missing = make_second_item(tmp_path, "missing-journal")
+    (good / "agent-runs.jsonl").write_text(json.dumps(overview_event(good)) + "\n", encoding="utf-8")
+    before = overview_snapshot(tmp_path)
+    data = json.loads(read_overview(tmp_path).stdout)
+    assert data["state"] == "incomplete" and data["itemCount"] == 2 and data["totalRuns"] is None
+    rows = {row["workItem"]: row for row in data["items"]}
+    assert rows[good.name]["state"] == "complete" and rows[good.name]["totalRuns"] == 1
+    assert rows[missing.name]["state"] == "missing" and rows[missing.name]["totalRuns"] is None
+    assert overview_snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("change", ("size", "same-size", "unavailable", "parent-unavailable"))
+def test_overview_detected_source_change_is_stale_not_a_new_count(tmp_path, monkeypatch, capsys, change):
+    item = prepare_valid_work_item(tmp_path)
+    ledger_path = item / "agent-runs.jsonl"
+    event = overview_event(item)
+    ledger_path.write_text(json.dumps(event) + "\n", encoding="utf-8")
+    ledger = load_ledger_module()
+    validator = ledger.load_validator()
+    owner = validator.load_lifecycle_owner()
+    validate = validator.validate_work_item
+    initial = ledger_path.stat()
+    verify = owner._verify_captured_file
+    parent_failures = []
+
+    def verification_unavailable(*args, **kwargs):
+        try:
+            raise PermissionError("fixture read unavailable")
+        except PermissionError as exc:
+            raise owner.LifecycleError("WI-LEDGER-RESOURCE-DRIFT", "verification unavailable") from exc
+
+    def parent_verification_unavailable(snapshot, *args, **kwargs):
+        lstat = Path.lstat
+
+        def deny_parent(path, *stat_args, **stat_kwargs):
+            if path == snapshot.path.parent:
+                raise PermissionError("fixture parent observation unavailable")
+            return lstat(path, *stat_args, **stat_kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "lstat", deny_parent)
+            try:
+                return verify(snapshot, *args, **kwargs)
+            except owner.LifecycleError as exc:
+                parent_failures.append(dict(exc.detail.fields)["predicate"])
+                raise
+
+    def replace_during_validation(*args, **kwargs):
+        result = validate(*args, **kwargs)
+        if change == "unavailable":
+            monkeypatch.setattr(owner, "_verify_captured_file", verification_unavailable)
+        elif change == "parent-unavailable":
+            monkeypatch.setattr(owner, "_verify_captured_file", parent_verification_unavailable)
+        else:
+            run_id = "fixture-new-run" if change == "same-size" else "fixture-new-run-and-size"
+            ledger_path.write_text(json.dumps({**event, "runId": run_id}) + "\n", encoding="utf-8")
+            if change == "same-size":
+                ledger.os.utime(ledger_path, ns=(initial.st_atime_ns, initial.st_mtime_ns))
+                assert ledger_path.stat().st_size == initial.st_size
+        return result
+
+    monkeypatch.setattr(ledger, "load_validator", lambda: validator)
+    monkeypatch.setattr(validator, "validate_work_item", replace_during_validation)
+    assert ledger.main(["overview", "--root", str(tmp_path)]) == 0
+    data = json.loads(capsys.readouterr().out)
+    if change == "parent-unavailable":
+        assert parent_failures == ["parent-observation-unavailable"]
+    expected = "incomplete" if change in ("unavailable", "parent-unavailable") else "stale"
+    assert data["state"] == expected and data["totalRuns"] is None
+    assert data["items"][0]["state"] == expected
+    assert data["items"][0]["totalRuns"] is None and data["items"][0]["evidenceLinks"] == []
+
+
 # --- F25: one main-conversation identity on the wire --------------------------
 
 def test_append_rejects_legacy_execution_role_lead(tmp_path: Path):

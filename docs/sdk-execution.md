@@ -1221,7 +1221,10 @@ installer-owned local lock data. Preview is the default; explicit `--apply`
 checks local distribution metadata and installs only missing exact wheels
 through pip with no index and required hashes. Existing matching distributions
 stay in place; an incompatible installed dependency stops this local operation
-without replacing it. A fully matching environment needs no wheel files.
+without replacing it. A fully matching environment needs no wheel files or
+package installation, but explicit apply still runs the read-only dependency
+check. A prior failed dependency check is not settled merely by matching
+installed package metadata; retry reports success only after the check passes.
 An optional matching runtime archive is checked as data only, not extracted or
 executed, and does not change the existing CLI selection. Ordinary online SDK
 setup without `--sdk-artifacts` remains available. The local metadata lock is

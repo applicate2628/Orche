@@ -42,12 +42,18 @@ def test_claude_settings_validation_rejects_non_scalar_agent(
     assert settings_path.read_bytes() == before
 
 
-@pytest.mark.parametrize("agent", (None, "operator-agent", "lead"))
+@pytest.mark.parametrize(("agent", "prior_managed"), (
+    pytest.param(None, False, id="None"),
+    pytest.param("operator-agent", False, id="operator-agent"),
+    pytest.param("lead", False, id="lead"),
+    pytest.param("operator-agent", True, id="prior-owned"),
+))
 def test_synthetic_claude_install_and_reinstall_preserve_settings(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     agent: str | None,
+    prior_managed: bool,
 ) -> None:
     home = tmp_path / "home"
     project = tmp_path / "project"
@@ -60,8 +66,33 @@ def test_synthetic_claude_install_and_reinstall_preserve_settings(
     payload = (ROOT / "adapters/claude/CLAUDE.md").read_text(encoding="utf-8")
     shared = (ROOT / "shared/AGENTS.shared.md").read_text(encoding="utf-8")
     agents_path = settings_path.parent / "AGENTS.md"
-    claude_path.write_text(user_preamble + payload, encoding="utf-8")
-    agents_path.write_text(shared, encoding="utf-8")
+    if prior_managed:
+        claude_path.write_text(
+            user_preamble + "@AGENTS.md\n<!-- BEGIN ORCHESTRARIUM CLAUDE MANAGED -->\n"
+            "# Claude Code Pack\n\nold managed bytes\n<!-- END ORCHESTRARIUM CLAUDE MANAGED -->\n",
+            encoding="utf-8",
+        )
+        agents_path.write_text(
+            "<!-- BEGIN ORCHESTRARIUM SHARED MANAGED -->\n"
+            "# Shared Governance\n\nold shared bytes\n<!-- END ORCHESTRARIUM SHARED MANAGED -->\n",
+            encoding="utf-8",
+        )
+        codec = INSTALLER._provider_ownership_module(ROOT)
+        config = INSTALLER._provider_configuration_module(ROOT)
+        receipt_path = settings_path.parent / codec.RECEIPT_NAME
+        receipt_path.write_bytes(codec.encode_record({}, "claude", "project", configs={
+            f".claude/{path.name}": {
+                "kind": "block", "blockKind": kind,
+                "sha256": config.block_digest(
+                    path.read_text(encoding="utf-8"), kind, INSTALLER._claude_document_context
+                ),
+            }
+            for path, kind in ((claude_path, "claude"), (agents_path, "shared"))
+        }))
+        before_receipt = receipt_path.read_bytes()
+    else:
+        claude_path.write_text(user_preamble + payload, encoding="utf-8")
+        agents_path.write_text(shared, encoding="utf-8")
     before_shared = agents_path.read_bytes()
     settings = {
         "theme": "dark",
@@ -87,6 +118,8 @@ def test_synthetic_claude_install_and_reinstall_preserve_settings(
     assert settings_path.read_bytes() == before_settings
     assert claude_path.read_bytes() == before_document
     assert agents_path.read_bytes() == before_shared
+    if prior_managed:
+        assert receipt_path.read_bytes() == before_receipt
     assert not (project / ".claude" / "agents" / "lead.md").exists()
 
     capsys.readouterr()
@@ -137,12 +170,25 @@ def test_synthetic_claude_install_and_reinstall_preserve_settings(
     )
     assert composed.returncode == 0, composed.stdout + composed.stderr
     assert "WARN: Claude main agent preserved" not in first_output
+    if prior_managed:
+        settled_receipt = receipt_path.read_bytes()
+        assert settled_receipt != before_receipt
+        configs = codec.decode_record(settled_receipt, "claude", "project")["configs"]
+        for path, kind in ((claude_path, "claude"), (agents_path, "shared")):
+            assert configs[f".claude/{path.name}"] == {
+                "kind": "block", "blockKind": kind,
+                "sha256": config.block_digest(
+                    path.read_text(encoding="utf-8"), kind, INSTALLER._claude_document_context
+                ),
+            }
 
     assert INSTALLER.install("claude", arguments) == 0
     assert settings_path.read_bytes() == before_settings
     assert settings_path.stat().st_ino == before_identity
     assert claude_path.read_text(encoding="utf-8") == installed_claude
     assert agents_path.read_text(encoding="utf-8") == installed_shared
+    if prior_managed:
+        assert receipt_path.read_bytes() == settled_receipt
 
 
 def test_unclaimed_claude_block_missing_companion_refuses_before_apply(

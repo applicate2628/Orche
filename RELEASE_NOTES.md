@@ -14,6 +14,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   disconnected. The estimate separates the independent Windows client from
   the optional connector. No installed behavior or permissions changed.
 
+- The agent-run ledger offers a scoped read-only overview for CLI and desktop
+  consumers, with counts, confined artifact links and observation times. It
+  checks the same bounded journal image before reporting and distinguishes
+  empty, missing, incomplete and stale observations without starting work.
+  Explicit local Copilot SDK apply checks dependency readiness even when all
+  locked wheels already match, so a retry can settle without reinstalling them.
+  Additional regression cases cover next-round source drift, linked artifact
+  directories, invented index entries, SDK preparation boundaries and updates
+  to prior receipt-owned Claude instruction pairs without altering authority.
+
 - Maintainers can [preview task handoffs, group linked tests and check both source packs](docs/new-session-guide.md#combining-development-checks).
   The commands retain gaps and client failures and reject detected source drift.
   Pack validation rechecks repeated inputs and uses the current model and interface
