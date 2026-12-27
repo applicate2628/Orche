@@ -303,6 +303,8 @@ def test_installed_agy_copilot_byok_worker_receives_task_once(installed_bridge, 
         return offline.simulate_worker_process(process_request, dialogue=dialogue, requests=requests)
 
     monkeypatch.setattr(existing.processes.ProcessRunnerV1, "run", run)
+    monkeypatch.setattr(existing.processes.ProcessRunnerV1,
+        "_probe_sdk_worker_import_metadata", offline.simulate_byok_metadata_probe)
 
     def invoke():
         with monkeypatch.context() as cli:
