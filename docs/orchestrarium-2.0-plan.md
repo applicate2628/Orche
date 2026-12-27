@@ -1,7 +1,8 @@
 # Orche 2.0 product plan
 
-**Current Windows scope** · [37 tasks and 133–240 person-days](#december-27-implementation-and-remaining-effort)
-after closing FIX1–5. See the [active delivery queue](#active-delivery-queue) for owners.
+**Windows delivery** · [40 tasks and 144–262 person-days alone, 43 and 153–280 with optional MCPHub](#december-27-approved-desktop-and-optional-mcphub).
+[Approved desktop](#approved-workbench) · [Interactive mockup](../assets/orche-desktop-workbench.html) ·
+[Hub audit](#mcphub-source-audit) · [Owners](#active-delivery-queue)
 
 November 24 source and receiving checkpoints. The earlier audit used
 main `14a4e74a` and the peeled pre-SDK tag `3d8ac64b`. SDK checkpoint `e8edb957`
@@ -21,7 +22,9 @@ or merges.
   - [Requirements reconciliation](#december-27-requirements-reconciliation) · [All 1,060 IDs](orche-2.0-requirements.csv) · [Test results](#verification-and-failures) · [Work by slice](#work-to-add-to-the-existing-slices)
   - [Work packages and effort](#december-27-work-packages-and-effort) · [Task sheet](orche-2.0-work.csv) · [Windows delivery](#windows-cost-and-delivery-order) · [Additional scope](#scope-beyond-the-windows-candidate)
   - [Development workflow audit](#december-27-development-workflow-audit) · [Timings](#what-the-checks-cost) · [Actions by owner](#where-to-remove-repeated-work) · [Revised estimates](#revised-effort-and-acceptance)
-  - [Implementation and remaining effort](#december-27-implementation-and-remaining-effort) · [Measurements](#measured-results) · [Results](#quality-checks) · [Current estimates](#remaining-delivery-options)
+  - [Implementation and remaining effort](#december-27-implementation-and-remaining-effort) · [Measurements](#measured-results) · [Results](#quality-checks) · [Earlier estimate](#remaining-delivery-options)
+  - [Approved desktop and optional MCPHub](#december-27-approved-desktop-and-optional-mcphub) · [Current estimates](#desktop-delivery-order)
+    - [Four journeys](#approved-workbench) · [MCPHub audit](#mcphub-source-audit) · [Invariants and independent releases](#independent-products-and-compatible-behavior)
   - [Route and configuration redesign](#december-27-route-and-configuration-redesign)
     - [Decisions](#decisions-and-boundaries) · [Execution](#resolution-and-execution) · [Migration](#retiring-agents-mode) · [Delivery](#delivery-slices-and-evidence)
     - [Desktop client](#desktop-client-and-acceptance) · [Window and controls](#desktop-window-and-controls) · [Acceptance scenarios](#desktop-acceptance-scenarios)
@@ -239,7 +242,7 @@ and named preferences need an actual consumer before new infrastructure.
 [Filter the task sheet](orche-2.0-work.csv) · [Look up evidence by ID](orche-2.0-requirements.csv) ·
 [Delivery contracts](#delivery-slices-and-evidence) · [Desktop scenarios](#desktop-acceptance-scenarios)
 
-[Current remaining scope](#remaining-delivery-options) supersedes the following estimates for scheduling.
+[Current remaining scope](#desktop-delivery-order) supersedes the following estimates for scheduling.
 
 **Original Windows baseline for 42 tasks on provisioned hosts** — 137.5–249.5 person-days.
 The [targeted verification pilot](#revised-effort-and-acceptance) would
@@ -616,7 +619,7 @@ or inconclusive, keep the original budget.
 
 ### December 27 implementation and remaining effort
 
-**37 Windows tasks remain, estimated at 133–240 person-days.** The five
+**Before the [approved desktop additions](#desktop-delivery-order), 37 Windows tasks remained at 133–240 person-days.** The five
 repair tasks in [Table 3](#verification-and-failures) passed their source
 acceptance. Their 4.5–9.5 days leave the outstanding budget. That is the
 former allowance for completed scope. We have no matched record of the
@@ -744,6 +747,9 @@ a Windows desktop, live billing or an installed release.
 
 #### Remaining delivery options
 
+Tables 15 and 16 preserve the pre-expansion baseline. Use [Tables 17–19](#desktop-delivery-order)
+for current work and dependencies.
+
 **Table 15. Remaining Windows effort by type, person-days**
 
 | Work | Tasks | Changes | Checks and review | Total |
@@ -754,7 +760,7 @@ a Windows desktop, live billing or an installed release.
 | Dedicated verification | 4 | 0 | 17–30 | 17–30 |
 | **Windows** | **37** | **69–125** | **64–115** | **133–240** |
 
-Filter the task sheet to Windows, exclude FIX1–5 and sum each endpoint
+Filter the [original task sheet](https://github.com/applicate2628/Orche/blob/33e5af28d498637ca02e627bcdd9968485f6dcbd/docs/orche-2.0-work.csv) to Windows, exclude FIX1–5 and sum each endpoint
 as in [Table 5](#windows-cost-and-delivery-order). The remaining rows
 carry 299 of the 308 original Windows ID assignments. Keep the nine
 references on completed rows for traceability. Their wider obligations,
@@ -785,7 +791,7 @@ scenario to **129–232.8 days**. Record setup, waits, rework, review and
 hands-on time separately in EVA2. No further discount for partial RUN4,
 shared packaging, context, concurrent execution or draft integration.
 
-**Next work.** Start RUN4 alongside CFG1, OWN1, ROU1 and EVA1. Use
+**Starting sequence for this baseline.** Start RUN4 alongside CFG1, OWN1, ROU1 and EVA1. Use
 RUN4's known events for GUI1 and independent GUI0 expectations. The
 longest remaining dependency chain through CFG1, CFG2, OWN4, CFG3,
 GUI3, GUI5 and QA1 still totals 35–62 days before waiting. Keep the
@@ -794,6 +800,96 @@ retain the inaccessible-file refusal at the shared journal reader.
 Recheck [#175](https://github.com/applicate2628/Orche/pull/175) on the
 review and journal paths and [#182](https://github.com/applicate2628/Orche/pull/182)
 on the bridge fixture. No combined draft result is claimed.
+
+### December 27 approved desktop and optional MCPHub
+
+**Decision.** Deliver the [three-tab desktop](#approved-workbench) as a
+separate Orche client. Keep MCPHub independently installable and useful.
+Budget **144–262 person-days for Windows alone** or **153–280 including the
+optional connector**. The [offline mockup](../assets/orche-desktop-workbench.html)
+records the accepted interactions. Download it and open the file locally.
+All machines, loads, prices, results and permissions in it are examples.
+The mockup implements no native client and communicates with neither product.
+
+[Cost and order](#desktop-delivery-order) · [Four workflows](#approved-workbench) ·
+[Hub audit](#mcphub-source-audit) · [Compatibility and acceptance](#independent-products-and-compatible-behavior)
+
+#### Desktop delivery order
+
+Start from [Orche 33e5af28](https://github.com/applicate2628/Orche/tree/33e5af28d498637ca02e627bcdd9968485f6dcbd)
+and [Table 15](#remaining-delivery-options). The [task sheet](orche-2.0-work.csv)
+retains the original 82 tasks and adds six with no invented requirement IDs.
+All 1,060 historical assessments and their mappings stay unchanged. Exclude
+FIX1–5 once. Sum the two endpoints separately, using eight hours per day.
+These are estimates of engineering work, including checks and review.
+They do not predict calendar time or deduct unmeasured savings.
+
+**Table 17. Increment above the previous 37 Windows tasks, person-days**
+
+| Task | What the earlier estimate did not cover | Changes | Checks | Total |
+| --- | --- | ---: | ---: | ---: |
+| OBS1 | Read resource and execution samples across up to three prepared PCs using one existing authorized transport. Include unavailable counters and late replies. | 3–6 | 2–4 | 5–10 |
+| GUI6 | Join attention, host load and aligned agent intervals. Retain one selection across views. | 2–4 | 1–2 | 3–6 |
+| BIL3 | Reserve a limit for one metered probe, handle contention and reconcile an uncertain charge. | 2–4 | 1–2 | 3–6 |
+| **Standalone increment** | **No dependency on Hub** | **7–14** | **4–8** | **11–22** |
+| HUB1 | Opt-in status adapter, explicit diagnostic consent and safe handoff to an independent panel. | 2–4 | 1–2 | 3–6 |
+| HUB2 | Bind one of two read operations to a single prepared client, server and attempt. Confirm inventory, return path and uncertain outcomes. | 2–4 | 2–4 | 4–8 |
+| HUB3 | Verify both installation orders, version skew, detach, upgrade and removal on Windows. | 0 | 2–4 | 2–4 |
+| **Optional connector** | **Orche integration work only** | **4–8** | **5–10** | **9–18** |
+
+The earlier 5–10 day sketch covered a status display and one read path.
+Handoff and probe semantics add 1–2, the second selection and loss checks
+add 1–2, and cross-product receiving adds 2–4. Replace that sketch with
+9–18. Keep MCP1–3 (9–16), GUI0–5 (26–45), RUN3–5, the model probes and
+QA1 inside the old 133–240. Existing GUI2 owns the basic tree and preview.
+GUI6 owns the linked views, and GUI5 receives the expanded window.
+The seven GUI tasks alone cost 29–51. GUI5 with its distinct open
+predecessors costs 106–188 across 28 tasks, already within Windows.
+
+**Table 18. Delivery milestones, cumulative open tasks and person-days**
+
+| Milestone | Add these targets with all predecessors | Standalone | With connector |
+| --- | --- | ---: | ---: |
+| 1. Read projects and evidence | GUI0 | 3 · 12–20 | 3 · 12–20 |
+| 2. Explain route, limits and host load | CFG1, GUI2, OBS1, BIL3, optionally HUB1 | 14 · 48–84 | 15 · 51–90 |
+| 3. Follow real workers and returns | INT1, INT2, INT4, GUI6 | 23 · 74–135 | 24 · 77–141 |
+| 4. Migrate and restore settings | CFG3 | 29 · 102–183 | 30 · 105–189 |
+| 5. Reopen, cancel and review | GUI5, optionally HUB2 | 32 · 115–207 | 34 · 122–221 |
+| 6. Check Copilot and both submodel pilots | INT3, INT6 | 36 · 126–229 | 38 · 133–243 |
+| 7. Receive the selected build | QA1, optionally HUB3 | **40 · 144–262** | **43 · 153–280** |
+
+For each column take the union through that row, following `requires`
+recursively. Never add cumulative rows. QA1 closes the independent product.
+HUB3 is separate and cannot hold up QA1. Start RUN4 alongside CFG1,
+OWN1, ROU1 and EVA1. The longest internal chain still runs from CFG1
+through CFG2, OWN4, CFG3, GUI3 and GUI5 to QA1 (35–62 days before waits).
+
+**Table 19. Current Windows composition in the task sheet**
+
+| Primary type | Tasks including connector | Changes | Checks and review | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Behavior | 19 | 43–77 | 27–48 | 70–125 |
+| Integration | 15 | 29.5–57 | 23.5–44 | 53–101 |
+| Refactoring | 4 | 7.5–13 | 3.5–7 | 11–20 |
+| Dedicated checks | 5 | 0 | 19–34 | 19–34 |
+| **Windows + Hub** | **43** | **80–147** | **73–133** | **153–280** |
+| Windows scope alone | 40 | 76–139 | 68–123 | 144–262 |
+
+Filter `Windows` excluding FIX1–5, optionally add `Hub`. With both scopes,
+including Operations reaches 48 tasks and 179–332 days. Adding Matrix
+reaches 55 and 240–456 before qualification units, or **266–508** with
+52 OSQA checks. All 78 open fixed estimates total **407–785**, or
+**433–837** with the same 52 checks. Subtract 9–18 for each standalone
+scenario. Keep [Table 8](#scope-beyond-the-windows-candidate) boundaries
+for PLT7, three unpriced decisions and other optional work. No second host
+writer, hosted telemetry, new transport, unrestricted tools, new Hub
+identity or rewrite of either frontend is included.
+
+Re-estimate after sampling one disconnected PC, testing an installed
+client's exact tool visibility and exercising both upgrade orders. Record
+active work separately from waiting and rework in EVA2. A missing supported
+binding or an unenforceable price ceiling leaves that route unavailable.
+Price additional platform or provider work before admitting it.
 
 ### December 27 route and configuration redesign
 
@@ -930,7 +1026,7 @@ revision and affected behavior.
 
 **December 27 design baseline for slice 8.** Use one compact native window
 for several projects and concurrent tasks. The first delivery is a read-only
-overview. Figure 8.1 shows the agreed direction for the later task view. The
+overview. Figure 8.1 illustrates one route in the [approved workbench](#approved-workbench). The
 layout and interactions guide implementation. Platform support, live model
 access and installed behavior still require separate evidence.
 
@@ -960,6 +1056,171 @@ visible before confirmation. Table 8.1 maps each area to the behavior it needs.
 | Testing and work | Compare a local test with a host-assisted test. Keep test, install and production launch as separate actions. | Use synthetic input first. Keep the [Qwen and Luna pilots](#sdk-submodel-pilot) separate from authorized Astra work. A prior test cannot promote a changed route. |
 | Diagnostics · Диагностика | Expand protocol, actual model identifier, settings sources, journal, errors, usage and refusal reasons for the selected attempt. | Keep host and child usage separate. Show unknown costs as unknown. Exclude secrets. Preserve selection and log position on updates. |
 | Settings in context | Inspect scope, current value and inheritance. Edit a draft, preview the difference, apply, read back or roll back. | Distinguish leave unchanged, inherit and disable. Use [the migration owner](#retiring-agents-mode). Retain the draft with its original project on conflict. Saving starts no test, installation or task. |
+
+##### Approved workbench
+
+[Interactive reference](../assets/orche-desktop-workbench.html) ·
+[Original task card](../assets/orche-desktop-tasks.svg) ·
+[Delivery and effort](#desktop-delivery-order)
+
+The workbench adds the following interactions to Table 8.1. The earlier
+picture remains the blocked-return example. Keep the three tabs, persistent
+host, project, revision and root, task list on the left, detail on the right,
+and journal and refresh in the status bar. The HTML is a review fixture.
+Production decisions remain in the command and execution owners. Opening
+a view, changing a selection or reading a journal never executes a task.
+
+**Table 8.2. Four user journeys and their acceptance criteria**
+
+| Entry | Interaction in the approved design | What must survive a change of view or implementation |
+| --- | --- | --- |
+| Обзор · Overview | Start with work requiring a decision, then running tasks and received results across projects. Select one project or all. Switch between tasks and per-PC processor load, memory and video memory. Open a row, reconnect a host or inspect its journal. | RUN4, OBS1, GUI1 and GUI6 label each sample with host, source, time, units and completeness. Show capacity beside use. A missing GPU counter is unknown. Retain an aged same-host observation after disconnect. One failed host cannot suppress other projects. Reconnect reads, never migrates a writer. |
+| Задачи · Review changes | Select a Lead and one of six example workers. Switch between the parent tree and a common time axis. Inspect role, assigned and observed model, session, output and review. Request a stop, confirm the request, then check its outcome. | RUN3, RUN5, GUI2, GUI4 and GUI6 preserve the selected operation, attempt, worker, focus and journal position. Only the selected live owner may confirm termination. Keep siblings active. Show running, waiting, stopped, returned, reviewed and accepted independently. |
+| Задачи · Model trial | Compare automatic choice, a local Qwen stand-in, Claude returning from Qwen, Astra Max and a metered Luna call. Preview the recipient chain, data, quota, billing origin and maximum charge. Confirm a single synthetic trial, inspect the actual result and start a fresh attempt if desired. | ROU1–3 and BIL1–3 enforce the current constraint again before sending. Local-only blocks the external return. Max needs its own permission. Never convert quota loss into an API charge. A standalone local check cannot qualify a host-assisted exchange. |
+| Подключения · Models and tools | Inspect effective priority, Auto, Reserve and Off. Compare a draft, apply, reread, discard or undo it. Open MCPHub separately. From the documentation task choose one read, grant or withdraw access, send, receive or reconcile, then hand the result to review. | CFG1–3 and GUI3 keep the personal profile separate from the attempt. A stricter project restriction wins. MCP1–3 and HUB1–3 keep status, visibility, grant, use and return distinct. The second product can be absent. |
+
+For **OBS1 and GUI6**, use separate authoritative inputs for host counters,
+execution identities and events. The [existing rollup](../scripts/agent-run-ledger.py#L2597-L2608)
+provides counts. Derive intervals only from correlated observations.
+Normalize timestamps to one displayed zone, preserve original times, mark
+clock uncertainty and leave gaps open. Choose agent 03, switch views during
+a wait, and restore the same attempt after reopening. A six-worker example
+sets no fixed limit and grants no entitlement to run six paid sessions.
+
+For **BIL3**, store the effective account, operation, units, quote age and
+maximum cost against the attempt. Reserve once before dispatch. Two simultaneous
+probes that fit separately but exceed the available cap together cannot both
+start. Release an unused allowance on proven non-delivery, settle actual usage
+once and hold an unresolved amount across interruption. Unknown price is
+never zero. For capped work require a defensible upper bound. Test quota
+exhaustion, stale quotes and a changed destination. The fixture's external
+scenario, prices and percentage changes are synthetic. They change no
+project permission, provider policy or price. Keep the existing
+[reserve rule](#resolution-and-execution) and [bounded pilot](#sdk-submodel-pilot).
+
+##### MCPHub source audit
+
+**Scope.** Reviewed the [Hub master snapshot](https://github.com/applicate2628/mcp-local-hub/tree/112acb7f6f856fef4cdeda43a57e8501ff92b249)
+against Orche `33e5af28`. This covers desktop, tray, status, routing,
+lifecycle and their relevant test sources. The evidence below separates
+code inspection from the isolated presentation check. It supplies no
+installed Windows, provider, complete Hub suite or cross-product pass.
+
+**Table 8.3. Evidence and integration decisions**
+
+| Observed source | Consequence for delivery |
+| --- | --- |
+| [Explicit status](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/cli/status.go#L102-L127) avoids the [bare-command GUI behavior](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/cmd/mcphub/main_test.go#L165-L179). Despite [older help](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/cli/status.go#L23-L28), the [current path](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/install.go#L1120-L1159) can return `ErrSupervisorDown` or fail on registry or projection. | Distinguish missing executable, disabled, down, invalid, timed out, partial and a valid empty array. Never infer healthy from zero rows or fall back to launching the program. |
+| A [Serena workspace](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/serena_workspace_projection_adapter.go#L28-L51) can trigger [endpoint resolution](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/serena_client_reconcile.go#L127-L153), [route checks](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/serena_client_reconcile.go#L1546-L1595) and a [temporary initialize session with cleanup](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/lsp_router_readiness.go#L209-L255), even on the ordinary status path. | Keep refresh passive. Read only an existing observation unless a supported passive contract is verified. Offer `mcphub status --json` as a separate, explicit bounded diagnostic on the selected host. Explain possible local probing. Never append `--health` or `--force-materialize`. |
+| [Public fields](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/types.go#L18-L47) keep process and service distinct. [The supervisor test](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/cli/supervisor_readiness_retry_test.go#L211-L277) allows a running process and degraded service. [The workspace test](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/serena_workspace_projection_adapter_test.go#L39-L64) allows degraded even with complete and settled. [Process-only policy](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/readiness_v1.go#L338-L347) can omit protocol checks. | Key status by computer and `task_name`. Use `display_name` for display only. Missing readiness is unknown. Retain service, stage, settlement and redacted error separately. Even a healthy service does not confirm a tool in the selected client. |
+| The [GUI cache](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/health.go#L425-L457) uses [supervisor rows](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/cli/gui.go#L1161). The [dashboard](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/gui/frontend/src/screens/Dashboard.tsx#L1641-L1655) and [tray](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/tray/state.go#L150-L175) classify process state. [Event comparison and payload](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/gui/poller.go#L198-L278) omit service-only changes. The [browser merges deltas](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/gui/frontend/src/screens/Dashboard.tsx#L831-L838). | A green process indicator is insufficient. Test the same process ID through degraded, ready, then unknown. Send explicit clears for old errors and removed readiness values. A refreshed snapshot and replay of its deltas must agree. Preserve operator stop intent and maintenance exclusions. |
+| [Hub GUI startup and shutdown](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/cli/gui.go#L1213-L1240) can [start or adopt the supervisor](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/cli/gui.go#L1432-L1477). [Incumbent activation](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/gui/handshake.go#L118-L159) can have no window target. | The mockup represents an already open panel. Use only a supported focus action. Otherwise offer manual opening with the server label and explain possible startup. Do not assume a server deep link. Never replay a quit, change autostart, use private activation routes or inherit supervisor ownership. |
+| [Aggregate admission](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/hub_mcp_handler.go#L776-L814) uses [registered clients](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/clients/clients.go#L888-L967) or known groups. The [specific attach path](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/attach_client_plan.go#L91-L102) accepts only its named client. [Orche dispatch](../tests/test_sdk_dispatch.py#L59-L81) starts with an empty scope. [Codex inventory checks](../scripts/sdk_execution/codex.py#L385-L424) exist, with a [separate worker restriction](../scripts/sdk_execution/codex.py#L753-L754). | Prove one expressly configured supported client and read-only profile. Preserve other profiles, worker restrictions and existing denials. No new client registration or attachment by Orche. If the selected path cannot enforce tool isolation, leave execution disabled. |
+| The aggregator has [partial and total failures](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/hub_mcp_aggregator.go#L2138-L2175), [scoped names](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/hub_mcp_aggregator.go#L2279-L2308), a [route recheck](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/hub_mcp_aggregator.go#L896-L938) and [one classified transport retry](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/hub_mcp_aggregator.go#L1024-L1080). [Retry tests](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/api/hub_mcp_retry_test.go#L26-L47) exclude ambiguous failures. | Record one Orche dispatch separately from downstream attempts. No general durable lookup of a tool result was established. Neither a log entry, a recovered service nor an old tool list proves completion. |
+
+**Isolated check.** On Linux with Node 24.24.0, imported the unchanged
+[status helper](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/gui/frontend/src/lib/status.ts#L36-L67)
+and exercised `daemonStateVisual(row.state)`. With `Running`, service
+`Running`, `Degraded` and an absent field all produced `card ok`.
+Controls `Failed`, `Starting` and unknown produced `card down`,
+`card warning` and `card idle`. [Aggregation](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/gui/frontend/src/lib/status.ts#L134-L158)
+of two running processes, one degraded, also returned `Running`.
+This tests the meaning of the process indicator. It does not measure
+the availability of a live service.
+
+##### Independent products and compatible behavior
+
+**Invariant.** For the same supported version, target, identity, policy,
+observation and requested effect, changing the view or implementation must
+preserve the decision, recipients, charge boundary, permitted effects,
+evidence and recovery outcome. Different capabilities produce an explicit
+unavailable state. Compare the same observation, including missing fields
+and freshness, across command line, window and tray. Compare meaning and
+effects rather than colors, widget positions or polling times.
+
+Keep Orche on the [native prototype path](#desktop-implementation-and-verification)
+and Hub on its [Go core](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/go.mod#L1-L18) and
+[Preact and TypeScript frontend](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/gui/frontend/package.json#L6-L26).
+Reuse product-local decision owners. Keep clients thin. Exchange public
+versioned observations and protocol results only. Share synthetic input
+cases and independently specified expectations through each product's
+own tests. Neither build downloads or links the other. No common runtime,
+installer, account store, database, service manager, browser embedding,
+direct private inter-process calls or mandatory tray. Verify each platform's
+actual capabilities, including [missing Hub tray support](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/internal/tray/tray_other.go#L7-L15).
+Reconsider a renderer or move a bounded operation to Rust only after a
+reproducible failure or measured bottleneck, with equivalent outcomes and
+rollback on the same workload. The [Hub modernization proposal](https://github.com/applicate2628/mcp-local-hub/pull/623)
+and experiments [625](https://github.com/applicate2628/mcp-local-hub/pull/625),
+[627](https://github.com/applicate2628/mcp-local-hub/pull/627) and
+[631](https://github.com/applicate2628/mcp-local-hub/pull/631) are separate
+work. Do not credit draft [GUI qualification](https://github.com/applicate2628/mcp-local-hub/pull/664),
+[installation](https://github.com/applicate2628/mcp-local-hub/pull/671) or
+[Codex attachment](https://github.com/applicate2628/mcp-local-hub/pull/713)
+to the audited branch.
+
+**HUB1 · Observe.** Default to disconnected. Enable on a named target.
+Pin a supported executable and tested response shape because the
+[Hub interface is still in preview](https://github.com/applicate2628/mcp-local-hub/blob/112acb7f6f856fef4cdeda43a57e8501ff92b249/CONTRIBUTING.md#L3).
+Where no schema version is published, track compatibility by tested
+build and shape in the adapter. Keep a bounded read, cancel superseded
+observations and reject late or wrong-target responses. Accept documented
+additive fields. Treat duplicate identities, malformed or null payload,
+unknown versions and incompatible required fields as unavailable. Show
+last good data only for that same scope, with age and failure. Keep raw
+arguments, credentials and unfiltered logs out of the view. Disabling the
+connector invalidates outstanding reads and unspent permissions. It leaves
+both programs and other clients running.
+
+**HUB2 · Use one capability.** In the fixture select worker 03 in the tree,
+open its documentation task, choose search or page read and grant just
+that operation. `Docs`, `find_page`, `read_page` and `DOC-01` are synthetic.
+Qualify both alternatives separately on one provisioned Windows client
+and server. Use the actual listed operation and argument schema. Bind the
+client, server, instance where supported, session, worker, attempt, input,
+destination, return recipients, expiry and cancellation owner. Deny an
+incomplete required inventory, a stale route or a changed binding. A
+local read sent back to an external parent still needs permission for
+that return. Tool text cannot authorize another call.
+
+1. Grant and revoke before send. Require zero calls. A sibling has no
+   access and a changed selection needs a fresh decision.
+2. Persist the attempt and consume its single-use grant at dispatch.
+   Cut communication after sending. Refresh, reopen and restore. Keep
+   one Orche send and block replay. Let independent work continue.
+3. Recover only a matching result from the executor. With no receipt,
+   keep the outcome unknown. With a late, verified result, settle once,
+   offer review and keep acceptance separate. Reject duplicates and
+   foreign responses. A new attempt gets a new identity without rights.
+4. Stop Docs in Hub. Start just its process, leave service limited, then
+   settle it. Check actual visibility independently before a fresh grant.
+   Closing Orche never stops Hub or an agent. Hub retains its own shutdown
+   semantics. Detach never changes its settings.
+
+**HUB3 · Receive independently.** Test Orche alone and Hub alone, then both
+installation orders, either product upgraded first, incompatible peer,
+disabled autostart, explicit quit, no tray or focus target, uninstall of
+either and reconnection. Verify the peer's settings, data, running jobs,
+ordinary client and uninstall path before and after. Include one supported
+pair and each adjacent update in isolation. Record exact revisions,
+installed identities and observed effects. A failed optional pairing
+blocks its own support claim only.
+
+**Table 8.4. Separate Hub opportunities, subject to its own maintainers**
+
+| Candidate in MCPHub | Acceptance in its existing owners | Additional person-days |
+| --- | --- | ---: |
+| Passive public snapshot and common Go readiness calculation | Same process and service facts as the matching source observation, zero new probes on the passive route. Preserve unknown and correct the no-supervisor help. | 3–6 |
+| Browser events and tray | Match typed initial data to deltas, clear old failures, label process and service separately and exercise blank, stopped and degraded inputs. | 3–6 |
+| Focus-only handoff | Activate an existing panel for the selected server when supported. No incumbent or unsupported version returns a reason without spawning or changing intent. | 2–4 |
+
+These 8–16 days assume existing Go and web owners, one supported Windows
+target and focused Hub tests. They are an independent planning allowance,
+outside the Orche task sheet. Both product scopes together would cost
+161–296 days if all three additions were commissioned. Until then support
+explicit diagnostics and manual panel selection where necessary. Qualify
+an automatic passive read or precise navigation only after its contract
+exists. This plan commissions no Hub changes.
 
 ##### Desktop acceptance scenarios
 
@@ -1828,7 +2089,10 @@ demonstrates application of a skill.
 ## Terms and Abbreviations
 
 - MCP means Model Context Protocol, the interface used here for tools.
-- A tool grant records which tools one attempt may use within the approved scope.
+- MCPHub is the independent local service manager in the mcp-local-hub project.
+- GPU means graphics processing unit. Its memory capacity is distinct from system memory.
+- A passive observation uses existing data without contacting or starting a managed service.
+- A grant is a scoped permission. A receipt is evidence of the outcome of a specific attempt.
 - Exact profile: an admitted model and its model-local effort setting.
 - Lead: current orchestration owner, not a new scheduler.
 - Harness: the execution tools, instructions and environment around a model.

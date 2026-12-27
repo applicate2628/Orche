@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- The [Orche 2.0 plan](docs/orchestrarium-2.0-plan.md#december-27-approved-desktop-and-optional-mcphub)
+  now includes an [offline desktop walkthrough](assets/orche-desktop-workbench.html).
+  Reviewers can follow one worker through a tool grant and a lost reply,
+  compare model costs and check what remains available when MCPHub is
+  disconnected. The estimate separates the independent Windows client from
+  the optional connector. No installed behavior or permissions changed.
+
 - Maintainers can [preview task handoffs, group linked tests and check both source packs](docs/new-session-guide.md#combining-development-checks).
   The commands retain gaps and client failures and reject detected source drift.
   Pack validation rechecks repeated inputs and uses the current model and interface
