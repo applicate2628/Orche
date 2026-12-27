@@ -16368,20 +16368,18 @@ def _revoke_legacy_ledger_obligation_locked(
     candidate = before + (b"" if before.endswith(b"\n") else b"\n") + line
     ledger_resource_budget, _snapshot = _CURRENT_LIFECYCLE_TRANSACTION.get().admit_ledger_operation(
         item, selected_snapshot=selected_snapshot, known_row_bytes=(line,))
-    temporary = item / ".ledger-revoke-candidate.jsonl"
-    try:
-        temporary.write_bytes(candidate)
-        parse_errors: list[str] = []
-        candidate_metadata: list[dict[str, object]] = []
-        candidate_events = validator.load_jsonl(temporary, parse_errors, candidate_metadata, ledger_resource_budget=ledger_resource_budget)
-        control_errors: list[str] = []
-        validator.validate_event(revoke, item, {str(event.get("runId", "")).casefold() for event in events}, control_errors)
-        _effective, _counters, projection_errors = validator.project_legacy_obligation_migrations(
-            candidate_events, candidate_metadata, item
-        )
-        candidate_errors = parse_errors + control_errors + projection_errors
-    finally:
-        temporary.unlink(missing_ok=True)
+    parse_errors: list[str] = []
+    candidate_metadata: list[dict[str, object]] = []
+    candidate_events = validator.load_jsonl(
+        ledger_path.with_suffix(".revoke-candidate.jsonl"), parse_errors, candidate_metadata,
+        source_bytes=candidate, ledger_resource_budget=ledger_resource_budget,
+    )
+    control_errors: list[str] = []
+    validator.validate_event(revoke, item, {str(event.get("runId", "")).casefold() for event in events}, control_errors)
+    _effective, _counters, projection_errors = validator.project_legacy_obligation_migrations(
+        candidate_events, candidate_metadata, item
+    )
+    candidate_errors = parse_errors + control_errors + projection_errors
     if candidate_errors:
         raise LifecycleError("WI-LEDGER-MIGRATION-CANDIDATE-INVALID", "; ".join(candidate_errors))
     _atomic_write(ledger_path, candidate)
@@ -27973,21 +27971,40 @@ def recover_mixed_current_ledger(
                 _mixed_recovery_fail("DRIFT", "ledger is not the exact committed suffix")
             if receipt_path.exists() and not replay:
                 _mixed_recovery_fail("RECEIPT", "receipt exists without committed ledger")
-            stage_preexisting = stage_path.exists()
-            validation_candidate = candidate
-            stage_identity = writer._write_exact_staging_file(stage_path, validation_candidate)
+            # A physical candidate is needed for publication or to qualify existing
+            # residue. Otherwise validate the exact captured bytes without staging.
+            publish_ledger = apply_admitted and not replay
+            in_memory = False
+            if not publish_ledger:
+                try:
+                    stage_path.lstat()
+                except FileNotFoundError:
+                    in_memory = True
+                except OSError as exc:
+                    writer._noncanonical_fail("HISTORY-CONFLICT", str(exc))
+            stage_identity = owned_stage_identity = None
+            if publish_ledger:
+                stage_preexisting = stage_path.exists()
+                stage_identity = writer._write_exact_staging_file(stage_path, candidate)
+                if not stage_preexisting:
+                    owned_stage_identity = stage_identity
+            elif not in_memory:
+                stage_identity = writer._write_exact_staging_file(
+                    stage_path, candidate, create_if_missing=False
+                )
             obligations: list = []
             authority: list = []
             acquisition: list = []
             validation_errors = validator.validate_work_item(
-                item, ledger_path=stage_path, strict_revise=False,
+                item, ledger_path=ledger if in_memory else stage_path,
+                selected_ledger_bytes=candidate if in_memory else None, strict_revise=False,
                 validate_status_file=False, obligation_state_out=obligations,
                 authority_state_out=authority, ledger_acquisition_complete_out=acquisition,
                 historical_pass_custody_blobs=evidence_blobs or None, ledger_resource_budget=ledger_resource_budget
             , transition_resource_budget=_transition_resource_budget())
             try:
                 received, requested_positions = writer._receive_append_operation(item, validator, obligations,
-                    acquisition, validation_errors, original, validation_candidate, tuple(controls))
+                    acquisition, validation_errors, original, candidate, tuple(controls))
                 if len(authority) != 1 or authority[0] != {
                     row.raw_line_ordinal: entry.authority
                     for row, entry in zip(received.context.rows, received[1])}:
@@ -28001,8 +28018,8 @@ def recover_mixed_current_ledger(
                             control["custodyAction"] == "dispose" and hold.disposition_run_id != control["runId"]):
                             _mixed_recovery_fail("CANDIDATE", "selected custody effect was not received")
             except (ValueError, LifecycleError) as exc:
-                if not stage_preexisting and not writer.remove_exact_mixed_owned_file(
-                    stage_path, candidate, stage_identity
+                if owned_stage_identity is not None and not writer.remove_exact_mixed_owned_file(
+                    stage_path, candidate, owned_stage_identity
                 ):
                     _mixed_recovery_fail("RESIDUE", "invalid candidate and changed owned staging")
                 if isinstance(exc, LifecycleError):
@@ -28017,8 +28034,8 @@ def recover_mixed_current_ledger(
                 try:
                     before_validity = validator._context_evaluation(received.context).admission_preimage(original)
                 except ValueError as exc:
-                    if not stage_preexisting:
-                        writer.remove_exact_mixed_owned_file(stage_path, validation_candidate, stage_identity)
+                    if owned_stage_identity is not None:
+                        writer.remove_exact_mixed_owned_file(stage_path, candidate, owned_stage_identity)
                     _mixed_recovery_fail("AUTHORITY", str(exc))
                 if len(before_validity) != len(events):
                     _mixed_recovery_fail("AUTHORITY", "admitted preimage row cardinality differs")
@@ -28046,7 +28063,9 @@ def recover_mixed_current_ledger(
                 raw_revise != (set(open_revise) | (raw_revise & closed_revise))
                 or raw_launches != (set(open_launches) | (raw_launches & settled_launches))
             ):
-                if not stage_preexisting and not writer.remove_exact_mixed_owned_file(stage_path, candidate, stage_identity):
+                if owned_stage_identity is not None and not writer.remove_exact_mixed_owned_file(
+                    stage_path, candidate, owned_stage_identity
+                ):
                     _mixed_recovery_fail("RESIDUE", "obligation mismatch and changed owned staging")
                 _mixed_recovery_fail("OBLIGATION", "raw review or launch identity was not conserved")
             axis_names = (
@@ -28063,8 +28082,8 @@ def recover_mixed_current_ledger(
                         prior.closer_eligible, prior.artifact_evidence_eligible,
                     )))
                     if mask != prior:
-                        if not stage_preexisting:
-                            writer.remove_exact_mixed_owned_file(stage_path, validation_candidate, stage_identity)
+                        if owned_stage_identity is not None:
+                            writer.remove_exact_mixed_owned_file(stage_path, candidate, owned_stage_identity)
                         _mixed_recovery_fail("AUTHORITY", "independent preimage authority was not conserved")
                 fact["afterAuthority"] = dict(zip(axis_names, (
                     mask.launch_eligible, mask.terminal_eligible,
@@ -28123,21 +28142,32 @@ def recover_mixed_current_ledger(
                         writer._receive_append_operation(item, validator, later_states, later_acquisition,
                             later_errors, current, current, tuple(controls))
                     except ValueError as exc:
-                        if not stage_preexisting:
-                            writer.remove_exact_mixed_owned_file(stage_path, candidate, stage_identity)
+                        if owned_stage_identity is not None:
+                            writer.remove_exact_mixed_owned_file(stage_path, candidate, owned_stage_identity)
                         _mixed_recovery_fail("REPLAY", str(exc))
+            if not publish_ledger:
+                if in_memory:
+                    _verify_project_binding_evidence((("absent", stage_path),), "WI-MIXED-LEDGER-RESIDUE")
                 if apply_admitted:
+                    if stage_identity is not None:
+                        # The existing sidecar must still be the qualified image
+                        # at the receipt boundary, without taking write ownership.
+                        try:
+                            if writer._write_exact_staging_file(
+                                stage_path, candidate, create_if_missing=False
+                            ) != stage_identity:
+                                _mixed_recovery_fail("RESIDUE", "existing staging identity changed")
+                        except writer.LedgerNoncanonicalRecoveryError as exc:
+                            _mixed_recovery_fail("RESIDUE", str(exc))
                     _projection_create_or_exact(receipt_path, receipt_bytes, "WI-MIXED-LEDGER-RECEIPT")
-                if not stage_preexisting and not writer.remove_exact_mixed_owned_file(stage_path, validation_candidate, stage_identity):
-                    _mixed_recovery_fail("RESIDUE", "replay owned staging changed")
+                if owned_stage_identity is not None and not writer.remove_exact_mixed_owned_file(
+                    stage_path, candidate, owned_stage_identity
+                ):
+                    mode = "replay" if replay else "no-apply"
+                    _mixed_recovery_fail("RESIDUE", f"{mode} owned staging changed")
                 if not apply_admitted:
                     _verify_project_binding_evidence(tuple(evidence), "WI-LIFECYCLE-LOCK-IDENTITY")
-                return {**result, "applied": apply_admitted, "replay": True}
-            if not apply_admitted:
-                if not stage_preexisting and not writer.remove_exact_mixed_owned_file(stage_path, candidate, stage_identity):
-                    _mixed_recovery_fail("RESIDUE", "no-apply owned staging changed")
-                _verify_project_binding_evidence(tuple(evidence), "WI-LIFECYCLE-LOCK-IDENTITY")
-                return result
+                return {**result, "applied": apply_admitted}
             history_created = False
             history_identity = None
             replaced = False
@@ -28176,7 +28206,7 @@ def recover_mixed_current_ledger(
                         transition_resource_budget=_transition_resource_budget())
                     try:
                         final_received, _positions = writer._receive_append_operation(item, validator,
-                            final_states, final_acquisition, final_errors, original, validation_candidate, tuple(controls))
+                            final_states, final_acquisition, final_errors, original, candidate, tuple(controls))
                     except ValueError as exc:
                         _mixed_recovery_fail("CANDIDATE", str(exc))
                     # Actual published proof material must preserve the qualification
@@ -28216,8 +28246,8 @@ def recover_mixed_current_ledger(
                 if observed != original:
                     _mixed_recovery_fail("COMMIT-INDETERMINATE", "ledger may have changed; preserve history for exact replay")
                 clean = True
-                if not stage_preexisting:
-                    clean = writer.remove_exact_mixed_owned_file(stage_path, candidate, stage_identity) and clean
+                if owned_stage_identity is not None:
+                    clean = writer.remove_exact_mixed_owned_file(stage_path, candidate, owned_stage_identity) and clean
                 if not clean:
                     _mixed_recovery_fail("RESIDUE", "handled failure left changed or ambiguous owned staging")
                 if history_created and history_identity is not None:

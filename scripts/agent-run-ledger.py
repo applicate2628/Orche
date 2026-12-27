@@ -508,24 +508,17 @@ def stage_legacy_obligation_migration(
         ledger_resource_budget, resource_inputs = lifecycle._admit_ledger_operation(
             item, ledger_path, before, ledger_resource_budget=ledger_resource_budget,
             known_row_bytes=(anchor_bytes + b"\n",), validator=validator)
-    candidate_path: Path | None = None
-    try:
-        descriptor, candidate_name = tempfile.mkstemp(prefix=".ledger-migration-", suffix=".jsonl", dir=item)
-        candidate_path = Path(candidate_name)
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(staged)
-            stream.flush()
-        parse_errors: list[str] = []
-        candidate_metadata: list[dict[str, Any]] = []
-        candidate_events = validator.load_jsonl(candidate_path, parse_errors, candidate_metadata, ledger_resource_budget=ledger_resource_budget)
-        _effective, _counters, projection_errors = validator.project_legacy_obligation_migrations(
-            candidate_events, candidate_metadata, item
-        )
-        if parse_errors or projection_errors:
-            _migration_fail("WI-LEDGER-MIGRATION-CANDIDATE-INVALID", "; ".join(parse_errors + projection_errors))
-    finally:
-        if candidate_path is not None:
-            candidate_path.unlink(missing_ok=True)
+    parse_errors: list[str] = []
+    candidate_metadata: list[dict[str, Any]] = []
+    candidate_events = validator.load_jsonl(
+        ledger_path.with_suffix(".apply-candidate.jsonl"), parse_errors, candidate_metadata,
+        source_bytes=staged, ledger_resource_budget=ledger_resource_budget,
+    )
+    _effective, _counters, projection_errors = validator.project_legacy_obligation_migrations(
+        candidate_events, candidate_metadata, item
+    )
+    if parse_errors or projection_errors:
+        _migration_fail("WI-LEDGER-MIGRATION-CANDIDATE-INVALID", "; ".join(parse_errors + projection_errors))
 
     after_sha = hashlib.sha256(staged).hexdigest()
     anchor_sha = hashlib.sha256(anchor_bytes).hexdigest()
@@ -1017,8 +1010,9 @@ def _cleanup_owned_history_staging(history_path: Path, staging: Path) -> None:
 
 
 def _write_exact_staging_file(
-    path: Path, expected: bytes
+    path: Path, expected: bytes, *, create_if_missing: bool = True,
 ) -> tuple[int, int, int, int]:
+    """Qualify the exact stage and, when requested, create it if absent."""
     def confirm_path(identity: tuple[int, int, int, int]) -> None:
         try:
             metadata = path.lstat()
@@ -1066,6 +1060,9 @@ def _write_exact_staging_file(
             )
         confirm_path(identity)
         return identity
+
+    if not create_if_missing:
+        return accept_existing()
 
     try:
         path.lstat()
@@ -1595,12 +1592,7 @@ def _capture_ledger_preimage(path: Path, validator: Any, ledger_resource_budget=
     owner = validator.load_lifecycle_owner()
     if not os.path.lexists(path):
         return owner, None, b""
-    try:
-        snapshot = owner._capture_file_snapshot(path, failure_id="WI-LEDGER-RESOURCE-DRIFT",
-            maximum_bytes=None, ledger_resource_budget=ledger_resource_budget)
-    except owner.LifecycleError as error:
-        raise ValueError(f"{error.failure_id}: {error}") from error
-    data = validator.read_ledger_bytes(path, ledger_resource_budget, source_bytes=snapshot.data)
+    data, snapshot = validator._read_ledger_image(path, ledger_resource_budget)
     return owner, snapshot, data
 
 

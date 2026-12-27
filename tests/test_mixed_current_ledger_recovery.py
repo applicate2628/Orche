@@ -15,7 +15,7 @@ import pytest
 
 from tests.test_invalid_current_suffix_disposition import disposition
 from tests.test_invalid_current_suffix_disposition import load_writer
-from tests.test_legacy_obligation_migration import apply_anchor, load_validator
+from tests.test_legacy_obligation_migration import apply_anchor, load_validator, make_directory_link
 from tests.test_legacy_obligation_migration import load_script, LIFECYCLE
 from tests.test_work_item_state_validator import minimal_staged_status
 
@@ -315,7 +315,26 @@ def test_mixed_admission_refuses_ambiguous_targets_and_extra_defects(tmp_path: P
         assert ledger.read_bytes() == raw, label
 
 
-def test_no_apply_rebinds_and_preserves_files(tmp_path: Path) -> None:
+def _observe_stage_write_opens(
+    monkeypatch: pytest.MonkeyPatch, lifecycle, stage: Path,
+) -> list[int]:
+    """Observe transient creation as well as writes to an existing stage."""
+    write_opens: list[int] = []
+    write_flags = os.O_CREAT | os.O_WRONLY | os.O_RDWR | os.O_TRUNC | os.O_APPEND
+
+    def observe_open(path, flags, *args, **kwargs):
+        if flags & write_flags and Path(os.fsdecode(path)) == stage:
+            write_opens.append(flags)
+        return os.open(path, flags, *args, **kwargs)
+
+    writer = lifecycle._load_agent_run_ledger()
+    monkeypatch.setattr(writer, "os", SimpleNamespace(**{**vars(os), "open": observe_open}))
+    return write_opens
+
+
+def test_no_apply_rebinds_and_preserves_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A no-apply that writes or trusts a stale digest or relation fails."""
     lifecycle = load_script(LIFECYCLE, "mixed_recovery_lifecycle")
     item = tmp_path / "work-items" / "active" / "mixed-item"
@@ -323,9 +342,13 @@ def test_no_apply_rebinds_and_preserves_files(tmp_path: Path) -> None:
     (item / "status.md").write_text("# Status\n", encoding="utf-8")
     status = (item / "status.md").read_bytes()
     before_names = {path.name for path in item.iterdir()}
-    result = lifecycle.recover_mixed_current_ledger(
-        tmp_path, _line(request), apply_admitted=False,
-    )
+    stage = item / "agent-runs.jsonl.tmp"
+    with monkeypatch.context() as local:
+        writes = _observe_stage_write_opens(local, lifecycle, stage)
+        result = lifecycle.recover_mixed_current_ledger(
+            tmp_path, _line(request), apply_admitted=False,
+        )
+    assert writes == []
     assert result["applied"] is False
     assert result["ledgerBeforeSha256"] == _sha(raw)
     assert result["openReviseRunIds"] == ["review-revise-001"]
@@ -343,6 +366,22 @@ def test_no_apply_rebinds_and_preserves_files(tmp_path: Path) -> None:
     assert command.returncode == 0, command.stdout + command.stderr
     assert json.loads(command.stdout)["applied"] is False
     assert {path.name for path in item.iterdir()} == before_names
+
+    stage.write_bytes(b"staging that disappears before qualification")
+    writer = lifecycle._load_agent_run_ledger()
+    qualify = writer._write_exact_staging_file
+
+    def qualify_after_disappearance(path, *args, **kwargs):
+        path.unlink()
+        return qualify(path, *args, **kwargs)
+
+    with monkeypatch.context() as local:
+        local.setattr(writer, "_write_exact_staging_file", qualify_after_disappearance)
+        writes = _observe_stage_write_opens(local, lifecycle, stage)
+        with pytest.raises(lifecycle.LifecycleError) as failure:
+            lifecycle.recover_mixed_current_ledger(tmp_path, _line(request))
+    assert failure.value.failure_id == "WI-MIXED-LEDGER-WRITER"
+    assert writes == [] and {path.name for path in item.iterdir()} == before_names
 
     stale = {**request, "expectedLedgerSha256": "0" * 64}
     try:
@@ -404,12 +443,15 @@ def test_selected_mixed_aliases_and_under_lock_binding(tmp_path: Path, monkeypat
         lifecycle.recover_mixed_current_ledger(root, _line(request))
     competing.rmdir()
     linked = tmp_path / "linked-root"
-    linked.symlink_to(root, target_is_directory=True)
+    make_directory_link(linked, root)
     try:
         with pytest.raises(lifecycle.LifecycleError, match="link or reparse"):
             lifecycle.recover_mixed_current_ledger(linked, _line(request))
     finally:
-        linked.unlink()
+        if sys.platform == "win32":
+            linked.rmdir()
+        else:
+            linked.unlink()
     writer = lifecycle._load_agent_run_ledger()
     real_lock = writer.ledger_write_lock
     staged = []
@@ -484,39 +526,135 @@ def test_history_publish_then_helper_error_cleans_new_blob_only(
             assert history.read_bytes() == raw
 
 
-def test_crash_replay_and_receipt_reconstruction(tmp_path: Path) -> None:
-    """Exact pre-append replay and post-append receipt repair never append twice."""
+def test_crash_replay_and_receipt_reconstruction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A prepared stage survives interruption; committed replay needs only the receipt."""
     lifecycle = load_script(LIFECYCLE, "mixed_replay_lifecycle")
     item = tmp_path / "work-items" / "active" / "mixed-item"
     raw, request = _raw_mixed_request(item)
+    ledger = item / "agent-runs.jsonl"
+    history = item / f"agent-runs.history.{_sha(raw)}.jsonl"
+    stage = ledger.with_suffix(".jsonl.tmp")
     with pytest.raises(KeyboardInterrupt):
         lifecycle.recover_mixed_current_ledger(
             tmp_path, _line(request), apply_admitted=True,
             inject_failure="crash-post-history",
         )
-    assert (item / "agent-runs.jsonl").read_bytes() == raw
-    assert (item / f"agent-runs.history.{_sha(raw)}.jsonl").read_bytes() == raw
+    assert ledger.read_bytes() == history.read_bytes() == raw
+    prepared = stage.read_bytes()
+    with monkeypatch.context() as local:
+        writes = _observe_stage_write_opens(local, lifecycle, stage)
+        preview = lifecycle.recover_mixed_current_ledger(tmp_path, _line(request))
+    assert preview["applied"] is False and writes == []
+    assert stage.read_bytes() == prepared
     first = lifecycle.recover_mixed_current_ledger(
         tmp_path, _line(request), apply_admitted=True,
     )
     assert first["applied"] is True
-    candidate = (item / "agent-runs.jsonl").read_bytes()
-    assert candidate.startswith(raw)
+    candidate = ledger.read_bytes()
+    assert candidate == prepared and candidate.startswith(raw)
     receipt = item / f"agent-runs.mixed.{request['operationId']}.receipt.json"
-    assert receipt.is_file()
+    original_receipt = receipt.read_bytes()
     receipt.unlink()
-    inspection = lifecycle.recover_mixed_current_ledger(
-        tmp_path, _line(request), apply_admitted=False,
-    )
-    assert inspection["applied"] is False
+
+    writer = lifecycle._load_agent_run_ledger()
+    receive = writer._receive_append_operation
+    residue = b"unrelated staging"
+
+    def receive_with_late_stage(*args, **kwargs):
+        received = receive(*args, **kwargs)
+        stage.write_bytes(residue)
+        return received
+
+    with monkeypatch.context() as local:
+        local.setattr(writer, "_receive_append_operation", receive_with_late_stage)
+        with pytest.raises(lifecycle.LifecycleError) as failure:
+            lifecycle.recover_mixed_current_ledger(tmp_path, _line(request), apply_admitted=True)
+    assert failure.value.failure_id == "WI-MIXED-LEDGER-RESIDUE"
+    assert stage.read_bytes() == residue
     assert not receipt.exists()
-    assert (item / "agent-runs.jsonl").read_bytes() == candidate
-    replay = lifecycle.recover_mixed_current_ledger(
-        tmp_path, _line(request), apply_admitted=True,
-    )
-    assert replay["replay"] is True
-    assert (item / "agent-runs.jsonl").read_bytes() == candidate
-    assert receipt.is_file()
+    assert ledger.read_bytes() == candidate and history.read_bytes() == raw
+    stage.unlink()
+
+    with monkeypatch.context() as local:
+        writes = _observe_stage_write_opens(local, lifecycle, stage)
+        inspection = lifecycle.recover_mixed_current_ledger(
+            tmp_path, _line(request), apply_admitted=False,
+        )
+        assert inspection["applied"] is False
+        assert not receipt.exists()
+        replay = lifecycle.recover_mixed_current_ledger(
+            tmp_path, _line(request), apply_admitted=True,
+        )
+    assert writes == []
+    assert replay["applied"] is True and replay["replay"] is True
+    assert ledger.read_bytes() == candidate and history.read_bytes() == raw
+    assert receipt.read_bytes() == original_receipt
+    assert not stage.exists()
+
+
+def test_existing_stage_replay_rechecks_the_witness_before_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lifecycle = load_script(LIFECYCLE, "mixed_replay_existing_stage")
+    item = tmp_path / "work-items" / "active" / "mixed-item"
+    raw, request = _raw_mixed_request(item)
+    request_bytes = _line(request)
+    ledger = item / "agent-runs.jsonl"
+    history = item / f"agent-runs.history.{_sha(raw)}.jsonl"
+    stage = ledger.with_suffix(".jsonl.tmp")
+    receipt = item / f"agent-runs.mixed.{request['operationId']}.receipt.json"
+    assert lifecycle.recover_mixed_current_ledger(tmp_path, request_bytes, apply_admitted=True)["applied"]
+    committed = ledger.read_bytes()
+    receipt_bytes = receipt.read_bytes()
+    receipt.unlink()
+
+    # Model the sidecar left by the old replay on an interrupted receipt write.
+    invalid_stage = b"unrelated staged bytes"
+    stage.write_bytes(invalid_stage)
+    with pytest.raises(lifecycle.LifecycleError) as failure:
+        lifecycle.recover_mixed_current_ledger(tmp_path, request_bytes, apply_admitted=True)
+    assert failure.value.failure_id == "WI-MIXED-LEDGER-WRITER"
+    assert stage.read_bytes() == invalid_stage and not receipt.exists()
+    assert ledger.read_bytes() == committed and history.read_bytes() == raw
+
+    stage.write_bytes(committed)
+    writer = lifecycle._load_agent_run_ledger()
+    qualify = writer._write_exact_staging_file
+    original_identity = writer._noncanonical_file_identity(stage.lstat())
+    for availability in ("different", "unavailable"):
+        checked = False
+
+        def observe_stage(path, expected, *, create_if_missing=True):
+            nonlocal checked
+            witness = qualify(path, expected, create_if_missing=create_if_missing)
+            if not checked:
+                checked = True
+                return witness
+            # Supply a different observation, without changing any fixture file.
+            if availability == "unavailable":
+                writer._noncanonical_fail("HISTORY-CONFLICT", "fixture witness unavailable")
+            return witness[0], witness[1] + 1, witness[2], witness[3]
+
+        with monkeypatch.context() as local:
+            local.setattr(writer, "_write_exact_staging_file", observe_stage)
+            writes = _observe_stage_write_opens(local, lifecycle, stage)
+            with pytest.raises(lifecycle.LifecycleError) as failure:
+                lifecycle.recover_mixed_current_ledger(tmp_path, request_bytes, apply_admitted=True)
+        assert failure.value.failure_id == "WI-MIXED-LEDGER-RESIDUE"
+        assert writes == [] and not receipt.exists()
+        assert stage.read_bytes() == committed
+        assert ledger.read_bytes() == committed and history.read_bytes() == raw
+
+    with monkeypatch.context() as local:
+        writes = _observe_stage_write_opens(local, lifecycle, stage)
+        result = lifecycle.recover_mixed_current_ledger(tmp_path, request_bytes, apply_admitted=True)
+    assert result["applied"] is True and result["replay"] is True
+    assert writes == [] and receipt.read_bytes() == receipt_bytes
+    assert stage.read_bytes() == committed
+    assert writer._noncanonical_file_identity(stage.lstat()) == original_identity
+    assert ledger.read_bytes() == committed and history.read_bytes() == raw
 
 
 def test_partial_suffix_or_drift_refuses(tmp_path: Path) -> None:
