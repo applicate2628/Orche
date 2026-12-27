@@ -290,6 +290,67 @@ class _NativeScanProvenanceDenied(PrRouteDenied):
         self.source_detail = source_detail
 
 
+class _IdentityRecheckMismatch(ValueError):
+    """A comparison owned by the gate; never relay native exception text."""
+
+    def __init__(self, site, *, role=None, component=None, observations=()):
+        super().__init__(site)
+        self.site, self.role, self.component = site, role, component
+        self.witnesses = tuple(label for label, left, right in zip(
+            ("held-vs-capture", "path-vs-held"), observations, observations[1:],
+        ) if left != right)
+        self.changed = tuple(
+            name for name, values in zip(_DIRECTORY_IDENTITY_FIELDS, zip(*observations))
+            if any(value != values[0] for value in values[1:])
+        )
+
+
+class _PostScanIdentityDenied(PrRouteDenied):
+    """Diagnostic only. No scan output or receipt is consumed after identity failure."""
+
+    def __init__(self, failure_id, step, failure, pending):
+        super().__init__(failure_id)
+        self.detail = ""
+        try:
+            site = "interpreter" if step == "interpreter" else "source-closure"
+            fields = []
+            if type(failure) is _IdentityRecheckMismatch and type(failure.site) is str and failure.site in {
+                "layout", "cardinality", "root-locator", "component-relation", "component-set",
+                "component", "source-identity", "source-content", "interpreter", "gate", "final-locator",
+            }:
+                site = failure.site
+                if site == "component" and type(failure.component) is int and 1 <= failure.component <= _SOURCE_COMPONENT_ORDINAL_LIMIT:
+                    fields.append(f"component={failure.component}")
+                if site in {"source-identity", "source-content"} and type(failure.role) is str and failure.role in SOURCE_ROLE_ORDER:
+                    fields.append(f"role={failure.role}")
+                changed = tuple(key for key in _DIRECTORY_IDENTITY_FIELDS if key in failure.changed)
+                if changed:
+                    fields.append("changed=" + ",".join(changed))
+                witnesses = tuple(name for name in ("held-vs-capture", "path-vs-held") if name in failure.witnesses)
+                if witnesses:
+                    fields.append("witness=" + ",".join(witnesses))
+            else:
+                fields.append("observation=unavailable")
+                if isinstance(failure, OSError):
+                    for name in ("errno", "winerror"):
+                        value = getattr(failure, name, None)
+                        if type(value) is int and 0 <= value <= 0xffffffff:
+                            fields.append(f"{name}={value}")
+            stem = " Identity recheck: " + " ".join((f"site={site}", *fields))
+            self.detail = stem + " child=unknown."
+            owner, settled = pending.supervisor, pending.settlement
+            if (type(owner) is ChildSupervisor and type(settled) is GateSettlement
+                    and settled is owner._settlement and settled.complete and settled.execution_eligible):
+                certificate = settled.certificate
+                code = certificate.observed_return_code
+                if (certificate.supervisor_id == owner.supervisor_id
+                        and pending.child_identity == certificate.child_identity == owner.child_identity == owner.process.pid
+                        and type(code) is int and -(2**31) <= code <= 0xffffffff):
+                    self.detail = stem + f" child=settled exit={code}."
+        except Exception:
+            pass  # A missing diagnostic never replaces the original refusal.
+
+
 class _NativeHookInventoryQueryDenied(PrRouteDenied):
     """Identify the failed evidence step without exposing Git's output."""
 
@@ -298,6 +359,8 @@ class _NativeHookInventoryQueryDenied(PrRouteDenied):
 
 
 def _format_scanner_refusal(exc: PrRouteDenied) -> str:
+    if type(exc) is _PostScanIdentityDenied:
+        return exc.detail
     if type(exc) is _NativeHookInventoryQueryDenied:
         return (
             " Git could not verify the pre-push hook inventory. The selected Git must support "
@@ -2317,17 +2380,17 @@ def _recheck_source_closure(
 ) -> CanonicalSourceClosure:
     component_count = len(before.components)
     if len(fds) != component_count + len(before.nodes) + 1:
-        raise ValueError("closure-cardinality")
+        raise _IdentityRecheckMismatch("cardinality")
     component_fds = fds[:component_count]
     node_fds = fds[component_count:component_count + len(before.nodes)]
     interpreter_fd = fds[-1]
     gate = Path(os.path.abspath(__file__))
     layout, logical_root = _layout_for_gate(gate)
     if layout != before.layout:
-        raise ValueError("layout-drift")
+        raise _IdentityRecheckMismatch("layout")
     locator = _observe_root_locator(gate, layout, logical_root)
     if locator != before.root_locator:
-        raise ValueError("root-locator-drift")
+        raise _IdentityRecheckMismatch("root-locator")
     trust_root_path = Path(locator.physical_root)
     paths = tuple(trust_root_path / name for _role, name in layout.role_paths)
     if (
@@ -2337,21 +2400,21 @@ def _recheck_source_closure(
         or before.trust_root.identity != locator.physical_root_identity
         or before.gate_identity != locator.gate_identity
     ):
-        raise ValueError("component-relation-drift")
+        raise _IdentityRecheckMismatch("component-relation")
     current_component_paths = _component_paths(
         trust_root_path, paths
     )
     if tuple(name for name, _path in current_component_paths) != tuple(
         component.root_relative_name for component in before.components
     ):
-        raise ValueError("component-cardinality-drift")
+        raise _IdentityRecheckMismatch("component-set")
     component_fd_by_name = {
         component.root_relative_name: fd
         for fd, component in zip(component_fds, before.components, strict=True)
     }
-    for fd, component, (name, path) in zip(
+    for ordinal, (fd, component, (name, path)) in enumerate(zip(
         component_fds, before.components, current_component_paths, strict=True
-    ):
+    ), 1):
         opened_identity = _directory_identity(os.fstat(fd))
         if os.name == "posix" and name != ".":
             parent_name, _separator, basename = name.rpartition("/")
@@ -2366,17 +2429,22 @@ def _recheck_source_closure(
             opened_identity != component.identity
             or live_identity != opened_identity
         ):
-            raise ValueError("component-drift")
+            raise _IdentityRecheckMismatch("component", component=ordinal,
+                                           observations=(component.identity, opened_identity, live_identity))
     for fd, node in zip(node_fds, before.nodes, strict=True):
         path = Path(node.expected_path)
         opened = os.fstat(fd)
         opened_identity = _stat_identity(opened)
+        live_identity = None
         if (
             opened_identity != node.file_identity
             or opened.st_nlink != 1
-            or _regular_identity(path, single_link=True) != opened_identity
+            or (live_identity := _regular_identity(path, single_link=True)) != opened_identity
         ):
-            raise ValueError("identity-drift")
+            observations = (node.file_identity, opened_identity)
+            if live_identity is not None:
+                observations += (live_identity,)
+            raise _IdentityRecheckMismatch("source-identity", role=node.role, observations=observations)
         os.lseek(fd, 0, os.SEEK_SET)
         source = b""
         while len(source) <= SCAN_SNAPSHOT_BYTE_CAP:
@@ -2385,7 +2453,7 @@ def _recheck_source_closure(
                 break
             source += chunk
         if source != node.source or hashlib.sha256(source).hexdigest() != node.sha256:
-            raise ValueError("source-drift")
+            raise _IdentityRecheckMismatch("source-content", role=node.role)
     interpreter_opened = os.fstat(interpreter_fd)
     interpreter_opened_identity = _stat_identity(interpreter_opened)
     if (
@@ -2394,16 +2462,16 @@ def _recheck_source_closure(
         or interpreter_opened_identity[3:] != before.interpreter_identity.file_identity[3:]
         or _interpreter_identity() != before.interpreter_identity
     ):
-        raise ValueError("interpreter-drift")
+        raise _IdentityRecheckMismatch("interpreter")
     if (
         _regular_identity(gate, single_link=True)
         != before.gate_identity
         or hashlib.sha256(_SCAN_BOOTSTRAP.encode("utf-8")).hexdigest()
         != before.bootstrap_digest
     ):
-        raise ValueError("gate-drift")
+        raise _IdentityRecheckMismatch("gate")
     if _observe_root_locator(gate, layout, logical_root) != locator:
-        raise ValueError("root-locator-recheck-drift")
+        raise _IdentityRecheckMismatch("final-locator")
     return before
 
 
@@ -3718,13 +3786,15 @@ def _run_authoritative_scan(
         launched, records = _run_snapshot_child(
             pending, captured_review.payload_bytes, repository_workdir
         )
+        recheck_step = "source-closure"
         try:
             closure_after = _recheck_source_closure(fds, closure_before)
+            recheck_step = "interpreter"
             interpreter_after = _interpreter_identity()
-        except Exception:
-            raise PrRouteDenied(prefix + "-SCAN-IDENTITY-DRIFT") from None
-        if interpreter_after != interpreter_before:
-            raise PrRouteDenied(prefix + "-SCAN-IDENTITY-DRIFT")
+            if interpreter_after != interpreter_before:
+                raise _IdentityRecheckMismatch("interpreter")
+        except Exception as exc:
+            raise _PostScanIdentityDenied(prefix + "-SCAN-IDENTITY-DRIFT", recheck_step, exc, pending) from None
         records = tuple(replace(record,
             closure_after=closure_after,
             interpreter_identity_after=interpreter_after,

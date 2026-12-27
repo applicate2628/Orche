@@ -300,6 +300,14 @@ process remains running; confirmed settlement is not scan completion. A
 generic deadline from another owner still does not identify the phase or
 establish the selection child's settlement.
 
+A `PGG-SCAN-IDENTITY-DRIFT` during the native range scan concerns the gate's
+own scanner files, containing directories or interpreter, not necessarily a
+changed Git ref. New post-child refusals report the failed comparison, or an
+unavailable observation, without paths or scanner output. `child=settled`
+and its exit code describe only that supervised child; even exit zero is
+not a clean scan receipt or authority to push. An older refusal without
+these details does not identify which comparison failed or the child's exit.
+
 These are distinct resource concerns, not proof that every current numeric
 default is appropriate for supported repositories. Before changing a default,
 identify the rejecting category, measure normal and worst-case work on a
