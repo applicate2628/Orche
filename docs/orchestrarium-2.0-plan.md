@@ -18,6 +18,7 @@ or merges.
 
 - [Active delivery queue](#active-delivery-queue)
   - [Requirements reconciliation](#december-27-requirements-reconciliation) · [All 1,060 IDs](orche-2.0-requirements.csv) · [Test results](#verification-and-failures) · [Work by slice](#work-to-add-to-the-existing-slices)
+  - [Work packages and effort](#december-27-work-packages-and-effort) · [Task sheet](orche-2.0-work.csv) · [Windows delivery](#windows-cost-and-delivery-order) · [Additional scope](#scope-beyond-the-windows-candidate)
   - [Route and configuration redesign](#december-27-route-and-configuration-redesign)
     - [Decisions](#decisions-and-boundaries) · [Execution](#resolution-and-execution) · [Migration](#retiring-agents-mode) · [Delivery](#delivery-slices-and-evidence)
     - [Desktop client](#desktop-client-and-acceptance) · [Window and controls](#desktop-window-and-controls) · [Acceptance scenarios](#desktop-acceptance-scenarios)
@@ -229,6 +230,183 @@ endpoint distinct from a retired full provider mirror. A mandatory Node core,
 a second package graph and a service per registry are superseded. Generic
 third-party packages, method-provider switching, optional cross-host transfer
 and named preferences need an actual consumer before new infrastructure.
+
+### December 27 work packages and effort
+
+[Filter the task sheet](orche-2.0-work.csv) · [Look up evidence by ID](orche-2.0-requirements.csv) ·
+[Delivery contracts](#delivery-slices-and-evidence) · [Desktop scenarios](#desktop-acceptance-scenarios)
+
+**Plan for about 138–250 person-days for 42 tasks on provisioned Windows.**
+The first useful delivery is a read-only overview in **12–20 days**.
+In parallel, address the 16 failing cases in [Table 3](#verification-and-failures)
+through five tasks costing **4.5–9.5 days**. Together these two independent
+results cost **16.5–29.5 days**. Keep this work in the existing A–H queue.
+
+The estimate uses the [reconciled main tree](https://github.com/applicate2628/Orche/tree/d7028d7771362221c13baec5809e69c469fa1dce).
+No code or test changes separate it from the last audited product revision.
+The recorded test results remain historical. Nothing here qualifies an
+installation, enables a route or changes an audit status.
+
+#### Counting work once
+
+Group by the owner that changes behavior. For example, 31 open tool records
+reduce to intent before spawn (MCP1, 8), grant selection (MCP2, 8) and
+enforcement per attempt (MCP3, 15). Their combined allowance is 9–16 days.
+Third-party self-authorization and per-host qualification belong to EXT2
+and PLT6 respectively. A desktop view consumes the decision. It never
+implements a second permission system.
+
+In the sheet, each task has one primary A–H owner, delivery slice, starting
+file, result and failure check. The file can be the current design where
+code is absent. Search an exact space-separated ID in the four ID columns,
+then use the unchanged evidence table for source, observed result and limits.
+
+- **872 open IDs** have one primary home each, comprising 627 partial,
+  218 gaps and 27 to verify. Only 308 map primarily to the Windows scope
+  (247 partial, 56 gaps, 5 to verify). Table 8 covers the remaining 564.
+  A home identifies where to start. It does not promise full closure across
+  clients, versions and operating systems.
+- **183 context IDs** carry no automatic charge. Keep 37 met behaviors under
+  regression checks, use current replacements for 97 superseded designs and
+  revisit 49 deferred choices only on selection. Five non-requirement entries
+  stay in the [audit](#how-to-read-the-reconciliation). This accounts for
+  all 1,060 entries. Rows without open IDs cover current plan obligations,
+  failures found in neighboring tests or optional units.
+- For a selected result, include every predecessor in `requires` recursively,
+  then sum distinct task keys once. Each row prices its own work only.
+  An existing audit check, a second client consuming the same decision or a
+  second mention in a release checklist earns no second implementation charge.
+  For example, OWN4 pins current selections. EXT1 and EXT4 would extend the
+  selection to external packages and methods. PLT6 covers shared platform
+  work. Re-evaluate the full original obligation before marking an ID met.
+
+#### Windows cost and delivery order
+
+One person-day means eight hours of engineering effort. Low assumes reuse
+with the named checks passing after the first correction. High allows
+additional changes and retesting inside that same boundary. These are
+planning estimates, without measured delivery rates or a probability claim.
+Assume working dependencies, eligible accounts, an isolated Windows test
+session and available reviewers. Exclude waiting, inference charges, a
+second rendering stack and production rollout of experimental routes.
+
+**Table 5. Change effort and verification by primary type, person-days**
+
+| Primary work | Tasks | Open IDs | Change | Checks and review | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Behavior and fixes | 19 | 180 | 40.5–72 | 26–46 | 66.5–118 |
+| Integration | 12 | 51 | 22.5–43 | 18.5–34 | 41–77 |
+| Refactoring | 4 | 42 | 7.5–13 | 3.5–7 | 11–20 |
+| Dedicated verification | 7 | 35 | 0 | 19–34.5 | 19–34.5 |
+| **Windows** | **42** | **308** | **70.5–128** | **67–121.5** | **137.5–249.5** |
+
+Each row in the sheet has `change_low` and `check_low`, which sum to
+`total_low`. The same rule holds for the high estimate. Verification includes
+fixture repairs, negative cases, evidence and review. QA1 covers only final
+assembly and receiving. For example, the four targeted refactorings share
+skill identity (OWN3), legacy reads (CFG1), task policy (ROU1) and the
+Copilot authority boundary (RUN2). The wider Rust migration is separate.
+
+**Table 6. Bridge from the earlier ten-slice estimate, person-days**
+
+| Distinct work | Earlier | After reconciliation | Reason |
+| --- | ---: | ---: | --- |
+| OWN1–2 and CFG1–3 | 22–38 | 24–41 | Reconcile three ownership records, both client readers and writers, drift and rollback. |
+| OWN3–4 | — | 8–14 | Detect alias collisions. Freeze the selected version and recover after an update. |
+| ROU1–3 | 6–10 | 9–16 | Separate policy, request binding and explanations with dated observations. |
+| BIL1–2 and MCP1–3 | 5–9 | 15–26 | Check funding and every recipient, then isolate tools per child and attempt. |
+| RUN1, PRO1 and INT1–6 | 23–45 | 21–42 | Preserve the observed handoff. Cover three fresh direct clients and two pilot profiles. |
+| RUN3–4 and GUI0–5 | 33–58 | 33–58 | Six desktop tasks cost 26–45. Read and cancellation owners add 7–13 once. |
+| EVA1 and QA1 | 11–19 | 11–19 | Keep the matched tasks and integrated Windows acceptance. |
+| FIX1–5 | — | 4.5–9.5 | Two review failures share FIX1. The trial and three fixture families have separate owners. |
+| RUN2, RUN5, EVA2 and PAR1 | — | 12–24 | Remove the dependency cycle, verify the handoff, measure total cost and trace retained behavior. |
+| **Total** | **100–179** | **137.5–249.5** | **Increase of 37.5–70.5 days at the respective endpoints.** |
+
+A dash means no separately funded allowance in the earlier estimate.
+The increase reflects additional scope and more precise boundaries.
+There is no assumed percentage saving from grouping IDs.
+
+**Table 7. Cumulative options on the same Windows tree**
+
+| Deliverable | Add to the previous row, including prerequisites | Distinct tasks | Cumulative days |
+| --- | --- | ---: | ---: |
+| Inspect projects, tasks and evidence without dispatch | RUN4, GUI1 and GUI0 | 3 | 12–20 |
+| Restore the affected offline checks alongside the overview | FIX1–5 | 8 | 16.5–29.5 |
+| Explain proposed routes and show current settings sources | GUI2 and CFG1 | 17 | 44.5–77.5 |
+| Check fresh Codex and Claude Code sessions and reconcile the existing handoff | INT1, INT2 and INT4 | 25 | 67.5–122.5 |
+| Apply and roll back settings on both clients | CFG3 | 31 | 95.5–170.5 |
+| Follow, cancel, review and reopen through the Windows tray | GUI5 | 34 | 108.5–194.5 |
+| Complete the Copilot trial and the two bounded submodel pilots | INT3 and INT6 | 38 | 119.5–216.5 |
+| Accept the combined candidate and record remaining gaps | QA1 | 42 | 137.5–249.5 |
+
+Table 7 gives one funding sequence. Independent work can start earlier.
+The route explanation alone with the overview (GUI0 and GUI2) costs 37–63
+days before full source comparison and unrelated fixes. A fresh Codex
+trial with dependencies (INT1) costs 35–64 days. Adding those standalone
+estimates would charge shared work twice.
+
+The [observed Antigravity handoff](sdk-execution.md#user-operated-originating-lead-checkpoint-2026-11-19)
+already returned a fresh, read-only Codex Consultant result at `c835cc37`.
+INT4 therefore costs 1–3 days for comparison of the selected payload,
+evidence and affected guarantees instead of 3–6 for a new integration.
+Preserve the historical receipt. Changed runtime guarantees may require
+separate authorized qualification. A writing Worker, a different originating
+host and continuation are outside that receipt. The [pilot](#sdk-submodel-pilot)
+is an independent experiment, with one opt-in tool, synthetic data and at
+most one model request per admission. Unavailable live entry stays open.
+
+Start the read path, failure groups, ownership preview, legacy reads,
+protocol inputs and independent test cases in parallel. The longest
+dependency chain by effort at both endpoints runs through FIX3, ROU1,
+CFG2, OWN4, CFG3, GUI3, GUI5 and QA1 (35–62 days). This is a theoretical
+floor with unconstrained staffing and no waiting. At 20 productive days
+per person-month the total budget is about 7–13 person-months. Re-estimate
+after the first two rows with actual effort, review time and the observed
+cost of each failed case. Revisit the range if the selected renderer fails
+[platform checks](#desktop-implementation-and-verification), one conversion
+is insufficient or the access route changes.
+
+#### Scope beyond the Windows candidate
+
+**Table 8. Separate increments on top of the Windows work, person-days**
+
+| Sheet scope | Rows | Open IDs | Extra effort | Selection boundary |
+| --- | ---: | ---: | ---: | --- |
+| Operations | 5 | 3 | 26–52 | All five, including overlap resolution, Copilot setup, one Windows delivery channel and issues [#116](https://github.com/applicate2628/Orche/issues/116) and [#121](https://github.com/applicate2628/Orche/issues/121). |
+| Matrix | 7 | 22 | 61–124 | Remaining Windows routes 39–81, common process work for two more systems 12–24 and desktops 10–19. Add actual qualification units below. |
+| Unit | 2 | 0 | Variable | OSQA costs 0.5–1 per additional admitted combination. PLT7 costs 3–6 per extra streaming conversion. |
+| Extensions | 9 | 247 | 53–102 | One pack family, existing isolation, one method and artifact migration, one recipe with a control, second adapter and one parallel workflow. |
+| Parity | 5 | 142 | 48–96 | Remaining V1 comparison, frozen impact targets, one optional channel, one retirement family and one release graph. PAR4 assumes OPS3. |
+| Refactoring | 4 | 89 | 28–55 | One additional Rust command and hook family, a dependency check and two shared rule projections. |
+| Advanced | 5 | 57 | 38–76 | One catalog, promotion trial, reserve policy, two local writers and one stopped handoff. |
+| Decision | 3 | 4 | Unpriced | Evidence for a derived index, shared storage formats and opt-in telemetry export is still needed. |
+| **Beyond Windows** | **40** | **564** | **By selection** | **Include prerequisites once. Blank effort indicates an open decision.** |
+
+- **Windows plus all five operations tasks** costs **163.5–301.5 days**.
+  OPS1 reserves 4–8 only for actual interactions. At the seven draft heads,
+  10 pairs share paths excluding release notes. The installer connects
+  [#109](https://github.com/applicate2628/Orche/pull/109), [#175](https://github.com/applicate2628/Orche/pull/175), [#184](https://github.com/applicate2628/Orche/pull/184)
+  and [#186](https://github.com/applicate2628/Orche/pull/186). The ledger connects #175 and [#181](https://github.com/applicate2628/Orche/pull/181),
+  process ownership connects #175 and [#183](https://github.com/applicate2628/Orche/pull/183), and
+  [#182](https://github.com/applicate2628/Orche/pull/182) shares instructions with #184 and an Antigravity
+  lifecycle check with #186. Recheck the heads before integration. Shared
+  paths alone do not establish a conflict. Charge no draft implementation
+  a second time.
+- **Add the [role and access matrix](sdk-execution.md#approved-roleaccess-acceptance-scope)**
+  for a combined **224.5–425.5 days plus 0.5–1 day per additional supported
+  combination**. Six four-role paths and two native Lead paths give up to
+  26 entries on each of two further systems under this counting convention.
+  With all 52 entries the scenario reaches **250.5–477.5 days**. Reuse the
+  Windows Codex paths and count any missing role checks or defects separately.
+  Do not assume every vendor supports every combination. Keep an unsupported
+  target visible for reconciliation.
+- **All 77 fixed-size rows plus 52 platform checks** would cost
+  **417.5–806.5 days**. This is a stress case for funding choices, with
+  bounded examples for the wider work. It excludes further codecs, unselected
+  mechanisms, live takeover, additional storage backends, wholesale ports and
+  remediation of newly discovered parity gaps. A complete retirement or a
+  promise to satisfy every historical statement requires those decisions and
+  fresh evidence first.
 
 ### December 27 route and configuration redesign
 

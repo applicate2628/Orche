@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-27
 
+- The [delivery estimate](docs/orchestrarium-2.0-plan.md#december-27-work-packages-and-effort)
+  groups overlapping requirements under one owner per task. Teams can now
+  cost a read-only desktop, a Windows candidate or wider client support
+  without counting shared changes and checks twice.
 - The [Orche 2.0 plan](docs/orchestrarium-2.0-plan.md#december-27-requirements-reconciliation)
   now links each of 1,060 historical IDs to its current assessment, source
   and available checks. It identifies failures to resolve before relying on
