@@ -2743,21 +2743,50 @@ def command_overview(args: argparse.Namespace, *, ledger_resource_budget=None,
         else:
             validator = validator or load_validator()
             lifecycle = validator.load_lifecycle_owner()
+            enumeration_issue = None
             if item is not None:
                 candidates = [item]
             else:
-                candidates = sorted(path for path in active.iterdir()
-                                    if stat.S_ISDIR(path.lstat().st_mode)
-                                    or path.is_symlink())
+                candidates = []
+                try:
+                    for path in active.iterdir():
+                        try:
+                            mode = path.lstat().st_mode
+                        except FileNotFoundError:
+                            enumeration_issue = ("stale", "active-directory-changed")
+                            continue
+                        except OSError:
+                            enumeration_issue = enumeration_issue or ("incomplete", "source-read-failed")
+                            continue
+                        if stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
+                            candidates.append(path)
+                except FileNotFoundError:
+                    enumeration_issue = ("stale", "active-directory-changed")
+                except OSError:
+                    enumeration_issue = enumeration_issue or ("incomplete", "source-read-failed")
+                candidates.sort()
             rows = [_overview_item(candidate, root, validator,
                                    ledger_resource_budget=ledger_resource_budget,
                                    transition_resource_budget=transition_resource_budget)
                     for candidate in candidates]
             item_count = len(rows)
             states = {row["state"] for row in rows}
-            if (lifecycle._lifecycle_file_snapshot_key(active_info)
-                    != lifecycle._lifecycle_file_snapshot_key(active.lstat())):
+            try:
+                active_changed = (lifecycle._lifecycle_file_snapshot_key(active_info)
+                                  != lifecycle._lifecycle_file_snapshot_key(active.lstat()))
+            except OSError:
+                # A definite observed disappearance is not reduced to an unknown
+                # state just because the final directory snapshot is unavailable.
+                if enumeration_issue != ("stale", "active-directory-changed"):
+                    raise
+                active_changed = True
+            if active_changed:
                 state, cause, item_count = "stale", "active-directory-changed", None
+            elif enumeration_issue is not None:
+                # Keep individually validated observations; an unobserved entry
+                # is not an item or a zero-count claim for the entire collection.
+                state, cause = enumeration_issue
+                item_count = None
             elif item is not None and states == {"missing"}:
                 state, cause = "missing", rows[0]["cause"]
                 if cause == "item-missing":
