@@ -1895,6 +1895,12 @@ def _describe_ordinary_native_role_options_in_layout(
         return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
             diagnostic={"stage": "model-launch-policy", "reason": "invalid-native-version-lineage"})
     native_models = frozenset(lineages)
+
+    def versioned(model):
+        # Old supplier snapshots may lack successor edges for Astra. Only
+        # previously admitted catalogue members participate in selection.
+        return model in lineages and (len(lineages[model]) > 1 or model.endswith("-astra"))
+
     preferences = policy.get("codexUnobservedPreferences", {})
     try:
         if not isinstance(preferences, dict):
@@ -1919,12 +1925,14 @@ def _describe_ordinary_native_role_options_in_layout(
         lineage = lineages.get(model)
         if lineage is None:
             continue
-        # Missing/flat observations do not move a stock profile off its anchor.
-        # A genuine pin remains literal, even when an observed newer pair exists.
+        # A catalogue anchor names an admitted family, not the host's default.
+        # Only an actual pin or a paired observation determines its generation.
         candidates = tuple(reversed(lineage)) if reported_pairs is not None else (model,)
+        exact_choice_only = reported_pairs is None and versioned(model)
         for pin in (role_pin, carrier):
             if pin is not None and pin[1] == effort and pin[0] in lineage:
                 candidates = (pin[0],)
+                exact_choice_only = False
                 break
         allowed = [
             candidate for candidate in candidates
@@ -1956,6 +1964,7 @@ def _describe_ordinary_native_role_options_in_layout(
                 "effort": effort,
                 "useCriteria": profile["useCriteria"],
                 "hostCapability": capability,
+                **({"explicitModelChoiceRequired": True} if exact_choice_only else {}),
                 **({"explicitCompatibilityModel": compatible[0]} if compatible else {}),
                 **({"explicitCompatibilityModels": compatible} if len(compatible) > 1 else {}),
             }
@@ -2086,6 +2095,15 @@ def _describe_ordinary_native_role_options_in_layout(
     ):
         # Keep the preferred pair for deviation accounting, not as an executable choice.
         values["defaultInvocation"] = None
+    if control_source == "policy-explicit-default" and (
+        (factory_option is not None and factory_option.get("explicitModelChoiceRequired"))
+        or (factory_option is None and versioned(contract["model"]))
+    ):
+        # Keep the profile and effort for comparing deliberate alternatives, but
+        # never display a catalogue generation as an unobserved working default.
+        values.update(defaultModel=None, defaultInvocation=None,
+                      defaultSelectionDiagnostic={"stage": "host-profile-discovery", "reason":
+                          "exact-model-efforts-required" if reported_pairs is None else "required-profile-unavailable"})
     values["carrierConfigurationError"] = carrier_error
     values["modelCatalog"], basis = _advisory_model_catalog(policy, "codex", options)
     if basis is not None:
@@ -2256,6 +2274,9 @@ def resolve_ordinary_native_dispatch(
             return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
                 "E_ORDINARY_NATIVE_SELECTION_INVALID",
                 diagnostic={"stage": "host-profile-discovery", "reason": "unobserved-preference-only"})
+    if requested_model is None and description.get("defaultSelectionDiagnostic"):
+        return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
+            "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic=description["defaultSelectionDiagnostic"])
     bound_pairs = description.eligible_pairs if isinstance(description, _NativeRoleSelection) else None
 
     def matches(option):
@@ -2327,7 +2348,11 @@ def resolve_ordinary_native_dispatch(
             "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic={"stage": "model-launch-policy", "reason": reason})
     preferred = (description.get("defaultModel"), description.get("defaultEffort"))
     deviation = None
-    if all(isinstance(value, str) and value for value in preferred) and (resolved_model, resolved_effort) != preferred:
+    differs_from_default = (
+        (resolved_model, resolved_effort) != preferred if preferred[0] is not None
+        else resolved_profile != description.get("defaultProfile")
+    )
+    if description.get("defaultProfile") and differs_from_default:
         if not isinstance(preference_deviation_reason, str) or not preference_deviation_reason.strip():
             return _ordinary_native_denied(
                 description["taskClass"], description["role"],
@@ -3516,14 +3541,24 @@ def main() -> int:
                     args.task_class, args.role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
                     diagnostic={"stage": "critical-checkpoint", "reason": "required-profile-unavailable"},
                 )
-            elif profile["profile"] != description.get("unobservedPreference", {}).get("profile"):
+            elif profile.get("explicitModelChoiceRequired"):
+                # An automatically selected checkpoint is not an explicit model request.
+                if args.ordinary_native_action == "describe":
+                    decision = {**description, "defaultInvocation": None}
+                else:
+                    reason = ("unobserved-preference-only" if profile["profile"] ==
+                              description.get("unobservedPreference", {}).get("profile")
+                              else "exact-model-efforts-required")
+                    description = decision = _ordinary_native_denied(
+                        args.task_class, args.role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
+                        diagnostic={"stage": "host-profile-discovery", "reason": reason},
+                    )
+            else:
                 if args.ordinary_native_action == "describe" and (
                     description["defaultProfile"], description["defaultModel"], description["defaultEffort"]
                 ) != (profile["profile"], profile["model"], profile["effort"]):
                     # Keep the ordinary default as comparison metadata, not a checkpoint invocation.
                     decision = {**description, "defaultInvocation": None}
-                # An automatic profile is not an explicit caller choice when
-                # the selected default has only an unobserved preference.
                 args.requested_model, args.requested_effort = profile["model"], profile["effort"]
                 args.preference_deviation_reason = "Critical checkpoint policy."
         if args.ordinary_native_action == "resolve" and (not critical_checkpoint or description.get("status") == "available"):

@@ -5,6 +5,15 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-29
+
+- Astra default routing now resolves the newest trusted compatible model
+  from the current host's exact model/effort observation, rather than a
+  concrete factory generation. A missing or flat inventory is not evidence
+  of availability. Explicit authorized older choices and original
+  model-specific grants remain intact; no cache-based default or implicit
+  permission transfer is introduced.
+
 ## 2026-12-28
 
 - Pure native-role receipt planning now retains uncertainty for both the

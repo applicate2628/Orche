@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from _module_loading_support import load_module
+from _native_role_fixture import with_exact_role_pin
 
 ROOT = Path(__file__).resolve().parents[1]
 RESOLVER = ROOT / "scripts/resolve-agents-mode.py"
@@ -91,8 +92,7 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.assertEqual(carried["configurationDiagnostic"]["reason"], "astra-task-authorization-mismatch")
         self.assertEqual(carried["fallback"], "none")
         unobserved = self.describe()
-        self.assertEqual(unobserved["defaultModel"], CURRENT)
-        self.assertEqual(unobserved["options"][0]["hostCapability"], "capability-unknown")
+        self.assertIsNone(unobserved.get("defaultInvocation"))
         self.assertNotIn("invocation", self.resolve(unobserved, requested_model=NEXT, requested_effort="high",
                                                   user_approved_launch=True,
                                                   preference_deviation_reason="No future pair was observed."))
@@ -112,11 +112,9 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.source({BASE: CURRENT, CURRENT: NEXT})
         role = self.roles / "algorithm-scientist.toml"
         original = role.read_bytes()
-        marker = b'model = "gpt-6.3-astra"'
-        self.assertEqual(original.count(marker), 1)
         for pin in (BASE, CURRENT):
             with self.subTest(pin=pin):
-                replacement = original.replace(marker, f'model = "{pin}"'.encode("utf-8"))
+                replacement = with_exact_role_pin(original, pin)
                 role.write_bytes(replacement + b"\n# Preserve literal configuration.\n")
                 for pairs in (None, {BASE: ["high"], CURRENT: ["high"], NEXT: ["high"]}):
                     desc = self.describe(pairs)
@@ -162,7 +160,7 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         profile = self.policy["profiles"]["astra-high"]
         profile["codexModel"] = BASE
         role = self.roles / "algorithm-scientist.toml"
-        template = role.read_bytes().replace(f'model = "{CURRENT}"'.encode(), f'model = "{BASE}"'.encode())
+        template = with_exact_role_pin(role.read_bytes(), BASE)
         role.write_bytes(template)
         self.manifest["roles"]["algorithm-scientist"]["sha256"] = hashlib.sha256(template).hexdigest()
         self.policy["codexUnobservedPreferences"] = field
@@ -172,7 +170,7 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
     def test_declared_unobserved_preference_is_advisory_only(self):
         self._unobserved_legacy_fixture({"astra-high": CURRENT})
         description = self.describe()
-        self.assertEqual((description["defaultModel"], description["defaultEffort"]), (BASE, "high"))
+        self.assertEqual((description["defaultModel"], description["defaultEffort"]), (None, "high"))
         self.assertIsNone(description["defaultInvocation"])
         self.assertEqual(description["unobservedPreference"], {
             "profile": "astra-high", "model": CURRENT, "effort": "high", "hostCapability": "capability-unknown",
@@ -214,7 +212,7 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
              "reportedModels": [BASE, CURRENT], "reportedEfforts": ["high"]},
             repo_root=self.root,
         )
-        self.assertEqual(flat["defaultModel"], BASE)
+        self.assertIsNone(flat["defaultModel"])
         self.assertNotIn("unobservedPreference", flat)
         carrier = self.roles / "default.toml"
         original = carrier.read_bytes()
@@ -296,6 +294,20 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         resolved = resolve(NEXT)
         self.assertEqual((resolved["status"], resolved["invocation"]["model"], resolved["hostCapability"]),
                          ("resolved", NEXT, "reported"))
+
+    def test_stock_checkpoint_does_not_promote_an_unobserved_profile_to_an_explicit_choice(self):
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        call = self._unobserved_cli()
+        facts = {"checkpoint": "plan", "artifactSha256": "a" * 64,
+                 "risks": ["cross-owner"], "materialDissent": False}
+        flags = ["--ordinary-native-action", "resolve", "--critical-checkpoint-json", json.dumps(facts),
+                 "--caller-rationale", "Offline fixture.", "--approved-scope-json", '{"read":true}',
+                 "--user-approved-launch"]
+        self.assertNotIn("invocation", call(flags).keys())
+        row = {"model": NEXT, "supportedReasoningEfforts": [{"reasoningEffort": "high"}]}
+        catalog = {"pages": [{"requestCursor": None, "result": {"data": [row], "nextCursor": None}}]}
+        observed = call([*flags, "--host-model-list-json", "-"], json.dumps(catalog))
+        self.assertEqual((observed["invocation"]["model"], observed["hostCapability"]), (NEXT, "reported"))
 
     def test_unobserved_preference_blocks_implicit_critical_selection_in_cli(self):
         self._unobserved_legacy_fixture({"astra-high": CURRENT})

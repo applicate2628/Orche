@@ -30,7 +30,16 @@ class AstraStockDefaultsTests(unittest.TestCase):
             desc, caller_rationale="synthetic fixture", approved_execution_scope={"read": True}, **kwargs,
         )
 
-    def test_all_astra_profiles_and_native_scientists_default_to_63(self):
+    @staticmethod
+    def historical_role(raw: bytes, model: str) -> bytes:
+        # Rebuild only exact pre-unbinding factory TOML root controls, not user pins.
+        start = b"sandbox_mode ="
+        assert raw.count(start) == 1
+        line = b"\r\n" if b"\r\n" in raw else b"\n"
+        return raw.replace(start, b'model = "' + model.encode() + b'"' + line
+                           + b'model_reasoning_effort = "high"' + line + start)
+
+    def test_versioned_factory_roles_inherit_without_shipping_a_concrete_default(self):
         agents = ROOT / "src.codex/agents"
         raw_policy = (ROOT / "shared/role-routing-policy.v1.json").read_bytes()
         policy = json.loads(raw_policy)
@@ -38,16 +47,17 @@ class AstraStockDefaultsTests(unittest.TestCase):
         self.assertEqual(manifest["policySha256"], hashlib.sha256(raw_policy).hexdigest())
         for name in ("medium", "high", "xhigh", "max"):
             with self.subTest(profile=name):
-                self.assertEqual(policy["profiles"][f"astra-{name}"]["codexModel"], CURRENT)
                 self.assertEqual(policy["profiles"][f"astra-{name}"]["effort"], name)
         for role in ROLES:
             with self.subTest(role=role):
                 raw_role = (agents / f"{role}.toml").read_bytes()
                 self.assertEqual(manifest["roles"][role]["sha256"], hashlib.sha256(raw_role).hexdigest())
-                self.assertEqual(tomllib.loads(raw_role.decode("utf-8"))["model"], CURRENT)
-                desc = self.describe(role)
+                fields = tomllib.loads(raw_role.decode("utf-8"))
+                self.assertFalse({"model", "model_reasoning_effort"} & fields.keys())
+                host = {"reportedModelEfforts": {OLD: ["high"], CURRENT: ["high"]}}
+                desc = self.describe(role, host)
                 self.assertEqual(desc["defaultModel"], CURRENT)
-                self.assertEqual(desc["options"][0]["hostCapability"], "capability-unknown")
+                self.assertEqual(desc["options"][0]["hostCapability"], "reported")
 
     def test_exact_older_host_or_explicit_older_request_keeps_prior_owner(self):
         role = ROLES[0]
@@ -97,10 +107,10 @@ class AstraStockDefaultsTests(unittest.TestCase):
                 self.assertEqual(observed, pair)
                 owned = {f".agents/skills/lead/{key.as_posix()}": digest for key, digest in pair}
                 owned[receipt.relative_to(work).as_posix()] = hashlib.sha256(receipt.read_bytes()).hexdigest()
-                installer._assert_astra_factory_ownership(canonical.lead_receipt, owned)
+                installer._assert_astra_factory_ownership(canonical.lead_receipt, owned, observed)
                 for key in owned:
                     with self.assertRaisesRegex(ValueError, "E_PROVIDER_RECEIPT_DRIFT"):
-                        installer._assert_astra_factory_ownership(canonical.lead_receipt, {**owned, key: "0" * 64})
+                        installer._assert_astra_factory_ownership(canonical.lead_receipt, {**owned, key: "0" * 64}, observed)
             finally:
                 installer._discard_canonical_skills_plan(canonical)
             target = work / ".codex/agents"
@@ -108,7 +118,7 @@ class AstraStockDefaultsTests(unittest.TestCase):
             before = {}
             for role in ROLES:
                 path = target / f"{role}.toml"
-                before[role] = (stock / path.name).read_bytes().replace(CURRENT.encode(), OLD.encode())
+                before[role] = self.historical_role((stock / path.name).read_bytes(), OLD)
                 path.write_bytes(before[role])
 
             def plan(previous):
@@ -139,6 +149,36 @@ class AstraStockDefaultsTests(unittest.TestCase):
             fresh = f"{ROLES[1]}.toml"
             self.assertEqual((target / fresh).read_bytes(), (stock / fresh).read_bytes())
 
+    def test_unbinding_requires_the_exact_previous_joint_factory(self):
+        installer = load_module(ROOT / "scripts/production_installer.py", "astra_prior_binding_fixture")
+        stock = ROOT / "src.codex/agents"
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "agents"
+            target.mkdir()
+            name = ROLES[0]
+            fresh = (stock / (name + ".toml")).read_bytes()
+            old = self.historical_role(fresh, CURRENT)
+            manifest_text = (stock / "orchestrarium-role-manifest.json").read_bytes()
+            for role in ROLES:
+                new_role = (stock / (role + ".toml")).read_bytes()
+                manifest_text = manifest_text.replace(hashlib.sha256(new_role).hexdigest().encode(),
+                    hashlib.sha256(self.historical_role(new_role, CURRENT)).hexdigest().encode())
+            source_policy = (ROOT / "shared/role-routing-policy.v1.json").read_bytes()
+            pair = ((Path("shared/role-routing-policy.v1.json"), hashlib.sha256(source_policy).hexdigest()),
+                    (Path("shared/orchestrarium-role-manifest.json"), hashlib.sha256(manifest_text).hexdigest()))
+            def classify(payload, prior):
+                (target / (name + ".toml")).write_bytes(payload)
+                plan = installer._preflight_codex_native_roles(
+                    ROOT, stock, target, target.parent / "config.toml", prior_factory_pair=prior)
+                return next(item for item in plan.role_files if item.relative_path.stem == name)
+            for payload, prior, should_update in ((old, pair, True), (old, (), False),
+                    (old + b"# explicit\n", pair, False),
+                    (self.historical_role(fresh, OLD), pair, False)):
+                with self.subTest(prior=bool(prior), expected=should_update):
+                    item = classify(payload, prior)
+                    self.assertEqual(item.payload, fresh if should_update else payload)
+                    self.assertEqual(item.accepted_prior is not None, should_update)
+
     def test_installer_preserves_existing_older_role_and_router_honors_its_pin(self):
         installer = load_module(ROOT / "scripts/production_installer.py", "astra_stock_installer_fixture")
         with tempfile.TemporaryDirectory(prefix="orche-astra-stock-default-") as folder:
@@ -149,7 +189,7 @@ class AstraStockDefaultsTests(unittest.TestCase):
             role = ROLES[0]
             old_path = target / f"{role}.toml"
             default = (stock / old_path.name).read_bytes()
-            old = default.replace(b'model = "gpt-6.3-astra"', b'model = "gpt-6.2-astra"')
+            old = self.historical_role(default, OLD)
             old_path.write_bytes(old)
             saved = old_path.read_bytes()
             plan = installer._preflight_codex_native_roles(ROOT, stock, target, target.parent / "config.toml")
@@ -157,7 +197,7 @@ class AstraStockDefaultsTests(unittest.TestCase):
             self.assertTrue(row[role].configured)
             self.assertEqual(row[role].payload, saved)
             self.assertEqual(old_path.read_bytes(), saved)
-            self.assertEqual(tomllib.loads(row[ROLES[1]].payload.decode("utf-8"))["model"], CURRENT)
+            self.assertNotIn("model", tomllib.loads(row[ROLES[1]].payload.decode("utf-8")))
             fixture = work / "source"
             agents = fixture / "src.codex/agents"
             shutil.copytree(stock, agents)

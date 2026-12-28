@@ -367,10 +367,11 @@ provider, required effort, execution scope, budget, or approval. The existing mo
 policy owns which successors belong to an admitted family and their preference order.
 A model ID, version number, benchmark, or provider catalogue entry cannot admit a successor.
 
-Before offering a successor, intersect that policy with the selected host's exact model
-and reasoning-effort pair. Reject an ineligible successor without removing an eligible
-older pair; rank only the remaining candidates. An incomplete inventory is not proof of
-a new pair. Preserve explicitly configured or requested model/effort pins. If no applicable
+For an unpinned Astra request, the default is `latest`: the newest admitted generation
+in the selected host's complete, current catalogue at the requested effort. No factory
+generation is assumed. An older pair can be the newest available on that route; stale
+cache entries and incomplete results cannot establish that. An explicit model/effort
+pin stays exact and subject to existing admission and authorization. If no applicable
 pair is confirmed, report why that assignment cannot start and continue unrelated work.
 
 For an unpinned ordinary Codex route with no host catalogue, the authored role policy may declare `codexUnobservedPreferences`: a profile ID mapped to an admitted forward successor at that profile's exact effort. The resolver reports it separately as `unobservedPreference` and leaves `defaultInvocation` null; existing options are not hidden. This is not an agents-mode setting or a launchable choice. Follow the [native Lead consumer contract](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route). The stock policy does not declare this field.
