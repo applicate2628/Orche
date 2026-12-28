@@ -57,7 +57,7 @@ def test_linked_payload_receipt_uses_admitted_physical_owner(tmp_path, monkeypat
     old.write_bytes(b"retained prior ownership\n")
     neighbor = physical / "custom.md"
     neighbor.write_bytes(b"unowned neighbor\n")
-    runtime = physical / "scripts/example.py"
+    runtime = physical / "scripts/provider_prompt.py"
     runtime.write_bytes(b"bound runtime\n")
     manifest = physical / "shared" / INSTALL.TRANSPORT_PROJECTION_MANIFEST
     manifest.write_bytes(b"bound manifest\n")
@@ -66,19 +66,36 @@ def test_linked_payload_receipt_uses_admitted_physical_owner(tmp_path, monkeypat
     before = CODEC.encode_record(prior_files, "claude", "global", configs={})
     receipt = target / CODEC.RECEIPT_NAME
     receipt.write_bytes(before)
+    # Disjointness is now checked at admission, before any receipt writer
+    # can be acquired. No transaction may touch the colliding directories.
+    if case in {"ordinary-alias", "ordinary-descendant", "skills-alias", "skills-descendant"}:
+        with pytest.raises(INSTALL._InstallFailure) as denied:
+            INSTALL._resolve_global_claude_linked_subroot(ROOT, target, "global", "agents")
+        assert denied.value.stable_id == "E_SHARED_LAYOUT_MIGRATION_REQUIRED"
+        assert receipt.read_bytes() == before and logical.samefile(physical)
+        assert not (physical / "generated").exists()
+        assert neighbor.read_bytes() == b"unowned neighbor\n"
+        for path in (old, runtime, manifest):
+            key = ".claude/agents/" + path.relative_to(physical).as_posix()
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == prior_files[key]
+        return
     _, authority = INSTALL._resolve_global_claude_linked_subroot(ROOT, target, "global", "agents")
+    peer = target / "skills/lead/scripts/provider_prompt.py"
+    peer.parent.mkdir(parents=True)
+    peer.write_bytes(b"independent runtime\n")
     foreign = tmp_path / "foreign"
     foreign.mkdir()
     marker = foreign / "user.md"
     marker.write_bytes(b"foreign content\n")
     created = physical / "generated/new.md"
     plan = SimpleNamespace(skills=(), nonlead_expected=(), lead_receipt=None,
-        transport_stage=SimpleNamespace(files=(("example.py", runtime.read_bytes()),),
+        transport_stage=SimpleNamespace(files=((runtime.name, runtime.read_bytes()),),
             manifest_payload=manifest.read_bytes()))
     held_link = target / "held-original-link"
     replaced_link = target / "replaced-link"
 
-    def capture(*args):
+    def capture(*args, ordinary_documents):
+        assert ordinary_documents is None
         if case in {"retarget-at-receipt", "retarget-held"}:
             logical.rename(held_link)
             _link(logical, foreign)
@@ -121,7 +138,10 @@ def test_linked_payload_receipt_uses_admitted_physical_owner(tmp_path, monkeypat
             ".claude/agents/generated/new.md": hashlib.sha256(created.read_bytes()).hexdigest()}
         assert ".claude/agents/generated" in received["directories"]
     else:
-        with pytest.raises((ValueError, RuntimeError), match="E_PROVIDER_RECEIPT_INVALID|E_RUNTIME_SUBROOT_IDENTITY_CHANGED|E_ROLLBACK") as failure:
+        expected = {"overlap": "E_SHARED_LAYOUT_MIGRATION_REQUIRED",
+                    "retarget-at-receipt": "E_MUTABLE_PATH_IDENTITY_CHANGED",
+                    "retarget-held": "E_ROLLBACK_SETTLEMENT_FAILED"}.get(case, "E_PROVIDER_RECEIPT_INVALID")
+        with pytest.raises((ValueError, INSTALL._InstallFailure), match=expected) as failure:
             operation()
         assert receipt.read_bytes() == before
         if case == "retarget-held":
@@ -139,6 +159,7 @@ def test_linked_payload_receipt_uses_admitted_physical_owner(tmp_path, monkeypat
             assert not created.exists()
     assert neighbor.read_bytes() == b"unowned neighbor\n"
     assert marker.read_bytes() == b"foreign content\n"
+    assert peer.read_bytes() == b"independent runtime\n"
     if case == "retarget-held":
         with pytest.raises(ValueError, match="E_RUNTIME_SUBROOT_IDENTITY_CHANGED"):
             authority.assert_current()

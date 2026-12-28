@@ -11,6 +11,42 @@ struct Request {
     packet_body: String,
     window_size: std::num::NonZeroUsize,
     windows: Vec<String>,
+    #[serde(default, deserialize_with = "saved_prefix")]
+    saved_prefix: Option<SavedPrefix>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct SavedPrefix {
+    window_count: std::num::NonZeroUsize,
+    sha256: String,
+}
+
+fn saved_prefix<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<SavedPrefix>, D::Error> {
+    object(d).map(Some)
+}
+
+impl Request {
+    // The caller retains this receipt separately from the raw replies. Neither
+    // the packet digest nor ID coverage detects a changed verdict or reason.
+    fn check_saved_prefix(&self) -> Result<(), &'static str> {
+        let Some(saved) = &self.saved_prefix else {
+            return Ok(());
+        };
+        let prefix = self
+            .windows
+            .get(..saved.window_count.get())
+            .ok_or("missing-prefix")?;
+        let bytes = serde_json::to_vec(&(&self.packet_id, self.window_size.get(), prefix))
+            .map_err(|_| "invalid-review")?;
+        let mut hash = gix_hash::hasher(gix_hash::Kind::Sha256);
+        hash.update(&bytes);
+        let digest = hash.try_finalize().map_err(|_| "invalid-review")?;
+        if digest.to_string() != saved.sha256 {
+            return Err("prefix-drift");
+        }
+        Ok(())
+    }
 }
 
 // The policy owner supplies C(packet without packetId). Hash those exact
@@ -68,6 +104,7 @@ pub fn assemble_review(input: &[u8]) -> Result<ReviewProgress, &'static str> {
     if req.packet_id != packet_id {
         return Err("packet-drift");
     }
+    req.check_saved_prefix()?;
     let mut body = serde_json::Deserializer::from_str(&req.packet_body);
     let packet: Packet = object(&mut body).map_err(|_| "invalid-packet")?;
     body.end().map_err(|_| "invalid-packet")?;

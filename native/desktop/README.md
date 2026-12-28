@@ -102,7 +102,10 @@ A refresh keeps the focus handle for
 each surviving task by name. When the list is reordered, the viewer
 asks to reveal the moved focused task, or the moved selection if focus
 is outside the list. Unchanged rows leave manual scrolling alone.
-The details pane keeps its scroll position when the same task is refreshed.
+The details pane keeps its scroll position on ordinary refreshes of the same
+task. When the pane starts or stops showing earlier evidence, it returns to
+the top to show the warning or the new observation. Repeated refreshes
+showing the same older evidence leave manual scrolling alone.
 Changing tasks or projects starts at the top, including when the new project
 has a task with the same name. Clearing the selection resets the pane.
 When the focused task disappears, the overview receives focus.

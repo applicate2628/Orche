@@ -100,6 +100,24 @@ def test_replacement_rollback_preserves_foreign_snapshot_members(tmp_path: Path,
             assert sibling.read_bytes() == b"foreign sibling\n"
 
 
+def _add_retired_member(tree: Path) -> None:
+    # Removing a member requires actual directory replacement. With equal
+    # layouts Windows can instead update file contents in place.
+    (tree / "retired").write_bytes(b"prior only\n")
+
+
+def _observe_secured_tree(tree: Path):
+    # _observe captures bytes and identity. Staged and retained Windows
+    # images also carry security, even while the creator is still open.
+    image = installer._InstallTransaction._observe(tree)
+    if os.name == "nt":
+        for path, node in image.items():
+            with installer._WindowsBoundNode(path, security=True) as bound:
+                assert bound.proof == node.native_proof
+                image[path] = replace(node, security=bound.security_image())
+    return image
+
+
 @pytest.mark.parametrize("boundary", ("detach", "publish", "inside-writer"))
 def test_replacement_restore_boundary_retains_unknown_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boundary: str,
@@ -107,6 +125,7 @@ def test_replacement_restore_boundary_retains_unknown_state(
     tree = tmp_path / "parent/child"
     tree.mkdir(parents=True)
     (tree / "body").write_bytes(b"old\n")
+    _add_retired_member(tree)
     old_inode = tree.stat().st_ino
     source = tmp_path / "source"
     source.mkdir()
@@ -157,6 +176,7 @@ def test_replacement_restore_boundary_retains_unknown_state(
         assert type(caught.value) is RuntimeError
         assert str(caught.value) == "inside writer failure"
         assert (tree / "body").read_bytes() == b"old\n"
+        assert (tree / "retired").read_bytes() == b"prior only\n"
     else:
         assert isinstance(caught.value, installer._InstallFailure)
         assert caught.value.cause is primary
@@ -300,6 +320,7 @@ def test_directory_sibling_retention_preserves_foreign_slot_and_parent_snapshot(
     source = tmp_path / "source"
     source.mkdir()
     (source / "body").write_bytes(b"new\n")
+    _add_retired_member(target)
     original = installer._InstallTransaction._observe(target)
     native = installer._InstallTransaction._native_publish_no_replace
     dispose = installer._InstallTransaction._dispose_image
@@ -353,7 +374,7 @@ def test_directory_sibling_retention_preserves_foreign_slot_and_parent_snapshot(
     if boundary == "quarantine":
         assert str(caught.value.cause) == "rollback after sibling retain"
         assert (target / "body").read_bytes() == b"new\n"
-        assert installer._InstallTransaction._observe(retained) == retained_state
+        assert _observe_secured_tree(retained) == retained_state
     else:
         if boundary == "reservation":
             assert isinstance(caught.value.cause, ValueError)
@@ -404,6 +425,7 @@ def test_partial_replacement_disposal_protects_recovery_from_ancestor_restore(
     target = tmp_path / "parent/participant"
     target.mkdir(parents=True)
     (target / "body").write_bytes(b"old\n")
+    _add_retired_member(target)
     original = installer._InstallTransaction._observe(target)
     source = tmp_path / "source"
     source.mkdir()
@@ -549,7 +571,7 @@ def test_disabled_projection_publication_failure_preserves_absent_target_compens
     injected = False
     def fail_publication(old, new):
         nonlocal injected
-        if Path(new) == target and Path(old).is_symlink() and not injected:
+        if Path(new) == target and installer._projection_resolves_to(Path(old), source) and not injected:
             injected = True
             raise RuntimeError("actual publication failure")
         return native(old, new)
@@ -597,6 +619,7 @@ def test_nested_owned_file_effect_follows_enclosing_actual_move(
     source.mkdir()
     (target / "body").write_bytes(b"old")
     (source / "body").write_bytes(b"desired")
+    _add_retired_member(target)
     transaction = installer._InstallTransaction([target.parent], enabled=outcome == "enabled-rollback")
     owner = installer._CreateOnlyMutablePath(tmp_path, transaction, dry_run=False)
     original = transaction._observe(target)
@@ -656,6 +679,7 @@ def test_nested_migration_lifetime_precedes_containing_image_disposal(
     source.mkdir()
     (target / "role").write_bytes(b"old\n")
     (source / "role").write_bytes(b"desired\n")
+    _add_retired_member(target)
     transaction = installer._InstallTransaction([target], enabled=not outcome.startswith("direct"))
     owner = installer._CreateOnlyMutablePath(tmp_path, transaction, dry_run=False)
     original = transaction._observe(target)
@@ -747,7 +771,7 @@ def test_owned_tree_stage_partial_write_keeps_original_and_closes_creator_handle
         if writes == 2:
             effect = transaction._effects[-1]
             partial = dict(effect.prepared_state)
-            assert transaction._observe(effect.prepared_path) == partial
+            assert _observe_secured_tree(effect.prepared_path) == partial
             assert partial[effect.prepared_path / "body"].data == hashlib.sha256(b"x" * (1024 * 1024)).hexdigest()
             raise OSError("partial owned stage failure")
         return write(descriptor, payload)
@@ -769,6 +793,7 @@ def test_nested_directory_sibling_recovery_moves_with_its_parent(tmp_path: Path,
     (target / "child/body").write_bytes(b"old child")
     (source / "body").write_bytes(b"desired")
     (child_source / "body").write_bytes(b"new child")
+    _add_retired_member(target / "child")
     transaction = installer._InstallTransaction([target.parent], enabled=True)
     owner = installer._CreateOnlyMutablePath(tmp_path, transaction, dry_run=False)
     original = transaction._observe(target)
@@ -1468,7 +1493,10 @@ def test_source_native_roles_match_policy_profiles_and_supported_toml_fields() -
         assert set(parsed) <= SUPPORTED_NATIVE_FIELDS, role_name
         assert parsed["name"] == role_name
         assert parsed["features"] == NATIVE_ROLE_DISABLED_FEATURES
-        if role_name == "default":
+        # Stock Astra science roles inherit the host-observed pair at dispatch.
+        if role_name in {"default", "algorithm-scientist", "computational-scientist"}:
+            if role_name != "default":
+                assert corridor["defaultProfile"] == "astra-high"
             assert "model" not in parsed
             assert "model_reasoning_effort" not in parsed
         else:
@@ -1707,7 +1735,8 @@ def _no_follow_inventory(root: Path) -> dict[str, tuple[object, ...]]:
                 metadata = entry.stat(follow_symlinks=False)
                 relative = path.relative_to(root).as_posix()
                 if stat.S_ISLNK(metadata.st_mode) or installer._is_reparse_metadata(metadata):
-                    target = os.readlink(path) if stat.S_ISLNK(metadata.st_mode) else None
+                    link = stat.S_ISLNK(metadata.st_mode) or installer._is_directory_junction(path)
+                    target = os.readlink(path) if link else None
                     inventory[relative] = ("projection", metadata.st_mode, target)
                 elif stat.S_ISREG(metadata.st_mode):
                     inventory[relative] = (
@@ -1738,16 +1767,39 @@ def _make_runtime_directory_link(logical: Path, backing: Path, kind: str) -> Non
         pytest.skip(f"directory junction unavailable: {result.stdout}{result.stderr}")
 
 
+def _config_directory_alias(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as error:
+        if os.name != "nt" or error.winerror != 1314:
+            raise
+        installer._create_directory_projection(link.parent / target, link, prefer_junction=True)
+
+
+def _config_alias_path(logical: Path) -> Path:
+    return logical.parent if installer._is_directory_junction(logical.parent) else logical
+
+
 def _config_storage_alias_fixture(tmp_path: Path):
-    storage = tmp_path / "backing/nested/settings.toml"
-    storage.parent.mkdir(parents=True)
+    backing = tmp_path / "backing"
+    backing.mkdir()
+    ancestor = tmp_path / "selected-root"
+    _config_directory_alias(ancestor, Path("backing"))
+    logical = tmp_path / ".codex/config.toml"
+    if installer._is_directory_junction(ancestor):
+        # Without file symlink privilege, select the same file through two
+        # real directory aliases. The physical .codex also admits public install.
+        storage = backing / ".codex/config.toml"
+        storage.parent.mkdir()
+        installer._create_directory_projection(ancestor / ".codex", logical.parent, prefer_junction=True)
+    else:
+        storage = backing / "nested/settings.toml"
+        storage.parent.mkdir()
+        logical.parent.mkdir()
+        logical.symlink_to(Path("../selected-root/nested/settings.toml"))
     payload = b'# keep comments\r\n[unrelated]\r\nopaque = "SYNTHETIC_CONFIG_PRIVATE"\r\n'
     storage.write_bytes(payload)
-    ancestor = tmp_path / "selected-root"
-    ancestor.symlink_to(Path("backing"), target_is_directory=True)
-    logical = tmp_path / ".codex/config.toml"
-    logical.parent.mkdir()
-    logical.symlink_to(Path("../selected-root/nested/settings.toml"))
+    assert logical.samefile(storage)
     agents = tmp_path / "agents"
     agents.mkdir()
     return logical, storage, ancestor, agents, payload
@@ -1769,7 +1821,7 @@ def test_config_storage_alias_actual_update_rollback_preserves_inode(
 ) -> None:
     logical, storage, ancestor, agents, payload = _config_storage_alias_fixture(tmp_path)
     identity = installer._CreateOnlyMutablePath._identity(storage)
-    alias_identity = installer._CreateOnlyMutablePath._identity(logical)
+    alias_identity = installer._CreateOnlyMutablePath._identity(_config_alias_path(logical))
     publish = installer._InstallTransaction._publish_retained
     reached = False
 
@@ -1791,7 +1843,7 @@ def test_config_storage_alias_actual_update_rollback_preserves_inode(
     assert reached
     assert storage.read_bytes() == payload
     assert installer._CreateOnlyMutablePath._identity(storage) == identity
-    assert installer._CreateOnlyMutablePath._identity(logical) == alias_identity
+    assert installer._CreateOnlyMutablePath._identity(_config_alias_path(logical)) == alias_identity
     assert not list(storage.parent.glob("*.prior"))
 
 
@@ -1800,7 +1852,7 @@ def test_config_storage_alias_update_replay_and_readonly_noop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], planned: bool,
 ) -> None:
     logical, storage, ancestor, agents, payload = _config_storage_alias_fixture(tmp_path)
-    links = {p: (installer._CreateOnlyMutablePath._identity(p), os.readlink(p)) for p in (logical, ancestor)}
+    links = {p: (installer._CreateOnlyMutablePath._identity(p), os.readlink(p)) for p in (_config_alias_path(logical), ancestor)}
     plan = installer._preflight_codex_native_roles(ROOT, ROOT / "src.codex/agents", agents, logical)
     with installer._InstallTransaction([], enabled=True) as transaction:
         owner = installer._CreateOnlyMutablePath(tmp_path, transaction, dry_run=False)
@@ -1836,14 +1888,19 @@ def test_config_storage_alias_stale_plan_preserves_changed_input(tmp_path: Path,
     logical, storage, ancestor, agents, payload = _config_storage_alias_fixture(tmp_path)
     plan = installer._preflight_codex_native_roles(ROOT, ROOT / "src.codex/agents", agents, logical)
     if drift == "alias":
-        logical.unlink()
-        logical.symlink_to(Path("../backing/nested/settings.toml"))
+        if logical.is_symlink():
+            logical.unlink()
+            logical.symlink_to(Path("../backing/nested/settings.toml"))
+        else:
+            logical.parent.rmdir()
+            installer._create_directory_projection(storage.parent, logical.parent, prefer_junction=True)
+        assert logical.samefile(storage)
     elif drift == "ancestor":
-        ancestor.unlink()
-        # Preserve the raw spelling: Path("./backing") normalizes to "backing",
-        # making this drift depend on whether the filesystem recycles the inode.
-        ancestor.symlink_to("./backing", target_is_directory=True)
-        assert os.readlink(ancestor) != "backing"
+        # Retain the old object to prevent inode recycling even when junctions
+        # normalize both targets to the same absolute path.
+        ancestor.rename(tmp_path / "previous-root")
+        _config_directory_alias(ancestor, tmp_path / "backing")
+        assert logical.samefile(storage)
     elif drift == "referent":
         storage.rename(storage.with_suffix(".displaced"))
         storage.write_bytes(payload)
@@ -1860,15 +1917,15 @@ def test_config_storage_alias_stale_plan_preserves_changed_input(tmp_path: Path,
 @pytest.mark.parametrize("invalid", ("dangling", "cycle", "directory", "parent-file"))
 def test_config_storage_alias_invalid_selection_is_not_absence(tmp_path: Path, invalid: str) -> None:
     logical, storage, ancestor, agents, _payload = _config_storage_alias_fixture(tmp_path)
-    logical.unlink()
-    if invalid == "dangling":
-        logical.symlink_to(Path("missing.toml"))
-    elif invalid == "cycle":
-        logical.symlink_to(Path("config.toml"))
-    elif invalid == "directory":
-        logical.symlink_to(storage.parent, target_is_directory=True)
+    target = {"dangling": Path("missing.toml"), "cycle": Path("config.toml"),
+              "directory": storage.parent, "parent-file": storage / "child"}[invalid]
+    if logical.is_symlink():
+        logical.unlink()
+        logical.symlink_to(target, target_is_directory=invalid == "directory")
     else:
-        logical.symlink_to(storage / "child")
+        logical.parent.rmdir()
+        logical.parent.mkdir()
+        installer._create_directory_projection(logical.parent / target, logical, prefer_junction=True)
     before = _no_follow_inventory(tmp_path)
     with pytest.raises((ValueError, OSError)):
         installer._preflight_codex_native_roles(ROOT, ROOT / "src.codex/agents", agents, logical)
@@ -1879,10 +1936,14 @@ def test_config_storage_alias_invalid_selection_is_not_absence(tmp_path: Path, i
 def test_config_storage_alias_keeps_native_code_leaf_strict(tmp_path: Path, legacy: bool) -> None:
     logical, _storage, _ancestor, agents, _payload = _config_storage_alias_fixture(tmp_path)
     name = installer.CODEX_LEGACY_LUNA_ROLE.name if legacy else "worker.toml"
-    (agents / name).symlink_to(ROOT / "src.codex/agents/worker.toml")
+    if logical.is_symlink():
+        (agents / name).symlink_to(ROOT / "src.codex/agents/worker.toml")
+    else:
+        installer._create_directory_projection(ROOT / "src.codex/agents", agents / name, prefer_junction=True)
+    original = os.readlink(agents / name)
     with pytest.raises(ValueError, match="E_CREATE_ONLY_TYPE_COLLISION"):
         installer._preflight_codex_native_roles(ROOT, ROOT / "src.codex/agents", agents, logical)
-    assert (agents / name).is_symlink()
+    assert os.readlink(agents / name) == original
 
 
 @pytest.mark.parametrize("boundary", ("prepared", "retained", "published"))
@@ -1936,6 +1997,7 @@ def test_config_storage_alias_drift_preserves_primary_and_owned_restore(
     identity = installer._CreateOnlyMutablePath._identity(storage)
     plan = installer._preflight_codex_native_roles(ROOT, ROOT / "src.codex/agents", agents, logical)
     native = installer._InstallTransaction._native_publish_no_replace
+    alias = _config_alias_path(logical)
     primary = RuntimeError("selected config native failure")
     reached = False
 
@@ -1944,8 +2006,11 @@ def test_config_storage_alias_drift_preserves_primary_and_owned_restore(
         result = native(source, target, **kwargs)
         if not reached and Path(source) == storage:
             reached = True
-            logical.unlink()
-            logical.write_bytes(b"foreign alias occupant\n")
+            if alias == logical:
+                alias.unlink()
+            else:
+                alias.rmdir()
+            alias.write_bytes(b"foreign alias occupant\n")
             raise primary
         return result
 
@@ -1956,7 +2021,7 @@ def test_config_storage_alias_drift_preserves_primary_and_owned_restore(
             installer._reconcile_codex_native_config(logical, owner, plan=plan)
     assert reached
     assert caught.value.cause is primary or getattr(caught.value.cause, "cause", None) is primary
-    assert logical.read_bytes() == b"foreign alias occupant\n"
+    assert alias.read_bytes() == b"foreign alias occupant\n"
     assert storage.read_bytes() == payload
     assert installer._CreateOnlyMutablePath._identity(storage) == identity
     assert caught.value.members
@@ -2010,11 +2075,12 @@ def test_config_storage_alias_opaque_kind_uses_actual_geometry_factory(
     logical, _storage, _ancestor, agents, _payload = _config_storage_alias_fixture(tmp_path)
     geometry = installer._linked_runtime_subroots_module(ROOT)
     original_kind = geometry._link_kind
+    alias = _config_alias_path(logical)
     reached = False
 
     def unsupported_kind(path, metadata):
         nonlocal reached
-        if path == logical:
+        if path == alias:
             reached = True
             raise ValueError("E_RUNTIME_SUBROOT_REPARSE_UNSUPPORTED")
         return original_kind(path, metadata)
@@ -2051,7 +2117,7 @@ def test_config_storage_alias_existing_parent_and_absent_ordinary_leaf(tmp_path:
     project.mkdir()
     storage.mkdir()
     ancestor = project / ".codex"
-    ancestor.symlink_to(Path("../storage"), target_is_directory=True)
+    _config_directory_alias(ancestor, Path("../storage"))
     logical = ancestor / "config.toml"
     identity = installer._CreateOnlyMutablePath._identity(ancestor)
     agents = storage / "agents"
@@ -2086,7 +2152,7 @@ def test_config_storage_alias_native_denial_keeps_original_and_settles(
     plan = installer._preflight_codex_native_roles(ROOT, ROOT / "src.codex/agents", agents, logical)
     before = _no_follow_inventory(tmp_path)
     identity = installer._CreateOnlyMutablePath._identity(storage)
-    aliases = {p: (installer._CreateOnlyMutablePath._identity(p), os.readlink(p)) for p in (logical, ancestor)}
+    aliases = {p: (installer._CreateOnlyMutablePath._identity(p), os.readlink(p)) for p in (_config_alias_path(logical), ancestor)}
     primary = PermissionError("synthetic selected config native publication denied")
     reached = False
 
@@ -2116,9 +2182,19 @@ def test_config_storage_alias_public_install_and_later_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     logical, storage, ancestor, agents, payload = _config_storage_alias_fixture(tmp_path)
-    alias_identity = installer._CreateOnlyMutablePath._identity(logical)
+    alias_identity = installer._CreateOnlyMutablePath._identity(_config_alias_path(logical))
     storage_identity = installer._CreateOnlyMutablePath._identity(storage)
     reached = False
+
+    project = tmp_path
+    if _config_alias_path(logical) == logical.parent:
+        # An aliased project root is deliberately denied. Install only via its
+        # ordinary physical path, then verify the linked consumer as well.
+        before = _no_follow_inventory(tmp_path)
+        refused = _observe_codex_install(["--target", str(project), "--allow-unsafe-target", "--no-hypothesis-hook"])
+        _assert_observed_validation(refused, f"refusing reparse-point target path: {logical.parent}")
+        assert _no_follow_inventory(tmp_path) == before
+        project = storage.parent.parent
 
     def later_failure(*_args, **_kwargs):
         nonlocal reached
@@ -2127,12 +2203,12 @@ def test_config_storage_alias_public_install_and_later_failure(
 
     with monkeypatch.context() as patch:
         patch.setattr(installer, "_merge_codex_agents", later_failure)
-        assert installer.install("codex", ["--target", str(tmp_path), "--allow-unsafe-target", "--no-hypothesis-hook"]) == 1
+        assert installer.install("codex", ["--target", str(project), "--allow-unsafe-target", "--no-hypothesis-hook"]) == 1
     assert reached
     assert storage.read_bytes() == payload
     assert installer._CreateOnlyMutablePath._identity(storage) == storage_identity
-    assert installer._CreateOnlyMutablePath._identity(logical) == alias_identity
-    assert installer.install("codex", ["--target", str(tmp_path), "--allow-unsafe-target", "--no-hypothesis-hook"]) == 0
+    assert installer._CreateOnlyMutablePath._identity(_config_alias_path(logical)) == alias_identity
+    assert installer.install("codex", ["--target", str(project), "--allow-unsafe-target", "--no-hypothesis-hook"]) == 0
     assert storage.read_bytes().startswith(payload)
     _assert_callable_native_role_mappings(logical)
     output = capsys.readouterr()
@@ -2315,14 +2391,32 @@ def test_native_parent_fresh_global_fault_rollback_retry(tmp_path: Path, monkeyp
     monkeypatch.setenv("USERPROFILE", str(home))
     arguments = ["--force", "--no-hypothesis-hook", "--global"]
     before = _no_follow_inventory(home)
+    # The two persistent bootstrap markers coordinate future writers, even
+    # after rollback. Predict their exact slots before any directory exists.
+    lease = installer._load_module_from_path(
+        "fresh_lease_test", ROOT / "scripts/installation/receipt_writer_lease.py")
+    domains = [lease.bind_receipt(path, fresh_allowed=True) for path in (
+        home / ".codex" / installer._PROVIDER_RECEIPT_NAME,
+        home / ".agents" / "skills" / installer._NONLEAD_RECEIPT_NAME,
+    )]
+    injected = False
     method = "_normalize_agents_mode" if fault_stage == "scalar" else "_install_codex_native_roles"
     actual = getattr(installer, method)
     def fail_after_owner(*args, **kwargs):
+        nonlocal injected
         actual(*args, **kwargs)
+        injected = True
         raise RuntimeError("synthetic failure after " + fault_stage)
     with monkeypatch.context() as fault:
         fault.setattr(installer, method, fail_after_owner)
         assert installer.install("codex", arguments) == 1
+    assert injected
+    assert len({domain.lock for domain in domains}) == 2
+    for domain in domains:
+        assert domain.bootstrap and domain.lock.parent == home
+        metadata = domain.lock.lstat()
+        assert stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
+        before[domain.lock.name] = ("file", metadata.st_mode, hashlib.sha256(domain.payload()).hexdigest())
     assert _no_follow_inventory(home) == before
     assert installer.install("codex", arguments) == 0
     received = _no_follow_inventory(home)

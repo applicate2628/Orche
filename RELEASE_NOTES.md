@@ -36,6 +36,23 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Codex installation preview retains the receipt drift check while
   recognizing factory roles for the selected model and effort pair.
 
+- The current repository Root can receive an actual independently reviewed
+  retained attachment through the existing ledger writer without hand-building
+  its evidence descriptor. Closure diagnostics identify the owning item and
+  the ordinary receiving option, including exact intake of accepted reports. An unrelated task can then close normally;
+  the attachment's bytes, role, report digest, authority and immutable custody
+  still undergo their existing verification.
+
+- Operators can request all verified procedures for one client action
+  with a single byte-budget check. Review callers can detect edits to
+  earlier replies on restart by retaining a separate prefix receipt.
+- Desktop task details reveal the stale-data warning and return to the
+  top on recovery. Worker tests cover abrupt exit and disconnection.
+- Installer checks now exercise actual directory replacement, retained
+  writer markers, linked Claude storage and inherited science roles.
+  Windows tests without symlink privileges exercise real directory
+  junctions and verify that their targets survive rollback.
+
 ## 2026-12-28
 
 - Pure native-role receipt planning now retains uncertainty for both the

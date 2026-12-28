@@ -228,10 +228,12 @@ class TestRenderedBudgets(unittest.TestCase):
             outside = Path(td) / "outside"
             outside.mkdir()
             (outside / "AGENTS.md").write_bytes(b"private rules")
-            try:
-                (project / ".claude").symlink_to(outside, target_is_directory=True)
-            except (NotImplementedError, OSError) as error:
-                self.skipTest(str(error))
+            with patch.object(sys, "path", [str(VALIDATOR.parent), *sys.path]):
+                from production_installer import _create_directory_projection
+
+            linked = project / ".claude"
+            _create_directory_projection(outside, linked)
+            self.assertTrue(linked.samefile(outside))
             spine = REAL_SHARED / "AGENTS.shared.md"
             args = ("--project", str(project))
             codex = _run_cli(spine, *args, "--codex-budget", "1000000")
@@ -240,6 +242,9 @@ class TestRenderedBudgets(unittest.TestCase):
             both = _run_cli(spine, *args)
             self.assertEqual(both.returncode, 1, both.stdout)
             self.assertIn("E_PROJECT_DOCUMENT_DIRECTORY", both.stdout)
+            self.assertNotIn("private rules", both.stdout + both.stderr)
+            self.assertTrue(linked.samefile(outside))
+            self.assertEqual((outside / "AGENTS.md").read_bytes(), b"private rules")
 
     def test_claude_render_rejects_broken_import_and_ignores_unselected_codex(self):
         with tempfile.TemporaryDirectory() as td:

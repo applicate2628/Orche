@@ -267,6 +267,7 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
     for name in docs:
         assert docs[name].count("REVISE stays in-role") == 1
         assert docs[name].count("Human review before `git push`") == 1
+    procedures = {}
     for key, part in bundle["inventory"].items():
         source = (REPO_ROOT / part["source"]).read_text(encoding="utf-8").encode()
         offset = 0
@@ -276,6 +277,7 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
             assert segment.startswith(span["anchor"])
             if span["trigger"]:
                 assert span["procedure"] == segment
+                procedures[f"{key}:{span['trigger']}"] = source[offset:span["end"]]
                 assert f"[{key}:{span['trigger']}]" in part["entry"]
             else:
                 assert segment in part["entry"]
@@ -294,6 +296,7 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
 
     publication_key = "shared:commit, publication or PR delivery"
     for client in ("codex", "claude"):
+        entry = docs["AGENTS.md" if client == "codex" else ".claude/CLAUDE.md"].encode()
         for action, count in (("publication", 1), ("review", 3), ("resume", 3)):
             response = deliver(client, action)
             assert response.returncode == 0, response.stderr
@@ -302,9 +305,22 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
             assert len([k for k in keys if k.startswith("codex:")]) == (
                 (2 if action == "resume" else 1) if client == "codex" else 0)
             assert (publication_key in keys) == (action == "publication")
+            assert len(set(keys)) == len(keys)
+            expected = b"\n\n".join(procedures[key] for key in keys)
+            exact = len(entry) + len(expected)
+            options = ("--deliver-action", f"--{client}-budget")
+            complete = deliver(client, action, *options, str(exact))
+            assert complete.returncode == 0 and complete.stdout == expected
+            if action == "review":
+                short = deliver(client, action, *options, str(exact - 1))
+                assert short.returncode == 1 and not short.stdout and b"exceeds budget by 1 " in short.stderr
     selected = ("--procedure", publication_key)
     for rejected in (deliver("unknown", "review"), deliver("codex", "unknown"),
                      invoke("--for-action", "codex", "review"),
+                     invoke("--check-projection", saved, "--deliver-action"),
+                     invoke("--for-action", "codex", "review", "--deliver-action"),
+                     deliver("claude", "publication", "--deliver-action", *selected),
+                     deliver("codex", "unknown", "--deliver-action"),
                      deliver("codex", "resume", *selected),
                      deliver("codex", "publication", *selected, "--codex-budget", "16000")):
         assert rejected.returncode and not rejected.stdout
@@ -318,6 +334,8 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
         assert result.returncode == 1 and hint in result.stderr and not result.stdout
         refused = deliver("codex", "publication", *selected)
         assert refused.returncode and not refused.stdout
+        refused = deliver("claude", "publication", "--deliver-action")
+        assert refused.returncode == 1 and hint in refused.stderr and not refused.stdout
     saved.unlink()
     missing = deliver("claude", "publication", *selected)
     assert missing.returncode and not missing.stdout
@@ -340,6 +358,10 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
 
     total = measured_bytes()
     assert total > clean
+    included = deliver("claude", "publication", "--deliver-action", "--project", tmp_path,
+                       "--claude-budget", str(total + len(lookup.stdout)))
+    assert included.returncode == 0 and included.stdout == lookup.stdout
+    assert b"private" not in included.stderr
     layer.write_bytes(prior[layer] + b"more\r\n")
     assert measured_bytes() == total + 6
     layer.write_bytes(prior[layer])

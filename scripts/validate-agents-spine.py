@@ -527,10 +527,14 @@ def _validate_projection(args, root: Path) -> None:
     procedures = {key + ":" + span["trigger"]: span["procedure"]
                   for key, part in bundle["inventory"].items()
                   for span in part["spans"] if span["trigger"]}
-    if delivery is not None and any(key not in procedures for key in delivery):
-        raise ValueError("unknown delivery key")
+    if delivery is not None and any(not procedures.get(key, "").strip() for key in delivery):
+        raise ValueError("unknown or empty delivery procedure")
     selected = b""
-    if args.procedure is not None:
+    if args.deliver_action:
+        # The dispatcher owns membership and order. Preserve each complete
+        # source span, including its own trailing whitespace.
+        selected = b"\n\n".join(procedures[key].encode() for key in delivery)
+    elif args.procedure is not None:
         if args.procedure not in procedures or (delivery is not None and args.procedure not in delivery):
             raise ValueError("unknown or unrelated procedure")
         selected = procedures[args.procedure].encode()
@@ -549,8 +553,8 @@ def _validate_projection(args, root: Path) -> None:
         claude = _claude_candidate(bundle["inventory"], existing[args.project / ".claude/CLAUDE.md"],
                                     existing[args.project / ".claude/AGENTS.md"])
         sizes = {"AGENTS.md": len(codex.encode()), ".claude/CLAUDE.md": len(claude.encode())}
-    # Count one complete procedure alongside the entry before releasing
-    # it. An ordered list of keys alone never counts as having read them.
+    # Count the exact bytes to be released, including any separators.
+    # A list of keys alone never counts as having read the procedures.
     if delivery is not None and selected:
         entry = "AGENTS.md" if args.for_action[0] == "codex" else ".claude/CLAUDE.md"
         sizes[entry] += len(selected)
@@ -582,7 +586,7 @@ def _validate_projection(args, root: Path) -> None:
             except (KeyError, TypeError, json.JSONDecodeError, UnicodeError):
                 pass
             raise ValueError("noncanonical projection or unknown inventory")
-    if args.procedure is not None:
+    if args.deliver_action or args.procedure is not None:
         sys.stdout.buffer.write(selected)
     elif delivery is not None:
         sys.stdout.buffer.write(json.dumps(delivery).encode())
@@ -622,10 +626,15 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--emit-projection", action="store_true", help="Emit the clean source bundle as UTF-8 JSON.")
     mode.add_argument("--check-projection", type=Path, metavar="FILE", help="Reject drift from current sources.")
-    parser.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
+    output.add_argument("--deliver-action", action="store_true",
+                        help="Emit all verified --for-action procedures in order, separated by two LF bytes.")
     parser.add_argument("--for-action", nargs=2, metavar=("CLIENT", "ACTION"),
                         help="List required procedure keys only after verifying --check-projection.")
     args = parser.parse_args(argv)
+    if args.deliver_action and not args.for_action:
+        parser.error("--deliver-action requires --for-action and --check-projection")
     if args.procedure is not None and (args.emit_projection or (args.check_projection and not args.for_action)):
         parser.error("use --procedure alone or with --check-projection and --for-action")
     if args.for_action and not args.check_projection:

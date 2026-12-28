@@ -35,12 +35,16 @@ struct WindowView {
 struct DetailScroll {
     root: String,
     task: Option<String>,
+    stale: bool,
     handle: ScrollHandle,
 }
 
 impl DetailScroll {
-    fn for_task(&mut self, root: &str, task: Option<&str>) -> &ScrollHandle {
-        if self.root != root || self.task.as_deref() != task {
+    fn for_task(&mut self, root: &str, task: Option<&str>, stale: bool) -> &ScrollHandle {
+        // Show the warning when switching to older evidence, and the new
+        // observation when the same task becomes verifiable again.
+        if self.root != root || self.task.as_deref() != task || self.stale != stale {
+            self.stale = stale;
             self.root = root.to_owned();
             self.task = task.map(str::to_owned);
             // A late scroll from the previous panel must not move the new one.
@@ -456,9 +460,13 @@ impl Render for WindowView {
             .text_color(rgb(0x172235))
             .text_size(px(15.));
         let mut previous = std::mem::take(&mut self.tasks);
+        let selection = self.view.selection();
+        let scroll =
+            self.detail_scroll
+                .for_task(&project.root, selected, selection.stale.is_some());
         let mut detail = div()
             .id("details")
-            .track_scroll(self.detail_scroll.for_task(&project.root, selected))
+            .track_scroll(scroll)
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -467,7 +475,6 @@ impl Render for WindowView {
             .gap_3()
             .p_5()
             .overflow_y_scroll();
-        let selection = self.view.selection();
         if let Some(row) = selection.current {
             detail = detail.child(item_panel(row, false));
         } else if let Some(name) = selected {
@@ -687,24 +694,52 @@ mod tests {
         use super::{DetailScroll, px};
 
         let mut panel = DetailScroll::default();
-        let first = panel.for_task("project-a", Some("one")).clone();
+        let first = panel.for_task("project-a", Some("one"), false).clone();
         let top = first.offset();
         let mut below = top;
         below.y = px(-80.);
         first.set_offset(below);
-        assert_eq!(panel.for_task("project-a", Some("one")).offset(), below);
+        assert_eq!(
+            panel.for_task("project-a", Some("one"), false).offset(),
+            below
+        );
 
-        let second = panel.for_task("project-a", Some("two")).clone();
+        let second = panel.for_task("project-a", Some("two"), false).clone();
         assert_eq!(second.offset(), top);
         second.set_offset(below);
         first.set_offset(top);
         assert_eq!(second.offset(), below);
 
-        let other = panel.for_task("project-b", Some("two")).clone();
+        let other = panel.for_task("project-b", Some("two"), false).clone();
         assert_eq!(other.offset(), top);
         other.set_offset(below);
-        assert_eq!(panel.for_task("project-b", None).offset(), top);
-        assert_eq!(panel.for_task("project-b", Some("two")).offset(), top);
+        assert_eq!(panel.for_task("project-b", None, false).offset(), top);
+        assert_eq!(
+            panel.for_task("project-b", Some("two"), false).offset(),
+            top
+        );
+    }
+
+    #[test]
+    fn reveal_stale_evidence_and_recovery_once_per_transition() {
+        use super::{DetailScroll, px};
+
+        let mut panel = DetailScroll::default();
+        let mut render = |stale| panel.for_task("project", Some("task"), stale).clone();
+        let current = render(false);
+        let top = current.offset();
+        let mut below = top;
+        below.y = px(-720.);
+        current.set_offset(below);
+        let stale = render(true);
+        assert_eq!(stale.offset(), top);
+        stale.set_offset(below);
+        assert_eq!(render(true).offset(), below);
+        let recovered = render(false);
+        assert_eq!(recovered.offset(), top);
+        stale.set_offset(top);
+        stale.set_offset(below);
+        assert_eq!(recovered.offset(), top);
     }
 
     #[test]

@@ -1,6 +1,9 @@
-"""Worker cleanup ownership under cancellation; no provider or process launches."""
+"""Worker cleanup ownership under cancellation; offline adapters only."""
 import asyncio
+from dataclasses import replace
+import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 
@@ -20,6 +23,32 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
             account_binding="account-fixture", prompt="fixture",
             coordinator_binding="coordinator-fixture", scope=("scripts/sdk_execution",),
         )
+
+    @unittest.skipIf(os.name == "nt" and sys.version_info < (3, 12), "Windows nonblocking pipes need 3.12")
+    def test_new_worker_after_process_loss_and_provider_disconnect(self):
+        for mode, exit_code, kinds in (
+            ("loss", 23, ["observation"]),
+            ("disconnect", 17, ["cancel"]),
+            ("restart", 0, ["cancel", "result"]),
+        ):
+            # A replacement attempt has fresh dispatch, evidence and artifact
+            # identities. Never treat a partial frame sequence as completion.
+            request = replace(self.request, external_dispatch_id="dispatch-" + mode,
+                              external_evidence_run_id="evidence-" + mode, artifact_id="review-" + mode)
+            payload = encode_frame({"kind": "execute", "request": request.to_dict()})
+            if mode != "loss":
+                payload += encode_frame({"kind": "cancel", "run_id": request.run_id})
+            child = subprocess.run([sys.executable, "-I", "-B", __file__, "--fixture-worker", mode],
+                                   input=payload, capture_output=True, timeout=15)
+            self.assertEqual((child.returncode, child.stderr), (exit_code, b""))
+            frames = [decode_frame(raw) for raw in child.stdout.splitlines(keepends=True)]
+            self.assertEqual([frame["kind"] for frame in frames], kinds)
+            if mode == "loss":
+                self.assertEqual(frames[0]["run_id"], request.run_id)
+            else:
+                self.assertEqual(frames[0]["receipt"]["run_id"], request.run_id)
+            if mode == "restart":
+                self.assertEqual(frames[-1]["result"], ExecutionResult(request, "interrupted").to_dict())
 
     async def check_cleanup(self, pause_at, *, control_error=None, cleanup_error=None):
         started, paused, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -259,5 +288,36 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(operation, return_exceptions=True)
 
 
+async def _fixture_worker(mode):
+    from sdk_execution.contracts import Observation
+    from sdk_execution.worker import serve_stdio
+
+    class Adapter:
+        def __init__(self, request, sink, selection):
+            self.sink = sink
+            self.cancelled = asyncio.Event()
+
+        async def execute(self, request):
+            if mode == "loss":
+                await self.sink.record(Observation(0, "fixture", "{}"))
+                os._exit(23)
+            await self.cancelled.wait()
+            if mode == "disconnect":
+                raise ConnectionError("synthetic disconnect")
+            return ExecutionResult(request, "interrupted")
+
+        async def cancel(self, run_id):
+            self.cancelled.set()
+            return CancelReceipt(run_id, True, False)
+
+    try:
+        await serve_stdio(Adapter)
+    except ConnectionError:
+        raise SystemExit(17) from None
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:2] == ["--fixture-worker"]:
+        asyncio.run(_fixture_worker(sys.argv[2]))
+    else:
+        unittest.main()

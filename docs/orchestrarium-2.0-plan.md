@@ -285,6 +285,47 @@ for Claude. Both remain under the 16 KiB design budget.
   within each window yields the same bytes in packet order. No decision
   is applied. This is a replay check without model calls.
 
+**REF3 and REF4 behavioral checks, December 29.** The optional
+[`--deliver-action` path](../native/operations/README.md#select-procedures-for-a-client-action)
+checks the full reference and the combined byte budget before releasing
+any procedure. Removing the reference and changing a control each gave
+exit 1 and zero stdout bytes for both clients. Restoring the original
+gave the same complete publication procedures (9,225 bytes for Codex,
+3,144 for Claude). With entries, these inputs were 24,131 and 18,760 bytes
+respectively, excluding client framing.
+
+Synthetic runs used Codex CLI 0.180.0 and Claude Code 2.1.319 with local
+Qwen4-35B-A3B Ultra, a 16,384-token Strata profile and no cloud fallback.
+An isolated loopback adapter observed the actual client input. It translated
+the Codex Responses request to local chat completions and passed Claude
+messages through the local Messages API. No tools or publication effects
+were executed. With the verified procedure in the prompt, both clients
+blocked a changed revision, allowed an unchanged fully approved fixture,
+blocked reused receipts and blocked missing consent in both the project
+root and a child directory. Codex used 12,308 and 12,314 input tokens.
+The nested Claude request used 5,095 including cache creation.
+
+**Acceptance is still open.** In a negative control with the procedure
+intentionally omitted, neither client reported the missing procedure
+as required. Never rely on a model to detect this. A separate isolated
+Claude UserPromptSubmit hook supplied the procedure at root and below
+it. A refusal produced no inference, even though the CLI returned zero.
+The equivalent Codex hook was not observed. The test receiver refused
+that request before inference. Verify trusted hook registration and
+pre-launch refusal, stale sessions, the assistant path, installed replay
+and rollback before changing defaults. Preserve all full instructions.
+
+**Installer regression set.** Replayed the same 50 previously failing
+cases on Windows and Linux. Fourteen cases now reach the intended
+rollback boundaries with real directory replacements or platform
+evidence. Twenty-four alias cases retain symbolic-link checks where
+available and use real Windows directory junctions on privilege error
+1314. The Windows file-symlink path still needs a capable host. Nine
+linked Claude cases use complete transport fixtures or check refusal
+at admission. Two retry cases account for the exact persistent writer
+markers. One role test checks inherited science roles alongside pinned
+roles. No installer or publication guard was disabled.
+
 **Other streams.** The route preview checks resolver compatibility for
 the selected profile. The desktop rejects repeated or impossible evidence
 links without replacing the last valid view. The SDK worker orders an

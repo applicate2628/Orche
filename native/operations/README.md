@@ -103,12 +103,13 @@ proves that a client loaded the documents or followed a procedure.
 
 Keep the original bundle with the same trusted dispatcher and source revision.
 For an explicit action, the validator asks Rust for the ordered list of
-procedure keys. Retrieve each key separately using the same client, action
-and bundle. Both steps check the entire reference before returning data.
+procedure keys. Read them separately or request the entire action in one
+call. Both modes check the entire reference before returning data.
 
 ```sh
 python -B scripts/validate-agents-spine.py --native-projection BINARY --check-projection FILE --for-action codex publication
 python -B scripts/validate-agents-spine.py --native-projection BINARY --check-projection FILE --for-action codex publication --procedure 'shared:commit, publication or PR delivery'
+python -B scripts/validate-agents-spine.py --native-projection BINARY --check-projection FILE --for-action codex publication --deliver-action
 ```
 
 | Action | Shared procedures | Additional Codex procedures |
@@ -118,11 +119,20 @@ python -B scripts/validate-agents-spine.py --native-projection BINARY --check-pr
 | `resume` | Classification, artifact persistence and resources | Bootstrap and recovery |
 
 The second command retrieves one key. Repeat for every other key in the
-first command's JSON array. Keep the entry in place. Read each response
-separately before acting. Never concatenate them into a permanent file.
-The byte check includes one selected procedure alongside the entry and
-any explicitly supplied layers. A successful lookup does not prove that
-the client read the other required procedures.
+first command's JSON array. The third command emits every selected procedure
+in Rust order, with two LF bytes between unchanged UTF-8 spans. Keep the
+entry in place. The combined check counts the entry, retained layers,
+procedures and separators. A short budget refuses the entire response.
+Do not truncate a procedure, raise a real client limit or persist the
+combined response as a permanent instruction file.
+
+Capture stdout and stderr separately. A caller must check the exit status
+and nonempty output **before** starting a client. Never pipe unchecked
+output into an execution request. On failure, stop the affected action,
+recover the trusted reference and repeat the same verification. An
+advisory hook can be absent. A client assertion that it received a
+procedure is insufficient. Neither delivery nor a model verdict grants
+permission to perform an effect.
 
 Claude uses its existing entry alongside the shared procedures. Keep the entry
 and all other applicable controls in force. Unknown selectors, missing files,
@@ -143,6 +153,7 @@ encoding `C` and keep the same packet for the eventual receiver.
 | `packetBody` | String containing `C(packet without packetId)` decoded as ASCII |
 | `windowSize` | Positive number of occurrences per request, except the final shorter request |
 | `windows` | Array of strings containing the original JSON replies in request order, starting at the first occurrence |
+| `savedPrefix` | Optional object with positive `windowCount` and lowercase `sha256` from the caller's retained receipt |
 
 Pass each raw response without parsing or repairing it first. The dispatcher
 rejects duplicate keys and extra text in each reply. Keep the original
@@ -158,6 +169,21 @@ After a clean interruption, an intact prefix exits 3 with
 zero-based occurrence offset N, retain the validated prefix and submit
 all windows again for assembly. A malformed or incomplete window, extra
 window or changed packet exits 2 without a result or resume offset.
+
+For crash recovery, keep a separate receipt for the last verified nonempty
+prefix. Compute it **before** the interruption, from the original packet ID,
+window size and raw reply strings for just those windows. For example,
+
+```python
+data = json.dumps([packet_id, window_size, prefix], ensure_ascii=False, separators=(",", ":"))
+saved = {"windowCount": len(prefix), "sha256": hashlib.sha256(data.encode("utf-8")).hexdigest()}
+```
+
+After restart, pass this same receipt as `savedPrefix` with the recovered
+windows and any new replies. A missing or modified saved reply, including
+formatting changes, fails before returning progress or a result. All windows
+still undergo normal validation. Without a separately retained receipt the
+ordinary coverage check cannot detect a changed but well-formed verdict.
 Never infer approval, source authenticity or permission to retry from
 these checks. Only the trusted receiving owner may call
 `finalize_received_review` with the original packet and the actual

@@ -795,18 +795,23 @@ class PolicyIOContractTests(unittest.TestCase):
         packet["occurrences"] = sorted(rows, key=lambda row: row["id"])
         original = policy.C(packet).decode("ascii")
         packet["packetId"] = policy.candidate_packet_id(packet)
-        decisions = [dict(id=row["id"], verdict="reject" if i % 2 else "approve", reason=f"fixture {i}")
+        decisions = [dict(id=row["id"], verdict="reject" if i % 2 else "approve", reason=f"пример {i}")
                      for i, row in enumerate(packet["occurrences"])]
         expected = dict(packetId=packet["packetId"], decisions=decisions, removalCondition="end of test")
         windows = [dict(expected, decisions=decisions[i:i + 12]) for i in range(0, len(rows), 12)]
 
         def assemble(parts, transform=lambda raw: raw, body=original):
             messages = [transform(json.dumps(part)) for part in parts]
-            raw = json.dumps(dict(packetId=packet["packetId"], packetBody=body, windowSize=12, windows=messages))
+            return assemble_raw(messages, body)
+
+        def assemble_raw(messages, body=original, window_size=12, **extra):
+            raw = json.dumps(dict(packetId=packet["packetId"], packetBody=body, windowSize=window_size,
+                                  windows=messages, **extra))
             return subprocess.run([binary, "assemble-review"], input=raw.encode(),
                                   capture_output=True, timeout=10)
 
-        interrupted = assemble(windows[:13])
+        prefix = [json.dumps(w, ensure_ascii=False) for w in windows[:13]]
+        interrupted = assemble_raw(prefix)
         self.assertEqual((interrupted.returncode, interrupted.stdout), (3, b""))
         self.assertIn(b"verified=156", interrupted.stderr)
         shortened = json.loads(original)
@@ -832,7 +837,33 @@ class PolicyIOContractTests(unittest.TestCase):
         complete = assemble(windows)
         self.assertEqual(complete.returncode, 0, complete.stderr)
         self.assertEqual(json.loads(complete.stdout), expected)
-        resumed = assemble(windows[:13] + [dict(w, decisions=w["decisions"][::-1]) for w in windows[13:]])
+        # Retain the receipt outside the failed producer. Only its on-disk
+        # replies survive the abrupt exit, never its in-memory decision list.
+        payload = json.dumps([packet["packetId"], 12, prefix], ensure_ascii=False, separators=(",", ":"))
+        receipt = dict(windowCount=len(prefix), sha256=_sha(payload.encode()))
+        saved = self.base / "raw-windows.json"
+        producer = subprocess.run(
+            [sys.executable, "-I", "-B", "-c",
+             "import os, pathlib, sys; pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read()); os._exit(23)",
+             saved], input=json.dumps(prefix).encode(), capture_output=True, timeout=10,
+        )
+        self.assertEqual((producer.returncode, producer.stdout, producer.stderr), (23, b"", b""))
+        recovered = json.loads(saved.read_bytes())
+        check = assemble_raw(recovered, savedPrefix=receipt)
+        self.assertEqual((check.returncode, check.stdout, check.stderr), (3, b"", interrupted.stderr))
+        suffix = [json.dumps(dict(w, decisions=w["decisions"][::-1])) for w in windows[13:]]
+        changed = [recovered[0].replace('"approve"', '"reject"', 1), *recovered[1:]]
+        for replies, proof, reason in (
+            (changed + suffix, receipt, b"prefix-drift"),
+            (recovered[:-1], receipt, b"missing-prefix"),
+            (recovered, dict(receipt, windowCount=0), b"invalid-review"),
+            (recovered, None, b"invalid-review"),
+        ):
+            refused = assemble_raw(replies, savedPrefix=proof)
+            self.assertEqual((refused.returncode, refused.stdout, refused.stderr.strip()), (2, b"", reason))
+        resized = assemble_raw(recovered, window_size=13, savedPrefix=receipt)
+        self.assertEqual((resized.returncode, resized.stdout, resized.stderr.strip()), (2, b"", b"prefix-drift"))
+        resumed = assemble_raw(recovered + suffix, savedPrefix=receipt)
         self.assertEqual((resumed.returncode, resumed.stdout, resumed.stderr), (0, complete.stdout, b""))
         with patch.object(policy.Path, "home", return_value=self.home):
             preview = policy.finalize_received_review(
