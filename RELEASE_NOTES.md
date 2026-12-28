@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- Scientific exposition reviews now follow the text in reading order before
+  checking the conclusion backwards. This catches unexplained choices even
+  when every term has a definition. Editors can repair the first gap within
+  the existing length by moving an explanation or dropping a repetition.
+
 - Release preparation now verifies the corrected ACP stream bytes against
   their updated transport source digest. This restores ordinary candidate
   assembly after the stream-close fix without changing the parity checks.
