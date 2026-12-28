@@ -21,6 +21,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - SDK clients receive accepted cancellation acknowledgements before the
   final result. A late cancellation cannot append a second reply.
 
+- Codex users can now distinguish a skill listed without a description
+  from a missing skill when the context is tight. The catalog diagnostic
+  still reports missing roles and rejects mismatched identities.
+
 - A historical finding without an established commit/path binding has
   unverified origin, even if a blob ID and path digest are available. The
   [fork triage guide](docs/target-local-publication.md#local-history-diagnostics)

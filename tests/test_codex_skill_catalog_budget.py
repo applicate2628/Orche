@@ -115,6 +115,19 @@ def test_runtime_observation_distinguishes_shortening_from_identity_omission(
     assert observed.shortened_count == 1
     assert observed.omitted_pack == ()
 
+    # At a tight budget Codex 0.180 emits "name: (file: ...)".
+    # A visible identity with no description must not mask a missing sibling.
+    rendered = _skills_text(installed, [("alpha", "")]).replace("alpha:  (file:", "alpha: (file:")
+    check = module["parse_runtime_prompt_input"]
+    empty = check(_prompt_input(rendered), repo_skills, installed)
+    assert empty.status == "omitted-pack"
+    assert empty.omitted_pack == ("beta",)
+    assert empty.shortened_count == 1
+    assert empty.shortened_chars == len("full alpha description")
+    for label in ("alpha", "other:", "plugin:alpha:"):
+        wrong = rendered.replace("alpha: (file:", label + " (file:")
+        assert check(_prompt_input(wrong), repo_skills, installed).status == "binding-failure"
+
 
 def test_runtime_observation_fails_when_pack_identity_is_omitted(tmp_path: Path) -> None:
     repo_skills = tmp_path / "repo-skills"
