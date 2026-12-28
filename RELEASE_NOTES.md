@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Authors adapting a clear explanation into a report can now check whether a
+  reader can follow the same example and reach the key inference unaided.
+  The scientific exposition exercises show how an omitted premise changes
+  the answer and when a shorter presentation still works. Both pack checks
+  now recognize the revised shared text.
+
 - Astra default routing now resolves the newest trusted compatible model
   from the current host's exact model/effort observation, rather than a
   concrete factory generation. A missing or flat inventory is not evidence
