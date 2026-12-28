@@ -88,9 +88,12 @@ class CodexNativeInstructionKernelTests(unittest.TestCase):
                      "before the first selection", "reportedModelEfforts",
                      "supportedReasoningEfforts", "reasoningEffort", "requestCursor", "nextCursor",
                      "capture_codex_model_list", "--host-model-list-json", "both `describe` and `resolve`",
-                     "--worker-skill-id", "gpt-6.3-astra", "gpt-6.2-astra",
+                     "--worker-skill-id", "--model-version latest",
+                     "newest admitted version the selected host actually offers at that effort",
+                     "an incomplete list or stale cache establishes no such thing",
+                     "An explicit model pin keeps its exact meaning",
                      "require an explicit null `nextCursor` on the last result",
-                     "A genuine task or spending authorization restricted to 6.2 does not cover 6.3; an omitted `model` in legacy Astra task-scope evidence referred to 6.2",
+                     "a legacy grant with an omitted `model`, remains bound to the generation it originally covered",
                      "Do not infer authority for a different model from that evidence")
         for path in ("src.codex/skills/lead/SKILL.md", "src.codex/skills/lead/external-dispatch.md",
                      "src.codex/skills/consultant/SKILL.md", "references-codex/subagent-operating-model.md"):

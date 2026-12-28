@@ -9986,6 +9986,18 @@ _ASTRA_62_FACTORY_ROLES = {
     "algorithm-scientist": "fcf89a9be74b37259c767415253e9f498004a5402d6e867e7f8bd4a1140769a7",
     "computational-scientist": "b10b4f9f37057f9fa5d4f4dad0ca1d3abd5990a1ddf6db52bbc43d22c1f112f6",
 }
+# Factory TOMLs are also valid explicit user choices. Only the exact former
+# contract and joint global ownership make these bytes eligible for migration.
+_ASTRA_NATIVE_FACTORY_ROLES = {
+    _ASTRA_62_FACTORY_PAIR: _ASTRA_62_FACTORY_ROLES,
+    (
+        (Path("shared/role-routing-policy.v1.json"), "0a14e86476d56de058a29b5a23b7b5576211b05e4deb5ccd83ccae61ce3b1efb"),
+        (Path("shared/orchestrarium-role-manifest.json"), "4f847c71d197caf62e6f09a317b4eb308204b92be27fc290a0fd193aae051996"),
+    ): {
+        "algorithm-scientist": "c59108d9df0b7f74bbb3083b2847111967373821caca4c912b0d91164d740826",
+        "computational-scientist": "6d0edd8dab99ae03e260f60ad79afeb5b543ca5d1ccc890aee459adcdc4f30c8",
+    },
+}
 _TERRA_RANKING_PRIOR_ROLE_SHA256 = frozenset({
     "03375f98ee2f442d1b236afce90919547f738348dd77cb9ca67c704e21772172",
     "392be7e7e35a5e76f27c0073c2be0545a1be6aa856753209cb4f8ba95976ce5e",
@@ -10135,6 +10147,8 @@ def _source_codex_role_manifest_unchecked(
         raise ValueError("E_NATIVE_ROLE_MANIFEST_INVALID: role policy digest drifted")
     policy = _load_json_object(root / "shared/role-routing-policy.v1.json", "E_NATIVE_ROLE_MANIFEST_INVALID")
     policy_roles = policy["roles"]
+    launch_policy = None
+    native_models = frozenset()
     if set(manifest["roles"]) != set(policy_roles):
         raise ValueError("E_NATIVE_ROLE_MANIFEST_INVALID: role catalogue")
     for name, record in manifest["roles"].items():
@@ -10152,9 +10166,30 @@ def _source_codex_role_manifest_unchecked(
             raise ValueError(f"E_NATIVE_ROLE_MANIFEST_INVALID: role digest {name}")
         parsed = tomllib.loads(source.read_text(encoding="utf-8"))
         profile = policy["profiles"][policy_roles[name]["defaultProfile"]]
+        controls = parsed.get("model"), parsed.get("model_reasoning_effort")
         expected_tuple = (None, None) if name == "default" else (profile["codexModel"], profile["effort"])
-        if (parsed.get("model"), parsed.get("model_reasoning_effort")) != expected_tuple:
-            raise ValueError(f"E_NATIVE_ROLE_MANIFEST_INVALID: factory profile {name}")
+        if controls != expected_tuple:
+            inherits_astra = False
+            if (manifest["schemaVersion"] == 2 and controls == (None, None)
+                    and name not in {"mechanical-scout", "mechanical-worker"}
+                    and policy_roles[name]["defaultProfile"] in policy_roles[name]["allowedProfiles"]):
+                # Reuse the admitted native catalogue, even when a family has
+                # no predecessor/successor edge. The ordinary resolver supplies
+                # the actual model pair; native named roles inherit controls.
+                if launch_policy is None:
+                    launch_policy = _load_module_from_path(
+                        "orchestrarium_source_model_launch_policy",
+                        root / "scripts/model_routing/launch_policy.py")
+                    native_models = frozenset(launch_policy.native_codex_model_lineages(
+                        policy.get("codexModelUpgrades", {})))
+                model = profile["codexModel"]
+                inherits_astra = (
+                    type(model) is str and model in native_models and model.endswith("-astra")
+                    and launch_policy.launch_requirements(
+                        "codex", model, profile["effort"], native_models=native_models)[0] is None
+                )
+            if not inherits_astra:
+                raise ValueError(f"E_NATIVE_ROLE_MANIFEST_INVALID: factory profile {name}")
         if manifest["schemaVersion"] == 2 and (
             type(parsed.get("developer_instructions")) is not str
             or record.get("developerInstructionsSha256") != hashlib.sha256(
@@ -10582,6 +10617,7 @@ def _preflight_codex_native_roles(
         "orchestrarium_native_role_contract", root / "scripts/resolve-agents-mode.py")
     policy = _load_json_object(root / "shared/role-routing-policy.v1.json", "E_NATIVE_ROLE_MANIFEST_INVALID")
     prior_pair = _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS[-1]
+    previous_factory_roles = _ASTRA_NATIVE_FACTORY_ROLES.get(prior_factory_pair, {})
     for name, record in sorted(manifest["roles"].items()):
         relative = Path(record["relativePath"])
         source_payload = (source_agents / relative).read_bytes()
@@ -10597,7 +10633,7 @@ def _preflight_codex_native_roles(
         accepted_prior = None
         configured = False
         if installed_digest is not None and installed_digest != source_digest:
-            if prior_factory_pair == _ASTRA_62_FACTORY_PAIR and installed_digest == _ASTRA_62_FACTORY_ROLES.get(name):
+            if installed_digest == previous_factory_roles.get(name):
                 accepted_prior = installed_digest
             elif (installed_digest not in _STOCK_NATIVE_ROLE_MIGRATION_SHA256.get(name, frozenset())
                 or (installed_digest in _TERRA_RANKING_PRIOR_ROLE_SHA256 and prior_factory_pair != prior_pair)):
@@ -11197,15 +11233,17 @@ def _native_role_factory_pair(
         return terra
     receipt = plan.lead_receipt
     if (global_install and receipt is not None and receipt.selection is None
-            and receipt.observed is not None and receipt.observed[2:] == (installed, _LEAD_RECEIPT_SCHEMA)
-            and all(files.get(path.as_posix()) == digest for path, digest in _ASTRA_62_FACTORY_PAIR)):
-        return _ASTRA_62_FACTORY_PAIR
+            and receipt.observed is not None and receipt.observed[2:] == (installed, _LEAD_RECEIPT_SCHEMA)):
+        for pair in _ASTRA_NATIVE_FACTORY_ROLES:
+            if all(files.get(path.as_posix()) == digest for path, digest in pair):
+                return pair
     return ()
 
 
-def _assert_astra_factory_ownership(receipt: _LeadReceiptPlan, owned: dict[str, str]) -> None:
+def _assert_astra_factory_ownership(receipt: _LeadReceiptPlan, owned: dict[str, str],
+                                    pair: tuple[tuple[Path, str], ...]) -> None:
     """The provider owns Lead and its receipt, not the user's native TOML files."""
-    expected = {f".agents/skills/lead/{path.as_posix()}": digest for path, digest in _ASTRA_62_FACTORY_PAIR}
+    expected = {f".agents/skills/lead/{path.as_posix()}": digest for path, digest in pair}
     expected[f".agents/skills/{_LEAD_RECEIPT_NAME}"] = hashlib.sha256(receipt.observed[0]).hexdigest()
     if not expected.items() <= owned.items():
         raise ValueError("E_PROVIDER_RECEIPT_DRIFT: native role predecessor")
@@ -16666,6 +16704,12 @@ def _plan_selected_lead_role_projection(
         intended = current
 
     after_hashes = companion_hashes(projected_pair)
+    if (intended[1:] == installed_hashes != after_hashes
+            and any(value[1:] == after_hashes for value in successors.values())):
+        # A separately authored cohort retains its already verified companions:
+        # a selected Lead update must not reclassify native TOMLs it does not own.
+        # A malformed/foreign supplier or an unlisted tree cannot enter this path.
+        projected_pair, after_hashes = installed_pair, installed_hashes
     admitted_companions(stock_manifest)
     replacements = dict(zip(_SELECTED_LEAD_ROLE_COMPANIONS, after_hashes))
     manifest = tuple((path, replacements.get(path, value)) for path, value in stock_manifest)
@@ -18218,10 +18262,11 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             previous_record = (_provider_ownership_module(root).decode_record(
                 ownership_before.encode("utf-8"), provider,
                 "global" if mode == "global" else "project") if ownership_before is not None else {})
-            if (provider == "codex" and prior_factory_pair == _ASTRA_62_FACTORY_PAIR
-                    and any(item.accepted_prior in _ASTRA_62_FACTORY_ROLES.values()
+            if (provider == "codex" and prior_factory_pair in _ASTRA_NATIVE_FACTORY_ROLES
+                    and any(item.accepted_prior in _ASTRA_NATIVE_FACTORY_ROLES[prior_factory_pair].values()
                             for item in codex_native_role_plan.role_files)):
-                _assert_astra_factory_ownership(canonical_plan.lead_receipt, previous_record.get("files", {}))
+                _assert_astra_factory_ownership(canonical_plan.lead_receipt, previous_record.get("files", {}),
+                                                prior_factory_pair)
             config_before = {path: _read_owned_text(path, create_only, preserve_newlines=True)
                              for path in byte_targets}
             if provider == "codex":

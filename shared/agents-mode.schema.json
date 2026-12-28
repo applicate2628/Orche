@@ -67,8 +67,8 @@
     },
     {
       "name": "externalCodexProfile",
-      "default": "gpt-6.2-sol-xhigh",
-      "allowed": ["default", "gpt-6.2-sol-high", "gpt-6.2-sol-xhigh", "gpt-6.2-sol-max"]
+      "default": "sol-latest-xhigh",
+      "allowed": ["default", "sol-latest-high", "sol-latest-xhigh", "gpt-6.2-sol-high", "gpt-6.2-sol-xhigh", "gpt-6.2-sol-max"]
     },
     {
       "name": "externalClaudeProfile",

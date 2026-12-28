@@ -35,7 +35,7 @@
         "externalCodexWorkdirMode": "neutral",
         "externalClaudeWorkdirMode": "neutral",
         "externalModelMode": "runtime-default",
-        "externalCodexProfile": "gpt-6.2-sol-xhigh",
+        "externalCodexProfile": "sol-latest-xhigh",
         "externalClaudeProfile": "opus-xhigh"
       }
     },
@@ -101,7 +101,7 @@
         "externalCodexWorkdirMode": "neutral",
         "externalClaudeWorkdirMode": "neutral",
         "externalModelMode": "pinned-top-pro",
-        "externalCodexProfile": "gpt-6.2-sol-xhigh",
+        "externalCodexProfile": "sol-latest-xhigh",
         "externalClaudeProfile": "opus-max"
       }
     },
@@ -123,7 +123,7 @@
         "externalCodexWorkdirMode": "neutral",
         "externalClaudeWorkdirMode": "neutral",
         "externalModelMode": "pinned-top-pro",
-        "externalCodexProfile": "gpt-6.2-sol-xhigh",
+        "externalCodexProfile": "sol-latest-xhigh",
         "externalClaudeProfile": "opus-max"
       }
     },
@@ -145,7 +145,7 @@
         "externalCodexWorkdirMode": "project",
         "externalClaudeWorkdirMode": "project",
         "externalModelMode": "runtime-default",
-        "externalCodexProfile": "gpt-6.2-sol-high",
+        "externalCodexProfile": "sol-latest-high",
         "externalClaudeProfile": "sonnet-high"
       }
     }

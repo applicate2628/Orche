@@ -98,3 +98,47 @@ def test_stock_and_legacy_share_canonical_stage_but_only_exact_legacy_projects(i
         if planned is not None:
             shutil.rmtree(planned.path)
         shutil.rmtree(stock.path)
+
+
+def test_current_source_supplier_qualifies_exact_stock_projection(impl, tmp_path):
+    read = impl._InstallTransaction([], enabled=False)
+    helper = tmp_path / "never-install" / "scripts"
+    stock = impl._stage_canonical_lead_tree(ROOT, ROOT / "src.codex/skills/lead", helper)
+    try:
+        bound = impl._bind_selected_lead_role_supplier(ROOT, read)
+        assert bound is not None
+        replace = dict(zip((POLICY, MANIFEST), map(sha, bound.pair)))
+        expected = tuple((path, replace.get(path, digest)) for path, digest in stock.manifest)
+        codec = impl._provider_ownership_module(ROOT)
+        decision = impl._select_declared_lead_role_projection(
+            bound, stock_manifest=stock.manifest, codec=codec, key=KEY,
+            receipt_key=".agents/skills/" + impl._LEAD_RECEIPT_NAME,
+            **observed(impl, codec, expected, bound.pair),
+        )
+        assert decision.already_current and decision.manifest == expected
+        assert decision.projected_tree_sha256 == impl._tree_manifest_sha256(expected)
+        assert not helper.parent.exists()
+    finally:
+        shutil.rmtree(stock.path)
+
+
+def test_selected_can_preserve_a_separately_authored_factory_pair_but_not_invent_one(impl):
+    # Selected Lead may not rewrite profile-owned native TOMLs. The old canonical
+    # cohort must keep its exact companion pair; an unrelated installed pair has no grant.
+    codec = impl._provider_ownership_module(ROOT)
+    older, retired_stock, latest = pair("packaged projection"), pair("retired stock"), pair("stock")
+    origin = tree(retired_stock, b"previous source")
+    kept = tree(retired_stock, b"release source")
+    stock = tree(latest, b"release source")
+    relation = supplier(impl, (origin, kept), (tree(older,b"previous source"), tree(older,b"release source")))
+    kwargs = dict(codec=codec, legacy_selected=True, supplier_record=wire(relation), key=KEY,
+                  receipt_key=".agents/skills/" + impl._LEAD_RECEIPT_NAME,
+                  stock_manifest=stock, projected_pair=older)
+    for previous, noop in ((origin, False), (kept, True)):
+        result = impl._plan_selected_lead_role_projection(**kwargs, **observed(impl, codec, previous, retired_stock))
+        assert result.manifest == kept and result.already_current is noop
+        assert tuple(raw for _, raw in result.members) == retired_stock
+    for installed, packaged in ((tree(retired_stock, b"unlisted base"), older), (origin, pair("unrelated package"))):
+        with pytest.raises(impl._InstallFailure):
+            impl._plan_selected_lead_role_projection(**dict(kwargs, projected_pair=packaged),
+                **observed(impl, codec, installed, retired_stock))

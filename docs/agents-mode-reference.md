@@ -92,7 +92,7 @@ The historical tables below describe inputs for interpreting existing files, not
 | `externalOpinionCounts` | all `1` | all `1` | all `1` | advisory+review `2`, others `1` | advisory+review `2`, others `1` | all `1` |
 | workdir modes | all `neutral` | all `neutral` | all `neutral` | all `neutral` | all `neutral` | all `project` |
 | `externalModelMode` | `runtime-default` | `runtime-default` | `runtime-default` | `pinned-top-pro` | `pinned-top-pro` | `runtime-default` |
-| `externalCodexProfile` | `gpt-6.2-sol-xhigh` | `default` | `default` | `gpt-6.2-sol-xhigh` | `gpt-6.2-sol-xhigh` | `gpt-6.2-sol-high` |
+| `externalCodexProfile` | `sol-latest-xhigh` | `default` | `default` | `sol-latest-xhigh` | `sol-latest-xhigh` | `sol-latest-high` |
 | `externalClaudeProfile` (Codex-line only) | `opus-xhigh` | `sonnet-high` | `sonnet-high` | `opus-max` | `opus-max` | `sonnet-high` |
 
 `correctness-first` and `power-mode` lane-specific opinion counts:
@@ -325,7 +325,7 @@ Notes:
 - This is the shared cross-provider model-selection policy. It applies only after provider resolution.
 - `runtime-default` is the first-write default where this key exists.
 - `pinned-top-pro` means:
-- Codex: model `gpt-6.2-sol` with `model_reasoning_effort = "xhigh"` supplied through a supported Codex config/profile path; for direct `codex exec` launches, use `--model gpt-6.2-sol -c model_reasoning_effort="xhigh"` or a profile that sets the same key. Quota exhaustion does not authorize a retired-model fallback.
+- Codex: use `sol-latest-xhigh` and pass the selected exact model plus `-c model_reasoning_effort=xhigh`. Quota exhaustion does not change the selected family or effort.
 - Claude: `opus-max` for the primary `claude` candidate. `reserve` is not a fallback from that candidate; it is a separate symbolic advisory/review candidate that the profile order may reach after primary `claude` and `codex`.
 - Supplemental candidates apply only where their lane policy allows them. `reserve` is advisory/review-only and does not affect primary Claude model/profile selection.
 - Codex-line `externalClaudeProfile`, when explicitly set, remains a narrower override for Claude model/profile selection than the shared `externalModelMode`.
@@ -339,15 +339,18 @@ Bounded `medium` is native-only through the ordinary role/task selector. Externa
 
 | Value | Meaning | Effective Codex behavior |
 |---|---|---|
-| `default` | Inherit the shared model policy | When the resolved provider is Codex, apply `externalModelMode` unchanged. Balance-oriented presets may choose this value deliberately; omitted-key and first-write values instead use `gpt-6.2-sol-xhigh`. With `default` plus `runtime-default`, retain the runtime-observed model and effort; this does not force Sol 6.2 or rewrite an explicit versioned profile. |
-| `gpt-6.2-sol-high` | Explicit Sol profile for the speed preset | When the resolved provider is Codex, request model `gpt-6.2-sol` with `model_reasoning_effort = "high"` regardless of `externalModelMode`. |
-| `gpt-6.2-sol-xhigh` | Shipped explicit Sol profile | When the resolved provider is Codex, request model `gpt-6.2-sol` with `model_reasoning_effort = "xhigh"` regardless of `externalModelMode`. |
+| `default` | Inherit the shared model policy | When the resolved provider is Codex, apply `externalModelMode` unchanged. Balance-oriented presets may choose this value deliberately; omitted-key and first-write values instead use `sol-latest-xhigh`. With `default` plus `runtime-default`, retain the runtime-observed model and effort; this does not force Sol 6.2 or rewrite an explicit versioned profile. |
+| `sol-latest-high` | Speed preset | Use the latest resolved Sol on the selected external Codex host at high effort. |
+| `sol-latest-xhigh` | Shipped default | Use the latest resolved Sol on that host at extra-high effort. |
+| `gpt-6.2-sol-high` | Explicit version pin | When the resolved provider is Codex, request model `gpt-6.2-sol` with `model_reasoning_effort = "high"` regardless of `externalModelMode`. |
+| `gpt-6.2-sol-xhigh` | Explicit version pin | When the resolved provider is Codex, request model `gpt-6.2-sol` with `model_reasoning_effort = "xhigh"` regardless of `externalModelMode`. |
 | `gpt-6.2-sol-max` | Explicit higher-effort Codex request for higher-complexity/hard lanes | When the resolved provider is Codex, request model `gpt-6.2-sol` with `model_reasoning_effort = "max"`. Max remains approval-gated. This is NOT `gpt-6.2-sol-ultra` — no `ultra` route is shipped on a subagent lane. |
 
 Notes:
 - This is a shared `agents-mode` key because any host line may route an external lane to Codex.
+- For a managed CLI or SDK launch, read the configured family profile, then run `resolve-agents-mode.py --provider codex --resolve-external-codex-profile sol-latest-xhigh --host-model-list-json <capture> --json` (use `sol-latest-high` for high). Supply the complete, current model list from the **external Codex host selected for this launch**. Pass its returned `providerFlags` array as individual arguments to the normal wrapper. This read-only selection is not launch approval. When a newer same-family pair is observed but not admitted, the resolver returns nonzero with `reason: newer-model-not-admitted`, `observedModel` and `effort`, and no launch flags. Update the trusted catalogue for that successor before automatically selecting it; deliberate existing admitted pins remain exact. The legacy no-flags wrapper preference has no evidence of host availability.
 - The key applies only after provider resolution. It has no effect when the resolved provider is Claude, Kimi, or `reserve`.
-- `default` is intentionally different from every version-named token: it preserves `externalModelMode`, while omitted-key and first-write values use `gpt-6.2-sol-xhigh`.
+- `default` is intentionally different from every version-named token: it preserves `externalModelMode`, while omitted-key and first-write values use `sol-latest-xhigh`.
 - Codex selection uses GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol and the Astra generation admitted by the role policy for the observed host and effort. Existing user configuration is preserved, but a retired choice is not executable and must be replaced by an explicitly selected current profile; no silent fallback is allowed.
 
 ## Skill discovery results
@@ -367,10 +370,15 @@ provider, required effort, execution scope, budget, or approval. The existing mo
 policy owns which successors belong to an admitted family and their preference order.
 A model ID, version number, benchmark, or provider catalogue entry cannot admit a successor.
 
-Before offering a successor, intersect that policy with the selected host's exact model
-and reasoning-effort pair. Reject an ineligible successor without removing an eligible
-older pair; rank only the remaining candidates. An incomplete inventory is not proof of
-a new pair. Preserve explicitly configured or requested model/effort pins. If no applicable
+For an unpinned Astra request, the default is `latest`: the newest admitted generation
+in the selected host's complete, current catalogue at the requested effort. No factory
+generation is assumed. An older pair can be the newest available on that route; stale
+cache entries and incomplete results cannot establish that. If the complete report shows
+a newer same-family model at that effort outside the admitted lineage, the automatic
+default is unresolved (`newer-model-not-admitted`), not the observed predecessor.
+The existing model-routing policy must admit the new successor before selection; an
+admitted predecessor remains an explicit choice. An explicit model/effort
+pin stays exact and subject to existing admission and authorization. If no applicable
 pair is confirmed, report why that assignment cannot start and continue unrelated work.
 
 For an unpinned ordinary Codex route with no host catalogue, the authored role policy may declare `codexUnobservedPreferences`: a profile ID mapped to an admitted forward successor at that profile's exact effort. The resolver reports it separately as `unobservedPreference` and leaves `defaultInvocation` null; existing options are not hidden. This is not an agents-mode setting or a launchable choice. Follow the [native Lead consumer contract](../src.codex/skills/lead/operating-model.md#native-astra-task-dependent-route). The stock policy does not declare this field.
@@ -417,10 +425,11 @@ Guardrails:
 | Situation | Rule |
 |---|---|
 | `externalCodexProfile: default` and Codex is the chosen provider | Inherit `externalModelMode`; under `runtime-default`, pass the runtime-observed model and effort explicitly, and under `pinned-top-pro`, use the documented top Codex path. |
+| `sol-latest-high` or `sol-latest-xhigh` and Codex is the chosen provider | Resolve the latest admitted exact pair on the selected external host; report a newer unadmitted observed pair, with no silent effort or family change. |
 | `externalCodexProfile: gpt-6.2-sol-high` and Codex is the chosen provider | Request model `gpt-6.2-sol` with `model_reasoning_effort = "high"`. If unsupported or ambiguous, disclose the shortfall instead of silently falling back. |
 | `externalCodexProfile: gpt-6.2-sol-xhigh` and Codex is the chosen provider | Request model `gpt-6.2-sol` with `model_reasoning_effort = "xhigh"`. If unsupported or ambiguous, disclose the shortfall in the execution record instead of silently falling back to an unrelated profile. |
 | `externalCodexProfile: gpt-6.2-sol-max` and Codex is the chosen provider | Request model `gpt-6.2-sol` with `model_reasoning_effort = "max"` for higher-complexity/hard lanes; max remains approval-gated. If unsupported or ambiguous, disclose the shortfall in the execution record instead of silently falling back to an unrelated profile. |
-| `externalModelMode: pinned-top-pro` and Codex is the chosen provider | Request GPT-6.2 Sol at `xhigh` through the supported path. Report unavailability or quota exhaustion without a retired-model fallback. |
+| `externalModelMode: pinned-top-pro` and Codex is the chosen provider | Use the `sol-latest-xhigh` resolution through the supported path. Report unavailability or quota exhaustion without a retired-model fallback. |
 | `externalModelMode: pinned-top-pro` and Claude is the chosen provider | Try primary `claude` on `opus-max`. Do not retry primary Claude through the secret-backed wrapper. Advisory/review lanes may later collect the separate `reserve` candidate if their profile order and opinion count reach it. |
 | Claude CLI is the chosen provider and is already authenticated | Use the plain Claude CLI path first. |
 | Claude CLI is not logged in, or auth is intentionally repo-local | Do not convert a primary `claude` route into a wrapper-backed run. Advisory/review lanes may still reach `reserve` as an independent later candidate when the runtime has a resolver for it. |
@@ -451,8 +460,8 @@ Notes:
 
 | Provider | `consultantMode` | `delegationMode` | `parallelMode` | `mcpMode` | `preferExternalWorker` | `preferExternalReviewer` | `externalProvider` | `reserveResolver` | `externalCodexWorkdirMode` | `externalClaudeWorkdirMode` | `externalModelMode` | `externalCodexProfile` | `externalClaudeProfile` |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Codex | `disabled` | `auto` | `auto` | `auto` | `false` | `false` | `auto` | `claude-sonnet` | `neutral` | `neutral` | `runtime-default` | `gpt-6.2-sol-xhigh` | `opus-xhigh` unless explicitly overridden |
-| Claude Code | `disabled` | `auto` | `auto` | `auto` | `false` | `false` | `auto` | `claude-sonnet` | `neutral` | `neutral` | `runtime-default` | `gpt-6.2-sol-xhigh` | not part of canonical Claude-line config |
+| Codex | `disabled` | `auto` | `auto` | `auto` | `false` | `false` | `auto` | `claude-sonnet` | `neutral` | `neutral` | `runtime-default` | `sol-latest-xhigh` | `opus-xhigh` unless explicitly overridden |
+| Claude Code | `disabled` | `auto` | `auto` | `auto` | `false` | `false` | `auto` | `claude-sonnet` | `neutral` | `neutral` | `runtime-default` | `sol-latest-xhigh` | not part of canonical Claude-line config |
 
 Structured defaults written alongside the scalar keys:
 
@@ -507,7 +516,7 @@ When a non-trivial task is interrupted, record a durable resume point: current s
 | External CLI prompt delivery | Substantive task prompts are file-based by default: create a temporary prompt file and feed it through stdin or a provider-supported file-input mechanism instead of putting the full prompt in argv. |
 | External workdir mode | `externalCodexWorkdirMode` and `externalClaudeWorkdirMode` choose whether each production external provider runs in a fresh neutral empty directory or in the current project/worktree. The ordinary default is `neutral`. |
 | Shared external model policy | for `externalModelMode: runtime-default`, the caller obtains the installed runtime's observed supported model and effort and passes them explicitly; if not observed, the route is unavailable; `pinned-top-pro` pins the strongest documented model/profile for the resolved provider and reports quota exhaustion without a retired-model fallback. |
-| Codex external profile | The current external Codex profiles are `default`, `gpt-6.2-sol-high`, `gpt-6.2-sol-xhigh` and `gpt-6.2-sol-max`. The shipped default is `gpt-6.2-sol-xhigh`; `default` uses `externalModelMode` with an explicitly observed, currently admitted runtime model/effort. Named Sol profiles request GPT-6.2 Sol at their stated effort. Max remains approval-gated. Retired profiles are not launchable and are not silently rewritten or used as quota fallbacks. |
+| Codex external profile | The shipped `sol-latest-xhigh` and speed preset `sol-latest-high` select the newest admitted Sol that the selected external Codex host reports at that effort. If the host reports a newer same-effort Sol absent from the catalogue, selection is unresolved (`newer-model-not-admitted`), not an automatic predecessor launch. Resolve the profile against that host's complete `model/list` capture and pass the returned concrete flags. `default` inherits `externalModelMode`; a versioned profile keeps its exact model and effort. Max retains its separate approval. |
 | Reserve candidate | `reserve` is the advisory/review-only supplemental candidate after primary `claude` and `codex`. It is symbolic, bound by `reserveResolver`, independent of primary providers, and must not be used for worker or mutating work. |
 | Active priority profile | `externalPriorityProfile` selects the named provider-order map used only when `externalProvider: auto`. Unknown profile names fail closed. |
 | Multi-opinion routing | `externalOpinionCounts` controls how many distinct external opinions a lane must collect under `auto`. Missing counts mean `1`; shortfalls keep the lane `BLOCKED`. It does not replace the general `parallelMode` rule. |

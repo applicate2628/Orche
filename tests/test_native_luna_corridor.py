@@ -443,10 +443,14 @@ def test_nrc_configured_all_roles_keep_owned_profession_and_factory_identity(tmp
             result = resolver.resolve_role_dispatch(task, role, "enabled", repo_root=root)
             assert result["status"] == "native-required", result
         else:
-            description = resolver.describe_ordinary_native_role_options(role, task, controls, repo_root=root)
+            profile_name = policy["roles"][role]["defaultProfile"]
+            preferred = policy["profiles"][profile_name]
+            # Noncontrol user tuning is not a model pin; Astra needs an observed pair.
+            observed = ({**controls, "reportedModelEfforts": {preferred["codexModel"]: [preferred["effort"]]}}
+                        if profile_name.startswith("astra-") else controls)
+            description = resolver.describe_ordinary_native_role_options(role, task, observed, repo_root=root)
             assert description["status"] == "available", description
             result = resolver.resolve_ordinary_native_dispatch(description, caller_rationale="synthetic configured role", approved_execution_scope={"read": True})
-            preferred = policy["profiles"][policy["roles"][role]["defaultProfile"]]
             if preferred["effort"] == "max":
                 assert result["status"] == "denied"
                 assert result["configurationDiagnostic"]["reason"] == "individual-launch-approval-required"
@@ -454,6 +458,8 @@ def test_nrc_configured_all_roles_keep_owned_profession_and_factory_identity(tmp
                     description, caller_rationale="synthetic configured role",
                     approved_execution_scope={"read": True}, user_approved_launch=True)
             assert result["status"] == "resolved", result
+            if profile_name.startswith("astra-"):
+                assert result["hostCapability"] == "reported"
             provenance = description["configurationProvenance"]
             assert provenance["factorySha256"] == manifest["roles"][role]["sha256"]
             assert provenance["runtimeSha256"] == hashlib.sha256(before).hexdigest()

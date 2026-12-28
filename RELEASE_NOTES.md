@@ -5,6 +5,27 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-29
+
+- Astra default routing now resolves the newest trusted compatible model
+  from the current host's exact model/effort observation, rather than a
+  concrete factory generation. A missing or flat inventory is not evidence
+  of availability. Explicit authorized older choices and original
+  model-specific grants remain intact; no cache-based default or implicit
+  permission transfer is introduced. If a current host reports a newer compatible
+  version not yet admitted by the routing policy, the automatic default reports
+  that condition instead of silently choosing the older implementation. A deliberate
+  admitted older choice remains supported.
+
+- External Codex default and speed profiles use version-neutral Sol
+  selectors at their existing Extra high or High effort. The selected
+  host's complete model/effort catalogue resolves concrete flags for
+  the normal managed CLI and SDK routes. A newer observed but unadmitted
+  generation is reported as unresolved rather than called latest;
+  explicit supported pins and Max authorization remain unchanged.
+  Legacy unflagged compatibility derives the newest trusted Sol
+  generation without claiming a live availability observation.
+
 ## 2026-12-28
 
 - Pure native-role receipt planning now retains uncertainty for both the

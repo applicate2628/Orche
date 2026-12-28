@@ -340,6 +340,24 @@ def test_dispatch_selects_fixed_bounded_profile_without_endpoint_or_hook_overrid
                for value in operation.selection.config_overrides)
 
 
+def test_selected_external_family_profile_reaches_sdk_request_without_provider_call(tmp_path, monkeypatch):
+    import subprocess
+
+    model = "gpt-6.2-sol"
+    report = {"pages": [{"requestCursor": None, "result": {
+        "data": [{"model": model, "hidden": False, "supportedReasoningEfforts": [{"reasoningEffort": "high"}]}],
+        "nextCursor": None,
+    }}]}
+    selected = subprocess.run(
+        [sys.executable, "-B", str(ROOT / "scripts" / "resolve-agents-mode.py"), "--provider", "codex",
+         "--resolve-external-codex-profile", "sol-latest-high", "--host-model-list-json", "-", "--json"],
+        cwd=ROOT, input=json.dumps(report), capture_output=True, text=True, check=True,
+    )
+    operation = prepare(tmp_path, monkeypatch, provider_flags=json.loads(selected.stdout)["providerFlags"])
+    assert (operation.request.model, operation.request.effort) == (model, "high")
+    assert operation.prevalidated.flags == ("--model", model, "-c", "model_reasoning_effort=high")
+
+
 def test_prepare_preserves_omitted_ledger_caps(tmp_path, monkeypatch):
     operation = prepare(tmp_path, monkeypatch, ledger_max_events=None, ledger_max_bytes=None)
     assert operation.selection.ledger_max_events is None

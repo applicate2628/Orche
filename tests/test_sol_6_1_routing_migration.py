@@ -201,7 +201,7 @@ class MigrationTests(unittest.TestCase):
         schema = json.loads((ROOT/'shared/agents-mode.schema.json').read_text())
         profile = next(row for row in schema['scalarKeys'] if row['name'] == 'externalCodexProfile')
         assert 'gpt-6.2-sol-medium' not in profile['allowed']
-        assert profile['default'] == 'gpt-6.2-sol-xhigh'
+        assert profile['default'] == 'sol-latest-xhigh'
         # Native bounded medium must stay available behind the role/task selector;
         # security/review/recovery negatives are asserted by the selector test above.
         check_bounded_medium_corridors_preserve_critical_floors()
