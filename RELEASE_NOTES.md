@@ -7,6 +7,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- The target-local publication guide now points existing pull-request work to
+  the existing authorization-continuity rule before requesting consent again.
+  Review scope, mandatory checks and receiver approvals are unchanged.
+
+- Native publication finding refusals now label the displayed sample separately
+  from an established total and state that review disposition, decision use,
+  and preview/send or transfer outcome are not established by that message.
+  They direct the operator to use any existing scoped review and the refusal
+  record, or request confidential review when absent. Scan decisions, exit
+  results and mandatory checks are unchanged.
+
 - Claude Code's publication-safety command now explains observed finding
   dispositions, the responsible reviewer and safe next action, including the
   distinction between displayed counts and complete historical coverage.
