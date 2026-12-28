@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- Claude Code's publication-safety command now explains observed finding
+  dispositions, the responsible reviewer and safe next action, including the
+  distinction between displayed counts and complete historical coverage.
+  Diagnostic reporting does not change the publication checks or authority.
+
 - Project maintainers can check a proposed Codex entry with explicit global
   and nested instructions. The Rust check flags a hidden entry or combined
   size over budget before installation, without emitting local instructions.
@@ -15,11 +20,6 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   or impossible evidence links.
 - SDK clients receive accepted cancellation acknowledgements before the
   final result. A late cancellation cannot append a second reply.
-
-- Claude Code's publication-safety command now explains observed finding
-  dispositions, the responsible reviewer and safe next action, including the
-  distinction between displayed counts and complete historical coverage.
-  Diagnostic reporting does not change the publication checks or authority.
 
 - A historical finding without an established commit/path binding has
   unverified origin, even if a blob ID and path digest are available. The
