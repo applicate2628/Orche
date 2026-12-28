@@ -83,6 +83,15 @@ authorize a later send.
 must cover that exact transfer; the sending Git callback must obtain its own
 fresh V3 and V4 results. The receiver still enforces its branch protections.
 
+For an existing pull request, apply the
+[authorization continuity rule](../shared/references/github-pr-review-bot-protocol.md#authorization-continuity)
+before asking again. Do not duplicate a request for a decision already
+received for the reviewed publication: ordinary corrections covered by the
+active same-PR grant remain within that scope. An unreviewed delta, changed
+target, revoked consent or later no-push instruction remains subject to the
+existing rules. Required human review, publication checks and receiver
+approvals remain separate.
+
 For an installed Codex hook, identify the registered runner and its actual
 owner before selecting the health-check input. A retained release and the
 ordinary installed Lead files can be different. Follow the existing

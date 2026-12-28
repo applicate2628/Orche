@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- The target-local publication guide now points existing pull-request work to
+  the existing authorization-continuity rule before requesting consent again.
+  Review scope, mandatory checks and receiver approvals are unchanged.
+
 - Native publication finding refusals now label the displayed sample separately
   from an established total and state that review disposition, decision use,
   and preview/send or transfer outcome are not established by that message.
