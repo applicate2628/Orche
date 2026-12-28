@@ -377,9 +377,9 @@ def _format_scanner_refusal(exc: PrRouteDenied) -> str:
         return (
             sample + " This aggregate diagnostic does not establish the full finding count, prior review "
             "disposition, decision application in this attempt, or the operation (preview or send). "
-            "Keep the candidate and refusal receipt. Consult the existing scoped review and refusal "
-            "with the authorized publication review owner; this diagnostic cannot identify a safe correction "
-            "or establish a transfer outcome."
+            "Keep the candidate and refusal receipt. Consult any existing scoped review and that receipt "
+            "with the authorized publication review owner; if there is no review, request a confidential "
+            "scoped disposition. This diagnostic cannot identify a safe correction or establish a transfer outcome."
         )
     if type(exc) is _ScannerRefusalDenied and exc.scanner_id in _ScannerRefusalDenied._IDS:
         return f" Scanner diagnostic: id={exc.scanner_id}." + exc.detail

@@ -7,11 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
-- Native publication finding diagnostics now distinguish the displayed sample
+- Native publication finding refusals now label the displayed sample separately
   from an established total and state that review disposition, decision use,
   and preview/send or transfer outcome are not established by that message.
-  They direct the operator to the existing scoped review and refusal record;
-  scan decisions, exit results and mandatory checks are unchanged.
+  They direct the operator to use any existing scoped review and the refusal
+  record, or request confidential review when absent. Scan decisions, exit
+  results and mandatory checks are unchanged.
 
 - Claude Code's publication-safety command now explains observed finding
   dispositions, the responsible reviewer and safe next action, including the

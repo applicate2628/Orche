@@ -310,9 +310,9 @@ class TestRefusalDiagnostics(unittest.TestCase):
                         expected = sample + (
                             " This aggregate diagnostic does not establish the full finding count, prior review "
                             "disposition, decision application in this attempt, or the operation (preview or send). "
-                            "Keep the candidate and refusal receipt. Consult the existing scoped review and refusal "
-                            "with the authorized publication review owner; this diagnostic cannot identify a safe correction "
-                            "or establish a transfer outcome."
+                            "Keep the candidate and refusal receipt. Consult any existing scoped review and that receipt "
+                            "with the authorized publication review owner; if there is no review, request a confidential "
+                            "scoped disposition. This diagnostic cannot identify a safe correction or establish a transfer outcome."
                         )
                         detail = g._format_scanner_refusal(exc)
                         self.assertEqual(detail, expected)
@@ -323,21 +323,37 @@ class TestRefusalDiagnostics(unittest.TestCase):
 
     def test_native_and_tool_surfaces_still_deny(self):
         g = self.gate
-        exc = g._ScannerRefusalDenied("PGG-SCAN-REFUSAL",
+        refusal = g._ScannerRefusalDenied("PGG-SCAN-REFUSAL",
             "publication-safety: refusing id=PS-INPUT-REFUSAL phase=input reason=unexpected\r\n")
-        errors = io.StringIO()
-        with mock.patch.object(g, "_normalize_repository_workdir", side_effect=exc), contextlib.redirect_stderr(errors):
-            self.assertEqual(g._native_pre_push_main(["origin", "destination"]), 2)
-        self.assertIn("Scanner diagnostic: id=PS-INPUT-REFUSAL.", errors.getvalue())
-        output = io.StringIO()
-        preflight = SimpleNamespace(outcome="DEFER", continuation="EVALUATE_HEAVY",
-                                    failure_id=None, workdir_diagnostic=None)
-        with mock.patch.object(g, "validate_preflight_result", return_value=preflight), mock.patch.object(g, "evaluate_heavy", side_effect=exc), contextlib.redirect_stdout(output):
-            self.assertEqual(g.compose_gate_result(preflight), 0)
-        decision = json.loads(output.getvalue())["hookSpecificOutput"]
-        self.assertEqual(decision["permissionDecision"], "deny")
-        self.assertIn("Scanner diagnostic: id=PS-INPUT-REFUSAL.", decision["permissionDecisionReason"])
-        self.assertNotIn("unexpected", output.getvalue() + errors.getvalue())
+        finding = g._ScannerFindingDenied("PGG-SCAN-FINDING", "")
+        finding.sample = (("history-blob", "other", 32),)
+        cases = (
+            (refusal, ("Scanner diagnostic: id=PS-INPUT-REFUSAL.",)),
+            (finding, ("Scanner finding sample: history-blob other=32.",
+                       "does not establish the full finding count",
+                       "prior review disposition, decision application in this attempt",
+                       "or the operation (preview or send)",
+                       "Consult any existing scoped review",
+                       "if there is no review, request a confidential scoped disposition.",
+                       "or establish a transfer outcome.")),
+        )
+        for exc, fragments in cases:
+            with self.subTest(failure=exc.failure_id):
+                errors = io.StringIO()
+                with mock.patch.object(g, "_normalize_repository_workdir", side_effect=exc), contextlib.redirect_stderr(errors):
+                    self.assertEqual(g._native_pre_push_main(["origin", "destination"]), 2)
+                output = io.StringIO()
+                preflight = SimpleNamespace(outcome="DEFER", continuation="EVALUATE_HEAVY",
+                                            failure_id=None, workdir_diagnostic=None)
+                with mock.patch.object(g, "validate_preflight_result", return_value=preflight), mock.patch.object(g, "evaluate_heavy", side_effect=exc), contextlib.redirect_stdout(output):
+                    self.assertEqual(g.compose_gate_result(preflight), 0)
+                decision = json.loads(output.getvalue())["hookSpecificOutput"]
+                self.assertEqual(decision["permissionDecision"], "deny")
+                for reason in (errors.getvalue(), decision["permissionDecisionReason"]):
+                    self.assertIn(exc.failure_id, reason)
+                    for fragment in fragments:
+                        self.assertIn(fragment, reason)
+                self.assertNotIn("unexpected", output.getvalue() + errors.getvalue())
 
 
 if __name__ == "__main__":
