@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Authors adapting a clear explanation into a report can now check whether a
+  reader can follow the same example and reach the key inference unaided.
+  The scientific exposition exercises show how an omitted premise changes
+  the answer and when a shorter presentation still works. Both pack checks
+  now recognize the revised shared text.
+
 - Newly installed managed Python hooks run without writing bytecode beside their
   package, so launching a hook need not change the directory being verified.
   The installer recognizes the exact earlier stock command when migrating;
