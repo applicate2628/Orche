@@ -2771,8 +2771,16 @@ def command_overview(args: argparse.Namespace, *, ledger_resource_budget=None,
                     for candidate in candidates]
             item_count = len(rows)
             states = {row["state"] for row in rows}
-            if (lifecycle._lifecycle_file_snapshot_key(active_info)
-                    != lifecycle._lifecycle_file_snapshot_key(active.lstat())):
+            try:
+                active_changed = (lifecycle._lifecycle_file_snapshot_key(active_info)
+                                  != lifecycle._lifecycle_file_snapshot_key(active.lstat()))
+            except OSError:
+                # A definite observed disappearance is not reduced to an unknown
+                # state just because the final directory snapshot is unavailable.
+                if enumeration_issue != ("stale", "active-directory-changed"):
+                    raise
+                active_changed = True
+            if active_changed:
                 state, cause, item_count = "stale", "active-directory-changed", None
             elif enumeration_issue is not None:
                 # Keep individually validated observations; an unobserved entry

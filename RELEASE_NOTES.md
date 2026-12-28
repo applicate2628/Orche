@@ -13,6 +13,9 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   item and event counts, so a partial read neither hides available evidence
   nor presents it as a complete snapshot.
 
+- The task overview preserves a definitely stale collection when the final
+  directory metadata recheck is unavailable after an observed disappearance.
+
 - An explicit owner-local complete-history review preparation can now retain
   a compact private identity witness even when the ordinary finding display
   is capped. It binds the new capture and material to the observed selection,
