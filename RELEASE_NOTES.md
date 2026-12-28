@@ -7,21 +7,6 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
-- Maintainers can request the procedure keys for a Codex or Claude
-  publication, review or recovery action. Each read checks the saved
-  reference and the byte budget for that procedure alongside the entry.
-  Empty procedures and unrelated keys stop the handoff.
-- A source-only Rust check can assemble a full review or report how many
-  findings belong to intact windows after an interruption. It rejects
-  packet drift and incomplete windows. The trusted receiver and existing
-  publication checks still own all decisions.
-- Read-only routing previews now check the selected role text and any
-  attached task instructions against the invocation.
-- SDK callers retain an accepted cancellation acknowledgement even if
-  the provider disconnects before sending it.
-- Desktop users can reveal the focused first or last project again after
-  manual scrolling with Ctrl+PageUp or Ctrl+PageDown without a refresh.
-
 - Claude Code's publication-safety command now explains observed finding
   dispositions, the responsible reviewer and safe next action, including the
   distinction between displayed counts and complete historical coverage.
@@ -39,6 +24,21 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Codex users can now distinguish a skill listed without a description
   from a missing skill when the context is tight. The catalog diagnostic
   still reports missing roles and rejects mismatched identities.
+
+- Maintainers can request the procedure keys for a Codex or Claude
+  publication, review or recovery action. Each read checks the saved
+  reference and the byte budget for that procedure alongside the entry.
+  Empty procedures and unrelated keys stop the handoff.
+- A source-only Rust check can assemble a full review or report how many
+  findings belong to intact windows after an interruption. It rejects
+  packet drift and incomplete windows. The trusted receiver and existing
+  publication checks still own all decisions.
+- Read-only routing previews now check the selected role text and any
+  attached task instructions against the invocation.
+- SDK callers retain an accepted cancellation acknowledgement even if
+  the provider disconnects before sending it.
+- Desktop users can reveal the focused first or last project again after
+  manual scrolling with Ctrl+PageUp or Ctrl+PageDown without a refresh.
 
 - A historical finding without an established commit/path binding has
   unverified origin, even if a blob ID and path digest are available. The
