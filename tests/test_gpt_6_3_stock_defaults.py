@@ -59,6 +59,55 @@ class AstraStockDefaultsTests(unittest.TestCase):
                 self.assertEqual(desc["defaultModel"], CURRENT)
                 self.assertEqual(desc["options"][0]["hostCapability"], "reported")
 
+    def test_unbound_factory_profile_depends_on_admitted_family_not_history_edges(self):
+        installer = load_module(ROOT / "scripts/production_installer.py", "astra_source_profiles_fixture")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            agents = root / "src.codex/agents"
+            shutil.copytree(ROOT / "src.codex/agents", agents)
+            policy_path = root / "shared/role-routing-policy.v1.json"
+            policy_path.parent.mkdir()
+            model_policy = "scripts/model_routing/launch_policy.py"
+            (root / model_policy).parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / model_policy, root / model_policy)
+            manifest_path = agents / "orchestrarium-role-manifest.json"
+            original_policy = json.loads((ROOT / "shared/role-routing-policy.v1.json").read_bytes())
+            original_manifest = json.loads(manifest_path.read_bytes())
+            def verify(*, model=CURRENT, alter_role=None, schema=2):
+                policy = json.loads(json.dumps(original_policy))
+                policy["codexModelUpgrades"] = {}
+                policy["profiles"]["astra-high"]["codexModel"] = model
+                policy_bytes = json.dumps(policy).encode()
+                policy_path.write_bytes(policy_bytes)
+                manifest = json.loads(json.dumps(original_manifest))
+                manifest["policySha256"] = hashlib.sha256(policy_bytes).hexdigest()
+                manifest["schemaVersion"] = schema
+                if schema == 1:
+                    for record in manifest["roles"].values():
+                        record.pop("developerInstructionsSha256")
+                if alter_role is not None:
+                    name, change = alter_role
+                    path = agents / (name + ".toml")
+                    changed = change((ROOT / "src.codex/agents" / path.name).read_bytes())
+                    path.write_bytes(changed)
+                    manifest["roles"][name]["sha256"] = hashlib.sha256(changed).hexdigest()
+                manifest_path.write_bytes(json.dumps(manifest).encode())
+                try:
+                    return installer._source_codex_role_manifest(root, agents)
+                finally:
+                    if alter_role is not None:
+                        shutil.copyfile(ROOT / "src.codex/agents" / path.name, path)
+            self.assertEqual(verify()["schemaVersion"], 2)
+            for kwargs in (
+                {"model": "gpt-999-astra"},
+                {"schema": 1},
+                {"alter_role": (ROLES[0], lambda b: b.replace(b"sandbox_mode =", b'model = "' + CURRENT.encode() + b'"\n' + b"sandbox_mode ="))},
+                {"alter_role": ("mechanical-scout", lambda b: b"".join(line for line in b.splitlines(keepends=True)
+                    if not line.startswith((b"model = ", b"model_reasoning_effort = "))))},
+            ):
+                with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "factory profile"):
+                    verify(**kwargs)
+
     def test_exact_older_host_or_explicit_older_request_keeps_prior_owner(self):
         role = ROLES[0]
         old = {"reportedModelEfforts": {OLD: ["high"]}}

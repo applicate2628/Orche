@@ -7,6 +7,10 @@ from pathlib import Path
 
 _PROVIDER_PROMPT_RUNTIME_FILES = (
     Path("provider_prompt.py"),
+    Path("model_routing/launch_policy.py"),
+    Path("check-hook-health.py"),
+    Path("universal_hooks_manifest.py"),
+    Path("process_supervision/__init__.py"),
     Path("process_supervision/process_runner.py"),
     Path("process_supervision/windows_job.py"),
 )

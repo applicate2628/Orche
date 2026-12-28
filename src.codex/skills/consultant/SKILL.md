@@ -160,6 +160,7 @@ For non-Consultant callers, continue to honor `externalCodexProfile` and `extern
 
 - `runtime-default` → keep the selected provider on its native runtime default model/profile.
 - `externalCodexProfile: default` → inherit the selected `externalModelMode` when Codex is selected or `auto` resolves to Codex.
+- `externalCodexProfile: sol-latest-xhigh` (shipped) or `sol-latest-high` (speed): use the selected external Codex host's complete model list to request the newest admitted Sol at that exact effort. Report an observed newer unadmitted Sol as unresolved, not an automatic predecessor launch.
 - `externalCodexProfile: gpt-6.2-sol-max` → request model `gpt-6.2-sol` with `model_reasoning_effort = "max"` when Codex is selected or `auto` resolves to Codex, for higher-complexity/hard lanes (NOT `gpt-6.2-sol-ultra`, which spawns subagents and must never be shipped on a subagent lane).
 - `externalCodexProfile: gpt-6.2-sol-xhigh` → explicitly request model `gpt-6.2-sol` with `model_reasoning_effort = "xhigh"` via `-c model_reasoning_effort=xhigh` regardless of `externalModelMode`, symmetric to `externalClaudeProfile: opus-xhigh`.
 Use the approved `invoke-claude-prompt` wrapper for substantive Claude consultation; do not substitute raw `claude -p` recipes.

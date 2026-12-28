@@ -478,7 +478,8 @@ class CodexReviewDispatch:
                 raise DispatchError("E_CODEX_SDK_CAPTURE_UNBOUND")
             owner = _owner()
             role = owner.external_role_provenance(self.prevalidated.control, request.provider)
-            flags, model, effort = owner.resolved_profile(request.provider, self.prevalidated.control.provider_flags)
+            flags, model, effort = owner.resolved_profile(
+                request.provider, self.prevalidated.control.provider_flags, runtime_namespace=self._runtime_namespace)
             if (role != self.prevalidated.role_provenance
                 or (tuple(flags), model, effort) != (self.prevalidated.flags, request.model, request.effort)):
                 raise DispatchError("E_CODEX_SDK_SELECTION_CHANGED")
@@ -789,7 +790,7 @@ def _prepare_dispatch(prevalidated, binding_path: Path, *, source_environment: d
     if provider == "claude":
         _require_claude_sdk_flags(c.provider_flags)
     role = owner.external_role_provenance(c, provider)
-    flags, model, effort = owner.resolved_profile(provider, c.provider_flags)
+    flags, model, effort = owner.resolved_profile(provider, c.provider_flags, runtime_namespace=runtime_namespace)
     if c.sdk_task_binding is not None and c.sdk_review_binding is not None:
         raise DispatchError("E_CODEX_SDK_SELECTION_INVALID")
     task_mode = c.sdk_task_binding is not None

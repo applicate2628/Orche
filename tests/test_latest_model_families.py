@@ -62,7 +62,67 @@ class LatestFamiliesTests(unittest.TestCase):
         schema = json.loads((ROOT / "shared/agents-mode.schema.json").read_bytes())
         # Resolve the schema owner rather than parsing documentation examples.
         field = next(v for v in schema["scalarKeys"] if v["name"] == "externalCodexProfile")
-        self.assertEqual(set(field["allowed"]), {"default", "gpt-6.2-sol-high", "gpt-6.2-sol-xhigh", "gpt-6.2-sol-max"})
+        self.assertEqual(set(field["allowed"]), {"default", "sol-latest-high", "sol-latest-xhigh", "gpt-6.2-sol-high", "gpt-6.2-sol-xhigh", "gpt-6.2-sol-max"})
+
+    def test_external_default_selects_newest_admitted_reported_sol_at_requested_effort(self):
+        from unittest.mock import patch
+        from scripts.model_routing import launch_policy as policy
+        from scripts import provider_prompt
+        models = frozenset({"gpt-6.2-sol", "gpt-6.9-sol", "gpt-6.10-sol", "gpt-9-astra"})
+        pairs = {"gpt-6.2-sol": ["high", "xhigh"], "gpt-6.9-sol": ["high", "xhigh"],
+                 "gpt-6.10-sol": ["high"], "gpt-6.1-sol": ["high", "xhigh"],
+                 "gpt-9-astra": ["high", "xhigh"]}
+        with patch.object(policy, "CURRENT_CODEX_FAMILY_MODELS", models):
+            self.assertEqual(policy.latest_external_sol("xhigh", pairs), "gpt-6.9-sol")
+            self.assertEqual(policy.latest_external_sol("high", pairs), "gpt-6.10-sol")
+            newer = {**pairs, "gpt-7-sol": ["high"]}
+            self.assertEqual(policy.latest_external_sol("xhigh", newer), "gpt-6.9-sol")
+            with self.assertRaisesRegex(ValueError, "newer-model-not-admitted"):
+                policy.latest_external_sol("high", newer)
+            with self.assertRaisesRegex(ValueError, "newer-model-not-admitted"):
+                policy.latest_external_sol("high", {"gpt-7-sol": ["high"]})
+            with patch.object(policy, "CURRENT_CODEX_FAMILY_MODELS", models | {"gpt-7-sol"}):
+                self.assertEqual(policy.latest_external_sol("high", newer), "gpt-7-sol")
+                self.assertEqual(policy.latest_external_sol("xhigh", newer), "gpt-6.9-sol")
+            with patch.object(provider_prompt, "_load_model_launch_policy", return_value=policy):
+                # Roleless compatibility is a preference, not a claim that a host exposed the model.
+                self.assertEqual(provider_prompt.resolved_profile("codex", [])[1:],
+                                 ("gpt-6.10-sol", "xhigh"))
+                pin = ["--model", "gpt-6.2-sol", "-c", "model_reasoning_effort=high"]
+                self.assertEqual(provider_prompt.resolved_profile("codex", pin),
+                                 (pin, "gpt-6.2-sol", "high"))
+
+    def test_external_profile_from_selected_host_reaches_wrapper_as_concrete_flags(self):
+        import subprocess
+        import sys
+        from scripts import provider_prompt
+        model = "gpt-6.2-sol"
+        def run(efforts, profile="sol-latest-high", observed=None):
+            rows = {model: efforts, **(observed or {})}
+            page = {"data": [{"model": item, "hidden": False,
+                              "supportedReasoningEfforts": [{"reasoningEffort": effort} for effort in supported]}
+                             for item, supported in rows.items()],
+                    "nextCursor": None}
+            return subprocess.run([sys.executable, str(ROOT / "scripts/resolve-agents-mode.py"),
+                                   "--provider", "codex", "--resolve-external-codex-profile", profile,
+                                   "--host-model-list-json", "-", "--json"], cwd=ROOT,
+                                  input=json.dumps({"pages": [{"requestCursor": None, "result": page}]}),
+                                  text=True, capture_output=True)
+        selected = run(["high"])
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        flags = json.loads(selected.stdout)["providerFlags"]
+        self.assertEqual(provider_prompt.resolved_profile("codex", flags)[1:], (model, "high"))
+        missing = run(["high"], "sol-latest-xhigh")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertNotIn("providerFlags", missing.stdout)
+        unresolved = run(["high"], observed={"gpt-97-sol": ["high"]})
+        self.assertNotEqual(unresolved.returncode, 0)
+        failure = json.loads(unresolved.stdout)
+        self.assertEqual(failure["reason"], "newer-model-not-admitted")
+        self.assertEqual((failure["observedModel"], failure["effort"]), ("gpt-97-sol", "high"))
+        self.assertNotIn("providerFlags", failure)
+        exact_old = ["--model", model, "-c", "model_reasoning_effort=high"]
+        self.assertEqual(provider_prompt.resolved_profile("codex", exact_old)[1:], (model, "high"))
 
     def test_managed_wrapper_rejects_retired_model_before_execution(self):
         from scripts import provider_prompt

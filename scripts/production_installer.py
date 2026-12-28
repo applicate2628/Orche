@@ -10147,8 +10147,8 @@ def _source_codex_role_manifest_unchecked(
         raise ValueError("E_NATIVE_ROLE_MANIFEST_INVALID: role policy digest drifted")
     policy = _load_json_object(root / "shared/role-routing-policy.v1.json", "E_NATIVE_ROLE_MANIFEST_INVALID")
     policy_roles = policy["roles"]
-    upgrades = policy.get("codexModelUpgrades", {})
-    versioned_models = set(upgrades) | set(upgrades.values())
+    launch_policy = None
+    native_models = frozenset()
     if set(manifest["roles"]) != set(policy_roles):
         raise ValueError("E_NATIVE_ROLE_MANIFEST_INVALID: role catalogue")
     for name, record in manifest["roles"].items():
@@ -10168,12 +10168,28 @@ def _source_codex_role_manifest_unchecked(
         profile = policy["profiles"][policy_roles[name]["defaultProfile"]]
         controls = parsed.get("model"), parsed.get("model_reasoning_effort")
         expected_tuple = (None, None) if name == "default" else (profile["codexModel"], profile["effort"])
-        # A versioned ordinary role can inherit both native controls. Orche
-        # supplies the concrete supported pair through its ordinary resolver.
-        inherits_versioned = (manifest["schemaVersion"] == 2 and controls == (None, None)
-                              and profile["codexModel"] in versioned_models)
-        if controls != expected_tuple and not inherits_versioned:
-            raise ValueError(f"E_NATIVE_ROLE_MANIFEST_INVALID: factory profile {name}")
+        if controls != expected_tuple:
+            inherits_astra = False
+            if (manifest["schemaVersion"] == 2 and controls == (None, None)
+                    and name not in {"mechanical-scout", "mechanical-worker"}
+                    and policy_roles[name]["defaultProfile"] in policy_roles[name]["allowedProfiles"]):
+                # Reuse the admitted native catalogue, even when a family has
+                # no predecessor/successor edge. The ordinary resolver supplies
+                # the actual model pair; native named roles inherit controls.
+                if launch_policy is None:
+                    launch_policy = _load_module_from_path(
+                        "orchestrarium_source_model_launch_policy",
+                        root / "scripts/model_routing/launch_policy.py")
+                    native_models = frozenset(launch_policy.native_codex_model_lineages(
+                        policy.get("codexModelUpgrades", {})))
+                model = profile["codexModel"]
+                inherits_astra = (
+                    type(model) is str and model in native_models and model.endswith("-astra")
+                    and launch_policy.launch_requirements(
+                        "codex", model, profile["effort"], native_models=native_models)[0] is None
+                )
+            if not inherits_astra:
+                raise ValueError(f"E_NATIVE_ROLE_MANIFEST_INVALID: factory profile {name}")
         if manifest["schemaVersion"] == 2 and (
             type(parsed.get("developer_instructions")) is not str
             or record.get("developerInstructionsSha256") != hashlib.sha256(

@@ -24,6 +24,7 @@ PROVIDER_DIRS = {
 }
 REMOVED_EXTERNAL_PROVIDERS = frozenset({"gemini", "qwen"})
 EXTERNAL_DISPATCH_PROVIDERS = ("kimi", "grok")
+_EXTERNAL_SOL_FAMILY_PROFILES = ("sol-latest-high", "sol-latest-xhigh")
 _EXTERNAL_ROLE_TAXONOMY_NAME = "external-role-taxonomy.v1.json"
 _EXTERNAL_ROLE_TAXONOMY_MAX_BYTES = 64 * 1024
 _EXTERNAL_ROLE_LANES = frozenset(
@@ -1883,6 +1884,7 @@ def _describe_ordinary_native_role_options_in_layout(
         carrier_error = {"stage": "configured-carrier-conflict", "reason": "incomplete-configured-tuple"}
     options = []
     eligible_pairs = []
+    newer_unadmitted = {}
     explicit_controls = (
         host_observation["explicitModelControl"]
         and host_observation["explicitReasoningEffortControl"]
@@ -1929,10 +1931,12 @@ def _describe_ordinary_native_role_options_in_layout(
         # Only an actual pin or a paired observation determines its generation.
         candidates = tuple(reversed(lineage)) if reported_pairs is not None else (model,)
         exact_choice_only = reported_pairs is None and versioned(model)
+        pinned = False
         for pin in (role_pin, carrier):
             if pin is not None and pin[1] == effort and pin[0] in lineage:
                 candidates = (pin[0],)
                 exact_choice_only = False
+                pinned = True
                 break
         allowed = [
             candidate for candidate in candidates
@@ -1941,6 +1945,18 @@ def _describe_ordinary_native_role_options_in_layout(
             and (reported_models is None or candidate in reported_models)
             and (reported_efforts is None or effort in reported_efforts)
         ]
+        if reported_pairs is not None and not pinned:
+            unadmitted = launch_policy.newest_unadmitted_successor(
+                allowed[0] if allowed else lineage[-1],
+                (candidate for candidate, efforts in reported_pairs.items() if effort in efforts),
+                frozenset(lineage),
+            )
+            if unadmitted is not None:
+                # A complete observation can expose a stale admission catalogue;
+                # it cannot itself widen the catalogue or supply a model grant.
+                newer_unadmitted[name] = {"stage": "host-profile-discovery",
+                    "reason": "newer-model-not-admitted", "observedModel": unadmitted, "effort": effort}
+                exact_choice_only = True
         if not allowed:
             continue
         # The admitted lineage is newest first, after effort, host and pin filtering.
@@ -1972,8 +1988,9 @@ def _describe_ordinary_native_role_options_in_layout(
     if not options:
         return _ordinary_native_denied(
             task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
-            diagnostic={"stage": "host-profile-discovery", "reason": "required-profile-unavailable"}
-            if explicit_controls and reported_pairs is not None else None,
+            diagnostic=newer_unadmitted.get(checkpoint_profile or contract["profile"]) or (
+                {"stage": "host-profile-discovery", "reason": "required-profile-unavailable"}
+                if explicit_controls and reported_pairs is not None else None),
         )
     factory_profile = contract["profile"]
     factory_option = next((option for option in options if option["profile"] == factory_profile), None)
@@ -2096,14 +2113,18 @@ def _describe_ordinary_native_role_options_in_layout(
         # Keep the preferred pair for deviation accounting, not as an executable choice.
         values["defaultInvocation"] = None
     if control_source == "policy-explicit-default" and (
-        (factory_option is not None and factory_option.get("explicitModelChoiceRequired"))
+        factory_profile in newer_unadmitted
+        or (factory_option is not None and factory_option.get("explicitModelChoiceRequired"))
         or (factory_option is None and versioned(contract["model"]))
     ):
         # Keep the profile and effort for comparing deliberate alternatives, but
         # never display a catalogue generation as an unobserved working default.
         values.update(defaultModel=None, defaultInvocation=None,
-                      defaultSelectionDiagnostic={"stage": "host-profile-discovery", "reason":
+                      defaultSelectionDiagnostic=newer_unadmitted.get(factory_profile) or {
+                          "stage": "host-profile-discovery", "reason":
                           "exact-model-efforts-required" if reported_pairs is None else "required-profile-unavailable"})
+    if newer_unadmitted:
+        values["newerUnadmittedProfiles"] = newer_unadmitted
     values["carrierConfigurationError"] = carrier_error
     values["modelCatalog"], basis = _advisory_model_catalog(policy, "codex", options)
     if basis is not None:
@@ -2217,7 +2238,9 @@ def _load_model_launch_policy(package: _SelectedCodePackage | None = None, *, ex
         module = importlib.util.module_from_spec(spec)
         exec(compile(payload, str(selected), "exec"), module.__dict__)
         assert_current()
-        if not callable(getattr(module, "native_codex_model_lineages", None)):
+        if not all(callable(getattr(module, name, None)) for name in (
+            "native_codex_model_lineages", "newest_unadmitted_successor"
+        )):
             raise ValueError("selected launch policy lacks native lineage admission")
         module._selected_file_snapshot = snapshot
         return module
@@ -3061,6 +3084,8 @@ def _comparison_effective(key: str, resolved: dict[str, Any], schema: dict[str, 
         if ((key in ("consultantMode", "reserveResolver") and value == "disabled")
                 or (key in ("delegationMode", "parallelMode") and value == "manual")):
             result["intent"] = "explicit-restriction"
+        elif key == "externalCodexProfile" and value in _EXTERNAL_SOL_FAMILY_PROFILES:
+            result["intent"] = "family-effort-preference"
         elif key in ("externalCodexProfile", "externalClaudeProfile") and value != "default":
             result["intent"] = "explicit-pin"
         elif key == "externalModelMode" and value == "pinned-top-pro":
@@ -3343,6 +3368,8 @@ def main() -> int:
                         help="Compare Codex and Claude legacy preferences without applying settings")
     parser.add_argument("--resolve-role-dispatch", action="store_true")
     parser.add_argument("--resolve-external-dispatch", action="store_true")
+    parser.add_argument("--resolve-external-codex-profile", choices=_EXTERNAL_SOL_FAMILY_PROFILES,
+                        help="Expand an external Sol family profile using the selected external Codex host's complete model/list capture.")
     parser.add_argument("--ordinary-native-action", choices=("describe", "resolve"))
     parser.add_argument("--critical-checkpoint-json", type=json.loads, default=argparse.SUPPRESS,
                         help="Select the assignment from typed critical checkpoint evidence")
@@ -3442,6 +3469,32 @@ def main() -> int:
     source_root = _source_layout_root(
         resolver_path, repo_root, project_root=project_root, home=home
     )
+    if args.resolve_external_codex_profile is not None:
+        allowed = {"provider", "project_root", "home", "repo_root", "json", "host_model_list_json",
+                   "resolve_external_codex_profile"}
+        if (args.provider != "codex" or not args.json or args.host_model_list_json is None or any(
+            (default := parser.get_default(key)) is argparse.SUPPRESS or value != default
+            for key, value in vars(args).items() if key not in allowed
+        )):
+            parser.error("external Codex profile selection requires --provider codex, --host-model-list-json, "
+                         "--json and no unrelated dispatch controls")
+        try:
+            if source_root is None:
+                _installed_external_policy_root(resolver_path, project_root, home)
+            report = _read_codex_model_list(args.host_model_list_json)
+            effort = args.resolve_external_codex_profile.rsplit("-", 1)[1]
+            policy = _load_model_launch_policy()
+            try:
+                model = policy.latest_external_sol(effort, report)
+            except policy.NewerExternalSolNotAdmitted as exc:
+                print(json.dumps({"reason": "newer-model-not-admitted", "hostCapability": "reported",
+                                  "observedModel": exc.observed_model, "effort": effort}))
+                return 1
+        except (OSError, ValueError, RuntimeError, RecursionError):
+            parser.error("no verified exact external Sol pair: check the selected runtime and complete host model/list")
+        print(json.dumps({"model": model, "effort": effort, "hostCapability": "reported",
+                          "providerFlags": ["--model", model, "-c", f"model_reasoning_effort={effort}"]}))
+        return 0
     if args.compare_agents_mode:
         if source_root is None:
             parser.error("agents-mode comparison requires a source checkout")
@@ -3539,7 +3592,9 @@ def main() -> int:
             if profile is None:
                 description = decision = _ordinary_native_denied(
                     args.task_class, args.role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
-                    diagnostic={"stage": "critical-checkpoint", "reason": "required-profile-unavailable"},
+                    diagnostic=description.get("newerUnadmittedProfiles", {}).get(
+                        critical_checkpoint["requestedProfile"],
+                        {"stage": "critical-checkpoint", "reason": "required-profile-unavailable"}),
                 )
             elif profile.get("explicitModelChoiceRequired"):
                 # An automatically selected checkpoint is not an explicit model request.
@@ -3551,7 +3606,8 @@ def main() -> int:
                               else "exact-model-efforts-required")
                     description = decision = _ordinary_native_denied(
                         args.task_class, args.role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
-                        diagnostic={"stage": "host-profile-discovery", "reason": reason},
+                        diagnostic=description.get("newerUnadmittedProfiles", {}).get(profile["profile"],
+                            {"stage": "host-profile-discovery", "reason": reason}),
                     )
             else:
                 if args.ordinary_native_action == "describe" and (

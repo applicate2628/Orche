@@ -70,7 +70,7 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
     def test_filter_higher_admitted_generation_before_preference(self):
         self.source({BASE: CURRENT, CURRENT: NEXT, NEXT: LATER})
         pairs = {BASE: ["high"], CURRENT: ["high"], NEXT: ["high"],
-                 LATER: ["max"], "gpt-8-astra": ["high"]}
+                 LATER: ["max"], "gpt-8-unknown": ["high"]}
         desc = self.describe(pairs)
         latest = self.describe(pairs, model_version="latest")
         approved = self.resolve(latest, astra_task_authorization={**GRANT, "model": NEXT})
@@ -98,7 +98,49 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
                                                   preference_deviation_reason="No future pair was observed."))
         missing = self.describe({"gpt-8-astra": ["high"]})
         self.assertEqual(missing["status"], "denied")
-        self.assertEqual(missing["configurationDiagnostic"]["reason"], "required-profile-unavailable")
+        self.assertEqual(missing["configurationDiagnostic"]["reason"], "newer-model-not-admitted")
+
+    def test_visible_newer_unadmitted_pair_is_not_a_silent_older_default(self):
+        self.source({BASE: CURRENT})
+        reports = {CURRENT: ["high", "max"], NEXT: ["high", "max"]}
+        for pairs in (reports, dict(reversed(tuple(reports.items())))):
+            for version in (None, "latest"):
+                with self.subTest(pairs=pairs, version=version):
+                    desc = self.describe(pairs, model_version=version)
+                    self.assertIsNone(desc["defaultModel"])
+                    self.assertIsNone(desc["defaultInvocation"])
+                    denied = self.resolve(desc, user_approved_max=True)
+                    expected = {"stage": "host-profile-discovery", "reason": "newer-model-not-admitted",
+                                "observedModel": NEXT, "effort": "high"}
+                    self.assertEqual(denied["configurationDiagnostic"], expected)
+                    self.assertNotIn("invocation", denied)
+                    unknown = self.resolve(desc, requested_model=NEXT, requested_effort="high",
+                                           user_approved_launch=True)
+                    self.assertNotIn("invocation", unknown)
+        desc = self.describe(reports)
+        deliberate = self.resolve(desc, requested_model=CURRENT, requested_effort="high",
+                                  astra_task_authorization={**GRANT, "model": CURRENT})
+        self.assertEqual(deliberate["invocation"]["model"], CURRENT)
+        wrong_grant = self.resolve(desc, requested_model=CURRENT, requested_effort="high", astra_task_authorization=GRANT)
+        self.assertNotIn("invocation", wrong_grant)
+        max_args = dict(requested_model=CURRENT, requested_effort="max",
+                        preference_deviation_reason="exact older Max choice")
+        self.assertNotIn("invocation", self.resolve(desc, **max_args))
+        self.assertEqual(self.resolve(desc, **max_args, user_approved_max=True)["invocation"]["model"], CURRENT)
+        other_effort = self.describe({CURRENT: ["high"], NEXT: ["max"]})
+        self.assertEqual(self.resolve(other_effort)["invocation"]["model"], CURRENT)
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        admitted = self.describe(reports, model_version="latest")
+        self.assertEqual(self.resolve(admitted)["invocation"]["model"], NEXT)
+        # An older supplier may know a model globally but lack the route's
+        # authored successor binding. It still is not a latest-compatible default.
+        self._unobserved_legacy_fixture({})
+        self.source({})
+        legacy = self.describe({BASE: ["high"], CURRENT: ["high"]})
+        self.assertEqual(legacy["defaultSelectionDiagnostic"]["observedModel"], CURRENT)
+        self.assertIsNone(legacy["defaultInvocation"])
+        self.assertEqual(self.resolve(legacy, requested_model=BASE, requested_effort="high",
+                                      astra_task_authorization=GRANT)["invocation"]["model"], BASE)
 
     def test_adding_successor_edge_keeps_an_observed_predecessor(self):
         self.source({BASE: CURRENT, CURRENT: NEXT})
@@ -289,7 +331,8 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.assertEqual((denied["status"], denied["fallback"]), ("denied", "none"))
         self.assertNotIn("invocation", denied)
         self.assertEqual(denied.get("configurationDiagnostic"),
-                         {"stage": "host-profile-discovery", "reason": "required-profile-unavailable"})
+                         {"stage": "host-profile-discovery", "reason": "newer-model-not-admitted",
+                          "observedModel": LATER, "effort": "high"})
         self.assertEqual((denied["role"], denied["taskClass"]), ("algorithm-scientist", "critical-design"))
         resolved = resolve(NEXT)
         self.assertEqual((resolved["status"], resolved["invocation"]["model"], resolved["hostCapability"]),
@@ -308,6 +351,11 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         catalog = {"pages": [{"requestCursor": None, "result": {"data": [row], "nextCursor": None}}]}
         observed = call([*flags, "--host-model-list-json", "-"], json.dumps(catalog))
         self.assertEqual((observed["invocation"]["model"], observed["hostCapability"]), (NEXT, "reported"))
+        catalog["pages"][0]["result"]["data"].append(
+            {"model": LATER, "supportedReasoningEfforts": [{"reasoningEffort": "high"}]})
+        pending = call([*flags, "--host-model-list-json", "-"], json.dumps(catalog))
+        self.assertNotIn("invocation", pending)
+        self.assertEqual(pending["configurationDiagnostic"]["reason"], "newer-model-not-admitted")
 
     def test_unobserved_preference_blocks_implicit_critical_selection_in_cli(self):
         self._unobserved_legacy_fixture({"astra-high": CURRENT})
