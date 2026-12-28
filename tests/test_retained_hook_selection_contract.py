@@ -28,6 +28,8 @@ from test_hook_runtime_installers import HELPER
                  marks=pytest.mark.skipif(os.name != "nt", reason="local Windows retained deployment")),
     pytest.param("parent", id="ordinary-linked-home",
                  marks=pytest.mark.skipif(os.name != "nt", reason="local Windows retained deployment")),
+    pytest.param("parent-selection", id="ordinary-junction-selection",
+                 marks=pytest.mark.skipif(os.name != "nt", reason="local Windows retained deployment")),
 ])
 def test_retained_hook_selection_from_both_projects(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, link_shape
@@ -87,7 +89,7 @@ def test_retained_hook_selection_from_both_projects(
         })
     registered.write_bytes(HELPER.encode_hook_config(config))
     target = profile / ".codex" / "hooks.json"
-    if link_shape == "parent":
+    if link_shape in ("parent", "parent-selection"):
         _make_directory_junction(target.parent, registered.parent)
     else:
         _make_file_symlink(target, registered)
@@ -165,8 +167,8 @@ def test_retained_hook_selection_from_both_projects(
     other = tmp_path / "unselected" / "python.exe"
     other.parent.mkdir()
     other.write_bytes(b"synthetic")
-    argv = checker._command_argv(first["hooks"][0], "codex", host)
-    first["hooks"][0]["command"] = checker.serialize_windows_hook_command((str(other), *argv[1:]))
+    hook_argv = checker._command_argv(first["hooks"][0], "codex", host)
+    first["hooks"][0]["command"] = checker.serialize_windows_hook_command((str(other), *hook_argv[1:]))
     registered.write_bytes(HELPER.encode_hook_config(wrong))
     checker.write_codex_inventory(target=target, specs=specs, inventory_path=inventory, host_os=host, portable=True)
     with pytest.raises(ValueError):

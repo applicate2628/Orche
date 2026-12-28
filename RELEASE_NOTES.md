@@ -31,6 +31,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   Legacy unflagged compatibility derives the newest trusted Sol
   generation without claiming a live availability observation.
 
+- The current repository Root can receive an actual independently reviewed
+  retained attachment through the existing ledger writer without hand-building
+  its evidence descriptor. Closure diagnostics identify the owning item and
+  the ordinary receiving option, including exact intake of accepted reports. An unrelated task can then close normally;
+  the attachment's bytes, role, report digest, authority and immutable custody
+  still undergo their existing verification.
+
 ## 2026-12-28
 
 - Pure native-role receipt planning now retains uncertainty for both the
