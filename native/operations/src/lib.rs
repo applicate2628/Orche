@@ -35,3 +35,9 @@ pub mod hotship;
 
 mod preview;
 pub use preview::{Requirements, preview_read_only};
+
+#[cfg(feature = "native-dispatcher")]
+#[path = "preview/route.rs"]
+mod route;
+#[cfg(feature = "native-dispatcher")]
+pub use route::preview_route;

@@ -96,9 +96,11 @@ upstream command in the one-shot example.
 
 Holding a key can repeat task navigation. Only a fresh key press can
 switch projects or refresh. A refresh keeps the focus handle for
-each surviving task by name, even if its position changes. When the focused
-task disappears, the overview receives focus. A failed read leaves no
-selectable stale rows.
+each surviving task by name. When the list is reordered, the viewer
+asks to reveal the moved focused task, or the moved selection if focus
+is outside the list. Unchanged rows leave manual scrolling alone.
+When the focused task disappears, the overview receives focus.
+A failed read leaves no selectable stale rows.
 
 If a refresh fails or cannot confirm the selected journal, the details
 show the failure and a separate, explicitly outdated record for that task

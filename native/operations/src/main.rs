@@ -1,8 +1,8 @@
 #[cfg(windows)]
 mod reminder;
 
-use orche_native_operations::{preview_read_only, publication_match};
-use std::io::{self, Write};
+use orche_native_operations::{preview_read_only, preview_route, publication_match};
+use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
@@ -36,10 +36,30 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
                 }
             }
         }
+        (Some(name), Some(output), Some(task)) if name == "preview-route" => {
+            let (Some(role), None) = (args.next(), args.next()) else {
+                writeln!(io::stderr().lock(), "expected OUTPUT TASK ROLE")?;
+                return Ok(ExitCode::from(2));
+            };
+            let mut input = Vec::new();
+            io::stdin().lock().take(65537).read_to_end(&mut input)?;
+            match preview_route(
+                &input,
+                output.to_str().unwrap_or_default(),
+                task.to_str().unwrap_or_default(),
+                role.to_str().unwrap_or_default(),
+            ) {
+                Ok(report) => writeln!(io::stdout().lock(), "{report}")?,
+                Err(reason) => {
+                    writeln!(io::stderr().lock(), "{reason}")?;
+                    return Ok(ExitCode::from(2));
+                }
+            }
+        }
         _ => {
             let _ = writeln!(
                 io::stderr().lock(),
-                "usage: orche-native publication-match [--serial] | mcp-usage-reminder | preview-read-only OUTPUT MUTATION"
+                "usage: orche-native publication-match [--serial] | mcp-usage-reminder | preview-read-only OUTPUT MUTATION | preview-route OUTPUT TASK ROLE"
             );
             return Ok(ExitCode::from(2));
         }

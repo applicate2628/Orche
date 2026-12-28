@@ -430,6 +430,8 @@ dependencies = [
  "gix-hash",
  "gix-object",
  "orche-publication-match",
+ "serde",
+ "serde_json",
  "windows-sys",
 ]
 

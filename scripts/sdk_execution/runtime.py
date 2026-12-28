@@ -1673,9 +1673,17 @@ class SdkReviewExecutor:
         task = asyncio.create_task(asyncio.to_thread(self._execute, request))
         try:
             return await asyncio.shield(task)
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as cancellation:
             self._cancel.set()
-            return await drain_owned(task)
+            if task.cancelled():
+                raise
+            try:
+                return await drain_owned(task)
+            except (Exception, asyncio.CancelledError) as settlement:
+                # A receiver can lose its reply after committing the ledger.
+                # Keep the original cancellation and avoid exposing raw output.
+                BaseException.add_note(cancellation, f"SDK operation settlement also failed: {type(settlement).__name__[:80]}")
+            raise
 
     async def cancel(self, run_id: str) -> CancelReceipt:
         with self._lock:

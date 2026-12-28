@@ -24,6 +24,8 @@ Selectors are case sensitive and checked before any input is read:
   request requires a write even if the role is read-only. Refusals and
   unknown values return 2 with a reason on stderr and no stdout. No input
   text, project or credential is read. A match grants no permissions.
+- [`preview-route OUTPUT TASK ROLE`](#read-only-route-preview) reads one
+  resolved selection from stdin and reports the selected profile and needs.
 - Missing, unknown or extra selector arguments return 2 with a usage message on
   stderr and nothing on stdout.
 
@@ -40,12 +42,35 @@ Record source, payload, executable, dependency and notice identities together.
 This does not register or trust a hook. Requalify the separate journal
 against the final native source and lockfile before packaging.
 
-Set `ORCHE_TEST_DISPATCHER` to the absolute path of this trusted build for
-the comparison test. From the repository root run
-`python -m pytest tests/test_native_model_version_admission.py -k read_only_preview`.
-The test checks two model profiles against the existing resolver without a
-provider call. It compares only the read-only constraint. Classification of
-free text, access to the requested material and launch remain separate.
+## Read-only route preview
+
+Use matching source revisions. The resolver selects an ordinary role. Rust
+compares the resulting task and role with the caller's expectations and
+reports the requested effect, evidence, selected model, tier, effort and
+host capability. For example, from the source root in a POSIX shell with
+the trusted dispatcher on PATH, run
+
+```sh
+python -B scripts/resolve-agents-mode.py --provider codex --ordinary-native-action resolve \
+  --task-class critical-design --role algorithm-scientist --host-controls explicit \
+  --approved-scope-json '{"readOnly":true}' --caller-rationale 'Inspect only' --json |
+  orche-native preview-route inspection critical-design algorithm-scientist
+```
+
+Pass one UTF-8 JSON object of at most 64 KiB. Use the same output kinds as
+`preview-read-only`. The receiver requires schema 1, a resolved selection
+marked verified by the resolver and an explicit read-only ceiling. It checks
+the invocation's model, effort and profession binding. A mismatch, unknown
+scope, edit request or malformed record returns 2 without a report. The
+report omits the invocation, internal prompts and rationale.
+
+The caller supplies the output kind. A recorded choice cannot prove current
+permission, access to material, host availability or actual execution.
+`capability-unknown` stays unknown. Never feed the report back as approval.
+
+Set `ORCHE_TEST_DISPATCHER` to the absolute path of this trusted build.
+Run `python -m pytest tests/test_native_model_version_admission.py -k preview`
+for the two-profile comparison and refusal checks without a provider call.
 
 ## Publication tree walk
 

@@ -1,0 +1,130 @@
+//! Read only the fields needed for an offline preview. Ignore prompts, caller
+//! rationale and unrelated settings. This report is never a dispatch ticket.
+use crate::preview::read_only_requirements;
+use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer};
+use serde_json::{Value, json};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Resolution {
+    schema_version: u32,
+    status: String,
+    selection_currentness: String,
+    task_class: String,
+    role: String,
+    resolved_profile: String,
+    resolved_model: String,
+    resolved_effort: String,
+    model_tier: String,
+    host_capability: String,
+    #[serde(deserialize_with = "object")]
+    approved_execution_scope: Scope,
+    #[serde(deserialize_with = "object")]
+    invocation: Invocation,
+    #[serde(deserialize_with = "object")]
+    profession: Profession,
+}
+
+#[derive(Deserialize)]
+struct Profession {
+    skill: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Invocation {
+    model: String,
+    reasoning_effort: String,
+    profession_skill: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Scope {
+    #[serde(default)]
+    read_only: bool,
+    #[serde(default, deserialize_with = "explicit_bool")]
+    write: Option<bool>,
+}
+
+// A missing write limit and an explicit JSON null are different to the resolver.
+fn explicit_bool<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(d).map(Some)
+}
+
+// Struct deserialization also accepts positional arrays by default. Only
+// accept named fields here and retain Serde's duplicate-field diagnostics.
+fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    struct Fields<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Fields<T> {
+        type Value = T;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a JSON object")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<T, M::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+    d.deserialize_map(Fields(std::marker::PhantomData))
+}
+
+pub fn preview_route(
+    input: &[u8],
+    output: &str,
+    task: &str,
+    role: &str,
+) -> Result<Value, &'static str> {
+    let needs = read_only_requirements(output)?;
+    if input.len() > 65536 {
+        return Err("resolution-too-large");
+    }
+    let mut json = serde_json::Deserializer::from_slice(input);
+    let r: Resolution = object(&mut json).map_err(|_| "invalid-resolution")?;
+    json.end().map_err(|_| "invalid-resolution")?;
+    if r.schema_version != 1 || r.status != "resolved" || r.selection_currentness != "verified" {
+        return Err("unverified-resolution");
+    }
+    if r.task_class != task || r.role != role {
+        return Err("task-binding-changed");
+    }
+    let scope = r.approved_execution_scope;
+    if scope.write == Some(true) || (!scope.read_only && scope.write != Some(false)) {
+        return Err("read-only-scope-required");
+    }
+    if r.resolved_model != r.invocation.model
+        || r.resolved_effort != r.invocation.reasoning_effort
+        || r.profession.skill != r.invocation.profession_skill
+        || (!r.profession.skill.is_null() && r.profession.skill != format!("${role}"))
+    {
+        return Err("invocation-mismatch");
+    }
+    if !matches!(
+        r.host_capability.as_str(),
+        "reported" | "capability-unknown"
+    ) || [
+        task,
+        role,
+        &r.resolved_profile,
+        &r.resolved_model,
+        &r.resolved_effort,
+        &r.model_tier,
+    ]
+    .iter()
+    .any(|s| {
+        s.is_empty()
+            || s.len() > 128
+            || !s
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    }) {
+        return Err("invalid-resolution");
+    }
+    Ok(json!({
+        "schemaVersion": 1, "status": "preview-only", "output": output,
+        "effect": needs.effect, "evidence": needs.evidence,
+        "taskClass": task, "role": role, "profile": r.resolved_profile,
+        "model": r.resolved_model, "modelTier": r.model_tier,
+        "effort": r.resolved_effort, "hostCapability": r.host_capability
+    }))
+}

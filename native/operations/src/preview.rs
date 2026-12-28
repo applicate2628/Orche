@@ -8,9 +8,7 @@ pub struct Requirements {
     pub evidence: &'static str,
 }
 
-/// Inspect one candidate's policy mutation class under a fixed read-only
-/// ceiling. A match still requires the caller's data and tool permissions.
-pub fn preview_read_only(output: &str, mutation: &str) -> Result<Requirements, &'static str> {
+pub(crate) fn read_only_requirements(output: &str) -> Result<Requirements, &'static str> {
     let requirements = match output {
         "conversation" => Requirements {
             effect: "none",
@@ -27,6 +25,13 @@ pub fn preview_read_only(output: &str, mutation: &str) -> Result<Requirements, &
         "code-change" => return Err("write-required"),
         _ => return Err("unknown-output"),
     };
+    Ok(requirements)
+}
+
+/// Inspect one candidate's policy mutation class under a fixed read-only
+/// ceiling. A match still requires the caller's data and tool permissions.
+pub fn preview_read_only(output: &str, mutation: &str) -> Result<Requirements, &'static str> {
+    let requirements = read_only_requirements(output)?;
     match mutation {
         "read-only" => Ok(requirements),
         "bounded-write" => Err("read-only-scope"),

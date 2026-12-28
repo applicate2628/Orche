@@ -25,6 +25,24 @@ struct WindowView {
     tasks: HashMap<String, FocusHandle>,
     project_scroll: ScrollHandle,
     task_scroll: ScrollHandle,
+    task_anchors: TaskAnchors,
+}
+
+/// Positions in the rendered list only. The overview and focus handles own identity.
+#[derive(Default)]
+struct TaskAnchors {
+    focused: Option<usize>,
+    selected: Option<usize>,
+}
+
+impl TaskAnchors {
+    fn reveal_after(&self, previous: Self) -> Option<usize> {
+        // Do not undo manual scrolling on unchanged reads or when Tab leaves the list.
+        if let Some(index) = self.focused {
+            return (self.focused != previous.focused).then_some(index);
+        }
+        self.selected.filter(|_| self.selected != previous.selected)
+    }
 }
 
 enum Shortcut {
@@ -138,6 +156,7 @@ impl WindowView {
         if root != self.view.project().root {
             self.tasks.clear();
             self.task_scroll = ScrollHandle::new();
+            self.task_anchors = TaskAnchors::default();
         }
         window.focus(&self.projects[index], cx);
         self.project_scroll.scroll_to_item(index);
@@ -178,13 +197,13 @@ impl WindowView {
                     .iter()
                     .find(|(_, focus)| focus.is_focused(window))
                     .map(|(name, _)| name.as_str());
-                if let Some(index) = self.view.navigate(direction, focused) {
+                if self.view.navigate(direction, focused).is_some() {
                     if let Some(handle) = self.view.selected().and_then(|name| self.tasks.get(name))
                     {
                         window.focus(handle, cx);
                     }
-                    // The first child is the list caption.
-                    self.task_scroll.scroll_to_item(index + 1);
+                    // An explicit key should reveal even the same row at a list boundary.
+                    self.task_anchors = TaskAnchors::default();
                     cx.notify();
                 }
             }
@@ -378,6 +397,7 @@ impl Render for WindowView {
         if let Some(row) = selection.stale {
             detail = detail.child(item_panel(row, true));
         }
+        let previous_anchors = std::mem::take(&mut self.task_anchors);
         let data = match self.view.latest() {
             Some(Ok(data)) => data,
             Some(Err(reason)) => {
@@ -410,12 +430,18 @@ impl Render for WindowView {
             .overflow_y_scroll()
             .child(caption("Задачи   ·   ↑ ↓   Home / End"));
         self.tasks.reserve(data.items.len());
-        for row in &data.items {
+        for (index, row) in data.items.iter().enumerate() {
             let name = row.work_item.clone();
             let picked = selected == Some(name.as_str());
             let (key, handle) = previous
                 .remove_entry(&name)
                 .unwrap_or_else(|| (name.clone(), cx.focus_handle()));
+            if handle.is_focused(window) {
+                self.task_anchors.focused = Some(index);
+            }
+            if picked {
+                self.task_anchors.selected = Some(index);
+            }
             self.tasks.insert(key, handle.clone());
             let button = Button::new(name.clone())
                 .label(name.clone())
@@ -429,6 +455,10 @@ impl Render for WindowView {
                     }
                 }));
             list = list.child(if picked { button.primary() } else { button });
+        }
+        if let Some(index) = self.task_anchors.reveal_after(previous_anchors) {
+            // The caption precedes the rows. GPUI resolves this request at prepaint.
+            self.task_scroll.scroll_to_item(index + 1);
         }
         self.recover_focus(previous, window);
 
@@ -503,6 +533,7 @@ fn main() -> std::process::ExitCode {
                         tasks: HashMap::new(),
                         project_scroll: ScrollHandle::new(),
                         task_scroll: ScrollHandle::new(),
+                        task_anchors: TaskAnchors::default(),
                     };
                     if view.live.is_some() {
                         view.refresh(cx);
@@ -528,7 +559,25 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Modifiers, Navigation, Shortcut, shortcut};
+    use super::{Modifiers, Navigation, Shortcut, TaskAnchors, shortcut};
+
+    #[test]
+    fn reveal_moved_focus_before_selection_without_replaying_scroll() {
+        let mut previous = TaskAnchors::default();
+        let mut render = |focused, selected| {
+            let old = std::mem::replace(&mut previous, TaskAnchors { focused, selected });
+            previous.reveal_after(old)
+        };
+        assert_eq!(render(None, Some(80)), Some(80));
+        assert_eq!(render(None, Some(80)), None);
+        assert_eq!(render(Some(9), Some(80)), Some(9));
+        assert_eq!(render(Some(9), Some(1)), None);
+        assert_eq!(render(Some(90), Some(2)), Some(90));
+        assert_eq!(render(None, Some(2)), None);
+        assert_eq!(render(None, Some(42)), Some(42));
+        assert_eq!(render(None, None), None);
+        assert_eq!(render(None, Some(42)), Some(42));
+    }
 
     #[test]
     fn only_explicit_live_shortcuts_may_start_reads() {

@@ -8,8 +8,10 @@ limit. Required protections remain in the canonical shared governance spine.
 
 --rendered measures clean project documents from the selected source tree.
 --codex-budget and --claude-budget each enable a check for that client alone.
-These UTF-8 byte counts exclude user additions, overrides and global policy.
-They do not establish what a running client loaded.
+--project DIR includes retained project rules in the proposed UTF-8 byte
+counts without writing. It reports both clients unless a budget selects one.
+Overrides, nested imports and global policy are outside this projection.
+It does not establish what a running client loaded.
 
 This validator fails closed if:
   (a) a requested render fails or an explicitly selected budget is exceeded, OR
@@ -36,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -355,27 +358,53 @@ def validate(spine_path: Path, size_cap: int | None = None) -> tuple[bool, list[
     return ok, messages
 
 
-def _clean_project_sizes(spine: Path, client: str) -> dict[str, int]:
-    """Use the installer proposals with absent targets and no global lookup."""
+def _project_preimages(project: Path, documents: dict[str, str]) -> dict[Path, str | None]:
+    """Observe only ordinary files at the client's project document paths."""
+    from production_installer import _is_reparse_metadata, _preflight_native_regular_file
+
+    folders = {(project / path).parent for path in documents}
+    for folder in (project, *sorted(folders - {project})):
+        try:
+            info = folder.lstat()
+        except FileNotFoundError:
+            if folder == project:
+                raise ValueError("E_PROJECT_NOT_FOUND") from None
+            continue
+        if not stat.S_ISDIR(info.st_mode) or _is_reparse_metadata(info):
+            raise ValueError("E_PROJECT_DOCUMENT_DIRECTORY")
+
+    inputs = {}
+    for path in documents:
+        raw = _preflight_native_regular_file(project / path, Path(path))
+        inputs[project / path] = None if raw is None else raw.decode("utf-8")
+    return inputs
+
+
+def _project_sizes(spine: Path, client: str, project: Path | None) -> dict[str, int]:
+    """Use installer proposals with explicit preimages and no global lookup."""
     from installation.clients import get_client
-    from production_installer import _prepare_claude_docs, _prepare_codex_agents
+    from production_installer import _InstallFailure, _prepare_claude_docs, _prepare_codex_agents
 
     root = spine.parent.parent
     if spine != root / "shared" / "AGENTS.shared.md":
         raise ValueError("rendering requires shared/AGENTS.shared.md in a source tree")
-    source = root / get_client(client)["source_root"]
-    if client == "codex":
-        target = root / "AGENTS.md"
-        documents = (_prepare_codex_agents(
-            root, source, target, project_scope=True, prefer_global=False,
-            preimages={target: None}),)
-    elif client == "claude":
-        target = root / ".claude/CLAUDE.md"
-        documents = _prepare_claude_docs(
-            root, source, target, project_scope=True,
-            preimages={target: None, target.with_name("AGENTS.md"): None})
-    else:
-        raise ValueError(f"No instruction render for {client}")
+    spec = get_client(client)
+    source = root / spec["source_root"]
+    paths = spec["documents"]["project"]
+    base = root if project is None else project
+    preimages = {base / path: None for path in paths} if project is None else _project_preimages(project, paths)
+    try:
+        if client == "codex":
+            documents = (_prepare_codex_agents(
+                root, source, base / "AGENTS.md", project_scope=True, prefer_global=False,
+                preimages=preimages),)
+        elif client == "claude":
+            documents = _prepare_claude_docs(
+                root, source, base / ".claude/CLAUDE.md", project_scope=True, preimages=preimages)
+        else:
+            raise ValueError(f"No instruction render for {client}")
+    except _InstallFailure as error:
+        raise ValueError(error.stable_id) from None
     return {doc.path: len(doc.after) for doc in documents}
 
 
@@ -395,7 +424,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Selected local size budget for max(code points, UTF-8 bytes); omitted: informational size only.",
     )
     parser.add_argument("--rendered", action="store_true",
-                        help="Report both clean project layouts, including managed markers.")
+                        help="Report both project layouts, including managed markers.")
+    parser.add_argument("--project", type=Path, metavar="DIR",
+                        help="Include retained rules from an existing project without writing.")
     parser.add_argument("--codex-budget", type=int,
                         help="Check standalone project AGENTS.md against this byte budget.")
     parser.add_argument("--claude-budget", type=int,
@@ -403,21 +434,31 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     ok, messages = validate(args.spine, args.size_cap)
+    report_both = args.rendered or (
+        args.project is not None and args.codex_budget is None and args.claude_budget is None)
+    if args.project is not None:
+        messages.append("INFO: Proposed project documents only. Overrides and effective client loading are unchecked.")
     for client, label, budget in (
         ("codex", "Codex standalone", args.codex_budget),
         ("claude", "Claude with import", args.claude_budget),
     ):
-        if not args.rendered and budget is None:
+        if not report_both and budget is None:
             continue
         try:
-            sizes = _clean_project_sizes(args.spine, client)
+            sizes = _project_sizes(args.spine, client, args.project)
         except (OSError, ValueError) as error:
-            messages.append(f"FAIL: {label} render failed: {error}")
+            reason = str(error)
+            if args.project is not None:
+                # Do not echo private paths, user text or undecodable bytes.
+                code = re.match(r"E_[A-Z0-9_]+", reason)
+                reason = code.group() if code else type(error).__name__
+            messages.append(f"FAIL: {label} render failed: {reason}")
             ok = False
             continue
         total = sum(sizes.values())
         parts = " + ".join(f"{path}={size}" for path, size in sizes.items())
-        detail = f"{label} clean project {total} UTF-8 bytes ({parts})"
+        layout = "clean" if args.project is None else "selected"
+        detail = f"{label} {layout} project {total} UTF-8 bytes ({parts})"
         if budget is None:
             messages.append(f"INFO: {detail}")
         elif total <= budget:

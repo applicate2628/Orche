@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -121,6 +122,59 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         for args in ((), ("inspection",), ("inspection", "read-only", "extra")):
             run = preview(*args)
             self.assertEqual((run.returncode, run.stdout), (2, ""))
+
+    @unittest.skipUnless(os.environ.get("ORCHE_TEST_DISPATCHER"), "requires the source-built native dispatcher")
+    def test_route_preview_reads_the_resolved_pair_without_exporting_an_invocation(self):
+        binary = Path(os.environ["ORCHE_TEST_DISPATCHER"])
+        self.assertTrue(binary.is_absolute() and binary.is_file())
+        task, role = "critical-design", "algorithm-scientist"
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        desc = self.describe({CURRENT: ["xhigh"], "gpt-6.2-sol": ["xhigh"]})
+
+        def preview(data, output="inspection"):
+            return subprocess.run([binary, "preview-route", output, task, role], input=data,
+                                  capture_output=True, text=True, timeout=10)
+
+        for model, scope in ((CURRENT, {"readOnly": True}), ("gpt-6.2-sol", {"write": False})):
+            result = self.resolve(desc, scope=scope, requested_model=model, requested_effort="xhigh",
+                                  preference_deviation_reason="Private caller rationale.")
+            run = preview(json.dumps(result))
+            self.assertEqual((run.returncode, run.stderr), (0, ""))
+            self.assertEqual(json.loads(run.stdout), {
+                "schemaVersion": 1, "status": "preview-only", "output": "inspection",
+                "role": role, "taskClass": task, "profile": result["resolvedProfile"],
+                "model": model, "modelTier": result["modelTier"], "effort": "xhigh",
+                "effect": "read-scoped-state", "evidence": "observations", "hostCapability": "reported",
+            })
+
+        def rejected(data, reason, output="inspection"):
+            run = preview(data, output)
+            self.assertEqual((run.returncode, run.stdout, run.stderr), (2, "", reason + "\n"))
+
+        for field, value, error in (
+            ("schemaVersion", 2, "unverified-resolution"),
+            ("status", "denied", "unverified-resolution"),
+            ("role", "analyst", "task-binding-changed"),
+            ("taskClass", "review", "task-binding-changed"),
+            ("selectionCurrentness", "unacquired", "unverified-resolution"),
+            ("approvedExecutionScope", [True], "invalid-resolution"),
+            ("invocation", [result["resolvedModel"], "xhigh", result["profession"]["skill"]], "invalid-resolution"),
+            ("profession", {"skill": "$analyst"}, "invocation-mismatch"),
+            ("approvedExecutionScope", {"read": True}, "read-only-scope-required"),
+            ("approvedExecutionScope", {"readOnly": True, "write": True}, "read-only-scope-required"),
+            ("approvedExecutionScope", {"readOnly": True, "write": None}, "invalid-resolution"),
+            ("resolvedModel", CURRENT, "invocation-mismatch"),
+        ):
+            with self.subTest(field=field, value=value):
+                rejected(json.dumps({**result, field: value}), error)
+        changed = copy.deepcopy(result)
+        changed["invocation"]["reasoningEffort"] = "medium"
+        rejected(json.dumps(changed), "invocation-mismatch")
+        data = json.dumps(result)
+        rejected(data, "write-required", "code-change")
+        rejected(data.replace('"write": false', '"write": true, "write": false'), "invalid-resolution")
+        rejected(data + " " * 65536, "resolution-too-large")
+        rejected(data + data, "invalid-resolution")
 
     def test_skill_only_task_default_survives_model_and_effort_selection(self):
         role = "performance-reviewer"

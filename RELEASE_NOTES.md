@@ -54,6 +54,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   marks the last complete details as stale. Switching projects clears those
   details so old evidence cannot be mistaken for a different project's data.
 
+- Pipe a resolved read-only selection into [the Rust preview](native/operations/README.md#read-only-route-preview)
+  to compare the expected task and role with the proposed invocation.
+  A model, effort or profession mismatch stops the preview. The report
+  excludes prompts and launch arguments.
+- Add `--project DIR` to the instruction budget check to count retained
+  project rules and delimiters before installation without editing files.
+- A lost reply after saving a review can no longer replace cancellation
+  with a receiver error while the SDK executor drains its worker. The
+  journal still prevents a second attempt at the recorded operation.
+- After a task list refresh, the desktop viewer brings a moved focused
+  task or selection into view. An unchanged list preserves manual scrolling.
+
 ## 2026-12-27
 
 - If the publication gate cannot recheck its scanner after the child runs, its

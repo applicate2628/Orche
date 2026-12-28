@@ -167,6 +167,80 @@ class TestRenderedBudgets(unittest.TestCase):
             self.assertEqual(result.stdout.count("over by 3 bytes"), 2, result.stdout)
             self.assertEqual(codex.read_bytes(), b"local user rules")
 
+    def test_project_budgets_include_preserved_bytes_without_writing(self):
+        with patch.object(sys, "path", [str(VALIDATOR.parent), *sys.path]):
+            from production_installer import _merge_claude_docs, _merge_codex_agents
+
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td)
+            spine = REAL_SHARED / "AGENTS.shared.md"
+            codex = project / "AGENTS.md"
+            entry = project / ".claude/CLAUDE.md"
+            shared = entry.with_name("AGENTS.md")
+            entry.parent.mkdir()
+            for path in (codex, entry, shared):
+                path.write_bytes("private Я\r\n".encode())
+            args = ("--project", str(project))
+            first = _run_cli(spine, *args)
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            for path in (codex, entry, shared):
+                self.assertEqual(path.read_bytes(), "private Я\r\n".encode())
+
+            _merge_codex_agents(REPO_ROOT, REPO_ROOT / "src.codex", codex, False, project_scope=True)
+            _merge_claude_docs(REPO_ROOT, REPO_ROOT / "adapters/claude", entry, False, project_scope=True)
+            for path in (codex, entry, shared):
+                self.assertIn(f"{path.name}={path.stat().st_size}", first.stdout)
+            self.assertNotIn("private Я", first.stdout)
+            limits = ("--codex-budget", str(codex.stat().st_size),
+                      "--claude-budget", str(entry.stat().st_size + shared.stat().st_size))
+            same = _run_cli(spine, *args, *limits)
+            self.assertEqual(same.returncode, 0, same.stdout + same.stderr)
+            for path in (codex, shared):
+                with path.open("ab") as stream:
+                    stream.write("Я\r\n".encode())
+            over = _run_cli(spine, *args, *limits)
+            self.assertEqual(over.returncode, 1, over.stdout + over.stderr)
+            self.assertEqual(over.stdout.count("over by 4 bytes"), 2, over.stdout)
+
+    def test_project_refuses_ambiguous_or_unreadable_inputs_without_disclosing_rules(self):
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td) / "private-project"
+            spine = REAL_SHARED / "AGENTS.shared.md"
+            args = ("--project", str(project), "--codex-budget", "1000000")
+            self.assertEqual(_run_cli(spine, *args).returncode, 1)
+            self.assertFalse(project.exists())
+            project.mkdir()
+            current = project / "AGENTS.md"
+            for contents in (b"# Shared Governance\nprivate rules", b"private rules\xff"):
+                current.write_bytes(contents)
+                result = _run_cli(spine, *args)
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("private-project", result.stdout)
+                self.assertNotIn("private rules", result.stdout)
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(current.read_bytes(), contents)
+            self.assertFalse((project / ".claude").exists())
+
+    def test_project_rejects_linked_documents_only_for_the_selected_client(self):
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td) / "project"
+            project.mkdir()
+            outside = Path(td) / "outside"
+            outside.mkdir()
+            (outside / "AGENTS.md").write_bytes(b"private rules")
+            try:
+                (project / ".claude").symlink_to(outside, target_is_directory=True)
+            except (NotImplementedError, OSError) as error:
+                self.skipTest(str(error))
+            spine = REAL_SHARED / "AGENTS.shared.md"
+            args = ("--project", str(project))
+            codex = _run_cli(spine, *args, "--codex-budget", "1000000")
+            self.assertEqual(codex.returncode, 0, codex.stdout)
+            self.assertNotIn("Claude with import", codex.stdout)
+            both = _run_cli(spine, *args)
+            self.assertEqual(both.returncode, 1, both.stdout)
+            self.assertIn("E_PROJECT_DOCUMENT_DIRECTORY", both.stdout)
+
     def test_claude_render_rejects_broken_import_and_ignores_unselected_codex(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

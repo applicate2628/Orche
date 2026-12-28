@@ -923,13 +923,14 @@ def test_concrete_claude_exact_owner_denial_cannot_settle_success(monkeypatch, t
         h.owner.__exit__(None, None, None)
 
 
-@pytest.mark.parametrize("cancel_method", ["task", "explicit", "late-task"])
+@pytest.mark.parametrize("cancel_method", ["task", "explicit", "late-task", "lost-reply"])
 def test_concrete_chain_cancellation_drains_owned_worker_and_retains_evidence(monkeypatch, tmp_path, cancel_method):
     import threading
     from sdk_execution import receiving
 
     arrived, release = threading.Event(), threading.Event()
-    late = cancel_method == "late-task"
+    lost_reply = cancel_method == "lost-reply"
+    late = cancel_method == "late-task" or lost_reply
     def paused(h):
         arrived.set()
         assert release.wait(5), "test failed to release synthetic worker"
@@ -947,6 +948,8 @@ def test_concrete_chain_cancellation_drains_owned_worker_and_retains_evidence(mo
             received_bytes.extend((ledger.read_bytes(), artifact.read_bytes()))
             arrived.set()
             assert release.wait(5), "test failed to release completed receiver"
+            if lost_reply:
+                raise OSError("synthetic lost receiver reply")
             return terminal
         monkeypatch.setattr(receiving, "receive_runtime_run", pause_after_commit)
 
@@ -960,7 +963,7 @@ def test_concrete_chain_cancellation_drains_owned_worker_and_retains_evidence(mo
             receipt = await h.executor.cancel(h.request.run_id)
             assert receipt.requested and not receipt.acknowledged
         else:
-            task.cancel()
+            task.cancel("caller disconnected")
             await asyncio.sleep(0)
             task.cancel()  # Repeated cancellation must not abandon the owned thread.
         release.set()
@@ -971,16 +974,27 @@ def test_concrete_chain_cancellation_drains_owned_worker_and_retains_evidence(mo
             output = json.loads(asyncio.run(run()).final_output)
             assert output["status"] == "incomplete"
         else:
-            with pytest.raises(asyncio.CancelledError):
+            with pytest.raises(asyncio.CancelledError) as caught:
                 asyncio.run(run())
+            if lost_reply:
+                assert caught.value.args == ("caller disconnected",)
+                assert caught.value.__context__ is None
+                assert caught.value.__notes__ == ["SDK operation settlement also failed: OSError"]
         assert h.executor.runtime_run.observation.process.cancelled is not late
-        assert h.executor.terminal["status"] == ("completed" if late else "blocked")
+        if lost_reply:
+            assert h.executor.terminal is None and h.executor.execution_result is None
+        else:
+            assert h.executor.terminal["status"] == ("completed" if late else "blocked")
         assert h.process_calls == len(h.received) == 1
         assert len(composed_events(h)) == 2
         if late:
             assert [ledger.read_bytes(), artifact.read_bytes()] == received_bytes
             with pytest.raises(ValueError, match="operation_already_consumed"):
                 asyncio.run(h.executor.execute(h.request))
+            if lost_reply:
+                with pytest.raises(ValueError, match="not_replay_authority"):
+                    coordinator.create_review_coordinator(**{**h.options, "artifact": "reviews/retry.json"})
+                assert [ledger.read_bytes(), artifact.read_bytes()] == received_bytes
             assert h.process_calls == 1
     finally:
         release.set()

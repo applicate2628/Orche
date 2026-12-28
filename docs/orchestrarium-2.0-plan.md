@@ -246,6 +246,17 @@ For example, bind GUI2 to route explanations before enabling commands in
 GUI4. Keep the [desktop scenarios](#desktop-client-and-acceptance) and
 [existing task prerequisites](orche-2.0-work.csv) for each operation.
 
+**Source checkpoint for the five workstreams.** The following increments
+leave their delivery steps open. The December 27 estimates are unchanged.
+
+| Workstream | Available in source | Next acceptance check |
+| --- | --- | --- |
+| F/A | The [optional dispatcher](../native/operations/README.md#read-only-route-preview) reads a bounded resolver result and returns a preview without a launch command. | Qualify the packaged path and rollback before switching any owner. |
+| G/A | `python scripts/validate-agents-spine.py --project . --rendered` includes retained project instructions in a non-writing installer proposal. | Reduce the always-loaded rules, verify obligations and compare effective client loading across scopes. |
+| B/C | Compare role, task, model, effort and profession for an explicit read-only request. Preserve unknown host availability. | Carry the effect and evidence into selection, revalidate at dispatch and compare actual execution on return. |
+| E/A | One live cancellation drains one owned request. The lost-reply test reopens a recorded operation and rejects replay. | Exercise process loss and provider disconnect across real restarts. |
+| B/H | The [desktop](../native/desktop/README.md) distinguishes stale details and follows a moved focused row or selection. | Verify visible focus and manual scrolling in an isolated graphical session with long lists. |
+
 #### Gaps and ownership
 
 - **Classification and policy.** CLS1 identifies the requested output,
