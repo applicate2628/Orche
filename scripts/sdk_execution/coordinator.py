@@ -608,11 +608,17 @@ class ChildLeadCoordinator:
                     result = await executor.execute(request)
                     if asyncio.current_task().cancelling():
                         raise asyncio.CancelledError()
-                except Exception:
+                except Exception as failure:
                     # A canonical attempted operation remains unavailable, never
                     # replayed. Its failure need not stop independent ready tasks.
-                    self._current(assignment, "child_result_failed")
-                    if request_id not in self._authority.attempted_requests(assignment):
+                    try:
+                        self._current(assignment, "child_result_failed")
+                        attempted = request_id in self._authority.attempted_requests(assignment)
+                    except Exception as observation:
+                        attempted = False
+                        # Reraise outside this handler to preserve the original chain.
+                        BaseException.add_note(failure, f"Child receipt observation also failed: {type(observation).__name__[:80]}")
+                    if not attempted:
                         raise
                 else:
                     self.results[request_id] = result
@@ -625,8 +631,11 @@ class ChildLeadCoordinator:
             if str(error) != "child_catalog_refresh_required":
                 raise
             return {"status":"needs-host-refresh", "child_id":assignment.child_id}
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as cancellation:
             # Concrete executor cancellation drains its owned process before
             # this lifecycle owner settles or preserves the uncertain child.
-            await self._authority.cancel_child(assignment)
+            try:
+                await self._authority.cancel_child(assignment)
+            except (Exception, asyncio.CancelledError) as settlement:
+                BaseException.add_note(cancellation, f"Child cancellation settlement also failed: {type(settlement).__name__[:80]}")
             raise

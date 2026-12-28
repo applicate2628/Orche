@@ -2509,7 +2509,7 @@ def test_acquired_input_role_exclusion_keeps_per_leaf_currentness(tmp_path: Path
     assert before_entry.value.failure_id == "WI-LEGACY-COMPLETION-DRIFT"
 
     module, root, payload, owned, port = acquired_fixture(tmp_path / "after-entry")
-    original_selector = module._owned_work_item_input_location
+    original_selector = module._owned_work_item_leaf_location
     injected_paths = []
 
     def drift_after_role_selection(consumer_rel, *args):
@@ -2519,7 +2519,7 @@ def test_acquired_input_role_exclusion_keeps_per_leaf_currentness(tmp_path: Path
             injected_paths.append(consumer_rel)
         return location
 
-    with patch.object(module, "_owned_work_item_input_location", side_effect=drift_after_role_selection):
+    with patch.object(module, "_owned_work_item_leaf_location", side_effect=drift_after_role_selection):
         with pytest.raises(module.LifecycleError) as after_entry:
             scan(module, root, payload, owned, port)
     assert after_entry.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"

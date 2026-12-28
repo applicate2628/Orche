@@ -1724,6 +1724,10 @@ def retained_stewardship_event(event: Mapping[str, object]) -> bool:
             and event.get("gate") == "PASS" and "closesRunIds" not in event)
 
 
+def retained_attachment_has_text_suffix(ref: str) -> bool:
+    return PurePosixPath(ref).suffix.casefold() in {".md", ".json", ".jsonl", ".log", ".txt", ".out", ".err"}
+
+
 def retained_preimage_profiles(event: Mapping[str, object], item: Path, errors: list[str]) -> list[tuple[dict, dict]]:
     """One evidence codec; ordinary result prose remains ordinary evidence."""
     profiles: list[tuple[dict, dict]] = []
@@ -1761,9 +1765,7 @@ def retained_preimage_profiles(event: Mapping[str, object], item: Path, errors: 
                             and PurePosixPath(ref).parts[0].casefold() != "review-artifact-custody"
                             and event.get("scope") == [ref])
             if safe_ref and purpose in ("legacy-opaque-artifact", "retained-work-attachment"):
-                safe_ref = PurePosixPath(ref).suffix.casefold() not in {
-                    ".md", ".json", ".jsonl", ".log", ".txt", ".out", ".err",
-                }
+                safe_ref = not retained_attachment_has_text_suffix(ref)
             if (set(entry) != {"kind", "ref", "result"} or entry.get("kind") != "artifact"
                 or set(profile) != {"schemaVersion", "kind", "workItem", "purpose", "byteCount", "sha256", "provenance"}
                 or type(profile.get("schemaVersion")) is not int or profile["schemaVersion"] != 1

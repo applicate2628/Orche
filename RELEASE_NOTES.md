@@ -5,7 +5,55 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-28
+
+- Claude Code's publication-safety command now explains observed finding
+  dispositions, the responsible reviewer and safe next action, including the
+  distinction between displayed counts and complete historical coverage.
+  Diagnostic reporting does not change the publication checks or authority.
+
+- A historical finding without an established commit/path binding has
+  unverified origin, even if a blob ID and path digest are available. The
+  [fork triage guide](docs/target-local-publication.md#local-history-diagnostics)
+  distinguishes tip changes from historical findings and keeps public origin
+  separate from permission to publish.
+
+- Scientific exposition now introduces the methods before ranking them and
+  traces each formula to its inputs, derivation or source and conditions in
+  every standalone publication. Dissertation reviewers can spot a test input
+  presented as known in a summary and identify which conclusions this affects.
+  Editorial advice stays separate from applicable submission requirements.
+
+- The [provider access map](docs/provider-access-policy.md) now distinguishes
+  MiniMax Code subscription use from separately billed model API calls. It
+  explains which automation interfaces the vendor documents without treating
+  them as an Orche installation, a live worker, or permission to spend quota.
+
+- The read-only task overview and JSON rollup now return the original Unicode
+  project and task names after JSON decoding, even through a Windows pipe whose
+  code page cannot represent those names. No journal or schema migration is needed.
+
+- SDK reviews now enforce the caller's existing output byte limit on the
+  compact UTF-8 JSON form of a validated review, whether supplied as a
+  structured value or decoded from a saved result. JSON text still has
+  its own raw UTF-8 byte check before parsing, then the same compact-form
+  check. The limit itself has not changed.
+
 ## 2026-12-27
+
+- If the publication gate cannot recheck its scanner after the child runs, its
+  refusal now identifies the failed comparison or unavailable observation and
+  reports the child's exit only when its own supervisor certified it. Neither
+  that exit nor the diagnostic qualifies the transfer.
+
+- Scientific exposition now compares color choices on identical material and
+  checks the exported text, shaded cells and embedded figures. Readers must be
+  able to recover a finding and its limits without relying on hue. Screen
+  measurements and untested print conditions are reported separately.
+
+- Required archive checks no longer mistake ordinary ZIP metadata for live text
+  just because it decodes as UTF-8. A missing navigation assessment points to
+  the attachment owner's ledger without bypassing review or changing the ZIP.
 
 - Maintainers can [compare existing Codex and Claude Code preferences](docs/agents-mode-reference.md)
   from a source checkout without writing settings. The comparison reports known
@@ -15,6 +63,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   corpus adds implementation and review tasks with separate QA oracle fixtures.
   No preset is applied, no provider or model is invoked, and no model ranking
   is established.
+
+- When a child executor fails and the first check for its receipt also fails,
+  the coordinator raises the original error without retrying the operation.
+  A caller's cancellation also stays a cancellation if settling the selected
+  child fails. Both paths record the secondary step and error type without
+  copying private error text into the diagnostic.
+
+- Copilot request selection and prepared Host profile checks now share the
+  existing runtime request owner, removing its dependency on the Copilot
+  adapter. Existing request values, authorization checks and SDK paths are
+  unchanged. This source refactor is not live Copilot qualification.
 
 - The [Orche 2.0 plan](docs/orchestrarium-2.0-plan.md#december-27-approved-desktop-and-optional-mcphub)
   now includes an [offline desktop walkthrough](assets/orche-desktop-workbench.html).

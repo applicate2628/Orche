@@ -198,6 +198,31 @@ repeated unresolved locations within the same path and blob before applying
 the output limit, without changing the review decision. Neither report
 authorizes a push.
 
+**When syncing a fork:** comparing the current fork and parent trees does not
+describe every version in the history proposed to the receiver. A clean diff
+or an edit at the tip does not change an older commit.
+
+In the private case record, keep origin separate from disposition. A historical
+finding may carry a blob ID and path digest without a commit ID or raw path.
+The digest alone does not establish the actual path or the commit. Unless an
+authorized private record independently establishes the exact commit and path
+binding for the finding, record origin as **unverified**.
+
+- **Inherited, unchanged at that path:** verify the fork's relationship to
+  the public parent and pin the parent ref to a commit ID. Verify the bound
+  historical commit is reachable from that tip and its tree has the exact
+  path and blob. A matching filename, a blob at a different path, or a public
+  API response alone does not establish that origin.
+- **Added or changed in the fork:** identify the fork-side change to the path
+  or content. If neither attribution is established, record **unverified**.
+
+State what each count measures: displayed findings, distinct verified blobs
+and paths, or reviewed and unresolved cases. If the full population is
+unknown, do not infer it from the sample. Even proven inheritance does not
+mean the receiver already has the object or that the finding is harmless.
+Keep unresolved findings in the ordinary confidential review; no origin label
+changes scan coverage or authorizes publication.
+
 A finding still exits with status 1; an unqualified scan exits with status 2
 without a locations report. No history, hook, policy or remote ref is changed.
 This JSON is for diagnosis, not a clean-scan receipt, approval, or transfer
@@ -299,6 +324,14 @@ input settlement results. Unconfirmed settlement is not evidence that a
 process remains running; confirmed settlement is not scan completion. A
 generic deadline from another owner still does not identify the phase or
 establish the selection child's settlement.
+
+A `PGG-SCAN-IDENTITY-DRIFT` during the native range scan concerns the gate's
+own scanner files, containing directories or interpreter, not necessarily a
+changed Git ref. New post-child refusals report the failed comparison, or an
+unavailable observation, without paths or scanner output. `child=settled`
+and its exit code describe only that supervised child; even exit zero is
+not a clean scan receipt or authority to push. An older refusal without
+these details does not identify which comparison failed or the child's exit.
 
 These are distinct resource concerns, not proof that every current numeric
 default is appropriate for supported repositories. Before changing a default,

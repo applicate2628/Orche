@@ -129,6 +129,16 @@ evidence, consequence and remedy coincide.
 
 - Follow the separate census, render and substantive coverage rules in §2 of
   `verification-discipline.md`.
+- Compare the symbol list, first use, equations and captions in each relevant target.
+  Check units, dimensions, index ranges and the map from an object to its coefficients.
+  A value prescribed for a test can be unknown in the original problem. Verify which problem
+  each occurrence belongs to. A different letter alone establishes no contradiction.
+- For every formula in scope, including unnumbered ones, trace each quantity to its meaning
+  and origin. Follow a reference to an earlier definition, measurement, chosen value or
+  calculation. Distinguish the source of the relation from the source of its inputs.
+  Match a borrowed formula to the exact passage and check any adaptation.
+  Verify inherited and new assumptions, approximations and limits at the actual use.
+  Locate the first unsupported step and identify which conclusions depend on it.
 - Reconstruct the decisive step under its hypotheses. Check domains before cancellation,
   lost solutions, introduced roots and the reverse implication wherever equivalence is claimed.
   Follow equation references through the derivation to their actual use.
@@ -204,6 +214,10 @@ structural reverse-index observations; an unlocated citation is not by itself a 
 
 - Caption vs content mismatch, unit errors inside a figure, duplicate figure/table numbers, ordering
   anomalies, a table contradicting its sibling tables on comparable quantities (§K).
+- For a ranked comparison reconstruct what each method receives, does and returns.
+  Check diagrams against those roles and check that the measured alternatives resolve the
+  same task to comparable quality. A shared example can illustrate a mechanism without
+  establishing a general ranking.
 - Reconstruct a decisive cell or plotted point from supplied data where possible. Check baselines,
   scales across panels, uncertainty, repeated column headers and identification without color.
   Missing data limit reconstruction even if the caption and visible value agree.

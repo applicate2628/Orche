@@ -136,6 +136,12 @@ minimum, shortfall and controlling clause under `verification-discipline.md` §1
 item counts, exceptions, sources and limitations to exact pages, rows and files. Conditional branches
 remain separate. Adapt formats to the actual request; this adds no fixed file count or tool service.
 
+For each standalone report using technical notation give a compact local key with relevant units,
+sizes and links to definitions. For every formula identify the quantities and their sources,
+the basis of the relation and its conditions, using precise local references for shared steps.
+Explain the meaning of a diagram at the finding. Verify its evidence route in both the separate and collected versions
+when both are requested. Keep archival exhibits intact and explain notation changes in the report.
+
 Name the subject and criterion and separate a verified substantive result, a defect/action, and an
 unresolved evidence request. A positive verdict must give the verified fact and exact locator; a
 completed check is coverage, not a finding. Put substantive outcomes alongside counts; place
