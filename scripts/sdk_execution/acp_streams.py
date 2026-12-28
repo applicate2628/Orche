@@ -58,6 +58,12 @@ class OwnedAcpStreams:
         return line
 
     async def _line(self):
+        # A previously acquired short line may wake readexactly during close.
+        # Do not start a new owner read after close has sampled pending I/O.
+        if self._closing:
+            if self._failure is not None:
+                raise self._failure
+            raise DialogueReadStoppedV1('dialogue reader stopped locally')
         if self._read_task is not None:
             raise AcpStreamError('read_outcome_pending')
         task = self._read_task = asyncio.create_task(self._read_owned())

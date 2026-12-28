@@ -2066,6 +2066,58 @@ class _PosixHookHealthCleanup:
     stderr_close_failed: bool
 
 
+_SELECTED_LEAD_SHARING_OPERATIONS = {
+    "preflight-directory-move": "canonical-lead",
+    "selected-lead-transaction": "canonical-lead-and-receipts",
+    "apply-canonical-skills": "canonical-lead",
+    "finalize-canonical-receipt": "canonical-lead-receipt",
+    "publish-provider-receipt": "codex-provider-receipt",
+    "discard-staging": "lead-staging",
+}
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _SelectedLeadSharingObservation:
+    error: OSError
+    operation: str
+
+
+def _bound_selected_lead_sharing_operation(error, attributes):
+    """Use only an observation bound to this exact native error."""
+    if type(attributes) is not dict:
+        return None
+    observed = dict.get(attributes, "_selected_lead_sharing_operation")
+    if type(observed) is _SelectedLeadSharingObservation:
+        try:
+            operation = observed.operation
+            if (observed.error is error and type(operation) is str
+                    and operation in _SELECTED_LEAD_SHARING_OPERATIONS):
+                return operation
+        except BaseException:
+            pass  # Uninitialized or invalid foreign storage is not evidence.
+    return None
+
+
+@contextmanager
+def _selected_lead_sharing_operation(operation: str):
+    """Observe an existing operation without changing its native exception or settlement."""
+    try:
+        yield
+    except OSError as exc:
+        if type(exc) is OSError or type(exc) is PermissionError:
+            try:
+                attributes = _passive_owner_storage(BaseException, exc)
+                if (type(attributes) is dict and type(operation) is str
+                        and operation in _SELECTED_LEAD_SHARING_OPERATIONS
+                        and _bound_selected_lead_sharing_operation(exc, attributes) is None):
+                    # A nearer bound observation wins; foreign or stale storage cannot.
+                    dict.__setitem__(attributes, "_selected_lead_sharing_operation",
+                                     _SelectedLeadSharingObservation(exc, operation))
+            except BaseException:
+                pass  # Diagnostic storage is optional, never a replacement failure.
+        raise
+
+
 def _installer_failure_text(error: BaseException) -> str:
     """The CLI alone adds safe details; original exception strings stay intact."""
     original = "failure-id=unavailable | context=unavailable | cause=operation-failed"
@@ -2244,6 +2296,13 @@ def _installer_failure_text(error: BaseException) -> str:
         primary_source = error if not typed or attributes is None else dict.get(attributes, "cause")
         kind, cause_id, cause_context, cause_errno, cause_winerror = safe_cause_projection(primary_source)
         additions.append(f"primary-cause=kind:{kind};id:{cause_id};context:{cause_context};errno:{cause_errno};winerror:{cause_winerror}")
+        if kind == "filesystem-error" and cause_winerror == "32":
+            source_storage = _passive_owner_storage(BaseException, primary_source)
+            operation = _bound_selected_lead_sharing_operation(primary_source, source_storage)
+            slot = _SELECTED_LEAD_SHARING_OPERATIONS.get(operation)
+            if slot is not None:
+                additions.append(f"selected-lead-sharing=operation:{operation};owner-slot:{slot}"
+                                 ";native-path:unavailable;lock-owner:unavailable")
         if (typed and attributes is not None and identity == "E_SHARED_LAYOUT_MIGRATION_REQUIRED"
                 and safe_context(dict.get(attributes, "context")) == "migration"):
             primary_attributes = _passive_owner_storage(BaseException, primary_source)
@@ -16882,25 +16941,29 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
                     root, (skills / _NONLEAD_RECEIPT_NAME, receipt), dry_run=False) as writer_check:
                 writer_check()
                 assert_preimage()
-                plan = replace(plan, directory_move_parents=_preflight_directory_move_capabilities(plan, skills))
+                with _selected_lead_sharing_operation("preflight-directory-move"):
+                    plan = replace(plan, directory_move_parents=_preflight_directory_move_capabilities(plan, skills))
                 # Never give rollback authority over an absent provider receipt.
                 paths = list(_canonical_skill_snapshot_paths(skills, plan))
                 if old is not None:
                     paths.append(receipt)
                 transaction = _InstallTransaction(paths, enabled=True)
-                with transaction:
+                with _selected_lead_sharing_operation("selected-lead-transaction"), transaction:
                     owner = _CreateOnlyMutablePath(home, transaction, dry_run=False)
                     skills_owner = _canonical_agents_writer(authority, owner)
                     writer_check()
                     assert_role_inputs(before=True)
                     assert_absent_receipt()
-                    _apply_canonical_skills_plan(plan, skills, skills_owner, root=root,
-                        preserve_selected_lead_posix_modes=os.name == "posix")
-                    final = _finalize_canonical_lead_receipt(plan, skills, skills_owner)
+                    with _selected_lead_sharing_operation("apply-canonical-skills"):
+                        _apply_canonical_skills_plan(plan, skills, skills_owner, root=root,
+                            preserve_selected_lead_posix_modes=os.name == "posix")
+                    with _selected_lead_sharing_operation("finalize-canonical-receipt"):
+                        final = _finalize_canonical_lead_receipt(plan, skills, skills_owner)
                     if final != plan.stage.digest:
                         raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
                     if old is not None:
-                        published = _publish_bound_provider_receipt(owner, receipt, node, parents, old, updated)
+                        with _selected_lead_sharing_operation("publish-provider-receipt"):
+                            published = _publish_bound_provider_receipt(owner, receipt, node, parents, old, updated)
                         if owner._assert_bound_file(receipt, published, parents) != updated:
                             raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
                     assert_projection()
@@ -16922,7 +16985,8 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
     finally:
         if plan is not None:
             try:
-                _discard_canonical_skills_plan(plan, strict=True)
+                with _selected_lead_sharing_operation("discard-staging"):
+                    _discard_canonical_skills_plan(plan, strict=True)
             except BaseException as exc:
                 cleanup = exc
     if primary is not None or cleanup is not None:

@@ -7,6 +7,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- Selected Lead updates now identify the observed installer operation and
+  managed storage slot when Windows reports a sharing violation. The diagnostic
+  does not reveal an unverified native path or lock owner; rollback and exit
+  status are unchanged, so operators can investigate the actual failing step.
+
+- Closing the owned Agent Client Protocol byte stream no longer starts a new
+  owner read when a short line arrives during shutdown. An already complete
+  read still returns its bytes; an incomplete read reports local stop rather
+  than peer end-of-file or a new pending operation.
+
 - Scientific exposition reviews now check whether readers can reconstruct
   a derivation without the appendix, follow changes in quantities between
   sections and tell what a combined method contributes. Worked exercises
