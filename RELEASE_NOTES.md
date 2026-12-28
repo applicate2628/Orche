@@ -7,6 +7,22 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- Pure native-role receipt planning now retains uncertainty for both the
+  actual mapping target and the supplied possible target when those observations
+  disagree. Independent disjoint proposals remain available; no installer
+  write or permission is changed.
+
+- The pure native-role receipt planner can now classify proposed component
+  changes and shared payload relationships from supplied observations.
+  Unresolved or contradictory references hold only the affected proposal;
+  independent proposals remain available. This adds no installer execution,
+  receipt writer, durable recovery, or permission to modify a role.
+
+- The Windows distribution guide now distinguishes an ordinary or already
+  elevated calling token from runtime ownership and destination verification.
+  Elevation alone is not an installer refusal, and a matching payload seal is
+  not evidence that writable storage is safe for elevated execution.
+
 - Opt-in source-authoring parity diagnostics now report the already-observed
   SHA-256 digest as unverified when an authored transport file differs from
   its recorded digest. This helps maintainers identify the exact changed
