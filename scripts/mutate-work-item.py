@@ -22310,6 +22310,7 @@ def _incoming_link_result(
         if relationship_pending:
             if strict_consumer_reads:
                 reason = "current attachment relationship verification is incomplete"
+                detail = (("phase", "relationship"),)
                 if not current_assessment:
                     reason = "unsupported zip as a navigation document; verify the body's live relationships"
                     if leaf_location is not None:
@@ -22317,11 +22318,19 @@ def _incoming_link_result(
                         if preparation.validator().retained_attachment_has_text_suffix(leaf_location[1]):
                             reason += (". The declared text suffix cannot qualify as retained-work-attachment. "
                                        f"Its owner must resolve the role and verify the incoming-consumer-body; see {owner}/agent-runs.jsonl")
+                        elif owner.startswith("active/"):
+                            reason += (". The current repository Root can receive an actual independent "
+                                       "incoming-consumer-body assessment for this exact attachment using "
+                                       "agent-run-ledger.py append --retained-work-attachment-assessment "
+                                       f"on {owner}/agent-runs.jsonl, with the accepted report digest and actual run metadata. "
+                                       "No separate prior session is required; a report alone is not an acceptance.")
+                            detail += (("owner", owner), ("attachmentRef", leaf_location[1]),
+                                       ("receiveOption", "--retained-work-attachment-assessment"))
                         else:
                             reason += (". For a retained attachment, its owner verifies the incoming-consumer-body "
                                        f"assessment and its retained-work-attachment record in {owner}/agent-runs.jsonl")
                 raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY", f"incoming consumer {consumer_rel}: {reason}",
-                                     detail=LifecycleDiagnosticDetail("incoming-consumer", (("phase", "relationship"),)))
+                                     detail=LifecycleDiagnosticDetail("incoming-consumer", detail))
             unverified_consumers.append({"consumer": consumer_rel, "phase": "relationship"})
             continue
         if reference in text:

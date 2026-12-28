@@ -1978,6 +1978,57 @@ def _capture_review_custody(
     return event
 
 
+def _capture_retained_stewardship_report(item: Path, validator: Any, ref: str):
+    """Use the same item/repository locator and strict captured report for both paths."""
+    if (not isinstance(ref, str) or not validator._safe_repo_relative(ref)
+            or ref in {"", "."} or Path(ref).drive or Path(ref).is_absolute()):
+        raise ValueError("WI-RETAINED-PREIMAGE: assessment report must be an ordinary relative path")
+    report_path = item / ref
+    if not report_path.exists() and not report_path.is_symlink():
+        root = validator.repo_root_for(item)
+        if root is None:
+            raise ValueError("WI-RETAINED-PREIMAGE: report has no repository identity")
+        report_path = root / ref
+    owner = validator.load_lifecycle_owner()
+    try:
+        return owner._capture_file_snapshot(report_path, failure_id="WI-RETAINED-PREIMAGE")
+    except (OSError, owner.LifecycleError) as exc:
+        raise ValueError("WI-RETAINED-PREIMAGE: assessment report is unavailable or cannot be captured") from exc
+
+
+def _receive_retained_attachment_assessment(item: Path, validator: Any, event: dict[str, Any], args) -> None:
+    """Derive evidence from pinned report bytes, not a new acceptance authority."""
+    if (not all((args.run_id, args.started_at, args.updated_at))
+            or not validator.retained_stewardship_event(event)
+            or not event.get("artifact") or not isinstance(event.get("artifactRevision"), str)
+            or validator.SHA256_RE.fullmatch(event["artifactRevision"]) is None):
+        raise ValueError("WI-RETAINED-PREIMAGE: actual standalone stewardship PASS, run identity, times and pinned report are required")
+    report = _capture_retained_stewardship_report(item, validator, event["artifact"])
+    digest = hashlib.sha256(report.data).hexdigest()
+    if digest != event["artifactRevision"]:
+        raise ValueError("WI-RETAINED-PREIMAGE: accepted report digest differs")
+    assessment = validator.decode_json_object(
+        report.data, source="received retained attachment assessment",
+        maximum_bytes=len(report.data))
+    if (assessment.get("kind") != "retained-work-attachment-assessment"
+            or assessment.get("workItem") != item.name
+            or event.get("scope") != [assessment.get("ref")]):
+        raise ValueError("WI-RETAINED-PREIMAGE: assessment owner or exact attachment scope differs")
+    descriptor = {
+        "schemaVersion": 1, "kind": "retained-preimage", "workItem": item.name,
+        "purpose": "retained-work-attachment",
+        "byteCount": assessment.get("byteCount"), "sha256": assessment.get("sha256"),
+        "provenance": {"ref": event["artifact"], "sha256": digest,
+                       "snapshot": f"review-artifact-custody/{digest}"},
+    }
+    evidence = event.setdefault("evidence", [])
+    report_evidence = {"kind": "artifact", "ref": event["artifact"]}
+    if report_evidence not in evidence:
+        evidence.append(report_evidence)
+    evidence.append({"kind": "artifact", "ref": assessment.get("ref"),
+                     "result": json.dumps(descriptor)})
+
+
 def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any], profiles: list[tuple[dict, dict]], *, ledger_resource_budget=None, transition_resource_budget=None) -> bool:
     """Extend the existing append/custody transaction, never the retained payload."""
     owner = validator.load_lifecycle_owner()
@@ -1988,13 +2039,7 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
 
     def prepare(previous: str) -> dict[str, Any]:
         report_ref = profiles[0][1]["provenance"]["ref"]
-        report_path = item / report_ref
-        if not report_path.exists() and not report_path.is_symlink():
-            root = validator.repo_root_for(item)
-            if root is None:
-                raise ValueError("WI-RETAINED-PREIMAGE: report has no repository identity")
-            report_path = root / report_ref
-        report = owner._capture_file_snapshot(report_path, failure_id="WI-RETAINED-PREIMAGE")
+        report = _capture_retained_stewardship_report(item, validator, report_ref)
         digest = hashlib.sha256(report.data).hexdigest()
         for entry, profile in profiles:
             if profile["provenance"]["sha256"] != digest:
@@ -2114,10 +2159,15 @@ def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, tra
     validator = load_validator()
     try:
         event = _build_source_observation(args, item) if observation else build_event(args, validator)
+        receive_attachment = getattr(args, "retained_work_attachment_assessment", False)
+        if receive_attachment:
+            _receive_retained_attachment_assessment(item, validator, event, args)
         retained_errors: list[str] = []
         retained_profiles = validator.retained_preimage_profiles(event, item, retained_errors)
         if retained_errors:
             raise ValueError("; ".join(retained_errors))
+        if receive_attachment and len(retained_profiles) != 1:
+            raise ValueError("WI-RETAINED-PREIMAGE: receive exactly one attachment assessment")
         custody_requested = any(getattr(args, name, None) is not None for name in (
             "source_worktree", "expected_source_worktree_id", "expected_reviewed_sha256",
             "expected_ledger_sha256", "target_raw_line_sha256",
@@ -2848,6 +2898,12 @@ def build_parser() -> argparse.ArgumentParser:
     append.add_argument("--evidence", action="append", help="Evidence in KIND:REF form. Repeatable.")
     evidence_json_help = "Evidence as a JSON object. Repeatable. Each - consumes one newline-terminated UTF-8 object on redirected stdin."
     append.add_argument("--evidence-json", action="append", help=evidence_json_help)
+    append.add_argument(
+        "--retained-work-attachment-assessment", action="store_true",
+        help="Receive an actual standalone stewardship assessment using the exact --artifact, "
+             "--artifact-revision, --scope, --run-id, --started-at and --updated-at. "
+             "Derives retained evidence; it does not accept the review or waive custody verification.",
+    )
     append.add_argument(
         "--scratch-evidence-json",
         action="append",

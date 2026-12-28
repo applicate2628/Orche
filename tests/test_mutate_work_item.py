@@ -1835,12 +1835,65 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
         "roleEvidence": "The fixture producer generated this preserved measurement input.",
         "relationshipEvidence": "The measurement snapshot is not a current navigation document.",
     }
-    report.write_text(json.dumps(assessment), encoding="utf-8")
-    report_hash = hashlib.sha256(report.read_bytes()).hexdigest()
+    if applicability == "root":
+        # An ordinary accepted report uses its existing capture bound, not the
+        # smaller ledger line limit. Only the derived descriptor enters the ledger.
+        assessment["readingEvidence"] += " Reviewed synthetic detail." * 6000
+    if applicability == "root":
+        # The accepted report can originate in private evidence outside this
+        # repository. The current Root brings exact bytes to an ordinary
+        # repository locator before using the same receiving contract.
+        received_report = tmp_path / "received-stewardship.json"
+        received_report.write_text(json.dumps(assessment), encoding="utf-8")
+        received_bytes = received_report.read_bytes()
+        report_hash = hashlib.sha256(received_bytes).hexdigest()
+        with report.open("xb") as intake:
+            intake.write(received_bytes)
+        assert hashlib.sha256(report.read_bytes()).hexdigest() == report_hash
+        assert received_report.read_bytes() == received_bytes
+    else:
+        report.write_text(json.dumps(assessment), encoding="utf-8")
+        report_hash = hashlib.sha256(report.read_bytes()).hexdigest()
     descriptor["provenance"].update(sha256=report_hash,
                                      snapshot=f"review-artifact-custody/{report_hash}")
     profile["result"] = json.dumps(descriptor)
-    appended = retained_preimage_append(item, profile)
+    if applicability == "root":
+        # The closing Root already received the real standalone assessment for
+        # this sibling owner. No manually serialized descriptor is required.
+        args = (
+            "--work-item", str(item), "append", "--run-id", "received-retained-assessment",
+            "--role", "knowledge-archivist", "--execution-role", "internal",
+            "--status", "completed", "--gate", "PASS", "--event-kind", "standalone",
+            "--scope", profile["ref"], "--artifact", descriptor["provenance"]["ref"],
+            "--artifact-revision", report_hash, "--started-at", "2026-10-04T00:01:00Z",
+            "--updated-at", "2026-10-04T00:03:00Z",
+            "--retained-work-attachment-assessment",
+        )
+        def receive(*override):
+            return retained_preimage_cli(item, LEDGER, *args, *override)
+
+        # A report is data alone: reject missing/changed report, wrong actual
+        # role, wrong scoped owner, and payload drift before any custody exists.
+        original = report.read_bytes()
+        report.unlink()
+        missing = receive()
+        assert missing.returncode == 1
+        assert b"FAIL: WI-RETAINED-PREIMAGE: assessment report is unavailable" in missing.stderr
+        assert b"Traceback" not in missing.stderr
+        report.write_bytes(original + b" ")
+        assert receive().returncode != 0
+        report.write_bytes(original)
+        assert receive("--role", "platform-engineer").returncode != 0
+        assert receive("--scope", "another-object.zip").returncode != 0
+        payload.write_bytes(content + b"changed")
+        assert receive().returncode != 0
+        payload.write_bytes(content)
+        assert not (item / "agent-runs.jsonl").exists()
+        assert not (item / "review-artifact-custody").exists()
+        appended = receive()
+        assert received_report.read_bytes() == received_bytes
+    else:
+        appended = retained_preimage_append(item, profile)
     assert appended.returncode == 0, appended.stdout + appended.stderr
     original_snapshot = item / descriptor["provenance"]["snapshot"]
     original_report_bytes = report.read_bytes()
@@ -1857,7 +1910,14 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
             "snapshot": f"review-artifact-custody/{current_digest}",
         }
         profile["result"] = json.dumps(descriptor)
-        current = retained_preimage_append(item, profile, run_id="current-retained-assessment")
+        current = retained_preimage_cli(
+            item, LEDGER, "--work-item", str(item), "append", "--run-id", "current-retained-assessment",
+            "--role", "knowledge-archivist", "--execution-role", "internal", "--status", "completed",
+            "--gate", "PASS", "--event-kind", "standalone", "--scope", profile["ref"],
+            "--artifact", current_report.name, "--artifact-revision", current_digest,
+            "--started-at", "2026-10-04T00:05:00Z", "--updated-at", "2026-10-04T00:07:00Z",
+            "--retained-work-attachment-assessment",
+        )
         assert current.returncode == 0, current.stdout + current.stderr
         assert original_snapshot.read_bytes() == original_report_bytes
         assert not module._retained_preimage_consumer(payload, root / "work-items")
