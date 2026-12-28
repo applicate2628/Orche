@@ -234,14 +234,19 @@ def _validate_record(name: str, record: Any) -> tuple[Path, Path, str]:
 
 
 def _validate_bound_bytes(
-    bound: _BoundOrdinaryFile, expected_digest: str, label: str
+    bound: _BoundOrdinaryFile, expected_digest: str, label: str,
+    *, authoring_diagnostic: bool = False,
 ) -> None:
     try:
         payload = bound.read_bytes()
     except OSError as exc:
         raise _fail(f"{label} cannot be read from its bound handle") from exc
-    if hashlib.sha256(payload).hexdigest() != expected_digest:
-        raise _fail(f"{label} digest drift")
+    observed_digest = hashlib.sha256(payload).hexdigest()
+    if observed_digest != expected_digest:
+        detail = f"{label} digest drift"
+        if authoring_diagnostic:
+            detail += f"; UNVERIFIED observed source SHA-256: {observed_digest}"
+        raise _fail(detail)
     try:
         text = payload.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -624,7 +629,9 @@ def _projection(value: str) -> tuple[str, Path]:
     return label, Path(raw_path)
 
 
-def validate_source_manifest(manifest_path: Path, source_root: Path) -> dict[str, Any]:
+def validate_source_manifest(
+    manifest_path: Path, source_root: Path, *, authoring_diagnostic: bool = False,
+) -> dict[str, Any]:
     """Validate only authored root bytes; installed state is not consulted."""
 
     manifest = _load_manifest(Path(manifest_path))
@@ -641,7 +648,7 @@ def validate_source_manifest(manifest_path: Path, source_root: Path) -> dict[str
                 (_open_ordinary_file(Path(source_root) / authored_source, f"source/{name}"), digest, f"source/{name}")
             )
         for bound, digest, label in bindings:
-            _validate_bound_bytes(bound, digest, label)
+            _validate_bound_bytes(bound, digest, label, authoring_diagnostic=authoring_diagnostic)
     finally:
         for bound, _digest, _label in bindings:
             bound.close()
@@ -679,6 +686,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--require", action="store_true")
     parser.add_argument("--scope", choices=("source", "project", "global"))
+    parser.add_argument(
+        "--authoring-diagnostic", action="store_true",
+        help="Report an unverified observed digest on an explicit source-scope mismatch.",
+    )
     parser.add_argument("--install-root", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--source-root", type=Path)
@@ -686,6 +697,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not args.require:
         parser.error("--require is mandatory")
+    if args.authoring_diagnostic and args.scope != "source":
+        parser.error("--authoring-diagnostic requires --scope source")
     try:
         if args.scope is not None:
             if args.source_root is None or args.manifest is not None or args.projection:
@@ -694,7 +707,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.scope, args.source_root, args.install_root
             )
             result = (
-                validate_source_manifest(manifest, source_root)
+                validate_source_manifest(manifest, source_root, authoring_diagnostic=args.authoring_diagnostic)
                 if args.scope == "source"
                 else validate_projection_manifest(
                     manifest,

@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- Opt-in source-authoring parity diagnostics now report the already-observed
+  SHA-256 digest as unverified when an authored transport file differs from
+  its recorded digest. This helps maintainers identify the exact changed
+  source without another read. The check still fails and does not modify
+  the manifest, projections, or accepted digest; runtime and build checks
+  keep their existing refusal behavior.
+
 - Scientific exposition reviews now follow the text in reading order before
   checking the conclusion backwards. This catches unexplained choices even
   when every term has a definition. Editors can repair the first gap within
