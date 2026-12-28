@@ -165,7 +165,8 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
             ("fallback", "automatic", "invocation-mismatch"),
             ("approvedExecutionScope", [True], "invalid-resolution"),
             ("invocation", [result["resolvedModel"], "xhigh", result["profession"]["skill"]], "invalid-resolution"),
-            ("profession", {"skill": "$analyst"}, "invocation-mismatch"),
+            ("profession", dict(result["profession"], skill="$analyst"), "invocation-mismatch"),
+            ("profession", dict(result["profession"], instructionsSha256="0" * 64), "invocation-mismatch"),
             ("approvedExecutionScope", {"read": True}, "read-only-scope-required"),
             ("approvedExecutionScope", {"readOnly": True, "write": True}, "read-only-scope-required"),
             ("approvedExecutionScope", {"readOnly": True, "write": None}, "invalid-resolution"),
@@ -197,16 +198,44 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         del incomplete["requestedModel"]
         rejected(json.dumps(incomplete), "invalid-resolution")
         for field, value in (("reasoningEffort", "medium"), ("mode", "named-agent"),
-                             ("omitAgentType", False), ("forkTurns", "all")):
+                             ("omitAgentType", False), ("forkTurns", "all"),
+                             ("promptPreamble", ""), ("promptPreamble", "Other instructions")):
             with self.subTest(invocation_field=field):
                 changed = copy.deepcopy(result)
                 changed["invocation"][field] = value
                 rejected(json.dumps(changed), "invocation-mismatch")
+        absent = copy.deepcopy(result)
+        del absent["invocation"]["promptPreamble"]
+        rejected(json.dumps(absent), "invalid-resolution")
         data = json.dumps(result)
         rejected(data, "write-required", "code-change")
         rejected(data.replace('"write": false', '"write": true, "write": false'), "invalid-resolution")
         rejected(data + " " * 65536, "resolution-too-large")
         rejected(data + data, "invalid-resolution")
+
+        # The resolver may append a task skill. Check the exact UTF-8 body as well as its label.
+        task, role = "exploration", "analyst"
+        analyst = self.resolver.describe_ordinary_native_role_options(
+            role, task, {"explicitModelControl": True, "explicitReasoningEffortControl": True},
+            repo_root=self.root,
+        )
+        route = self.resolve(analyst, scope={"readOnly": True})
+        skills = self.root / "src.codex/skills"
+        self.resolver._apply_native_task_action(route, "diagnose-defect", skills)
+        self.assertEqual(route["taskContext"]["status"], "unavailable")
+        self.assertEqual(preview(json.dumps(route)).returncode, 0)
+        skill = skills / "bug-hunting/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_bytes("Private fixture \u2014 observe only.\r\n".encode())
+        self.resolver._apply_native_task_action(route, "diagnose-defect", skills)
+        self.assertEqual(route["taskContext"]["status"], "attached")
+        run = preview(json.dumps(route))
+        self.assertEqual((run.returncode, run.stderr), (0, ""))
+        self.assertNotIn("Private fixture", run.stdout)
+        rejected(json.dumps(dict(route, taskContext={"status": "unavailable", "skill": "bug-hunting"})),
+                 "invocation-mismatch")
+        route["invocation"]["promptPreamble"] += "!"
+        rejected(json.dumps(route), "invocation-mismatch")
 
     def test_skill_only_task_default_survives_model_and_effort_selection(self):
         role = "performance-reviewer"

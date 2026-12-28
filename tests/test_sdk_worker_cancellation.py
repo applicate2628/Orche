@@ -118,6 +118,12 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
                                  cleanup_error=OSError("private partial write detail"))
 
     async def test_cancel_reply_precedes_result_when_execution_settles_first(self):
+        await self.check_cancel_reply()
+
+    async def test_provider_disconnect_preserves_accepted_cancel_reply(self):
+        await self.check_cancel_reply(disconnect=ConnectionError("provider disconnected"))
+
+    async def check_cancel_reply(self, disconnect=None):
         stopping = asyncio.Event()
         writes, cancellations = [], []
 
@@ -125,13 +131,15 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
             async def execute(self, request):
                 self.execution = asyncio.current_task()
                 await stopping.wait()
+                if disconnect is not None:
+                    raise disconnect
                 return ExecutionResult(request, "interrupted")
 
             async def cancel(self, run_id):
                 cancellations.append(run_id)
                 stopping.set()
                 # The SDK interrupt can return after the execution has settled.
-                await self.execution
+                await asyncio.wait((self.execution,))
                 await asyncio.sleep(0)
                 return CancelReceipt(run_id, True, True)
 
@@ -141,9 +149,16 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
         async def write(payload):
             writes.append(decode_frame(payload)["kind"])
 
-        await asyncio.wait_for(serve_operation(self.request, Adapter(), read, write), 2)
+        operation = serve_operation(self.request, Adapter(), read, write)
+        if disconnect is None:
+            await asyncio.wait_for(operation, 2)
+            self.assertEqual(writes, ["cancel", "result"])
+        else:
+            with self.assertRaises(ConnectionError) as caught:
+                await asyncio.wait_for(operation, 2)
+            self.assertIs(caught.exception, disconnect)
+            self.assertEqual(writes, ["cancel"])
         self.assertEqual(cancellations, [self.request.run_id])
-        self.assertEqual(writes, ["cancel", "result"])
 
     async def test_cancel_received_after_terminal_write_starts_cannot_append_a_reply(self):
         writing = asyncio.Event()

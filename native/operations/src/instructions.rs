@@ -146,6 +146,16 @@ fn partition<'a>(
         let (start, end) = (range[0], range[1]);
         let body = &source[start..end];
         if let Some(action) = trigger {
+            // A Markdown anchor can be only a prefix of the heading. Its
+            // subtitle is not a substitute for the procedure below it.
+            let content = if anchor.starts_with('#') {
+                body.split_once('\n').map_or("", |(_, rest)| rest)
+            } else {
+                &body[anchor.len()..]
+            };
+            if content.trim().is_empty() {
+                return Err("empty procedure");
+            }
             // Leave the notice where a heading or cross-reference would otherwise
             // misleadingly point to a shortened procedure.
             entry.push_str(&format!("\n[{key}:{action}]\n\n"));
@@ -174,7 +184,58 @@ fn partition<'a>(
     Ok(Projection { entry, spans })
 }
 
-fn project(s: &Sources) -> Result<serde_json::Value, (&'static str, &'static str)> {
+// Use the same spans as the entry notices. Missing or newly ambiguous
+// procedures must stop the entire handoff, including the client part.
+fn delivery(
+    shared: &Projection<'_>,
+    client: &Projection<'_>,
+    codex: bool,
+    action: &str,
+) -> Result<Vec<String>, &'static str> {
+    let (common, overlay): (&[&str], &[&str]) = match action {
+        "publication" => (&["- Report verified upstream history"], &["## Bootstrap "]),
+        "review" => (
+            &[
+                "- `quick-fix`:",
+                "- **Regression hygiene:",
+                "- **Evidence-based completion:",
+            ],
+            &["Hook authors must expect"],
+        ),
+        "resume" => (
+            &[
+                "- `quick-fix`:",
+                "## Artifact persistence",
+                "- **Resource lifecycle hygiene:",
+            ],
+            &["## Bootstrap ", "## Recovery rule"],
+        ),
+        _ => return Err("unknown action"),
+    };
+    let mut selected = Vec::new();
+    for (key, part, anchors) in [
+        ("shared", shared, common),
+        ("codex", client, if codex { overlay } else { &[] }),
+    ] {
+        for anchor in anchors {
+            let mut hits = part.spans.iter().filter(|s| s.anchor == *anchor);
+            let trigger = hits
+                .next()
+                .and_then(|s| s.trigger)
+                .ok_or("missing procedure")?;
+            if hits.next().is_some() {
+                return Err("ambiguous procedure");
+            }
+            selected.push(format!("{key}:{trigger}"));
+        }
+    }
+    Ok(selected)
+}
+
+fn project(
+    s: &Sources,
+    route: Option<(&str, &str)>,
+) -> Result<serde_json::Value, (&'static str, &'static str)> {
     let shared = partition(
         "shared",
         &s.shared,
@@ -235,7 +296,18 @@ fn project(s: &Sources) -> Result<serde_json::Value, (&'static str, &'static str
         ],
     )
     .map_err(|e| ("adapters/claude/CLAUDE.md", e))?;
-    Ok(serde_json::json!({"shared": shared, "codex": codex, "claude": claude}))
+    let mut out = serde_json::json!({"shared": shared, "codex": codex, "claude": claude});
+    if let Some((name, action)) = route {
+        let client = match name {
+            "codex" => &codex,
+            "claude" => &claude,
+            _ => return Err(("delivery", "unknown client")),
+        };
+        out["delivery"] = delivery(&shared, client, name == "codex", action)
+            .map_err(|e| ("delivery", e))?
+            .into();
+    }
+    Ok(out)
 }
 
 fn request<T: serde::de::DeserializeOwned>() -> io::Result<Option<T>> {
@@ -248,13 +320,13 @@ fn request<T: serde::de::DeserializeOwned>() -> io::Result<Option<T>> {
         .flatten())
 }
 
-pub fn run() -> io::Result<ExitCode> {
+pub fn run(route: Option<(&str, &str)>) -> io::Result<ExitCode> {
     let result = request::<Sources>()?;
     let Some(sources) = result else {
         writeln!(io::stderr().lock(), "invalid instruction sources")?;
         return Ok(ExitCode::from(2));
     };
-    match project(&sources) {
+    match project(&sources, route) {
         Ok(result) => {
             writeln!(io::stdout().lock(), "{result}")?;
             Ok(ExitCode::SUCCESS)

@@ -27,6 +27,7 @@ Selectors are case sensitive and checked before any input is read:
 - [`preview-route OUTPUT TASK ROLE`](#read-only-route-preview) reads one
   resolved selection from stdin and reports the selected profile and needs.
 - [`project-instructions`](#instruction-projections) reads authored sources from standard input.
+- [`assemble-review`](#complete-review-preview) checks the coverage of returned decisions.
 - Missing, unknown or extra selector arguments return 2 with a usage message on
   stderr and nothing on stdout.
 
@@ -92,6 +93,69 @@ isolated fixture. Keep private prompts out of logs and review artifacts.
 Select a separate Claude budget only when applicable. None of these checks
 proves that a client loaded the documents or followed a procedure.
 
+### Select procedures for a client action
+
+Keep the original bundle with the same trusted dispatcher and source revision.
+For an explicit action, the validator asks Rust for the ordered list of
+procedure keys. Retrieve each key separately using the same client, action
+and bundle. Both steps check the entire reference before returning data.
+
+```sh
+python -B scripts/validate-agents-spine.py --native-projection BINARY --check-projection FILE --for-action codex publication
+python -B scripts/validate-agents-spine.py --native-projection BINARY --check-projection FILE --for-action codex publication --procedure 'shared:commit, publication or PR delivery'
+```
+
+| Action | Shared procedures | Additional Codex procedures |
+| --- | --- | --- |
+| `publication` | Publication and delivery | Bootstrap |
+| `review` | Classification, regression checks and evidence | Hook review |
+| `resume` | Classification, artifact persistence and resources | Bootstrap and recovery |
+
+The second command retrieves one key. Repeat for every other key in the
+first command's JSON array. Keep the entry in place. Read each response
+separately before acting. Never concatenate them into a permanent file.
+The byte check includes one selected procedure alongside the entry and
+any explicitly supplied layers. A successful lookup does not prove that
+the client read the other required procedures.
+
+Claude uses its existing entry alongside the shared procedures. Keep the entry
+and all other applicable controls in force. Unknown selectors, missing files,
+empty sections or source drift stop delivery. Restore the selected original
+and run the same check again. Regenerating the reference from damaged inputs
+does not establish recovery. This source check does not install a client hook.
+
+## Complete review preview
+
+The optional dispatcher accepts a single UTF-8 JSON object (at most 1 MiB)
+on stdin. The caller keeps the original scanner packet and the raw JSON
+responses in order. Use the existing policy module's canonical ASCII
+encoding `C` and keep the same packet for the eventual receiver.
+
+| Field | Input |
+| --- | --- |
+| `packetId` | Original scanner packet ID |
+| `packetBody` | String containing `C(packet without packetId)` decoded as ASCII |
+| `windowSize` | Positive number of occurrences per request, except the final shorter request |
+| `windows` | Array of strings containing the original JSON replies in request order, starting at the first occurrence |
+
+Pass each raw response without parsing or repairing it first. The dispatcher
+rejects duplicate keys and extra text in each reply. Keep the original
+window size and packet fixed on recovery.
+
+The command `orche-native assemble-review` checks the packet digest,
+per-window ID sets, decisions and shared removal condition. A complete
+result exits 0 and writes one review object in the receiver's format.
+After a clean interruption, an intact prefix exits 3 with
+`incomplete-review verified=N` on stderr and no result. Resume at the
+zero-based occurrence offset N, retain the validated prefix and submit
+all windows again for assembly. A malformed or incomplete window, extra
+window or changed packet exits 2 without a result or resume offset.
+Never infer approval, source authenticity or permission to retry from
+these checks. Only the trusted receiving owner may call
+`finalize_received_review` with the original packet and the actual
+received evidence. Use `apply=False` for preview. Existing partial
+reviews, publication checks and policy writes are unchanged.
+
 ## Read-only route preview
 
 Use matching source revisions. The resolver selects an ordinary role. Rust
@@ -110,7 +174,9 @@ python -B scripts/resolve-agents-mode.py --provider codex --ordinary-native-acti
 Pass one UTF-8 JSON object of at most 64 KiB. Use the same output kinds as
 `preview-read-only`. The receiver requires schema 1, a resolved selection
 marked verified by the resolver and an explicit read-only ceiling. It checks
-the invocation's model, effort and profession binding. Both `requestedModel`
+the invocation's model, effort, role text and digest. If a task skill is
+attached, its name and content digest must match the additional text in
+the invocation. An unavailable skill must not append any text. Both `requestedModel`
 and `requestedEffort` must be present. Two nulls mean the resolver selected
 the default. An explicit pair must match the resolved pair exactly, including
 a caller-selected compatible older model. A mismatch, unknown scope, edit

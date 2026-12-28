@@ -46,6 +46,27 @@ impl ListAnchors {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ProjectStep {
+    Switch(usize),
+    Reveal(usize),
+}
+
+fn project_step(
+    direction: Navigation,
+    current: Option<usize>,
+    len: usize,
+    active_focused: bool,
+) -> Option<ProjectStep> {
+    let index = direction.target(current, len)?;
+    if Some(index) != current {
+        Some(ProjectStep::Switch(index))
+    } else {
+        // At the boundary, recover only the focused button. Never schedule a read.
+        active_focused.then_some(ProjectStep::Reveal(index))
+    }
+}
+
 enum Shortcut {
     Task(Navigation),
     Project(Navigation),
@@ -186,10 +207,14 @@ impl WindowView {
                     .roots
                     .iter()
                     .position(|root| *root == self.view.project().root);
-                if let Some(index) = direction.target(current, live.roots.len())
-                    && Some(index) != current
-                {
-                    self.switch(index, window, cx);
+                let active_focused = current.is_some_and(|i| self.projects[i].is_focused(window));
+                match project_step(direction, current, live.roots.len(), active_focused) {
+                    Some(ProjectStep::Switch(index)) => self.switch(index, window, cx),
+                    Some(ProjectStep::Reveal(index)) => {
+                        self.project_scroll.scroll_to_item(index);
+                        cx.notify();
+                    }
+                    None => {}
                 }
             }
             Some(Shortcut::Task(direction)) => {
@@ -632,6 +657,20 @@ mod tests {
         assert_eq!(render(None, Some(42)), Some(42));
         assert_eq!(render(None, None), None);
         assert_eq!(render(None, Some(42)), Some(42));
+    }
+
+    #[test]
+    fn project_boundary_recovers_manual_scroll_only_for_the_focused_button() {
+        use super::{Navigation::*, ProjectStep::*, project_step};
+
+        for (direction, end) in [(Previous, 0), (Next, 79)] {
+            assert_eq!(
+                project_step(direction, Some(end), 80, true),
+                Some(Reveal(end))
+            );
+            assert_eq!(project_step(direction, Some(end), 80, false), None);
+        }
+        assert_eq!(project_step(Next, Some(78), 80, false), Some(Switch(79)));
     }
 
     #[test]

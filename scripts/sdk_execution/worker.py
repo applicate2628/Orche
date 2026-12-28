@@ -222,11 +222,13 @@ async def serve_operation(
             # After a cancel receipt, keep caller cancellation with this owner.
             # Only finish() cancels execution, which may return an interrupted result.
             await asyncio.wait((execution,))
-        result = execution.result()
-        if cancel_sent and control not in done:
-            # Interrupt acknowledgement may lag execution. Finish the accepted
-            # control before the terminal frame, under the process owner's deadline.
+        pending_cancel = cancel_sent and control not in done
+        if pending_cancel:
+            # Even a disconnected provider may still acknowledge the interrupt.
+            # Wait under the process deadline before propagating execution failure.
             await asyncio.wait((control,))
+        result = execution.result()
+        if pending_cancel:
             control.result()
         await emit_terminal(result)
     except BaseException as error:

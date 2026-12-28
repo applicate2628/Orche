@@ -232,7 +232,11 @@ def test_native_instructions_keep_one_review_owner_and_reject_damaged_sources() 
         assert marker in updated[client]["entry"]
         text = updated["shared"]["entry"] + updated[client]["entry"]
         assert text.count("Review fixture.") == text.count("REVISE stays in-role") == 1
+    codex = inputs["codex"]
+    heading_end = codex.index("\n", codex.index("## Bootstrap "))
+    empty_bootstrap = codex[:heading_end] + "\n\n" + codex[codex.index("### Codex hook requirements"):]
     for damaged in (
+        {"codex": empty_bootstrap},
         {"claude": inputs["claude"].replace("@AGENTS.md", "@AGENTS.mdX")},
         {"codex": inputs["codex"] + "\n## Template routing\n"},
         {"shared": inputs["shared"].replace("or an unreviewed delta", "or a change")},
@@ -282,6 +286,26 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
     saved = tmp_path / "candidate.json"
     saved.write_bytes(first.stdout)
     assert invoke("--check-projection", saved).returncode == 0
+
+    def deliver(client, action, *extra):
+        return invoke("--check-projection", saved, "--for-action", client, action, *extra)
+
+    publication_key = "shared:commit, publication or PR delivery"
+    for client in ("codex", "claude"):
+        for action, count in (("publication", 1), ("review", 3), ("resume", 3)):
+            response = deliver(client, action)
+            assert response.returncode == 0, response.stderr
+            keys = json.loads(response.stdout)
+            assert len([k for k in keys if k.startswith("shared:")]) == count
+            assert len([k for k in keys if k.startswith("codex:")]) == (
+                (2 if action == "resume" else 1) if client == "codex" else 0)
+            assert (publication_key in keys) == (action == "publication")
+    selected = ("--procedure", publication_key)
+    for rejected in (deliver("unknown", "review"), deliver("codex", "unknown"),
+                     invoke("--for-action", "codex", "review"),
+                     deliver("codex", "resume", *selected),
+                     deliver("codex", "publication", *selected, "--codex-budget", "16000")):
+        assert rejected.returncode and not rejected.stdout
     for original, edit, hint in (
         (b"Version 4", b"Version 9", b"shared/AGENTS.shared.md"),
         (b"BEGIN ORCHESTRARIUM CODEX PACK", b"changed managed marker", b"AGENTS.md"),
@@ -290,6 +314,13 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
         saved.write_bytes(first.stdout.replace(original, edit, 1))
         result = invoke("--check-projection", saved)
         assert result.returncode == 1 and hint in result.stderr and not result.stdout
+        refused = deliver("codex", "publication", *selected)
+        assert refused.returncode and not refused.stdout
+    saved.unlink()
+    missing = deliver("claude", "publication", *selected)
+    assert missing.returncode and not missing.stdout
+    saved.write_bytes(first.stdout)
+    assert deliver("claude", "publication", *selected).stdout == lookup.stdout
 
     local = tmp_path / "AGENTS.md"
     local.write_bytes(b"# Private user instruction\nprivate\r\n")

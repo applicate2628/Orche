@@ -411,7 +411,7 @@ def _project_sizes(spine: Path, client: str, project: Path | None) -> dict[str, 
     return {doc.path: len(doc.after) for doc in documents}
 
 
-def _project_instructions(root: Path, native: Path) -> dict:
+def _project_instructions(root: Path, native: Path, route: list[str] | None = None) -> tuple[dict, list[str] | None]:
     """Read only authored policy. Never forward project content to the dispatcher."""
     from production_installer import (
         _codex_instruction_pack, _render_claude_document, _render_codex_document,
@@ -421,12 +421,15 @@ def _project_instructions(root: Path, native: Path) -> dict:
              "claude": "adapters/claude/CLAUDE.md"}
     sources = {key: (root / name).read_text(encoding="utf-8") for key, name in paths.items()}
     result = subprocess.run(
-        [str(native.resolve(strict=True)), "project-instructions"],
+        [str(native.resolve(strict=True)), "project-instructions", *(route or ())],
         input=json.dumps(sources).encode(), capture_output=True, timeout=20,
     )
     if result.returncode or result.stderr:
         raise ValueError("native instruction projection refused")
     inventory = json.loads(result.stdout)
+    delivery = inventory.pop("delivery") if route else None
+    if route and (not isinstance(delivery, list) or not delivery or len(set(delivery)) != len(delivery)):
+        raise ValueError("empty instruction delivery")
     for key, name in paths.items():
         inventory[key]["source"] = name
     shared, codex, claude = (inventory[k]["entry"] for k in paths)
@@ -436,7 +439,7 @@ def _project_instructions(root: Path, native: Path) -> dict:
         ".claude/CLAUDE.md": _render_claude_document(None, claude.removeprefix("@AGENTS.md\n"), claude=True),
         ".claude/AGENTS.md": _render_claude_document(None, shared, claude=False),
     }
-    return {"version": 1, "inventory": inventory, "documents": targets}
+    return {"version": 1, "inventory": inventory, "documents": targets}, delivery
 
 
 def _check_codex_chain(args, proposal_size: int) -> None:
@@ -498,7 +501,17 @@ def _check_codex_chain(args, proposal_size: int) -> None:
 def _validate_projection(args, root: Path) -> None:
     from production_installer import _render_claude_document, _render_codex_document
 
-    bundle = _project_instructions(root, args.native_projection)
+    bundle, delivery = _project_instructions(root, args.native_projection, args.for_action)
+    procedures = {key + ":" + span["trigger"]: span["procedure"]
+                  for key, part in bundle["inventory"].items()
+                  for span in part["spans"] if span["trigger"]}
+    if delivery is not None and any(key not in procedures for key in delivery):
+        raise ValueError("unknown delivery key")
+    selected = b""
+    if args.procedure is not None:
+        if args.procedure not in procedures or (delivery is not None and args.procedure not in delivery):
+            raise ValueError("unknown or unrelated procedure")
+        selected = procedures[args.procedure].encode()
     docs = bundle["documents"]
     sizes = {name: len(body.encode()) for name, body in docs.items()}
     if max(sizes["AGENTS.md"], sizes[".claude/CLAUDE.md"] + sizes[".claude/AGENTS.md"]) > 16 * 1024:
@@ -518,6 +531,11 @@ def _validate_projection(args, root: Path) -> None:
                 delta = bundle["inventory"]["claude" if client else "shared"]["entry"]
                 retained = _render_claude_document(before, delta.removeprefix("@AGENTS.md\n"), claude=client)
             sizes[name] = len(retained.encode())
+    # Count one complete procedure alongside the entry before releasing
+    # it. An ordered list of keys alone never counts as having read them.
+    if delivery is not None and selected:
+        entry = "AGENTS.md" if args.for_action[0] == "codex" else ".claude/AGENTS.md"
+        sizes[entry] += len(selected)
     for client, total, budget in (
         ("codex", sizes["AGENTS.md"], 32768 if args.codex_budget is None else args.codex_budget),
         ("claude", sizes[".claude/CLAUDE.md"] + sizes[".claude/AGENTS.md"], args.claude_budget),
@@ -546,13 +564,10 @@ def _validate_projection(args, root: Path) -> None:
             except (KeyError, TypeError, json.JSONDecodeError, UnicodeError):
                 pass
             raise ValueError("noncanonical projection or unknown inventory")
-    elif args.procedure is not None:
-        for key, part in bundle["inventory"].items():
-            for span in part["spans"]:
-                if span["trigger"] and args.procedure == key + ":" + span["trigger"]:
-                    sys.stdout.buffer.write(span["procedure"].encode())
-                    return
-        raise ValueError("unknown procedure")
+    if args.procedure is not None:
+        sys.stdout.buffer.write(selected)
+    elif delivery is not None:
+        sys.stdout.buffer.write(json.dumps(delivery).encode())
     elif args.emit_projection:
         sys.stdout.buffer.write(encoded)
 
@@ -589,8 +604,14 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--emit-projection", action="store_true", help="Emit the clean source bundle as UTF-8 JSON.")
     mode.add_argument("--check-projection", type=Path, metavar="FILE", help="Reject drift from current sources.")
-    mode.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
+    parser.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
+    parser.add_argument("--for-action", nargs=2, metavar=("CLIENT", "ACTION"),
+                        help="List required procedure keys only after verifying --check-projection.")
     args = parser.parse_args(argv)
+    if args.procedure is not None and (args.emit_projection or (args.check_projection and not args.for_action)):
+        parser.error("use --procedure alone or with --check-projection and --for-action")
+    if args.for_action and not args.check_projection:
+        parser.error("--for-action requires --check-projection")
     if (args.codex_home or args.codex_cwd) and not (args.project and args.native_projection):
         parser.error("Codex chain checks require --project and --native-projection")
     if (args.emit_projection or args.check_projection or args.procedure is not None) and not args.native_projection:

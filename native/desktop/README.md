@@ -95,7 +95,10 @@ upstream command in the one-shot example.
 | F5 | In live mode, refresh the current project. |
 
 Holding a key can repeat task navigation. Only a fresh key press can
-switch projects or refresh. A refresh keeps the focus handle for
+switch projects or refresh. If the active button has focus and is already
+at the requested end, the shortcut reveals it after manual scrolling without
+refreshing. It leaves the viewport alone when focus is elsewhere.
+A refresh keeps the focus handle for
 each surviving task by name. When the list is reordered, the viewer
 asks to reveal the moved focused task, or the moved selection if focus
 is outside the list. Unchanged rows leave manual scrolling alone.

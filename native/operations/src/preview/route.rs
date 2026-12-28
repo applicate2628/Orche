@@ -1,7 +1,8 @@
-//! Read only the fields needed for an offline preview. Ignore prompts, caller
-//! rationale and unrelated settings. This report is never a dispatch ticket.
+//! Compare the selected instructions to the invocation without exporting either.
+//! Ignore caller rationale and unrelated settings. This is never a dispatch ticket.
+use crate::preview::object;
 use crate::preview::read_only_requirements;
-use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -31,6 +32,8 @@ struct Resolution {
     invocation: Invocation,
     #[serde(deserialize_with = "object")]
     profession: Profession,
+    #[serde(default, deserialize_with = "object")]
+    task_context: TaskContext,
 }
 
 #[derive(Deserialize)]
@@ -64,8 +67,62 @@ fn profile_map<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, Strin
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Profession {
     skill: Value,
+    instructions: String,
+    instructions_sha256: String,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(tag = "status", rename_all = "lowercase", deny_unknown_fields)]
+enum TaskContext {
+    #[default]
+    #[serde(skip)]
+    Absent,
+    Unavailable {
+        skill: String,
+    },
+    Attached {
+        skill: String,
+        sha256: String,
+    },
+}
+
+// Check the resolver's own claims, not the authority of the source or client.
+fn matches_text(text: &str, digest: &str) -> bool {
+    if text.trim().is_empty() {
+        return false;
+    }
+    let mut hash = gix_hash::hasher(gix_hash::Kind::Sha256);
+    hash.update(text.as_bytes());
+    hash.try_finalize().is_ok_and(|id| id.to_string() == digest)
+}
+
+fn instructions_match(r: &Resolution) -> bool {
+    let role = &r.profession;
+    let Some(extra) = r
+        .invocation
+        .prompt_preamble
+        .strip_prefix(&role.instructions)
+    else {
+        return false;
+    };
+    if !matches_text(&role.instructions, &role.instructions_sha256) {
+        return false;
+    }
+    // Only the resolver's explicit task attachment may extend the role text.
+    match &r.task_context {
+        TaskContext::Absent => extra.is_empty(),
+        TaskContext::Unavailable { skill } => !skill.trim().is_empty() && extra.is_empty(),
+        TaskContext::Attached { skill, sha256 } => {
+            !skill.is_empty()
+                && !skill.contains(char::is_whitespace)
+                && extra
+                    .strip_prefix(&format!("\n\n# Task skill: {skill}\n\n"))
+                    .is_some_and(|body| matches_text(body, sha256))
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -77,6 +134,7 @@ struct Invocation {
     model: String,
     reasoning_effort: String,
     profession_skill: Value,
+    prompt_preamble: String,
 }
 
 #[derive(Deserialize)]
@@ -91,22 +149,6 @@ struct Scope {
 // A missing write limit and an explicit JSON null are different to the resolver.
 fn explicit_bool<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
     bool::deserialize(d).map(Some)
-}
-
-// Struct deserialization also accepts positional arrays by default. Only
-// accept named fields here and retain Serde's duplicate-field diagnostics.
-fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<T, D::Error> {
-    struct Fields<T>(std::marker::PhantomData<T>);
-    impl<'de, T: Deserialize<'de>> Visitor<'de> for Fields<T> {
-        type Value = T;
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a JSON object")
-        }
-        fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<T, M::Error> {
-            T::deserialize(MapAccessDeserializer::new(map))
-        }
-    }
-    d.deserialize_map(Fields(std::marker::PhantomData))
 }
 
 pub fn preview_route(
@@ -128,7 +170,7 @@ pub fn preview_route(
     if r.task_class != task || r.role != role {
         return Err("task-binding-changed");
     }
-    let scope = r.approved_execution_scope;
+    let scope = &r.approved_execution_scope;
     if scope.write == Some(true) || (!scope.read_only && scope.write != Some(false)) {
         return Err("read-only-scope-required");
     }
@@ -140,6 +182,7 @@ pub fn preview_route(
         || r.fallback != "none"
         || r.resolved_model != r.invocation.model
         || r.resolved_effort != r.invocation.reasoning_effort
+        || !instructions_match(&r)
         || r.profession.skill != r.invocation.profession_skill
         || (!r.profession.skill.is_null() && r.profession.skill != format!("${role}"))
     {

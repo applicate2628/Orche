@@ -7,8 +7,10 @@ import copy
 from dataclasses import replace
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -777,6 +779,66 @@ class PolicyIOContractTests(unittest.TestCase):
             self.assertEqual((revoked_used["status"], revoked_used["reason"]), ("invalid", "used-record-revoked"))
             empty_used = policy.verify_used(initial.snapshot, self.repository, [])
             self.assertEqual((empty_used["status"], empty_used["reason"]), ("invalid", "used-record-missing"))
+
+    @unittest.skipUnless(os.environ.get("ORCHE_TEST_DISPATCHER"), "requires the source-built native dispatcher")
+    def test_complete_review_resumes_only_after_intact_windows_and_previews(self) -> None:
+        binary = Path(os.environ["ORCHE_TEST_DISPATCHER"])
+        self.assertTrue(binary.is_absolute() and binary.is_file())
+        record = _record(repository=self.repository)
+        packet = {k: record[k] for k in ("repository", "modes", "rangeScope")}
+        rows = []
+        for index in range(188):
+            row = dict(record["occurrences"][0])
+            del row["id"]
+            row["rawPathBase64"] = base64.b64encode(f"case-{index}.txt".encode()).decode("ascii")
+            rows.append(dict(row, id=policy.review_candidate_id(row)))
+        packet["occurrences"] = sorted(rows, key=lambda row: row["id"])
+        original = policy.C(packet).decode("ascii")
+        packet["packetId"] = policy.candidate_packet_id(packet)
+        decisions = [dict(id=row["id"], verdict="reject" if i % 2 else "approve", reason="fixture")
+                     for i, row in enumerate(packet["occurrences"])]
+        expected = dict(packetId=packet["packetId"], decisions=decisions, removalCondition="end of test")
+        windows = [dict(expected, decisions=decisions[i:i + 12]) for i in range(0, len(rows), 12)]
+
+        def assemble(parts, transform=lambda raw: raw, body=original):
+            messages = [transform(json.dumps(part)) for part in parts]
+            raw = json.dumps(dict(packetId=packet["packetId"], packetBody=body, windowSize=12, windows=messages))
+            return subprocess.run([binary, "assemble-review"], input=raw.encode(),
+                                  capture_output=True, timeout=10)
+
+        interrupted = assemble(windows[:13])
+        self.assertEqual((interrupted.returncode, interrupted.stdout), (3, b""))
+        self.assertIn(b"verified=156", interrupted.stderr)
+        shortened = json.loads(original)
+        shortened["occurrences"] = shortened["occurrences"][:156]
+        drift = assemble(windows[:13], body=policy.C(shortened).decode("ascii"))
+        self.assertEqual((drift.returncode, drift.stdout), (2, b""))
+        self.assertIn(b"packet-drift", drift.stderr)
+        first = windows[0]
+        for bad in (
+            dict(first, packetId="0" * 64), dict(first, removalCondition="different"),
+            dict(first, decisions=decisions[1:12]), dict(first, decisions=decisions[1:13]),
+            dict(first, decisions=[decisions[1]] + decisions[1:12]),
+            dict(first, decisions=[dict(decisions[0], id="unknown")] + decisions[1:12]),
+            dict(first, decisions=[dict(decisions[0], verdict="hold")] + decisions[1:12]),
+            dict(first, decisions=[dict(decisions[0], reason=" ")] + decisions[1:12]),
+            dict(first, extra=True), list(first.values()),
+        ):
+            refused = assemble([bad, *windows[1:]])
+            self.assertEqual((refused.returncode, refused.stdout), (2, b""))
+        for change in (lambda s: s + " trailing", lambda s: s.replace('"reason":', '"reason":"x","reason":', 1)):
+            refused = assemble(windows, change)
+            self.assertEqual((refused.returncode, refused.stdout), (2, b""))
+        complete = assemble(windows)
+        self.assertEqual(complete.returncode, 0, complete.stderr)
+        self.assertEqual(json.loads(complete.stdout), expected)
+        with patch.object(policy.Path, "home", return_value=self.home):
+            preview = policy.finalize_received_review(
+                policy.resolve_trusted_origin(), packet, complete.stdout,
+                receiving_reference="synthetic-run", review_artifact_reference="synthetic-result", apply=False,
+            )
+        self.assertEqual((preview["kind"], preview["effect"]), ("preview", "not-applied"))
+        self.assertFalse(self.policy_leaf.exists())
 
     def test_positive_apply_preview_idempotence_and_forward_revocation(self) -> None:
         record = _record(repository=self.repository)
