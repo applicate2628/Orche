@@ -1,0 +1,10 @@
+# Review exercises
+
+Use a relevant pair during a revision. Give the reader the specimen without the expected finding, record the first unsupported step, repair it and repeat. These are reasoning checks. Keyword counts cannot establish a pass.
+
+| Specimen | Expected finding | Repair or valid variation |
+| --- | --- | --- |
+| A survey ends with 80 enrolled people. The next section reports 12 positives among 60 respondents as the original cohort prevalence. | Twenty records disappear at the transition. The rate among respondents is 20%. The cohort rate is unknown. | Account for nonresponse, name the denominator and give bounds of 15% to 40% for the binary outcome if 12 of 60 were positive. Independent regional summaries may exchange order. |
+| A calibration gives two readings as sums of two concentrations with weights (1,2) and (2,4). A table reports a unique inverse. Full rank is mentioned only in an appendix. | The second reading repeats the first at twice its scale. Concentrations (2,0) and (0,1) both give (2,4). | For weights (1,2) and (2,5) subtract twice the first reading from the second to recover the second concentration. Supply the first by substitution. The general proof can stay in a supplement. |
+| A search for all matches in titles and supplements compares a prepared index with a fresh scan. A merged pipeline checks indexed titles and scans supplements. A single title hit is offered as proof of complete coverage and faster first use. | A supplement-only match tests the second stage. One record matched in both fields tests overlap. The timing has no cost for building the index. | Use a known corpus with identified records, count unique hits, compare first and repeated searches separately. Reconsider scanning alone for a single query. |
+| A translation changes the summary from “in the sampled districts” to “nationwide”. A merged edition retains both. | The population changed without evidence even if every number agrees. | Restore the sampling condition in each current edition and read each in isolation. Keep historical records intact. |

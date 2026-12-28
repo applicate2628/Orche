@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- Scientific exposition reviews now check whether readers can reconstruct
+  a derivation without the appendix, follow changes in quantities between
+  sections and tell what a combined method contributes. Worked exercises
+  expose missing assumptions, coverage gaps and unequal cost comparisons.
+
 - The read-only task overview keeps independently validated task rows when
   another active entry disappears or cannot be observed during directory
   discovery. The overall collection remains stale or incomplete with unknown
