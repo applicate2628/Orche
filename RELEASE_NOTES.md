@@ -7,6 +7,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- An explicit owner-local complete-history review preparation can now retain
+  a compact private identity witness even when the ordinary finding display
+  is capped. It binds the new capture and material to the observed selection,
+  recipient and settled evidence; a later owner read requires the exact
+  supplied material and a current recipient observation. No raw material is
+  stored by this operation, and the witness neither approves findings nor
+  changes ordinary publication checks.
+
 - The target-local publication guide now points existing pull-request work to
   the existing authorization-continuity rule before requesting consent again.
   Review scope, mandatory checks and receiver approvals are unchanged.
