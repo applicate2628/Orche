@@ -6,9 +6,10 @@ no I/O, invents no storage binding, and never calls the layout-asserting encoder
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
+import tomllib
 
 from .clients import get_client
 from . import configuration, ownership
@@ -299,3 +300,361 @@ def serialize_delta(receipt: bytes | None, plan: ReceiptPlan) -> bytes | None:
     if not plan.changes:
         return receipt
     return ownership.serialize_record(record, plan.provider, plan.scope)
+
+
+@dataclass(frozen=True)
+class NativeRoleDesired:
+    name: str
+    description: str
+    config_file: str
+    payload: bytes
+
+
+@dataclass(frozen=True)
+class NativeRoleReference:
+    """An owner-supplied mapping target observation, not a storage binding."""
+    configuration: str
+    name: str
+    target_identity: str | None
+    possible_payload_paths: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class NativeRoleFileObservation:
+    before: bytes | None
+    available: bool
+    identity: str | None
+    references: tuple[NativeRoleReference, ...] = ()
+    references_complete: bool = False
+    compatible_with_desired: bool = False
+    retained_update_compatible: bool = False
+
+
+@dataclass(frozen=True)
+class NativeRoleComponentPlan:
+    key: str
+    ownership: str
+    route: str
+    reason: str
+    retained_references: tuple[NativeRoleReference, ...] = ()
+    unresolved_references: tuple[NativeRoleReference, ...] = ()
+    references_complete: bool = False
+    before_sha256: str | None = None
+    desired_sha256: str | None = None
+    recorded_sha256: str | None = None
+    physical_identity: str | None = None
+    # Known selected logical members of one physical effect, not separate
+    # write authorizations. Identical proposals describe one shared effect.
+    shared_effect_paths: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class NativeRolePlan:
+    """Semantic observations and conditional proposals; no receipt deltas."""
+    scope: str
+    receipt_sha256: str | None
+    config_sha256: str | None
+    configuration_identity: str
+    config_known: bool
+    files: tuple[NativeRoleComponentPlan, ...]
+    mappings: tuple[NativeRoleComponentPlan, ...]
+
+
+def _native_component_ownership(current, claimed, known: bool) -> str:
+    if not known:
+        return "unobserved"
+    if current is None:
+        return "unrecorded-absent" if claimed is None else "recorded-absent"
+    if claimed is None:
+        return "unrecorded-present"
+    return "recorded-current" if current == claimed else "recorded-drift"
+
+
+def _native_component(key, current, claimed, desired, known, compatible=False):
+    state = _native_component_ownership(current, claimed, known)
+    if state in {"unobserved", "recorded-absent"}:
+        route, reason = "unresolved", "Current ownership or observation is incomplete."
+    elif state == "recorded-drift":
+        if desired is not None and (current == desired or compatible):
+            route, reason = "preserve-compatible", "Retain changed compatible content and prior claim."
+        else:
+            route, reason = "unresolved", "Recorded preimage differs; retain content and prior claim."
+    elif desired is None:
+        if state == "recorded-current":
+            route, reason = "retirement-proposal", "Exact recorded member is a retirement candidate."
+        else:
+            route, reason = "preserve", "Unrecorded content is not selected for retirement."
+    elif current == desired:
+        route, reason = "unchanged", "Current content matches; acquire nothing."
+    elif state == "unrecorded-absent":
+        route, reason = "creation-proposal", "Observed absence; fresh acquisition remains required."
+    elif state == "recorded-current":
+        route, reason = "update-proposal", "Exact recorded preimage; storage authority remains required."
+    elif compatible:
+        route, reason = "preserve-compatible", "Retain compatible unowned content."
+    else:
+        route, reason = "unresolved", "Existing unowned content is not a replacement selection."
+    return NativeRoleComponentPlan(key, state, route, reason)
+
+
+def _held_native(row, reason):
+    return replace(row, route="unresolved", reason=reason)
+
+
+def plan_native_roles(receipt: bytes | None, scope: str,
+                      desired: tuple[NativeRoleDesired, ...], config_before: bytes | None,
+                      config_identity: str, observed_files: dict[str, NativeRoleFileObservation],
+                      *, config_known: bool = True,
+                      compatible_mappings: tuple[str, ...] = ()) -> NativeRolePlan:
+    """Classify selected role files and mappings without authorizing any effect.
+
+    The caller supplies actual configuration bytes, selected file observations,
+    opaque physical identities and the existing owner's bounded reference
+    observations. Local mapping targets are reconciled with the actual parsed
+    configuration; peer evidence is scoped to the observed shared payload.
+    An incomplete reference is distinct from absence. This function does not
+    resolve paths, acquire storage, adopt, delete, coordinate writers, or
+    produce a new receipt. All effect proposals still require the existing
+    owner, exact currentness, authority, durable receiving and rollback.
+    """
+    record = _record(receipt, "codex", scope)
+    config_path = get_client("codex")["native_config"]
+    root = config_path.rsplit("/", 1)[0]
+    file_prefix = root + "/agents/"
+    if (type(config_known) is not bool or not isinstance(config_identity, str)
+            or not config_identity or (config_before is not None and type(config_before) is not bytes)
+            or not config_known and config_before is not None or type(desired) is not tuple
+            or type(observed_files) is not dict):
+        raise ValueError("E_RECEIPT_PLAN_NATIVE_INPUT")
+    desired_mappings, desired_files = {}, {}
+    for item in desired:
+        if type(item) is not NativeRoleDesired or type(item.payload) is not bytes:
+            raise ValueError("E_RECEIPT_PLAN_NATIVE_INPUT")
+        if item.name in desired_mappings:
+            raise ValueError("E_RECEIPT_PLAN_ALIAS")
+        fields = {"description": item.description, "config_file": item.config_file}
+        ownership.validate_config(config_path, {"kind": "native-roles", "roles": {item.name: fields}},
+                                  "codex", scope)
+        path = root + "/" + item.config_file
+        digest = _digest(item.payload)
+        if path in desired_files and desired_files[path] != digest:
+            raise ValueError("E_RECEIPT_PLAN_ALIAS")
+        desired_mappings[item.name] = fields
+        desired_files[path] = digest
+
+    claimed_config = record.get("configs", {}).get(config_path)
+    native_claim = claimed_config is not None and claimed_config["kind"] == "native-roles"
+    claimed_mappings = claimed_config["roles"] if native_claim else {}
+    def native_file(path):
+        return path.startswith(file_prefix) and "/" not in path[len(file_prefix):] and path.endswith(".toml")
+    claimed_files = {path: digest for path, digest in record["files"].items() if native_file(path)}
+    paths = set(desired_files) | set(claimed_files)
+    paths.update(root + "/" + fields["config_file"] for fields in claimed_mappings.values())
+    # A path collision is not identity evidence or permission to change either name.
+    folded = {}
+    for path in paths:
+        folded.setdefault(path.casefold(), []).append(path)
+    aliases = {path for group in folded.values() if len(group) > 1 for path in group}
+    actual = {}
+    if config_known and config_before is not None:
+        try:
+            actual = tomllib.loads(config_before.decode("utf-8")).get("agents", {})
+            if type(actual) is not dict:
+                raise ValueError("Invalid native mappings")
+        except (ValueError, UnicodeError):
+            config_known, actual = False, {}
+
+    identity_paths = {}
+    for path, observation in observed_files.items():
+        if (not isinstance(path, str) or not native_file(path)
+                or type(observation) is not NativeRoleFileObservation
+                or any(type(value) is not bool for value in (
+                    observation.available, observation.references_complete,
+                    observation.compatible_with_desired, observation.retained_update_compatible))
+                or observation.before is not None and type(observation.before) is not bytes
+                or not observation.available and observation.before is not None
+                or observation.identity is not None and (
+                    not isinstance(observation.identity, str) or not observation.identity)
+                or type(observation.references) is not tuple):
+            raise ValueError("E_RECEIPT_PLAN_NATIVE_OBSERVATION")
+        ownership.validate_path(path, "codex", scope)
+        if observation.identity is not None:
+            identity_paths.setdefault(observation.identity, set()).add(path)
+    inconsistent_identities = {identity for identity, members in identity_paths.items()
+                               if len({observed_files[member].before for member in members
+                                       if observed_files[member].available}) > 1}
+    files, mappings = {}, {}
+    for path in sorted(paths):
+        observation = observed_files.get(path)
+        known = observation is not None and observation.available
+        current = _digest(observation.before) if known else None
+        row = _native_component(path, current, claimed_files.get(path), desired_files.get(path),
+                                known, compatible=known and observation.compatible_with_desired)
+        files[path] = replace(row, before_sha256=current, desired_sha256=desired_files.get(path),
+                              recorded_sha256=claimed_files.get(path),
+                              physical_identity=observation.identity if known else None)
+        if path in aliases:
+            files[path] = _held_native(files[path], "Aliased logical payload paths.")
+
+    for name in sorted(set(desired_mappings) | set(claimed_mappings)):
+        current, wanted = actual.get(name), desired_mappings.get(name)
+        compatible = (name in compatible_mappings and isinstance(current, dict) and wanted is not None
+                      and current.get("config_file") == wanted["config_file"])
+        row = _native_component(name, current, claimed_mappings.get(name), wanted,
+                                config_known, compatible=compatible)
+        if claimed_config is not None and not native_claim and row.route not in {"unchanged", "preserve-compatible"}:
+            row = _held_native(row, "Existing configuration claim has a different ownership kind.")
+        if row.route == "retirement-proposal":
+            path = root + "/" + claimed_mappings[name]["config_file"]
+            if files[path].ownership == "recorded-current" and path not in aliases:
+                row = replace(row, route="withdrawal-proposal",
+                              reason="Conditional withdrawal of an exact recorded mapping.")
+            else:
+                row = _held_native(row, "The associated role payload is not presently recorded-current.")
+        mappings[name] = row
+
+    # The owner supplies targets, including unknown names and peers. A local
+    # name's presence in the config is not proof of a resolved physical target.
+    local = {}
+    shared = {}
+    unknown_by_path = {}
+    for carrier_path, observation in observed_files.items():
+        if type(observation) is not NativeRoleFileObservation:
+            raise ValueError("E_RECEIPT_PLAN_NATIVE_OBSERVATION")
+        for ref in observation.references:
+            if (type(ref) is not NativeRoleReference
+                    or not isinstance(ref.configuration, str) or not ref.configuration
+                    or not isinstance(ref.name, str) or not ref.name
+                    or ref.target_identity is not None and (
+                        not isinstance(ref.target_identity, str) or not ref.target_identity)
+                    or type(ref.possible_payload_paths) is not tuple
+                    or any(not isinstance(path, str) for path in ref.possible_payload_paths)):
+                raise ValueError("E_RECEIPT_PLAN_NATIVE_REFERENCE")
+            if ref.configuration == config_identity:
+                local.setdefault(ref.name, set()).add(ref)
+            if ref.target_identity is not None:
+                shared.setdefault(ref.target_identity, set()).add(ref)
+            elif ref.possible_payload_paths or observation.identity is None:
+                # An explicit uncertain target belongs to the named paths,
+                # independently of which observation carried that evidence.
+                for possible in ref.possible_payload_paths or (carrier_path,):
+                    unknown_by_path.setdefault(possible, set()).add(ref)
+            else:
+                shared.setdefault(observation.identity, set()).add(ref)
+
+    effect_routes = {"creation-proposal", "update-proposal", "retirement-proposal"}
+    intentions = {path: row.route for path, row in files.items() if row.route in effect_routes}
+    for path, row in tuple(files.items()):
+        observation = observed_files.get(path)
+        identity = observation.identity if observation is not None else None
+        physical_paths = identity_paths.get(identity, {path})
+        selected_paths = physical_paths & paths
+        wanted_names = {name for name, spec in desired_mappings.items()
+                        if root + "/" + spec["config_file"] in selected_paths}
+        if row.route in {"creation-proposal", "update-proposal"} and any(
+                mappings[name].route == "unresolved" for name in wanted_names):
+            row = _held_native(row, "A required mapping transition remains unresolved.")
+        if row.route not in {"update-proposal", "retirement-proposal"}:
+            files[path] = row
+            continue
+        candidates = set(shared.get(identity, ()))
+        for possible in physical_paths:
+            candidates.update(unknown_by_path.get(possible, ()))
+        # Check actual local mapping coverage, not only selected role names.
+        unresolved = set()
+        for name, fields in actual.items():
+            if not isinstance(fields, dict) or "config_file" not in fields:
+                continue
+            refs = local.get(name, ())
+            if len(refs) != 1:
+                unresolved.add(NativeRoleReference(config_identity, name, None))
+                continue
+            ref, = refs
+            directly_named = any(fields.get("config_file") == member[len(root) + 1:]
+                                 for member in physical_paths)
+            if ref.target_identity is None:
+                if (directly_named or not ref.possible_payload_paths
+                        or not physical_paths.isdisjoint(ref.possible_payload_paths)):
+                    unresolved.add(ref)
+            elif ref.target_identity == identity:
+                candidates.add(ref)
+            elif directly_named:
+                # A directly named target with conflicting physical evidence
+                # cannot establish absence of a live reference.
+                unresolved.add(ref)
+        retained = set()
+        for ref in candidates:
+            if ref.target_identity != identity or identity is None:
+                if not ref.possible_payload_paths or not physical_paths.isdisjoint(ref.possible_payload_paths):
+                    unresolved.add(ref)
+            elif ref.configuration == config_identity:
+                if ref.name not in actual or not isinstance(actual[ref.name], dict) or "config_file" not in actual[ref.name]:
+                    unresolved.add(ref)
+                elif ref.name not in mappings or mappings[ref.name].route != "withdrawal-proposal":
+                    retained.add(ref)
+            else:
+                retained.add(ref)
+        def order(ref):
+            return (ref.configuration != config_identity, ref.configuration, ref.name,
+                    ref.target_identity or "", ref.possible_payload_paths)
+        views = tuple(observed_files[member] for member in physical_paths)
+        consistent = identity not in inconsistent_identities
+        complete = (config_known and bool(identity) and observation.references_complete
+                    and not unresolved and consistent
+                    and all(view.available and view.references_complete for view in views))
+        row = replace(row, retained_references=tuple(sorted(retained, key=order)),
+                      unresolved_references=tuple(sorted(unresolved, key=order)),
+                      references_complete=complete)
+        if not consistent:
+            row = _held_native(row, "Physical payload observations disagree.")
+        elif not complete:
+            row = _held_native(row, "Physical consumer observation is incomplete.")
+        elif row.route == "retirement-proposal" and retained:
+            row = _held_native(row, "A preserved mapping still references this payload.")
+        elif row.route == "update-proposal" and not observation.retained_update_compatible and any(
+                ref.configuration != config_identity or ref.name not in wanted_names for ref in retained):
+            row = _held_native(row, "Compatibility of retained shared consumers is unresolved.")
+        files[path] = row
+
+    # A proven physical identity can serve multiple selected logical claims.
+    # Their payload effects cannot settle separately or contradict one another.
+    # Keep mapping dispositions independent, including a safe old withdrawal.
+    for identity, physical_paths in identity_paths.items():
+        members = tuple(sorted(physical_paths & paths))
+        if len(members) > 1:
+            for member in members:
+                files[member] = replace(files[member], shared_effect_paths=members)
+        changed = tuple(member for member in members if member in intentions)
+        proposed_images = {None if intentions[member] == "retirement-proposal"
+                           else files[member].desired_sha256 for member in changed}
+        retained_images = {files[member].before_sha256 for member in members
+                           if files[member].route in {"unchanged", "preserve", "preserve-compatible"}}
+        if identity in inconsistent_identities:
+            reason = "Physical payload observations disagree."
+        elif len(proposed_images) > 1:
+            reason = "Selected shared payload has conflicting proposed afterimages."
+        elif proposed_images and not retained_images.issubset(proposed_images):
+            reason = "A selected preserved member needs its current shared payload image."
+        elif any(files[member].route == "unresolved" for member in members):
+            reason = "A shared physical effect has an unresolved selected member."
+        else:
+            continue
+        for member in changed:
+            if files[member].route in effect_routes:
+                files[member] = _held_native(files[member], reason)
+
+    for name, wanted in desired_mappings.items():
+        row = mappings[name]
+        path = root + "/" + wanted["config_file"]
+        if row.route not in {"creation-proposal", "update-proposal"}:
+            continue
+        observation = observed_files.get(path)
+        if observation is not None and observation.identity in inconsistent_identities:
+            mappings[name] = _held_native(row, "The needed physical payload observations disagree.")
+        elif files[path].route == "unresolved" and not (
+                observation is not None and observation.available and observation.before is not None
+                and (_digest(observation.before) == desired_files[path] or observation.compatible_with_desired)):
+            mappings[name] = _held_native(row, "The needed payload transition remains unresolved.")
+    return NativeRolePlan(scope, _digest(receipt), _digest(config_before), config_identity, config_known,
+                          tuple(files[path] for path in sorted(files)),
+                          tuple(mappings[name] for name in sorted(mappings)))

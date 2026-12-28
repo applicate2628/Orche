@@ -456,5 +456,299 @@ class ReceiptPlanTests(unittest.TestCase):
                 serialize_delta(empty, created)
 
 
+class NativeRoleReceiptPlanTests(unittest.TestCase):
+    def test_mixed_owned_payloads_keep_preserved_physical_consumers(self):
+        from installation import receipt_plan as planner
+
+        shared = ".codex/agents/retired.toml"
+        other = ".codex/agents/independent.toml"
+        raw = ownership.serialize_record(
+            {"schema": ownership.SCHEMA, "provider": "codex", "scope": "project",
+             "files": {shared: sha(b"shared"), other: sha(b"independent")},
+             "configs": {".codex/config.toml": {"kind": "native-roles", "roles": {
+                 "retired": {"description": "Retired", "config_file": "agents/retired.toml"},
+                 "independent": {"description": "Independent", "config_file": "agents/independent.toml"}}}}},
+            "codex", "project")
+        config_bytes = (
+            b'[agents.retired]\ndescription = "Retired"\nconfig_file = "agents/retired.toml"\n'
+            b'[agents.foreign_alias]\ndescription = "User alias"\nconfig_file = "agents/retired.toml"\n'
+            b'[agents.independent]\ndescription = "Independent"\nconfig_file = "agents/independent.toml"\n'
+        )
+        # A raw file-only receipt comparison cannot settle the retention question.
+        prior = ownership.plan_file_removal(ownership.decode_record(raw, "codex", "project"),
+                                            {shared: sha(b"shared"), other: sha(b"independent")})
+        self.assertIn(shared, prior["remove"])
+
+        observed = {
+            shared: planner.NativeRoleFileObservation(b"shared", True, "shared-object", (
+                planner.NativeRoleReference("selected-config", "retired", "shared-object"),
+                planner.NativeRoleReference("selected-config", "foreign_alias", "shared-object"),
+                planner.NativeRoleReference("admitted-peer-config", "peer_role", "shared-object"),
+            ), True),
+            other: planner.NativeRoleFileObservation(b"independent", True, "independent-object", (
+                planner.NativeRoleReference("selected-config", "independent", "independent-object"),
+            ), True),
+        }
+        result = planner.plan_native_roles(raw, "project", (), config_bytes,
+                                           "selected-config", observed)
+        files = {row.key: row for row in result.files}
+        mappings = {row.key: row for row in result.mappings}
+        self.assertEqual(files[shared].ownership, "recorded-current")
+        self.assertEqual(files[shared].route, "unresolved")
+        self.assertEqual(files[shared].retained_references,
+                         (observed[shared].references[1], observed[shared].references[2]))
+        self.assertTrue(files[shared].references_complete)
+        self.assertEqual(files[other].route, "retirement-proposal")
+        self.assertTrue(files[other].references_complete)
+        self.assertEqual(mappings["retired"].route, "withdrawal-proposal")
+        self.assertEqual(mappings["independent"].route, "withdrawal-proposal")
+        self.assertNotIn("foreign_alias", mappings)  # not claimed or desired
+        self.assertEqual(result.receipt_sha256, sha(raw))
+        self.assertEqual(result.config_sha256, sha(config_bytes))
+        self.assertEqual(ownership.decode_record(raw, "codex", "project")["files"][shared],
+                         sha(b"shared"))
+
+
+    def test_missing_half_acquires_only_the_proposed_component(self):
+        from installation import receipt_plan as planner
+
+        a = ".codex/agents/a.toml"
+        b = ".codex/agents/b.toml"
+        before = b'[agents.a]\ndescription = "A"\nconfig_file = "agents/a.toml"\n'
+        desired = (planner.NativeRoleDesired("a", "A", "agents/a.toml", b"a"),
+                   planner.NativeRoleDesired("b", "B", "agents/b.toml", b"b"))
+        observed = {
+            a: planner.NativeRoleFileObservation(None, True, None),
+            b: planner.NativeRoleFileObservation(b"b", True, "b-object"),
+        }
+        result = planner.plan_native_roles(None, "project", desired, before,
+                                           "selected-config", observed)
+        files = {row.key: row for row in result.files}
+        mappings = {row.key: row for row in result.mappings}
+        self.assertEqual((files[a].ownership, files[a].route),
+                         ("unrecorded-absent", "creation-proposal"))
+        self.assertEqual((mappings["a"].ownership, mappings["a"].route),
+                         ("unrecorded-present", "unchanged"))
+        self.assertEqual((files[b].ownership, files[b].route),
+                         ("unrecorded-present", "unchanged"))
+        self.assertFalse(files[b].references_complete)
+        self.assertEqual((mappings["b"].ownership, mappings["b"].route),
+                         ("unrecorded-absent", "creation-proposal"))
+        self.assertIsNone(result.receipt_sha256)
+
+    def test_shared_update_and_unresolved_peer_only_hold_affected_payload(self):
+        from dataclasses import replace
+        from installation import receipt_plan as planner
+
+        a = ".codex/agents/a.toml"
+        b = ".codex/agents/b.toml"
+        before = (b'[agents.a]\ndescription = "A"\nconfig_file = "agents/a.toml"\n'
+                  b'[agents.b]\ndescription = "B"\nconfig_file = "agents/b.toml"\n')
+        raw = ownership.serialize_record(
+            {"schema": ownership.SCHEMA, "provider": "codex", "scope": "global",
+             "files": {a: sha(b"old a"), b: sha(b"old b")},
+             "configs": {".codex/config.toml": {"kind": "native-roles", "roles": {
+                 "a": {"description": "A", "config_file": "agents/a.toml"},
+                 "b": {"description": "B", "config_file": "agents/b.toml"}}}}},
+            "codex", "global")
+        desired = (planner.NativeRoleDesired("a", "A", "agents/a.toml", b"new a"),
+                   planner.NativeRoleDesired("b", "B", "agents/b.toml", b"new b"))
+        own_a = planner.NativeRoleReference("selected-config", "a", "a-object")
+        own_b = planner.NativeRoleReference("selected-config", "b", "b-object")
+        peer = planner.NativeRoleReference("admitted-peer", "foreign", "a-object")
+        unknown = planner.NativeRoleReference("admitted-peer", "unknown", None, (a,))
+        original_a = planner.NativeRoleFileObservation(b"old a", True, "a-object",
+                                                       (own_a, peer), True)
+        observed = {a: original_a, b: planner.NativeRoleFileObservation(b"old b", True, "b-object",
+                                                                       (own_b,), True)}
+        def routes(first):
+            result = planner.plan_native_roles(raw, "global", desired, before, "selected-config",
+                                               {**observed, a: first})
+            return {row.key: row for row in result.files}
+
+        blocked = routes(original_a)
+        self.assertEqual(blocked[a].route, "unresolved")
+        self.assertEqual(blocked[a].retained_references, (own_a, peer))
+        self.assertEqual(blocked[b].route, "update-proposal")
+        compatible = replace(original_a, retained_update_compatible=True)
+        self.assertEqual(routes(compatible)[a].route, "update-proposal")
+        uncertain = routes(replace(compatible, references=(own_a, unknown)))
+        self.assertEqual(uncertain[a].route, "unresolved")
+        self.assertEqual(uncertain[a].unresolved_references, (unknown,))
+        self.assertFalse(uncertain[a].references_complete)
+        self.assertEqual(uncertain[b].route, "update-proposal")
+        peer_view = planner.NativeRoleFileObservation(None, False, "a-object", (), True)
+        incomplete = planner.plan_native_roles(raw, "global", desired, before, "selected-config",
+            {**observed, a: compatible, ".codex/agents/other-view.toml": peer_view})
+        incomplete_files = {row.key: row for row in incomplete.files}
+        self.assertEqual(incomplete_files[a].route, "unresolved")
+        self.assertFalse(incomplete_files[a].references_complete)
+        self.assertEqual(incomplete_files[b].route, "update-proposal")
+        # A customized unrecorded/drifted member is not silently acquired.
+        drifted = routes(replace(compatible, before=b"custom a"))
+        self.assertEqual(drifted[a].ownership, "recorded-drift")
+        self.assertEqual(drifted[a].route, "unresolved")
+        self.assertEqual(drifted[b].route, "update-proposal")
+
+
+    def _three_role_effect_case(self):
+        from installation import receipt_plan as planner
+
+        names = ("a", "b", "c")
+        paths = tuple(".codex/agents/" + name + ".toml" for name in names)
+        roles = {name: {"description": name.upper(), "config_file": "agents/" + name + ".toml"}
+                 for name in names}
+        raw = ownership.serialize_record(
+            {"schema": ownership.SCHEMA, "provider": "codex", "scope": "project",
+             "files": {path: sha(b"previous") for path in paths},
+             "configs": {".codex/config.toml": {"kind": "native-roles", "roles": roles}}},
+            "codex", "project")
+        before = b"".join(('[agents.' + name + ']\ndescription = "' + name.upper() +
+                           '"\nconfig_file = "agents/' + name + '.toml"\n').encode()
+                          for name in names)
+        desired = tuple(planner.NativeRoleDesired(name, name.upper(), "agents/" + name + ".toml",
+                                                 b"next") for name in names)
+        observations = {path: planner.NativeRoleFileObservation(
+            b"previous", True, name + "-object",
+            (planner.NativeRoleReference("selected-config", name, name + "-object"),), True)
+            for name, path in zip(names, paths)}
+        return planner, paths, raw, before, desired, observations
+
+    def test_unresolved_peer_explicit_paths_do_not_depend_on_carrier_identity(self):
+        planner, (a, b, c), raw, before, desired, observed = self._three_role_effect_case()
+        unknown = planner.NativeRoleReference("admitted-peer", "unknown", None, (a, b))
+        for identity, available, content in ((None, False, None), ("c-object", True, b"previous")):
+            with self.subTest(carrier_identity=identity):
+                carrier = planner.NativeRoleFileObservation(content, available, identity, (unknown,), True)
+                result = planner.plan_native_roles(raw, "project", desired, before, "selected-config",
+                                                   {**observed, ".codex/agents/peer-view.toml": carrier})
+                files = {row.key: row for row in result.files}
+                for affected in (a, b):
+                    self.assertEqual(files[affected].route, "unresolved")
+                    self.assertEqual(files[affected].unresolved_references, (unknown,))
+                    self.assertFalse(files[affected].references_complete)
+                self.assertEqual(files[c].route, "update-proposal")
+
+    def test_unresolved_local_reference_cannot_disclaim_its_actual_lexical_payload(self):
+        from dataclasses import replace
+
+        planner, (a, b, c), raw, before, _, observed = self._three_role_effect_case()
+        unknown = planner.NativeRoleReference("selected-config", "foreign_alias", None, (b,))
+        config = before + (b'[agents.foreign_alias]\ndescription = "Foreign"\n'
+                           b'config_file = "agents/a.toml"\n')
+        carrier = replace(observed[b], references=observed[b].references + (unknown,))
+        result = planner.plan_native_roles(raw, "project", (), config, "selected-config",
+                                           {**observed, b: carrier})
+        files = {row.key: row for row in result.files}
+        for affected in (a, b):
+            self.assertEqual(files[affected].route, "unresolved")
+            self.assertEqual(files[affected].unresolved_references, (unknown,))
+            self.assertFalse(files[affected].references_complete)
+        self.assertEqual(files[c].route, "retirement-proposal")
+        self.assertTrue(files[c].references_complete)
+        self.assertNotIn("foreign_alias", {row.key for row in result.mappings})
+
+    def test_same_physical_payload_has_one_coherent_proposed_effect(self):
+        from dataclasses import replace
+
+        planner, (a, b, c), raw, before, desired, observed = self._three_role_effect_case()
+        shared = {**observed,
+                  b: replace(observed[b], identity="a-object",
+                             references=(planner.NativeRoleReference("selected-config", "b", "a-object"),))}
+        def plan(wanted, actual=shared, receipt=raw, config=before):
+            result = planner.plan_native_roles(receipt, "project", wanted, config, "selected-config", actual)
+            return ({row.key: row for row in result.files}, {row.key: row for row in result.mappings})
+
+        with self.subTest("conflicting desired payloads"):
+            explicitly_compatible = {**shared, a: replace(shared[a], retained_update_compatible=True),
+                                     b: replace(shared[b], retained_update_compatible=True)}
+            files, _ = plan((desired[0], replace(desired[1], payload=b"different"), desired[2]),
+                            explicitly_compatible)
+            self.assertEqual((files[a].route, files[b].route), ("unresolved", "unresolved"))
+            self.assertEqual(files[c].route, "update-proposal")
+        with self.subTest("conflicting current observations"):
+            files, _ = plan(desired, {**shared, b: replace(shared[b], before=b"different")})
+            self.assertEqual((files[a].route, files[b].route), ("unresolved", "unresolved"))
+            self.assertFalse(files[a].references_complete)
+            self.assertEqual(files[c].route, "update-proposal")
+        with self.subTest("unsettled selected member shares the physical effect"):
+            record = ownership.decode_record(raw, "codex", "project")
+            record["files"][b] = sha(b"older claim")
+            receipt = ownership.serialize_record(record, "codex", "project")
+            files, _ = plan(desired, receipt=receipt)
+            self.assertEqual((files[a].route, files[b].route), ("unresolved", "unresolved"))
+            self.assertEqual(files[b].ownership, "recorded-drift")
+            self.assertEqual(files[c].route, "update-proposal")
+        with self.subTest("coherent shared update"):
+            files, _ = plan(desired)
+            self.assertEqual((files[a].route, files[b].route), ("update-proposal", "update-proposal"))
+            self.assertEqual(files[a].shared_effect_paths, (a, b))
+            self.assertEqual(files[b].shared_effect_paths, (a, b))
+            self.assertEqual(files[c].route, "update-proposal")
+        with self.subTest("retirement versus newly intended surviving mapping"):
+            record = ownership.decode_record(raw, "codex", "project")
+            record["configs"][".codex/config.toml"]["roles"].pop("b")
+            receipt = ownership.serialize_record(record, "codex", "project")
+            config = before.replace(b'[agents.b]\ndescription = "B"\nconfig_file = "agents/b.toml"\n', b"")
+            files, mappings = plan((replace(desired[1], payload=b"previous"), desired[2]),
+                                   {**shared, b: replace(shared[b], references=())}, receipt, config)
+            self.assertEqual(files[a].route, "unresolved")
+            self.assertEqual(files[b].route, "unchanged")
+            self.assertEqual(mappings["a"].route, "withdrawal-proposal")
+            self.assertEqual(mappings["b"].route, "creation-proposal")
+            self.assertEqual(files[c].route, "update-proposal")
+
+
+    def test_shared_effect_preserves_actual_images_and_currentness(self):
+        from dataclasses import replace
+
+        planner, (a, b, c), raw, before, desired, observed = self._three_role_effect_case()
+        shared = {**observed,
+                  b: replace(observed[b], identity="a-object",
+                             references=(planner.NativeRoleReference("selected-config", "b", "a-object"),))}
+        def plan(wanted, actual, record, config=before):
+            receipt = ownership.serialize_record(record, "codex", "project")
+            result = planner.plan_native_roles(receipt, "project", wanted, config, "selected-config", actual)
+            return ({row.key: row for row in result.files}, {row.key: row for row in result.mappings})
+
+        for kind, prior in (("unrecorded-present", None), ("recorded-drift", sha(b"older claim"))):
+            with self.subTest(preserved_payload=kind):
+                record = ownership.decode_record(raw, "codex", "project")
+                if prior is None:
+                    record["files"].pop(b)
+                else:
+                    record["files"][b] = prior
+                actual = {**shared, b: replace(shared[b], compatible_with_desired=True)}
+                files, _ = plan(desired, actual, record)
+                self.assertEqual(files[a].route, "unresolved")
+                self.assertEqual((files[b].ownership, files[b].route), (kind, "preserve-compatible"))
+                self.assertEqual(files[b].before_sha256, sha(b"previous"))
+                self.assertEqual(files[b].recorded_sha256, prior)
+                self.assertEqual(files[c].route, "update-proposal")
+
+        with self.subTest("unowned compatible mapping, both payload claims current"):
+            record = ownership.decode_record(raw, "codex", "project")
+            record["configs"][".codex/config.toml"]["roles"].pop("b")
+            files, mappings = plan(desired, shared, record)
+            self.assertEqual((files[a].route, files[b].route), ("update-proposal", "update-proposal"))
+            self.assertEqual((mappings["b"].ownership, mappings["b"].route),
+                             ("unrecorded-present", "unchanged"))
+            self.assertEqual(files[c].route, "update-proposal")
+
+        with self.subTest("contradictory current bytes cannot settle new mapping"):
+            record = ownership.decode_record(raw, "codex", "project")
+            record["configs"][".codex/config.toml"]["roles"].pop("a")
+            record["files"][b] = sha(b"other snapshot")
+            config = before.replace(b'[agents.a]\ndescription = "A"\nconfig_file = "agents/a.toml"\n', b"")
+            actual = {**shared, a: replace(shared[a], references=()),
+                      b: replace(shared[b], before=b"other snapshot")}
+            files, mappings = plan((replace(desired[0], payload=b"previous"), desired[2]),
+                                   actual, record, config)
+            self.assertEqual(mappings["a"].route, "unresolved")
+            self.assertEqual(files[b].route, "unresolved")
+            self.assertEqual(mappings["b"].route, "withdrawal-proposal")
+            self.assertEqual(files[c].route, "update-proposal")
+
+
 if __name__ == "__main__":
     unittest.main()
