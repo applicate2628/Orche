@@ -65,6 +65,21 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   journal still prevents a second attempt at the recorded operation.
 - After a task list refresh, the desktop viewer brings a moved focused
   task or selection into view. An unchanged list preserves manual scrolling.
+- Maintainers can now [generate and compare candidate instructions](native/operations/README.md#instruction-projections)
+  for Codex and Claude, including a source inventory and on-demand procedures.
+  The Rust dispatcher rejects ambiguous sections and missing entry controls.
+  Installation still uses full documents. The shorter Orche-only overlay
+  leaves more room for project rules. Publication consent and safety
+  exception authority now appear near the start of shared governance.
+- The Rust route preview rejects inconsistent requests and changes to
+  launch mode, agent type omission, context inheritance or fallback.
+  Resolver defaults and compatible explicit older models remain valid.
+- A lost cancellation reply or failed terminal write no longer hides the
+  SDK worker's original cancellation or protocol error.
+- When a refresh cannot confirm a task, the desktop viewer names it even
+  without an earlier snapshot. It explains known journal errors in Russian
+  and hides unrecognized diagnostic text. Tabbing to a project requests
+  scrolling to its button without switching projects.
 
 ## 2026-12-27
 

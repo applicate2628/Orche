@@ -11,8 +11,12 @@ struct Resolution {
     schema_version: u32,
     status: String,
     selection_currentness: String,
+    fallback: String,
     task_class: String,
     role: String,
+    // Both fields are required. Two nulls select the configured default.
+    requested_model: Value,
+    requested_effort: Value,
     resolved_profile: String,
     resolved_model: String,
     resolved_effort: String,
@@ -34,6 +38,9 @@ struct Profession {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Invocation {
+    mode: String,
+    omit_agent_type: bool,
+    fork_turns: String,
     model: String,
     reasoning_effort: String,
     profession_skill: Value,
@@ -92,12 +99,23 @@ pub fn preview_route(
     if scope.write == Some(true) || (!scope.read_only && scope.write != Some(false)) {
         return Err("read-only-scope-required");
     }
-    if r.resolved_model != r.invocation.model
+    // A named agent, inherited conversation or fallback can change the
+    // execution context even when the model and effort still agree.
+    if r.invocation.mode != "generic-explicit-profile"
+        || !r.invocation.omit_agent_type
+        || r.invocation.fork_turns != "none"
+        || r.fallback != "none"
+        || r.resolved_model != r.invocation.model
         || r.resolved_effort != r.invocation.reasoning_effort
         || r.profession.skill != r.invocation.profession_skill
         || (!r.profession.skill.is_null() && r.profession.skill != format!("${role}"))
     {
         return Err("invocation-mismatch");
+    }
+    if !(r.requested_model.is_null() && r.requested_effort.is_null())
+        && (r.requested_model != r.resolved_model || r.requested_effort != r.resolved_effort)
+    {
+        return Err("request-mismatch");
     }
     if !matches!(
         r.host_capability.as_str(),

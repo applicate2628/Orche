@@ -24,18 +24,19 @@ struct WindowView {
     projects: Vec<FocusHandle>,
     tasks: HashMap<String, FocusHandle>,
     project_scroll: ScrollHandle,
+    project_anchors: ListAnchors,
     task_scroll: ScrollHandle,
-    task_anchors: TaskAnchors,
+    task_anchors: ListAnchors,
 }
 
 /// Positions in the rendered list only. The overview and focus handles own identity.
 #[derive(Default)]
-struct TaskAnchors {
+struct ListAnchors {
     focused: Option<usize>,
     selected: Option<usize>,
 }
 
-impl TaskAnchors {
+impl ListAnchors {
     fn reveal_after(&self, previous: Self) -> Option<usize> {
         // Do not undo manual scrolling on unchanged reads or when Tab leaves the list.
         if let Some(index) = self.focused {
@@ -156,10 +157,10 @@ impl WindowView {
         if root != self.view.project().root {
             self.tasks.clear();
             self.task_scroll = ScrollHandle::new();
-            self.task_anchors = TaskAnchors::default();
+            self.task_anchors = ListAnchors::default();
         }
         window.focus(&self.projects[index], cx);
-        self.project_scroll.scroll_to_item(index);
+        self.project_anchors = ListAnchors::default();
         let host = self.view.project().host.clone();
         let request = self.view.switch(Project { host, root });
         self.start(request, cx);
@@ -203,7 +204,7 @@ impl WindowView {
                         window.focus(handle, cx);
                     }
                     // An explicit key should reveal even the same row at a list boundary.
-                    self.task_anchors = TaskAnchors::default();
+                    self.task_anchors = ListAnchors::default();
                     cx.notify();
                 }
             }
@@ -265,6 +266,27 @@ fn status(state: &State) -> &'static str {
     }
 }
 
+/// Keep recognized ledger codes for comparison with the CLI. An unfamiliar
+/// cause is not free-form text to render from a piped snapshot.
+fn cause_message(code: &str) -> String {
+    let reason = match code {
+        "active-directory-missing" => "Папка активных задач не найдена.",
+        "active-directory-changed" => "Список задач изменился во время чтения.",
+        "unqualified-active-directory" => "Не удалось подтвердить папку активных задач.",
+        "one-or-more-items-unavailable" => "Часть журналов недоступна или не прошла проверку.",
+        "one-or-more-items-changed" => "Данные некоторых журналов изменились во время чтения.",
+        "item-missing" => "Папка задачи не найдена.",
+        "unqualified-item-directory" => "Не удалось подтвердить папку задачи.",
+        "journal-missing" => "В папке задачи нет журнала.",
+        "unqualified-journal-file" => "Не удалось подтвердить файл журнала.",
+        "source-changed" => "Файл журнала изменился во время чтения.",
+        "source-read-failed" => "Не удалось прочитать источник. Проверьте доступ.",
+        "journal-not-fully-validated" => "Журнал или данные задачи не прошли проверку.",
+        _ => return "Неизвестная причина. Проверьте исходный снимок.".into(),
+    };
+    format!("{reason} ({code})")
+}
+
 fn count(value: Option<u64>) -> String {
     value.map_or_else(|| "неизвестно".into(), |n| n.to_string())
 }
@@ -290,7 +312,7 @@ fn item_panel(row: &Item, stale: bool) -> Div {
     }
     panel = panel.child(caption(format!("{}   ·   {}", row.observed_at, row.source)));
     if let Some(cause) = &row.cause {
-        panel = panel.child(caption(cause.clone()));
+        panel = panel.child(caption(cause_message(cause)));
     }
     if row.total_runs.is_none() {
         return panel.child("Число событий и материалы проверки неизвестны.");
@@ -336,8 +358,15 @@ impl Render for WindowView {
                 .gap_2()
                 .track_scroll(&self.project_scroll)
                 .overflow_x_scroll();
+            let previous = std::mem::take(&mut self.project_anchors);
             for (index, root) in live.roots.iter().enumerate() {
                 let active = *root == project.root;
+                if self.projects[index].is_focused(window) {
+                    self.project_anchors.focused = Some(index);
+                }
+                if active {
+                    self.project_anchors.selected = Some(index);
+                }
                 let button = Button::new(format!("project-{index}"))
                     .label(root.clone())
                     .aria_selected(active)
@@ -347,6 +376,9 @@ impl Render for WindowView {
                         this.switch(index, window, cx);
                     }));
                 actions = actions.child(if active { button.primary() } else { button });
+            }
+            if let Some(index) = self.project_anchors.reveal_after(previous) {
+                self.project_scroll.scroll_to_item(index);
             }
             let refresh = Button::new("refresh")
                 .label("Обновить  F5")
@@ -391,8 +423,8 @@ impl Render for WindowView {
         let selection = self.view.selection();
         if let Some(row) = selection.current {
             detail = detail.child(item_panel(row, false));
-        } else if selected.is_some() && matches!(self.view.latest(), Some(Ok(_))) {
-            detail = detail.child("В новом снимке выбранная задача недоступна.");
+        } else if let Some(name) = selected {
+            detail = detail.child(format!("Нет актуальных данных для задачи «{name}»."));
         }
         if let Some(row) = selection.stale {
             detail = detail.child(item_panel(row, true));
@@ -492,7 +524,11 @@ impl Render for WindowView {
                         status(&data.state),
                         count(data.total_runs)
                     ))
-                    .children(data.cause.clone().map(caption)),
+                    .children(
+                        data.cause
+                            .as_deref()
+                            .map(|code| caption(cause_message(code))),
+                    ),
             )
     }
 }
@@ -532,8 +568,9 @@ fn main() -> std::process::ExitCode {
                         focus,
                         tasks: HashMap::new(),
                         project_scroll: ScrollHandle::new(),
+                        project_anchors: ListAnchors::default(),
                         task_scroll: ScrollHandle::new(),
-                        task_anchors: TaskAnchors::default(),
+                        task_anchors: ListAnchors::default(),
                     };
                     if view.live.is_some() {
                         view.refresh(cx);
@@ -559,15 +596,33 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Modifiers, Navigation, Shortcut, TaskAnchors, shortcut};
+    use super::{ListAnchors, Modifiers, Navigation, Shortcut, cause_message, shortcut};
+
+    #[test]
+    fn explain_missing_and_unverified_sources_without_relaying_arbitrary_input() {
+        let missing = cause_message("journal-missing");
+        let invalid = cause_message("journal-not-fully-validated");
+        assert!(missing.contains("нет журнала") && missing.contains("journal-missing"));
+        assert!(
+            invalid.contains("не прошли проверку")
+                && invalid.contains("journal-not-fully-validated")
+        );
+        assert!(!cause_message("unknown\nprivate text").contains("private text"));
+    }
 
     #[test]
     fn reveal_moved_focus_before_selection_without_replaying_scroll() {
-        let mut previous = TaskAnchors::default();
+        let mut previous = ListAnchors::default();
         let mut render = |focused, selected| {
-            let old = std::mem::replace(&mut previous, TaskAnchors { focused, selected });
+            let old = std::mem::replace(&mut previous, ListAnchors { focused, selected });
             previous.reveal_after(old)
         };
+        // Project buttons start at index zero. Tab may leave the active project unchanged.
+        assert_eq!(render(None, Some(0)), Some(0));
+        assert_eq!(render(Some(6), Some(0)), Some(6));
+        assert_eq!(render(Some(6), Some(0)), None);
+        assert_eq!(render(None, Some(0)), None);
+        assert_eq!(render(Some(0), Some(0)), Some(0));
         assert_eq!(render(None, Some(80)), Some(80));
         assert_eq!(render(None, Some(80)), None);
         assert_eq!(render(Some(9), Some(80)), Some(9));

@@ -159,7 +159,7 @@
     },
     "sdk_execution/worker.py": {
       "source": "scripts/sdk_execution/worker.py",
-      "sha256": "97cb134b4a8a3ea2985ea028c32e804dc646c3165e023c2f9ffaf8c58f0df69d",
+      "sha256": "d01bd31cb7e81ae0787acb3ea0c82de1f7e33b9f66126dc14b824e5fe26625c4",
       "destination": "scripts/sdk_execution/worker.py"
     },
     "sdk_execution/native_binding.py": {

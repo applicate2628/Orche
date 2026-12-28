@@ -1,3 +1,4 @@
+mod instructions;
 #[cfg(windows)]
 mod reminder;
 
@@ -8,6 +9,9 @@ use std::process::ExitCode;
 fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
     let mut args = std::env::args_os().skip(1);
     match (args.next(), args.next(), args.next()) {
+        (Some(name), None, None) if name == "project-instructions" => {
+            return Ok(instructions::run()?);
+        }
         (Some(name), None, None) if name == "mcp-usage-reminder" => {
             #[cfg(windows)]
             reminder::emit()?;
@@ -59,7 +63,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
         _ => {
             let _ = writeln!(
                 io::stderr().lock(),
-                "usage: orche-native publication-match [--serial] | mcp-usage-reminder | preview-read-only OUTPUT MUTATION | preview-route OUTPUT TASK ROLE"
+                "usage: orche-native project-instructions | publication-match [--serial] | mcp-usage-reminder | preview-read-only OUTPUT MUTATION | preview-route OUTPUT TASK ROLE"
             );
             return Ok(ExitCode::from(2));
         }

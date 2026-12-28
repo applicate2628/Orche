@@ -129,12 +129,17 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.assertTrue(binary.is_absolute() and binary.is_file())
         task, role = "critical-design", "algorithm-scientist"
         self.source({BASE: CURRENT, CURRENT: NEXT})
-        desc = self.describe({CURRENT: ["xhigh"], "gpt-6.2-sol": ["xhigh"]})
+        desc = self.describe({CURRENT: ["xhigh"], NEXT: ["high", "xhigh"], "gpt-6.2-sol": ["xhigh"]})
 
         def preview(data, output="inspection"):
             return subprocess.run([binary, "preview-route", output, task, role], input=data,
                                   capture_output=True, text=True, timeout=10)
 
+        default = self.resolve(desc, scope={"readOnly": True})
+        self.assertEqual((default["requestedModel"], default["requestedEffort"]), (None, None))
+        self.assertEqual(json.loads(preview(json.dumps(default)).stdout)["model"], NEXT)
+
+        # CURRENT is an explicit compatibility choice even though NEXT is available.
         for model, scope in ((CURRENT, {"readOnly": True}), ("gpt-6.2-sol", {"write": False})):
             result = self.resolve(desc, scope=scope, requested_model=model, requested_effort="xhigh",
                                   preference_deviation_reason="Private caller rationale.")
@@ -157,6 +162,7 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
             ("role", "analyst", "task-binding-changed"),
             ("taskClass", "review", "task-binding-changed"),
             ("selectionCurrentness", "unacquired", "unverified-resolution"),
+            ("fallback", "automatic", "invocation-mismatch"),
             ("approvedExecutionScope", [True], "invalid-resolution"),
             ("invocation", [result["resolvedModel"], "xhigh", result["profession"]["skill"]], "invalid-resolution"),
             ("profession", {"skill": "$analyst"}, "invocation-mismatch"),
@@ -164,12 +170,21 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
             ("approvedExecutionScope", {"readOnly": True, "write": True}, "read-only-scope-required"),
             ("approvedExecutionScope", {"readOnly": True, "write": None}, "invalid-resolution"),
             ("resolvedModel", CURRENT, "invocation-mismatch"),
+            ("requestedModel", CURRENT, "request-mismatch"),
+            ("requestedEffort", "high", "request-mismatch"),
+            ("requestedEffort", None, "request-mismatch"),
         ):
             with self.subTest(field=field, value=value):
                 rejected(json.dumps({**result, field: value}), error)
-        changed = copy.deepcopy(result)
-        changed["invocation"]["reasoningEffort"] = "medium"
-        rejected(json.dumps(changed), "invocation-mismatch")
+        incomplete = dict(default)
+        del incomplete["requestedModel"]
+        rejected(json.dumps(incomplete), "invalid-resolution")
+        for field, value in (("reasoningEffort", "medium"), ("mode", "named-agent"),
+                             ("omitAgentType", False), ("forkTurns", "all")):
+            with self.subTest(invocation_field=field):
+                changed = copy.deepcopy(result)
+                changed["invocation"][field] = value
+                rejected(json.dumps(changed), "invocation-mismatch")
         data = json.dumps(result)
         rejected(data, "write-required", "code-change")
         rejected(data.replace('"write": false', '"write": true, "write": false'), "invalid-resolution")

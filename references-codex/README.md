@@ -40,3 +40,9 @@ The separate Codex hook contract remains in `src.codex/AGENTS.codex.md`; its exi
 - **CLI**: Command-Line Interface.
 - **Lead**: the coordination role; applying shared governance does not activate it.
 - **Runtime dependency**: content that must be available to an executing caller, rather than a design-only explanation.
+
+For REF3/REF4 use the [shared ownership map](../shared/references/cross-pack-reconciliation.md#instruction-projections).
+The standalone Codex proposal includes the shared entry once. Template
+selection and native invocation remain Codex-specific. Check retained
+project text separately from the clean layout. Global reuse, ancestor
+rules and override files still need effective client verification.

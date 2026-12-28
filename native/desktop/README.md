@@ -105,10 +105,13 @@ A failed read leaves no selectable stale rows.
 If a refresh fails or cannot confirm the selected journal, the details
 show the failure and a separate, explicitly outdated record for that task
 from the last complete project snapshot, when available. Its timestamp,
-counts and evidence paths belong to that earlier read. A confirmed current
-row takes precedence even if a different journal failed. A complete refresh
-that drops the task clears the selection. Switching projects discards both
-the selection and the previous snapshot.
+counts and evidence paths belong to that earlier read. The task name remains
+visible even when there is no earlier complete record. Project and task
+diagnostics pair a Russian explanation with the recognized ledger code.
+Unknown causes get a generic message. A confirmed current row takes
+precedence even if a different journal failed. A complete refresh that
+drops the task clears the selection. Switching projects discards both the
+selection and the previous snapshot.
 
 The headless tests cover navigation and read state. In an isolated graphical
 session, also verify focus and scrolling on a long list, a refresh with

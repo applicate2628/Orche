@@ -220,6 +220,43 @@ The [spine validator](../scripts/validate-agents-spine.py) passed 123 of 123
 protection tokens at this checkpoint. Its explicit 32,768-byte check failed
 on the shared source alone. Token presence is insufficient for acceptance.
 
+**Table B.1. REF3 and REF4 after [8e46a6b0](https://github.com/applicate2628/Orche/tree/8e46a6b0401c52d5d96e79a1eab6b1d27a3e8629), UTF-8 bytes**
+
+| Consumer | Prior clean render | Current full render | Candidate entry including managed markers |
+| --- | ---: | ---: | ---: |
+| Codex standalone | 96,002 | 95,990 | 14,906 |
+| Claude entry plus its single shared import | 79,630 | 79,610 | 15,626 |
+
+**Step 0 · REF3.** Shared governance owns Lead admission, independent
+verification, review escalation and publication authority. Codex retains
+its template and native dispatch rules. Claude retains Agent routing and
+structural enforcement. See the [ownership map](../shared/references/cross-pack-reconciliation.md#instruction-projections).
+The repository-only overlay fell from 28,392 to 11,441 bytes with LF
+line endings. Neither clean row includes that overlay.
+
+**Step 1 · F/A.** The [Rust dispatcher](../native/operations/README.md#instruction-projections)
+partitions complete source spans, refuses missing or ambiguous anchors,
+checks required entry controls and bounds each component. The installer
+still owns document preservation and rollback. No new installation writer
+or authorization path is introduced.
+
+**Step 2 · REF4.** The source check uses the installer renderers and
+includes the Claude import. It can compare a complete candidate against
+fresh source, map a changed block to its owner and retrieve individual
+procedures. With the original Windows checkout overlay, Codex proposed
+43,478 bytes and refused the 32 KiB budget. Keeping the shorter Orche
+overlay intact produced 26,543 bytes on that checkout. Actual line endings
+and retained user instructions count. Tests cover rejection without writing.
+Use the [reproduction commands](../native/operations/README.md#instruction-projections).
+
+**Open P0.** Neither full installation has switched to the candidate.
+Verify procedure delivery and recovery with fresh direct, parent, child and
+assistant sessions, including absent hooks, stale global context, overrides
+and unavailable procedures. Exercise allowed and refused effects. Verify
+the whole chain including Lead, install twice and roll back before changing
+the default. Never count text deferred to every handoff as a saving.
+The reduction is measured at entry, not as an observed session cost.
+
 #### Delivery sequence
 
 **Table C. Order of dependencies and exit evidence**
@@ -251,11 +288,11 @@ leave their delivery steps open. The December 27 estimates are unchanged.
 
 | Workstream | Available in source | Next acceptance check |
 | --- | --- | --- |
-| F/A | The [optional dispatcher](../native/operations/README.md#read-only-route-preview) reads a bounded resolver result and returns a preview without a launch command. | Qualify the packaged path and rollback before switching any owner. |
-| G/A | `python scripts/validate-agents-spine.py --project . --rendered` includes retained project instructions in a non-writing installer proposal. | Reduce the always-loaded rules, verify obligations and compare effective client loading across scopes. |
-| B/C | Compare role, task, model, effort and profession for an explicit read-only request. Preserve unknown host availability. | Carry the effect and evidence into selection, revalidate at dispatch and compare actual execution on return. |
-| E/A | One live cancellation drains one owned request. The lost-reply test reopens a recorded operation and rejects replay. | Exercise process loss and provider disconnect across real restarts. |
-| B/H | The [desktop](../native/desktop/README.md) distinguishes stale details and follows a moved focused row or selection. | Verify visible focus and manual scrolling in an isolated graphical session with long lists. |
+| F/A | The [optional dispatcher](../native/operations/README.md#read-only-route-preview) checks a bounded resolver result in Rust. Missing request fields fail without a report or launch command. | Qualify the packaged path and rollback before switching any owner. |
+| G/A | Table B.1 compares installer output and Rust proposals. One review owner feeds both entries. | Prove effective loading, mandatory procedure recovery, refusal and rollback across clients. |
+| B/C | Read-only preview checks the requested model and effort against the resolution and invocation. Defaults and compatible predecessors remain valid. Changed launch mode, type, context inheritance or fallback fails. | Carry the effect and evidence into selection, revalidate at dispatch and compare actual execution on return. |
+| E/A | The SDK worker preserves cancellation or the first protocol error across a lost cancellation reply or terminal write. Neither operation is retried. | Exercise process loss and provider disconnect across real restarts. |
+| B/H | The [desktop](../native/desktop/README.md) keeps the task name on uncertain reads and explains known journal failures in Russian. Unknown details are withheld. Keyboard focus requests horizontal reveal without switching projects. | Verify visible focus and manual scrolling in an isolated graphical session with long lists. |
 
 #### Gaps and ownership
 

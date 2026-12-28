@@ -52,14 +52,26 @@ class CopilotTransportTests(unittest.TestCase):
                 authority=authority or (lambda request, effect: None))
 
     def test_worker_stream_and_terminal_agree_at_parent_receiving(self):
+        # The stream and send_and_wait return copies of the same event.
+        message = SimpleNamespace(type="assistant.message", id="message-" + self.sdk.turn,
+                                  data=SimpleNamespace(content=self.sdk.content, turn_id=self.sdk.turn))
+        self.check_stream(message, [0, 1])
+
+    def test_equal_text_without_delivery_identity_keeps_both_observations(self):
+        message = SimpleNamespace(type="assistant.message", data=SimpleNamespace(content=self.sdk.content))
+        self.check_stream(message, [0, 1, 2])
+
+    def check_stream(self, message, sequences):
         self.sdk.events = [
             SimpleNamespace(type="assistant.message_delta", data=SimpleNamespace(delta_content="Draft advice.")),
-            SimpleNamespace(type="assistant.message", data=SimpleNamespace(content=self.sdk.content)),
+            message,
         ]
         observed = self.run_worker()
         self.assertIsNone(observed.protocol_error)
         self.assertEqual(observed.observations, observed.result.observations)
-        self.assertEqual([row.sequence for row in observed.observations], [0, 1])
+        self.assertEqual([row.sequence for row in observed.observations], sequences)
+        self.assertEqual([json.loads(row.payload_json)["content"] for row in observed.observations],
+                         ["Draft advice."] + [self.sdk.content] * (len(sequences) - 1))
         frames = [decode_frame(raw)["kind"] for raw in self.frames]
         self.assertEqual(frames[-1], "result")
         self.assertEqual(frames.count("observation"), len(observed.observations))

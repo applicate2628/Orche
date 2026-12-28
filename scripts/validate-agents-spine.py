@@ -37,6 +37,8 @@ Exit 0 = PASS, 1 = FAIL. Pure stdlib; no deps.
 from __future__ import annotations
 
 import argparse
+import json
+import subprocess
 import re
 import stat
 import sys
@@ -408,6 +410,90 @@ def _project_sizes(spine: Path, client: str, project: Path | None) -> dict[str, 
     return {doc.path: len(doc.after) for doc in documents}
 
 
+def _project_instructions(root: Path, native: Path) -> dict:
+    """Read only authored policy. Never forward project content to the dispatcher."""
+    from production_installer import (
+        _codex_instruction_pack, _render_claude_document, _render_codex_document,
+    )
+
+    paths = {"shared": "shared/AGENTS.shared.md", "codex": "src.codex/AGENTS.codex.md",
+             "claude": "adapters/claude/CLAUDE.md"}
+    sources = {key: (root / name).read_text(encoding="utf-8") for key, name in paths.items()}
+    result = subprocess.run(
+        [str(native.resolve(strict=True)), "project-instructions"],
+        input=json.dumps(sources).encode(), capture_output=True, timeout=20,
+    )
+    if result.returncode or result.stderr:
+        raise ValueError("native instruction projection refused")
+    inventory = json.loads(result.stdout)
+    for key, name in paths.items():
+        inventory[key]["source"] = name
+    shared, codex, claude = (inventory[k]["entry"] for k in paths)
+    pack, _ = _codex_instruction_pack(root, root / "AGENTS.md", shared, codex, prefer_global=False)
+    targets = {
+        "AGENTS.md": _render_codex_document(None, pack),
+        ".claude/CLAUDE.md": _render_claude_document(None, claude.removeprefix("@AGENTS.md\n"), claude=True),
+        ".claude/AGENTS.md": _render_claude_document(None, shared, claude=False),
+    }
+    return {"version": 1, "inventory": inventory, "documents": targets}
+
+
+def _validate_projection(args, root: Path) -> None:
+    from production_installer import _render_claude_document, _render_codex_document
+
+    bundle = _project_instructions(root, args.native_projection)
+    docs = bundle["documents"]
+    sizes = {name: len(body.encode()) for name, body in docs.items()}
+    if max(sizes["AGENTS.md"], sizes[".claude/CLAUDE.md"] + sizes[".claude/AGENTS.md"]) > 16 * 1024:
+        raise ValueError("clean projection exceeds the 16 KiB design budget")
+    if args.project is not None:
+        existing = _project_preimages(args.project, {name: name for name in docs})
+        for name, body in docs.items():
+            before = existing[args.project / name]
+            if name == "AGENTS.md":
+                retained = _render_codex_document(before, body)
+            else:
+                client = name.endswith("CLAUDE.md")
+                delta = bundle["inventory"]["claude" if client else "shared"]["entry"]
+                retained = _render_claude_document(before, delta.removeprefix("@AGENTS.md\n"), claude=client)
+            sizes[name] = len(retained.encode())
+    for client, total, budget in (
+        ("codex", sizes["AGENTS.md"], 32768 if args.codex_budget is None else args.codex_budget),
+        ("claude", sizes[".claude/CLAUDE.md"] + sizes[".claude/AGENTS.md"], args.claude_budget),
+    ):
+        print(f"Candidate {client}: {total} UTF-8 bytes", file=sys.stderr)
+        if budget is not None and total > budget:
+            print(f"FAIL: {client} proposal exceeds budget by {total - budget} bytes", file=sys.stderr)
+            raise ValueError("over budget")
+    # Canonical bytes, including all deferred text, import, fences and source map.
+    encoded = (json.dumps(bundle, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    if args.check_projection:
+        with args.check_projection.open("rb") as stream:
+            # Allow inspection of expanded edits up to twice the current bundle.
+            actual = stream.read(2 * len(encoded))
+        if actual != encoded:
+            try:
+                other = json.loads(actual)
+                for key, part in bundle["inventory"].items():
+                    if part != other["inventory"][key]:
+                        raise ValueError(f"drift in {part['source']}: recheck routing and both consumers")
+                for name, body in docs.items():
+                    if body != other["documents"][name]:
+                        raise ValueError(f"drift in {name}: recheck renderer and source inventory")
+            except (KeyError, TypeError, json.JSONDecodeError, UnicodeError):
+                pass
+            raise ValueError("noncanonical projection or unknown inventory")
+    elif args.procedure is not None:
+        for key, part in bundle["inventory"].items():
+            for span in part["spans"]:
+                if span["trigger"] and args.procedure == key + ":" + span["trigger"]:
+                    sys.stdout.buffer.write(span["procedure"].encode())
+                    return
+        raise ValueError("unknown procedure")
+    elif args.emit_projection:
+        sys.stdout.buffer.write(encoded)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     repo_root = Path(__file__).resolve().parent.parent
@@ -431,9 +517,35 @@ def main(argv: list[str] | None = None) -> int:
                         help="Check standalone project AGENTS.md against this byte budget.")
     parser.add_argument("--claude-budget", type=int,
                         help="Check CLAUDE.md plus its imported AGENTS.md against this byte budget.")
+    parser.add_argument("--native-projection", type=Path, metavar="BINARY",
+                        help="Check both candidate layouts with an explicit source-built dispatcher. No install.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--emit-projection", action="store_true", help="Emit the clean source bundle as UTF-8 JSON.")
+    mode.add_argument("--check-projection", type=Path, metavar="FILE", help="Reject drift from current sources.")
+    mode.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
     args = parser.parse_args(argv)
+    if (args.emit_projection or args.check_projection or args.procedure is not None) and not args.native_projection:
+        parser.error("projection actions require --native-projection")
+    if args.native_projection and (args.rendered or args.spine != repo_root / "shared/AGENTS.shared.md"):
+        parser.error("use current sources and separate full rendering from candidate projections")
 
     ok, messages = validate(args.spine, args.size_cap)
+    if args.native_projection:
+        from production_installer import _InstallFailure
+        if not ok:
+            print("\n".join(messages), file=sys.stderr)
+            return 1
+        try:
+            _validate_projection(args, repo_root)
+        except _InstallFailure as error:
+            print(f"FAIL: {error.stable_id}", file=sys.stderr)
+            return 1
+        except (OSError, ValueError, subprocess.TimeoutExpired, KeyError, TypeError, RecursionError) as error:
+            # Only source diagnostics may include detail. Never relay project text or interpreter errors.
+            detail = str(error) if type(error) is ValueError and args.project is None else type(error).__name__
+            print(f"FAIL: instruction projection: {detail}", file=sys.stderr)
+            return 1
+        return 0
     report_both = args.rendered or (
         args.project is not None and args.codex_budget is None and args.claude_budget is None)
     if args.project is not None:

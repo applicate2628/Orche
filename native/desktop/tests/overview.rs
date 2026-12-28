@@ -184,6 +184,17 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
     assert!(view.selection().current.is_none());
     assert!(view.selection().stale.is_none());
 
+    // A failed read cannot clear that selection or borrow another task's history.
+    let failed = view.refresh().unwrap();
+    view.receive(failed.finish(Err(Failure::Unavailable)));
+    assert_eq!(view.selected(), Some("missing"));
+    assert!(view.selection().current.is_none());
+    assert!(view.selection().stale.is_none());
+    observe(&mut view, data.to_string().as_bytes());
+    let restored = view.selection().current.unwrap();
+    assert_eq!(restored.work_item, "missing");
+    assert_eq!(restored.cause.as_deref(), Some("journal-missing"));
+
     // The selected journal now fails while the collection remains partial.
     assert!(view.select("ledger-helper"));
     let mut changed = data.clone();

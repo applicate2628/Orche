@@ -18,9 +18,13 @@ the precise guarantee wording.
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+from _module_loading_support import load_module
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VALIDATOR = REPO_ROOT / "scripts" / "validate-agents-spine.py"
@@ -172,3 +176,128 @@ def test_proactive_discovery_stays_with_reuse_owner_and_keeps_permission_boundar
         result = _run("--spine", str(changed))
         assert result.returncode == 1
         assert phrase in result.stdout
+
+
+def test_standalone_prefix_keeps_publication_and_engineering_controls(tmp_path: Path) -> None:
+    """A full-file token pass can hide a binding rule beyond the project byte limit."""
+    installer = load_module(REPO_ROOT / "scripts/production_installer.py", "spine_installer")
+    target = tmp_path / "AGENTS.md"
+    document = installer._prepare_codex_agents(
+        REPO_ROOT, REPO_ROOT / "src.codex", target,
+        project_scope=True, prefer_global=False, preimages={target: None},
+    ).after
+    assert not target.exists()
+    prefix = document[:32 * 1024]
+    shared = (REPO_ROOT / "shared/AGENTS.shared.md").read_bytes().splitlines()
+    for start in (
+        b"- Human review before",
+        b"- Only `$security-reviewer`",
+        b"- **Responsibility-Driven Engineering:",
+    ):
+        rule, = [line for line in shared if line.startswith(start)]
+        assert rule in prefix, f"Truncated or missing rule: {start!r}"
+    assert b"staged-change leak check" in prefix
+    assert b"missing or revoked consent, a different destination or an unreviewed delta" in prefix
+    assert b"Without that approval, publication is `BLOCKED`" in prefix
+
+
+def _dispatcher() -> str:
+    import pytest
+
+    if not (binary := os.environ.get("ORCHE_TEST_DISPATCHER")):
+        pytest.skip("requires the source-built native dispatcher")
+    assert Path(binary).is_absolute() and Path(binary).is_file()
+    return binary
+
+
+def test_native_instructions_keep_one_review_owner_and_reject_damaged_sources() -> None:
+    binary = _dispatcher()
+    inputs = {key: (REPO_ROOT / path).read_text(encoding="utf-8") for key, path in (
+        ("shared", "shared/AGENTS.shared.md"), ("codex", "src.codex/AGENTS.codex.md"),
+        ("claude", "adapters/claude/CLAUDE.md"),
+    )}
+
+    def project(**edits):
+        return subprocess.run([binary, "project-instructions"], input=json.dumps(inputs | edits).encode(),
+                              capture_output=True, timeout=10)
+
+    # A shared change reaches both clients once without changing native routing.
+    original = json.loads(project().stdout)
+    changed = inputs["shared"].replace("Settle phases;", "Review fixture. Settle phases;")
+    response = project(shared=changed)
+    assert response.returncode == 0, response.stderr
+    updated = json.loads(response.stdout)
+    for client, marker in (("codex", "Never spawn `$lead`."), ("claude", "Lead is never spawned as a subagent")):
+        assert original[client] == updated[client]
+        assert marker in updated[client]["entry"]
+        text = updated["shared"]["entry"] + updated[client]["entry"]
+        assert text.count("Review fixture.") == text.count("REVISE stays in-role") == 1
+    for damaged in (
+        {"claude": inputs["claude"].replace("@AGENTS.md", "@AGENTS.mdX")},
+        {"codex": inputs["codex"] + "\n## Template routing\n"},
+        {"shared": inputs["shared"].replace("or an unreviewed delta", "or a change")},
+        {"shared": inputs["shared"].replace("## Core delegation principles", "## Unknown")},
+        {"codex": inputs["codex"] + "PASS advances; REVISE stays in-role"},
+        {"shared": inputs["shared"].replace("# Shared Governance", "# Shared Governance\n" + "ж" * 4096)},
+    ):
+        result = project(**damaged)
+        assert result.returncode == 2 and not result.stdout
+
+
+def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> None:
+    command = [sys.executable, "-B", str(VALIDATOR), "--native-projection", _dispatcher()]
+
+    def invoke(*args, **environment):
+        return subprocess.run([*command, *args], capture_output=True, timeout=45,
+                              env={**os.environ, **environment})
+
+    first = invoke("--emit-projection")
+    assert first.returncode == 0, first.stderr
+    second = invoke("--emit-projection", CODEX_HOME=str(tmp_path), CLAUDE_CONFIG_DIR=str(tmp_path))
+    assert second.returncode == 0 and first.stdout == second.stdout
+    bundle = json.loads(first.stdout)
+    docs = bundle["documents"]
+    assert docs[".claude/CLAUDE.md"].count("@AGENTS.md") == 1
+    for name in ("AGENTS.md", ".claude/AGENTS.md"):
+        assert docs[name].count("REVISE stays in-role") == 1
+        assert docs[name].count("Human review before `git push`") == 1
+    for key, part in bundle["inventory"].items():
+        source = (REPO_ROOT / part["source"]).read_text(encoding="utf-8").encode()
+        offset = 0
+        for span in part["spans"]:
+            assert span["start"] == offset < span["end"]
+            segment = source[offset:span["end"]].decode()
+            assert segment.startswith(span["anchor"])
+            if span["trigger"]:
+                assert span["procedure"] == segment
+                assert f"[{key}:{span['trigger']}]" in part["entry"]
+            else:
+                assert segment in part["entry"]
+            offset = span["end"]
+        assert offset == len(source)
+    lookup = invoke("--procedure", "shared:commit, publication or PR delivery")
+    assert lookup.returncode == 0 and b"Version 4" in lookup.stdout and b"## Template routing" not in lookup.stdout
+    assert invoke("--procedure", "").returncode == 1
+
+    saved = tmp_path / "candidate.json"
+    saved.write_bytes(first.stdout)
+    assert invoke("--check-projection", saved).returncode == 0
+    for original, edit, hint in (
+        (b"Version 4", b"Version 9", b"shared/AGENTS.shared.md"),
+        (b"BEGIN ORCHESTRARIUM CODEX PACK", b"changed managed marker", b"AGENTS.md"),
+    ):
+        assert original in first.stdout
+        saved.write_bytes(first.stdout.replace(original, edit, 1))
+        result = invoke("--check-projection", saved)
+        assert result.returncode == 1 and hint in result.stderr and not result.stdout
+
+    local = tmp_path / "AGENTS.md"
+    local.write_bytes(b"# Private user instruction\nprivate\r\n")
+    retained = invoke("--project", tmp_path, "--emit-projection")
+    assert retained.returncode == 0 and retained.stdout == first.stdout
+    assert local.read_bytes() == b"# Private user instruction\nprivate\r\n"
+    for before in (b"# Shared Governance\nprivate", b"private" * 5000):
+        local.write_bytes(before)
+        result = invoke("--project", tmp_path, "--emit-projection")
+        assert result.returncode == 1 and not result.stdout and local.read_bytes() == before
+        assert b"Traceback" not in result.stderr and b"private" not in result.stderr

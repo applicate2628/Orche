@@ -7,7 +7,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from sdk_execution.contracts import CancelReceipt, ExecutionRequest, ExecutionResult
-from sdk_execution.worker import decode_frame, serve_operation
+from sdk_execution.worker import decode_frame, encode_frame, serve_operation
 
 
 class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
@@ -21,7 +21,7 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
             coordinator_binding="coordinator-fixture", scope=("scripts/sdk_execution",),
         )
 
-    async def check_cleanup(self, pause_at, *, control_error=None):
+    async def check_cleanup(self, pause_at, *, control_error=None, cleanup_error=None):
         started, paused, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
         executed, cancellations, writes, output = [], [], [], []
 
@@ -42,6 +42,8 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
             async def cancel(self, run_id):
                 await pause("cancel")
                 cancellations.append(run_id)
+                if cleanup_error and pause_at == "cancel":
+                    raise cleanup_error
                 return CancelReceipt(run_id, True, False)
 
         async def read():
@@ -56,30 +58,39 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
         async def write(payload):
             writes.append(payload)
             await pause("terminal")
+            if cleanup_error and pause_at == "terminal":
+                raise cleanup_error
             output.append(decode_frame(payload))
 
         operation = asyncio.create_task(serve_operation(self.request, Adapter(), read, write))
         try:
             await asyncio.wait_for(started.wait(), 2)
             if control_error is None:
-                operation.cancel()
+                operation.cancel("caller disconnected")
             await asyncio.wait_for(paused.wait(), 2)
             operation.cancel()
             await asyncio.sleep(0)
             operation.cancel()
             release.set()
             if control_error is None:
-                with self.assertRaises(asyncio.CancelledError):
+                with self.assertRaises(asyncio.CancelledError) as caught:
                     await operation
+                self.assertEqual(caught.exception.args, ("caller disconnected",))
             else:
                 with self.assertRaises(type(control_error)) as caught:
                     await operation
                 self.assertIs(caught.exception, control_error)
+            if cleanup_error:
+                self.assertEqual(caught.exception.__notes__, ["SDK worker settlement also failed: OSError"])
+                self.assertIsNone(caught.exception.__context__)
             self.assertTrue(executed[0].done(), "worker returned with active execution")
             self.assertEqual(cancellations, [self.request.run_id])
             self.assertEqual(len(writes), 1, "terminal write must not be retried")
-            self.assertEqual([frame["kind"] for frame in output], ["result"])
-            self.assertEqual(output[0]["result"]["status"], "interrupted")
+            if cleanup_error and pause_at == "terminal":
+                self.assertEqual(output, [])
+            else:
+                self.assertEqual([frame["kind"] for frame in output], ["result"])
+                self.assertEqual(output[0]["result"]["status"], "interrupted")
         finally:
             release.set()
             for task in executed:
@@ -98,6 +109,54 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_protocol_failure_survives_cancellation_during_cleanup(self):
         await self.check_cleanup("cancel", control_error=ValueError("fixture control failure"))
+
+    async def test_cancellation_survives_lost_provider_cancel_reply(self):
+        await self.check_cleanup("cancel", cleanup_error=OSError("private adapter detail"))
+
+    async def test_protocol_failure_survives_terminal_pipe_loss(self):
+        await self.check_cleanup("terminal", control_error=ValueError("fixture control failure"),
+                                 cleanup_error=OSError("private partial write detail"))
+
+    async def test_disconnect_after_cancel_receipt_survives_terminal_pipe_loss(self):
+        acknowledged = asyncio.Event()
+        cancellations, writes = [], []
+
+        class Adapter:
+            async def execute(self, request):
+                try:
+                    await asyncio.Future()
+                except asyncio.CancelledError:
+                    return ExecutionResult(request, "interrupted")
+
+            async def cancel(self, run_id):
+                cancellations.append(run_id)
+                return CancelReceipt(run_id, True, False)
+
+        async def read():
+            return encode_frame({"kind": "cancel", "run_id": self.request.run_id})
+
+        async def write(payload):
+            writes.append(decode_frame(payload)["kind"])
+            if writes[-1] == "cancel":
+                # Disconnect only after the control task has returned its receipt.
+                asyncio.current_task().add_done_callback(lambda _: acknowledged.set())
+            else:
+                raise OSError("private partial write detail")
+
+        operation = asyncio.create_task(serve_operation(self.request, Adapter(), read, write))
+        try:
+            await asyncio.wait_for(acknowledged.wait(), 2)
+            operation.cancel("caller disconnected")
+            with self.assertRaises(asyncio.CancelledError) as caught:
+                await operation
+            self.assertEqual(caught.exception.args, ("caller disconnected",))
+            self.assertEqual(caught.exception.__notes__, ["SDK worker settlement also failed: OSError"])
+            self.assertEqual(cancellations, [self.request.run_id])
+            self.assertEqual(writes, ["cancel", "result"])
+        finally:
+            if not operation.done():
+                operation.cancel()
+            await asyncio.gather(operation, return_exceptions=True)
 
     async def test_cancellation_first_received_during_cleanup_still_propagates(self):
         paused, release = asyncio.Event(), asyncio.Event()

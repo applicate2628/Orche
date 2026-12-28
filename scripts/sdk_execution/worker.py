@@ -206,17 +206,20 @@ async def serve_operation(
                 # cleanup failure makes this worker exit non-cleanly.
                 await emit_terminal(execution.result())
 
-    operation_failed = False
+    operation_error = None
     try:
         done, _pending = await asyncio.wait(
             (execution, control), return_when=asyncio.FIRST_COMPLETED
         )
         if control in done:
             control.result()
-        result = await execution
-        await emit_terminal(result)
-    except BaseException:
-        operation_failed = True
+        if execution not in done:
+            # After a cancel receipt, keep caller cancellation with this owner.
+            # Only finish() cancels execution, which may return an interrupted result.
+            await asyncio.wait((execution,))
+        await emit_terminal(execution.result())
+    except BaseException as error:
+        operation_error = error
         raise
     finally:
         if authority_sink is not None:
@@ -224,12 +227,19 @@ async def serve_operation(
         # Repeated caller cancellation must not skip any cleanup owner or its
         # acquired terminal result. The process owner still bounds settlement.
         finalizer = asyncio.create_task(finish())
-        try:
-            await asyncio.shield(finalizer)
-        except asyncio.CancelledError:
-            await drain_owned(finalizer)
-            if not operation_failed:
+        if operation_error is None:
+            try:
+                await asyncio.shield(finalizer)
+            except asyncio.CancelledError:
+                await drain_owned(finalizer)
                 raise
+        else:
+            # A lost cancel reply or partial terminal write is secondary to
+            # the original failure. Never replay either or expose its text.
+            try:
+                await drain_owned(finalizer)
+            except (Exception, asyncio.CancelledError) as settlement:
+                BaseException.add_note(operation_error, f"SDK worker settlement also failed: {type(settlement).__name__[:80]}")
 
 
 class _PipeFrames:

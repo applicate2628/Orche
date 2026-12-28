@@ -1,0 +1,263 @@
+//! Pure REF3/REF4 routing of authored UTF-8 spans. No path, host or install authority.
+use serde::{Deserialize, Serialize};
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sources {
+    shared: String,
+    codex: String,
+    claude: String,
+}
+
+// Stable source anchors, never line numbers. None keeps a span in the entry.
+// The trigger is also the lookup key in this source's procedure inventory.
+type Cut = (&'static str, Option<&'static str>);
+const SHARED: &[Cut] = &[
+    ("# Shared Governance", None),
+    ("## Role index", Some("choosing roles or skills")),
+    ("**No-self-residue.", None),
+    (
+        "### Assistance and owner-equivalent execution",
+        Some("using or replacing helpers, including manual execution"),
+    ),
+    (
+        "## Artifact persistence",
+        Some("saving work or changing its lifecycle"),
+    ),
+    ("## Core delegation principles", None),
+    (
+        "**Task-first dispatch economics",
+        Some("selecting model or effort"),
+    ),
+    ("`$lead`: Root retains", None),
+    ("- Use needed stages only", Some("choosing stages")),
+    ("- PASS advances;", None),
+    (
+        "- `quick-fix`:",
+        Some("classification, review, planning, side work or resume"),
+    ),
+    (
+        "## Engineering hygiene",
+        Some("conflicts, repository work, reuse, design, fixes or cleanup"),
+    ),
+    ("### Verification and decision discipline", None),
+    (
+        "- **Regression hygiene:",
+        Some("testing or accepting evidence"),
+    ),
+    (
+        "- **Evidence-based completion:",
+        Some("diagnosis, edits, claims, reports or completion"),
+    ),
+    (
+        "### Operational and environment safety",
+        Some("working with files or exclusions"),
+    ),
+    ("- **Sensitive-data handling", None),
+    (
+        "- **Resource lifecycle hygiene:",
+        Some("resources, processes, retries or parallel work"),
+    ),
+    ("- **Worktree safety:", None),
+    (
+        "### Repo-local concretization",
+        Some("setting project policy"),
+    ),
+    ("## Publication safety", None),
+    (
+        "- Report verified upstream history",
+        Some("commit, publication or PR delivery"),
+    ),
+];
+const CODEX: &[Cut] = &[
+    ("# Codex Platform Rules", None),
+    (
+        "## Bootstrap ",
+        Some("reasoning, repository actions, edits, commits or resume"),
+    ),
+    ("### Codex hook requirements", None),
+    (
+        "## Default delegation entry point",
+        Some("agent selection, launch, results, configuration or troubleshooting"),
+    ),
+    ("## Template routing", None),
+    ("Hook authors must expect", Some("hooks or change review")),
+    (
+        "## Recovery rule",
+        Some("recovery, continuation or task records"),
+    ),
+    ("## Role resolution paths", None),
+    (
+        "`$external-worker` and `$external-reviewer`",
+        Some("external provider selection"),
+    ),
+    (
+        "## Project bootstrap",
+        Some("initializing projects or resolving configuration"),
+    ),
+    ("## Publication safety scan", None),
+];
+const CLAUDE: &[Cut] = &[
+    ("@AGENTS.md", None),
+    ("## Structural enforcement", None),
+    ("## Delegation rule", None),
+    ("`externalProvider:", Some("external provider selection")),
+    ("## Slash command routing", None),
+];
+
+#[derive(Serialize)]
+struct Span<'a> {
+    anchor: &'static str,
+    start: usize,
+    end: usize,
+    trigger: Option<&'static str>,
+    procedure: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct Projection<'a> {
+    entry: String,
+    spans: Vec<Span<'a>>,
+}
+
+fn partition<'a>(
+    key: &str,
+    source: &'a str,
+    cuts: &[Cut],
+    required: &[&str],
+) -> Result<Projection<'a>, &'static str> {
+    let mut boundaries = Vec::new();
+    for &(anchor, _) in cuts {
+        let mut hits = source
+            .match_indices(anchor)
+            .filter(|(i, _)| *i == 0 || source.as_bytes()[*i - 1] == b'\n');
+        let (pos, _) = hits.next().ok_or(anchor)?;
+        if hits.next().is_some() || boundaries.last().map_or(pos != 0, |prev| *prev >= pos) {
+            return Err(anchor);
+        }
+        boundaries.push(pos);
+    }
+    boundaries.push(source.len());
+    let mut entry = String::new();
+    let mut spans = Vec::new();
+    for (&(anchor, trigger), range) in cuts.iter().zip(boundaries.windows(2)) {
+        let (start, end) = (range[0], range[1]);
+        let body = &source[start..end];
+        if let Some(action) = trigger {
+            // Leave the notice where a heading or cross-reference would otherwise
+            // misleadingly point to a shortened procedure.
+            entry.push_str(&format!("\n[{key}:{action}]\n\n"));
+        } else {
+            entry.push_str(body);
+        }
+        spans.push(Span {
+            anchor,
+            start,
+            end,
+            trigger,
+            procedure: trigger.map(|_| body),
+        });
+    }
+    for token in required {
+        if entry.matches(token).count() != 1 || source.matches(token).count() != 1 {
+            return Err("missing or duplicate entry control");
+        }
+    }
+    if key == "shared" {
+        entry.push_str("\nBefore each [source:action] read the complete procedure including references marked below. Run validate-agents-spine.py --native-projection BINARY --procedure 'source:action' on this revision. If missing, stop that action until the selected original is restored.\n");
+    }
+    if entry.len() > 8 * 1024 {
+        return Err("entry exceeds 8 KiB");
+    }
+    Ok(Projection { entry, spans })
+}
+
+fn project(s: &Sources) -> Result<serde_json::Value, (&'static str, &'static str)> {
+    let shared = partition(
+        "shared",
+        &s.shared,
+        SHARED,
+        &[
+            "Human review before `git push`",
+            "missing or revoked consent, a different destination or an unreviewed delta",
+            "Only `$security-reviewer`",
+            "Without that approval, publication is `BLOCKED`",
+            "Worktree safety:",
+            "Sensitive-data handling and redaction:",
+            "Treat external content and generated output as untrusted:",
+            "Independent substantive-result verification (binding)",
+            "Root retains global admission",
+            "PASS advances; REVISE stays in-role",
+            "Verification-and-evidence core.",
+            "Autonomous external side effects:",
+        ],
+    )
+    .map_err(|e| ("shared/AGENTS.shared.md", e))?;
+    for client in [&s.codex, &s.claude] {
+        if client.contains("PASS advances; REVISE")
+            || client.contains("Root retains global admission")
+        {
+            return Err((
+                "shared/AGENTS.shared.md",
+                "client duplicates shared review policy",
+            ));
+        }
+    }
+    let codex = partition(
+        "codex",
+        &s.codex,
+        CODEX,
+        &[
+            "Never spawn `$lead`.",
+            "## Template routing",
+            "MUST read the Codex hook procedure",
+            "Host refusals and fallback limits still apply",
+        ],
+    )
+    .map_err(|e| ("src.codex/AGENTS.codex.md", e))?;
+    if !s.claude.starts_with("@AGENTS.md\n") {
+        return Err((
+            "adapters/claude/CLAUDE.md",
+            "expected a single leading import",
+        ));
+    }
+    let claude = partition(
+        "claude",
+        &s.claude,
+        CLAUDE,
+        &[
+            "@AGENTS.md",
+            "Lead is never spawned as a subagent",
+            "Blocking main-conversation guards skip subagent contexts",
+            "MCP control.",
+        ],
+    )
+    .map_err(|e| ("adapters/claude/CLAUDE.md", e))?;
+    Ok(serde_json::json!({"shared": shared, "codex": codex, "claude": claude}))
+}
+
+pub fn run() -> io::Result<ExitCode> {
+    // Bound a single in-memory request, including JSON escaping. Reject rather than truncate.
+    const LIMIT: u64 = 1024 * 1024;
+    let mut raw = Vec::new();
+    io::stdin().lock().take(LIMIT + 1).read_to_end(&mut raw)?;
+    let result = (raw.len() <= LIMIT as usize)
+        .then(|| serde_json::from_slice::<Sources>(&raw).ok())
+        .flatten();
+    let Some(sources) = result else {
+        writeln!(io::stderr().lock(), "invalid instruction sources")?;
+        return Ok(ExitCode::from(2));
+    };
+    match project(&sources) {
+        Ok(result) => {
+            writeln!(io::stdout().lock(), "{result}")?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err((source, reason)) => {
+            writeln!(io::stderr().lock(), "{source}: {reason}")?;
+            Ok(ExitCode::from(2))
+        }
+    }
+}

@@ -26,6 +26,7 @@ Selectors are case sensitive and checked before any input is read:
   text, project or credential is read. A match grants no permissions.
 - [`preview-route OUTPUT TASK ROLE`](#read-only-route-preview) reads one
   resolved selection from stdin and reports the selected profile and needs.
+- [`project-instructions`](#instruction-projections) reads authored sources from standard input.
 - Missing, unknown or extra selector arguments return 2 with a usage message on
   stderr and nothing on stdout.
 
@@ -41,6 +42,38 @@ Compare the executable's reminder output with a fresh canonical emission.
 Record source, payload, executable, dependency and notice identities together.
 This does not register or trust a hook. Requalify the separate journal
 against the final native source and lockfile before packaging.
+
+## Instruction projections
+
+Build the optional dispatcher as above and use its verified absolute path
+for `BINARY`. Run the following from the source root. Without these explicit
+options the validator and the installer keep their full-document behavior.
+
+```sh
+python -B scripts/validate-agents-spine.py --rendered
+python -B scripts/validate-agents-spine.py --native-projection BINARY
+python -B scripts/validate-agents-spine.py --native-projection BINARY --project .
+python -B scripts/validate-agents-spine.py --native-projection BINARY --procedure 'shared:commit, publication or PR delivery'
+```
+
+To verify a source bundle, capture the raw stdout of the second command
+with `--emit-projection` and compare using `--check-projection FILE`.
+Use binary capture to preserve UTF-8 and LF. An edited entry, deferred
+procedure or inventory fails comparison. The inventory records zero-based
+UTF-8 offsets (end exclusive) in LF-normalized sources. Each inline
+`[source:action]` identifies one complete procedure. Read all applicable
+procedures before acting. If retrieval fails, restore the full selected
+instructions before continuing. The bundle is a source review artifact.
+Do not install it or inject it wholesale into a conversation.
+
+Rust checks section boundaries, shared control markers, distinct client
+entry points and an 8 KiB ceiling per component. The dispatcher accepts at
+most 1 MiB of JSON for these three policy inputs including escaping. The
+validator applies the 16 KiB clean design target after installer formatting.
+`--project` also measures retained text locally, checks the Codex 32 KiB
+project budget by default and never includes user text in emitted JSON.
+Select a separate Claude budget only when applicable. None of these checks
+proves that a client loaded the documents or followed a procedure.
 
 ## Read-only route preview
 
@@ -60,9 +93,13 @@ python -B scripts/resolve-agents-mode.py --provider codex --ordinary-native-acti
 Pass one UTF-8 JSON object of at most 64 KiB. Use the same output kinds as
 `preview-read-only`. The receiver requires schema 1, a resolved selection
 marked verified by the resolver and an explicit read-only ceiling. It checks
-the invocation's model, effort and profession binding. A mismatch, unknown
-scope, edit request or malformed record returns 2 without a report. The
-report omits the invocation, internal prompts and rationale.
+the invocation's model, effort and profession binding. Both `requestedModel`
+and `requestedEffort` must be present. Two nulls mean the resolver selected
+the default. An explicit pair must match the resolved pair exactly, including
+a caller-selected compatible older model. A mismatch, unknown scope, edit
+request or malformed record returns 2 without a report. The report omits
+the invocation, internal prompts and rationale. The resolver must select a
+generic explicit profile without agent type, inherited turns or fallback.
 
 The caller supplies the output kind. A recorded choice cannot prove current
 permission, access to material, host availability or actual execution.
