@@ -825,17 +825,19 @@ def test_observe_readme_is_byte_no_write_without_scratch_and_with_epic_relation(
         readme.write_bytes(b"Unmarked invalid read model.\n")
     before = {str(p.relative_to(root)): (p.lstat().st_ino, p.read_bytes() if p.is_file() else None)
               for p in root.rglob("*")}
+    active_epics = {"previous-observation": None}
     if state == "invalid":
         with pytest.raises(module.LifecycleError):
-            module.observe_readme(root)
+            module.observe_readme(root, active_epics_out=active_epics)
     else:
-        observation = module.observe_readme(root)
+        observation = module.observe_readme(root, active_epics_out=active_epics)
         assert set(observation) == {"matches", "observedSha256", "expectedSha256", "inputDigest", "archiveInventory"}
         assert observation["archiveInventory"] == {"schemaVersion": 1,
             "acquisitionComplete": True, "classificationComplete": True, "unbound": []}
         assert observation["matches"] == (state == "matching")
         assert observation["expectedSha256"] == hashlib.sha256(expected).hexdigest()
         assert (observation["observedSha256"] is None) == (state == "missing")
+    assert active_epics == ({"read-model-item": root / "work-items/epics/read-model-epic.md"} if state == "matching" else {})
     after = {str(p.relative_to(root)): (p.lstat().st_ino, p.read_bytes() if p.is_file() else None)
              for p in root.rglob("*")}
     assert before == after and not (root / ".scratch").exists()

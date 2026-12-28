@@ -765,6 +765,34 @@ def test_goal_invalid_bindings_and_pending_duties_cannot_become_eligible(tmp_pat
         assert any(row["code"] == expected_code for row in observation["causes"]), (mode, observation)
 
 
+def test_goal_reports_active_scope_without_admitting_or_closing_discovered_items(tmp_path: Path):
+    from tests.test_ordinary_close_relation_projection import ACTIVE_STATUS
+
+    checker, owner, roots, _goal, write_goal, _close = _goal_fixture(tmp_path)
+    # An epic slug is root-local. This second real epic must not be confused
+    # with the selected coordinator just because its filename is identical.
+    (roots["B"] / "work-items/epics/goal-epic.md").write_text(
+        "status: active\nlabel: Different epic.\n", encoding="utf-8")
+    for rid, slug, relation in (("A", "linked", "goal-epic"), ("A", "undeclared", None),
+                                ("B", "other", "goal-epic")):
+        root = roots[rid]
+        owner.create_candidate(root, slug, b"Task: Fixture.\nNext action: Start.\nupdated: 2026-10-08T00:00:00Z\n")
+        owner.start_item(root, slug, ACTIVE_STATUS + (f"Epic: {relation}\n".encode() if relation else b""))
+    record = write_goal()
+    before = record.read_bytes()
+    result = checker.evaluate_goal_completion(roots["A"], record)
+    by_root = {row["id"]: row for row in result["roots"]}
+    assert by_root["A"]["activeScope"] == {"a": "admitted", "g": "admitted",
+        "linked": "linked-not-admitted", "undeclared": "no-declared-epic"}
+    assert by_root["B"]["activeScope"] == {"b": "admitted", "other": "other-epic"}
+    assert result["decision"] not in {"eligible", "ready-for-last-close"}
+    assert {(r["rootId"], r["item"]) for r in result["causes"] if r["code"] == "GC-SCOPE"} == {
+        ("A", "linked"), ("A", "undeclared"), ("B", "other")}
+    assert record.read_bytes() == before
+    for rid, row in by_root.items():
+        assert set(row["active"]) == {p.name for p in (roots[rid] / "work-items/active").iterdir() if p.is_dir()}
+
+
 def test_goal_admission_amendment_is_additive_and_retains_discovered_member(tmp_path: Path):
     checker, owner, roots, goal, write_goal, _close = _goal_fixture(tmp_path)
     root = roots["A"]

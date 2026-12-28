@@ -2682,6 +2682,7 @@ class ReadmeEntry:
     classification: str | None = None
     status_metadata_unreadable: bool = False
     declared_terminal: str | None = None
+    epic_target: Path | None = None  # Resolved by the existing active-board relation owner.
 
 
 @dataclass(frozen=True)
@@ -10258,6 +10259,8 @@ def _status_entry(root: Path, item: Path, *, diagnostic_status: bool = False, pr
         ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget,
     ):
         entry.source_paths.append(related)
+        if field_name == "epic":
+            entry.epic_target = related
         progressive.append(
             f"[{field_name}]({_relative_link(_work_items_root(root, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget), related)})"
         )
@@ -10805,6 +10808,7 @@ def _render_readme_bytes(
     static_guide_override: str | _ReadmeStaticParts | None = None, input_digest_out: list[str] | None = None,
     archive_inventory_out: list[dict] | None = None,
     archive_inventory_witness_out: list[ArchiveEntityInventory] | None = None,
+    active_epics_out: dict[str, Path | None] | None = None,
     observations_out: list[str] | None = None,
     prepared_terminal=None, ledger_resource_budget=None,
 transition_resource_budget=None) -> bytes:
@@ -10815,6 +10819,11 @@ transition_resource_budget=None) -> bytes:
     work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
     inventory = _archive_entity_inventory(root, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
     entries = _collect_readme_entries(root, archive_inventory=inventory, prepared_terminal=prepared_terminal, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
+    if active_epics_out is not None:
+        # Only resolved active rows: an omitted entry is unknown, not unlinked.
+        active_epics_out.update((e.link.parent.name, e.epic_target) for e in entries
+            if e.link.name == "status.md" and e.link.parent.parent == work_items / "active"
+            and not e.status_metadata_unreadable and not e.classification)
     canonical_timestamp = _canonical_timestamp(entries, prepared_terminal=prepared_terminal)
     input_digest = _input_digest(entries, work_items, prepared_terminal=prepared_terminal)
     if input_digest_out is not None:
@@ -10887,8 +10896,10 @@ transition_resource_budget=None) -> bytes:
     return rendered
 
 
-def observe_readme(root: Path, *, ledger_resource_budget=None, transition_resource_budget=None, transition_output_ceiling=None, transition_read_admission=None) -> dict:
-    """Observe acquired README/input hashes without entering a writer transaction."""
+def observe_readme(root: Path, *, ledger_resource_budget=None, transition_resource_budget=None, transition_output_ceiling=None, transition_read_admission=None, active_epics_out: dict[str, Path | None] | None = None) -> dict:
+    """Observe README/input hashes without a writer; optional epic output is for this call only."""
+    if active_epics_out is not None:
+        active_epics_out.clear()
     transition_inputs = None
     if _CURRENT_LIFECYCLE_TRANSACTION.get() is not None or transition_read_admission is not None:
         transition_inputs = select_transition_resource_inputs(root, input_role="caller-root",
@@ -10912,15 +10923,20 @@ def observe_readme(root: Path, *, ledger_resource_budget=None, transition_resour
     digests: list[str] = []
     inventories: list[dict] = []
     witnesses: list[ArchiveEntityInventory] = []
+    first_epics = {} if active_epics_out is not None else None
     expected = _render_readme_bytes(root, input_digest_out=digests, archive_inventory_out=inventories,
-                                  archive_inventory_witness_out=witnesses, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
+                                  archive_inventory_witness_out=witnesses, active_epics_out=first_epics,
+                                  ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
     if snapshot is not None:
         _verify_captured_file(snapshot, "WI-README-STALE")
     elif _ledger_location_lexically_exists(readme):
         raise LifecycleError("WI-README-STALE", "README appeared during observation")
     repeated_digests: list[str] = []
     repeated_inventories: list[dict] = []
-    repeated = _render_readme_bytes(root, input_digest_out=repeated_digests, archive_inventory_out=repeated_inventories, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
+    second_epics = {} if active_epics_out is not None else None
+    repeated = _render_readme_bytes(root, input_digest_out=repeated_digests, archive_inventory_out=repeated_inventories,
+                                   active_epics_out=second_epics, ledger_resource_budget=ledger_resource_budget,
+                                   transition_resource_budget=transition_resource_budget)
     witnesses[0].verify()
     if repeated != expected or digests != repeated_digests or inventories != repeated_inventories:
         raise LifecycleError("WI-README-STALE", "README inputs drifted during observation")
@@ -10934,6 +10950,10 @@ def observe_readme(root: Path, *, ledger_resource_budget=None, transition_resour
             "archiveInventory": inventories[0]}
     if transition_inputs is not None:
         transition_inputs.verify()
+    if active_epics_out is not None and _transition_result["matches"]:
+        # Advisory only. Never change README acceptance for missing relation evidence.
+        active_epics_out.update((slug, target) for slug, target in first_epics.items()
+                                if slug in second_epics and second_epics[slug] == target)
     return _transition_result
 
 

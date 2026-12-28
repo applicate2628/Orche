@@ -1126,6 +1126,8 @@ def evaluate_goal_completion(coordinator_root: Path, goal_record: Path, *, phase
                 continue
             active = iter_work_items(work_items / "active")
             root_row["active"] = [path.name for path in active]
+            scope = root_row["activeScope"] = {slug: "admitted" if (root_id, slug) in original_pairs else "unavailable"
+                                               for slug in root_row["active"]}
             for path in active:
                 key = (root_id, path.name)
                 active_pairs.add(key)
@@ -1133,9 +1135,10 @@ def evaluate_goal_completion(coordinator_root: Path, goal_record: Path, *, phase
                     members[key] = {"rootId": root_id, "slug": path.name, "outcome": "pending", "acceptance": None, "receipt": None}
                     cause("GC-SCOPE", "discovered active member requires retained admission", root_id, path.name)
                     pending = True
+            active_epics: dict[str, Path | None] = {}
             try:
                 read_model = owner.observe_readme(root, ledger_resource_budget=ledger_resource_budget,
-                    transition_resource_budget=root_budgets[root_id])
+                    transition_resource_budget=root_budgets[root_id], active_epics_out=active_epics)
             except owner.LifecycleError as exc:
                 raise GoalInputError("GC-DRIFT", f"{exc.failure_id}: {exc}", root_id=root_id) from exc
             _require_complete_archive_inventory(read_model, root_id)
@@ -1143,6 +1146,12 @@ def evaluate_goal_completion(coordinator_root: Path, goal_record: Path, *, phase
                 resolve_ref({"rootId": root_id, "workItem": None, "path": "work-items/README.md", "sha256": read_model["observedSha256"]})
             if not read_model["matches"]:
                 raise GoalInputError("GC-DRIFT", "WI-README-STALE: covered read-model differs", root_id=root_id)
+            for slug, target in active_epics.items():
+                if scope.get(slug) == "unavailable":
+                    if target is None:
+                        scope[slug] = "no-declared-epic"
+                    else:
+                        scope[slug] = "linked-not-admitted" if target == record else "other-epic"
             for error in validator.validate_obligation_transfer_ownership(root, ledger_resource_budget=ledger_resource_budget,
                 transition_resource_budget=root_budgets[root_id]):
                 cause("GC-OBLIGATION", error, root_id)
