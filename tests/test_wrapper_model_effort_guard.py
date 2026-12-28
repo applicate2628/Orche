@@ -13,6 +13,7 @@ from pathlib import Path
 from contextlib import redirect_stdout
 
 import pytest
+from scripts.model_routing import launch_policy
 from tests.fixtures.codex_hook_fixture import (
     FAKE_CODEX_HOOKS_HOST,
     prepare_codex_home,
@@ -73,15 +74,14 @@ def _projected_entrypoint(tmp_path: Path, provider: str) -> Path:
     (shared / "role-routing-policy.v1.json").write_bytes(
         (ROOT / "shared" / "role-routing-policy.v1.json").read_bytes()
     )
-    (scripts / "check-hook-health.py").write_bytes(
-        (ROOT / "scripts" / "check-hook-health.py").read_bytes()
-    )
     return entrypoint
 
 
 def _make_fake_provider(
     tmp_path: Path, provider: str, *, stdin_capture: Path | None = None
 ) -> tuple[Path, Path]:
+    from tests.test_prompt_wrapper_oracle import _codex_agent, _codex_turn
+
     capture = tmp_path / f"{provider}-argv.json"
     fake = tmp_path / f"fake-{provider}.py"
     fake.write_text(
@@ -97,7 +97,7 @@ def _make_fake_provider(
             else ""
         )
         + (
-            "print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':'GATE: PASS\\n'}}))\n"
+            f"sys.stdout.buffer.write({_codex_turn(_codex_agent())!r})\n"
             if provider == "codex"
             else "print('GATE: PASS')\n"
         ),
@@ -362,7 +362,7 @@ def test_root_thin_wrapper_delivers_one_governance_frame_then_exact_task_bytes(
 @pytest.mark.parametrize(
     ("provider", "flags", "model", "effort"),
     (
-        ("codex", [], "gpt-6.2-sol", "xhigh"),
+        ("codex", [], launch_policy.latest_external_sol("xhigh"), "xhigh"),
         ("claude", [], "opus", "xhigh"),
         (
             "codex",
@@ -487,7 +487,7 @@ def test_default_profile_reaches_fake_provider_with_explicit_model_and_effort(
     assert result.returncode == 0, result.stderr
     received = json.loads(capture.read_text(encoding="utf-8"))
     expected = (
-        ["--model", "gpt-6.2-sol", "-c", "model_reasoning_effort=xhigh"]
+        ["--model", launch_policy.latest_external_sol("xhigh"), "-c", "model_reasoning_effort=xhigh"]
         if provider == "codex"
         else [
             "-p",

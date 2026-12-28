@@ -261,8 +261,10 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
     assert second.returncode == 0 and first.stdout == second.stdout
     bundle = json.loads(first.stdout)
     docs = bundle["documents"]
-    assert docs[".claude/CLAUDE.md"].count("@AGENTS.md") == 1
-    for name in ("AGENTS.md", ".claude/AGENTS.md"):
+    assert bundle["version"] == 2 and set(docs) == {"AGENTS.md", ".claude/CLAUDE.md"}
+    assert "@AGENTS.md" not in docs[".claude/CLAUDE.md"]
+    assert docs[".claude/CLAUDE.md"].count(bundle["inventory"]["shared"]["entry"]) == 1
+    for name in docs:
         assert docs[name].count("REVISE stays in-role") == 1
         assert docs[name].count("Human review before `git push`") == 1
     for key, part in bundle["inventory"].items():
@@ -321,6 +323,35 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
     assert missing.returncode and not missing.stdout
     saved.write_bytes(first.stdout)
     assert deliver("claude", "publication", *selected).stdout == lookup.stdout
+
+    directory = tmp_path / ".claude"
+    directory.mkdir()
+    adapter, layer = directory / "CLAUDE.md", directory / "AGENTS.md"
+    adapter.write_bytes(b"private client\r\n@AGENTS.md\r```text\n@AGENTS.md\n```\n")
+    layer.write_bytes(b"private shared\r\n`@AGENTS.md`\r\n")
+    prior = {f: f.read_bytes() for f in (adapter, layer)}
+    clean = len(docs[".claude/CLAUDE.md"].encode())
+
+    def measured_bytes():
+        result = invoke("--project", tmp_path, "--emit-projection")
+        assert result.returncode == 0 and result.stdout == first.stdout
+        assert b"private" not in result.stderr
+        return int(result.stderr.split(b"Candidate claude: ")[1].split()[0])
+
+    total = measured_bytes()
+    assert total > clean
+    layer.write_bytes(prior[layer] + b"more\r\n")
+    assert measured_bytes() == total + 6
+    layer.write_bytes(prior[layer])
+    refused = invoke("--project", tmp_path, "--emit-projection", "--claude-budget", str(total - 1))
+    assert refused.returncode and not refused.stdout and b"exceeds budget" in refused.stderr
+    assert b"private" not in refused.stderr
+    assert all(f.read_bytes() == old for f, old in prior.items())
+    adapter.write_bytes(prior[adapter] + b"@AGENTS.md\n")
+    refused = invoke("--project", tmp_path, "--emit-projection")
+    assert refused.returncode and not refused.stdout and b"private" not in refused.stderr
+    adapter.unlink()
+    layer.unlink()
 
     local = tmp_path / "AGENTS.md"
     local.write_bytes(b"# Private user instruction\nprivate\r\n")

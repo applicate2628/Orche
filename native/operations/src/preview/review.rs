@@ -2,7 +2,7 @@
 //! still owns packet identity, provenance, policy and all write decisions.
 use crate::preview::object;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -106,18 +106,22 @@ pub fn assemble_review(input: &[u8]) -> Result<ReviewProgress, &'static str> {
         } else if result.removal_condition != w.removal_condition {
             return Err("changed-removal-condition");
         }
-        let mut pending: HashSet<_> = chunk.iter().map(|r| &r.0.id).collect();
+        // The receiver consumes reasons in order. Retries may return the same
+        // decisions in a different order within an otherwise identical window.
+        let mut rows: HashMap<_, Option<Row>> = chunk.iter().map(|r| (&r.0.id, None)).collect();
         for Row(d) in w.decisions {
-            if !pending.remove(&d.id) {
+            let slot = rows.get_mut(&d.id).ok_or("unknown-or-duplicate-id")?;
+            if slot.is_some() {
                 return Err("unknown-or-duplicate-id");
             }
             if !matches!(d.verdict.as_str(), "approve" | "reject") || d.reason.trim().is_empty() {
                 return Err("invalid-decision");
             }
-            result.decisions.push(Row(d));
+            *slot = Some(Row(d));
         }
-        if !pending.is_empty() {
-            return Err("missing-id");
+        for finding in chunk {
+            let row = rows.remove(&finding.0.id).flatten().ok_or("missing-id")?;
+            result.decisions.push(row);
         }
     }
     if result.decisions.len() != ids.len() {

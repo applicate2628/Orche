@@ -411,10 +411,33 @@ def _project_sizes(spine: Path, client: str, project: Path | None) -> dict[str, 
     return {doc.path: len(doc.after) for doc in documents}
 
 
+def _claude_candidate(inventory: dict, client: str | None = None, shared: str | None = None) -> str:
+    """Resolve the authored import once, even for sessions below the project root."""
+    from production_installer import _claude_document_context, _render_claude_document
+
+    entry = inventory["claude"]["entry"].removeprefix("@AGENTS.md\n")
+    document = _render_claude_document(client, entry, claude=True)
+    layer = _render_claude_document(shared, inventory["shared"]["entry"], claude=False)
+
+    def imports(text: str) -> list[int]:
+        normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+        visible, _ = _claude_document_context(normalized)
+        return [i for i, line in enumerate(visible.split("\n")) if line == "@AGENTS.md"]
+
+    anchors = imports(document)
+    if len(anchors) != 1 or imports(layer):
+        raise ValueError("ambiguous Claude import")
+    # Use the installer's Markdown view for selection only. Count retained
+    # CR, LF and CRLF verbatim, including literal imports in code examples.
+    lines = re.split(r"(?<=\n)|(?<=\r)(?!\n)", document)
+    lines[anchors[0]] = layer + "\n"
+    return "".join(lines)
+
+
 def _project_instructions(root: Path, native: Path, route: list[str] | None = None) -> tuple[dict, list[str] | None]:
     """Read only authored policy. Never forward project content to the dispatcher."""
     from production_installer import (
-        _codex_instruction_pack, _render_claude_document, _render_codex_document,
+        _codex_instruction_pack, _render_codex_document,
     )
 
     paths = {"shared": "shared/AGENTS.shared.md", "codex": "src.codex/AGENTS.codex.md",
@@ -432,14 +455,13 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
         raise ValueError("empty instruction delivery")
     for key, name in paths.items():
         inventory[key]["source"] = name
-    shared, codex, claude = (inventory[k]["entry"] for k in paths)
+    shared, codex = inventory["shared"]["entry"], inventory["codex"]["entry"]
     pack, _ = _codex_instruction_pack(root, root / "AGENTS.md", shared, codex, prefer_global=False)
     targets = {
         "AGENTS.md": _render_codex_document(None, pack),
-        ".claude/CLAUDE.md": _render_claude_document(None, claude.removeprefix("@AGENTS.md\n"), claude=True),
-        ".claude/AGENTS.md": _render_claude_document(None, shared, claude=False),
+        ".claude/CLAUDE.md": _claude_candidate(inventory),
     }
-    return {"version": 1, "inventory": inventory, "documents": targets}, delivery
+    return {"version": 2, "inventory": inventory, "documents": targets}, delivery
 
 
 def _check_codex_chain(args, proposal_size: int) -> None:
@@ -499,7 +521,7 @@ def _check_codex_chain(args, proposal_size: int) -> None:
 
 
 def _validate_projection(args, root: Path) -> None:
-    from production_installer import _render_claude_document, _render_codex_document
+    from production_installer import _render_codex_document
 
     bundle, delivery = _project_instructions(root, args.native_projection, args.for_action)
     procedures = {key + ":" + span["trigger"]: span["procedure"]
@@ -514,31 +536,27 @@ def _validate_projection(args, root: Path) -> None:
         selected = procedures[args.procedure].encode()
     docs = bundle["documents"]
     sizes = {name: len(body.encode()) for name, body in docs.items()}
-    if max(sizes["AGENTS.md"], sizes[".claude/CLAUDE.md"] + sizes[".claude/AGENTS.md"]) > 16 * 1024:
+    if max(sizes["AGENTS.md"], sizes[".claude/CLAUDE.md"]) > 16 * 1024:
         raise ValueError("clean projection exceeds the 16 KiB design budget")
     if args.project is not None:
         from production_installer import _contains_reparse
 
         if ".." in args.project.parts or _contains_reparse(args.project.absolute()):
             raise ValueError("ambiguous project path")
-        existing = _project_preimages(args.project, {name: name for name in docs})
-        for name, body in docs.items():
-            before = existing[args.project / name]
-            if name == "AGENTS.md":
-                retained = _render_codex_document(before, body)
-            else:
-                client = name.endswith("CLAUDE.md")
-                delta = bundle["inventory"]["claude" if client else "shared"]["entry"]
-                retained = _render_claude_document(before, delta.removeprefix("@AGENTS.md\n"), claude=client)
-            sizes[name] = len(retained.encode())
+        # Measure both original layers locally. Never emit retained project text.
+        existing = _project_preimages(args.project, {**docs, ".claude/AGENTS.md": ""})
+        codex = _render_codex_document(existing[args.project / "AGENTS.md"], docs["AGENTS.md"])
+        claude = _claude_candidate(bundle["inventory"], existing[args.project / ".claude/CLAUDE.md"],
+                                    existing[args.project / ".claude/AGENTS.md"])
+        sizes = {"AGENTS.md": len(codex.encode()), ".claude/CLAUDE.md": len(claude.encode())}
     # Count one complete procedure alongside the entry before releasing
     # it. An ordered list of keys alone never counts as having read them.
     if delivery is not None and selected:
-        entry = "AGENTS.md" if args.for_action[0] == "codex" else ".claude/AGENTS.md"
+        entry = "AGENTS.md" if args.for_action[0] == "codex" else ".claude/CLAUDE.md"
         sizes[entry] += len(selected)
     for client, total, budget in (
         ("codex", sizes["AGENTS.md"], 32768 if args.codex_budget is None else args.codex_budget),
-        ("claude", sizes[".claude/CLAUDE.md"] + sizes[".claude/AGENTS.md"], args.claude_budget),
+        ("claude", sizes[".claude/CLAUDE.md"], args.claude_budget),
     ):
         print(f"Candidate {client}: {total} UTF-8 bytes", file=sys.stderr)
         if budget is not None and total > budget:

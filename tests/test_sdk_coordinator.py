@@ -6,6 +6,7 @@ from dataclasses import replace
 import importlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -277,6 +278,66 @@ def test_resume_claims_owner_state_and_rebinds_tool_without_a_model_call(harness
     assert restored["strict_context"] is True
     assert restored["agent"] is harness.sdk.calls[0]["agent"]
     assert harness.sdk.calls[0]["run_config"].tracing_disabled is True
+
+
+@pytest.mark.parametrize("phase", ["before_claim", "after_restore", "before_tool"])
+def test_worker_loss_cancels_resume_without_replaying_pending_effect(harness, phase):
+    def worker_lost():
+        # A supervisor sees the exit and requests cancellation before the
+        # next suspension point. No provider or model is involved.
+        child = subprocess.run([sys.executable, "-I", "-B", "-c", "import os; os._exit(23)"],
+                               capture_output=True, timeout=10)
+        assert child.returncode == 23
+        asyncio.current_task().cancel("worker lost")
+
+    async def interrupted():
+        if phase == "before_claim":
+            worker_lost()
+        else:
+            setattr(harness.sdk, phase, worker_lost)
+        await harness.instance.resume("fixture-request", "fixture-snapshot")
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(interrupted())
+    assert not harness.executor.calls
+    assert len(harness.sdk.calls) == int(phase == "before_tool")
+    harness.sdk.after_restore = harness.sdk.before_tool = None
+    restarted = with_session(harness, None)
+    if phase == "before_claim":
+        assert not harness.authority.claims
+        asyncio.run(restarted.resume("fixture-request", "fixture-snapshot"))
+        assert harness.executor.calls == [harness.authority.current]
+    else:
+        with pytest.raises(PermissionError, match="consumed snapshot"):
+            asyncio.run(restarted.resume("fixture-request", "fixture-snapshot"))
+        assert not harness.executor.calls
+    assert harness.authority.claims == ["fixture-snapshot"]
+    assert harness.sdk.model_calls == 0
+
+
+@pytest.mark.parametrize("boundary", ["coordinator_model", "executor_result"])
+def test_cancel_during_authority_check_stops_model_or_result_delivery(harness, boundary):
+    def cancel_at_boundary(request, effect):
+        if effect == boundary:
+            asyncio.current_task().cancel()
+
+    harness.authority.on_check = cancel_at_boundary
+    received = False
+
+    async def observe():
+        nonlocal received
+        if boundary == "coordinator_model":
+            await harness.instance.run("fixture-request")
+        else:
+            await harness.instance.resume("fixture-request", "fixture-snapshot")
+        # The task may report cancellation to its caller even after this point.
+        received = True
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(observe())
+    assert not received
+    assert harness.sdk.model_calls == 0
+    assert harness.executor.calls == ([harness.authority.current] if boundary == "executor_result" else [])
 
 
 def test_saved_approval_cannot_override_current_resume_revocation(harness):

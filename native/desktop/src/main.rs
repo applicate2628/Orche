@@ -26,7 +26,28 @@ struct WindowView {
     project_scroll: ScrollHandle,
     project_anchors: ListAnchors,
     task_scroll: ScrollHandle,
+    detail_scroll: DetailScroll,
     task_anchors: ListAnchors,
+}
+
+/// GPUI otherwise reuses the offset of the fixed "details" element across tasks.
+#[derive(Default)]
+struct DetailScroll {
+    root: String,
+    task: Option<String>,
+    handle: ScrollHandle,
+}
+
+impl DetailScroll {
+    fn for_task(&mut self, root: &str, task: Option<&str>) -> &ScrollHandle {
+        if self.root != root || self.task.as_deref() != task {
+            self.root = root.to_owned();
+            self.task = task.map(str::to_owned);
+            // A late scroll from the previous panel must not move the new one.
+            self.handle = ScrollHandle::new();
+        }
+        &self.handle
+    }
 }
 
 /// Positions in the rendered list only. The overview and focus handles own identity.
@@ -437,6 +458,7 @@ impl Render for WindowView {
         let mut previous = std::mem::take(&mut self.tasks);
         let mut detail = div()
             .id("details")
+            .track_scroll(self.detail_scroll.for_task(&project.root, selected))
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -595,6 +617,7 @@ fn main() -> std::process::ExitCode {
                         project_scroll: ScrollHandle::new(),
                         project_anchors: ListAnchors::default(),
                         task_scroll: ScrollHandle::new(),
+                        detail_scroll: DetailScroll::default(),
                         task_anchors: ListAnchors::default(),
                     };
                     if view.live.is_some() {
@@ -657,6 +680,31 @@ mod tests {
         assert_eq!(render(None, Some(42)), Some(42));
         assert_eq!(render(None, None), None);
         assert_eq!(render(None, Some(42)), Some(42));
+    }
+
+    #[test]
+    fn detail_scroll_survives_refresh_but_never_follows_a_different_task() {
+        use super::{DetailScroll, px};
+
+        let mut panel = DetailScroll::default();
+        let first = panel.for_task("project-a", Some("one")).clone();
+        let top = first.offset();
+        let mut below = top;
+        below.y = px(-80.);
+        first.set_offset(below);
+        assert_eq!(panel.for_task("project-a", Some("one")).offset(), below);
+
+        let second = panel.for_task("project-a", Some("two")).clone();
+        assert_eq!(second.offset(), top);
+        second.set_offset(below);
+        first.set_offset(top);
+        assert_eq!(second.offset(), below);
+
+        let other = panel.for_task("project-b", Some("two")).clone();
+        assert_eq!(other.offset(), top);
+        other.set_offset(below);
+        assert_eq!(panel.for_task("project-b", None).offset(), top);
+        assert_eq!(panel.for_task("project-b", Some("two")).offset(), top);
     }
 
     #[test]

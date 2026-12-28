@@ -4,12 +4,12 @@
   "files": {
     "model_routing/launch_policy.py": {
       "source": "scripts/model_routing/launch_policy.py",
-      "sha256": "5b13bb86bef137d49cd0ad78684f78839b45ed0778580630ea5d315b77a57bcb",
+      "sha256": "83d8f5750fb3dec4b8206bca2ffca19896e1feb94d6b1542822dd4a12865796b",
       "destination": "scripts/model_routing/launch_policy.py"
     },
     "provider_prompt.py": {
       "source": "scripts/provider_prompt.py",
-      "sha256": "d395f44edf0a1d3cde68f737a767f702b1bd682f98f594bba93af021e3d60188",
+      "sha256": "3c95a726b871e2bbaf5366f2862d4f8ad69a1946ec9af42a69201dd47294e114",
       "destination": "scripts/provider_prompt.py"
     },
     "process_supervision/process_runner.py": {
@@ -69,7 +69,7 @@
     },
     "sdk_execution/acp_streams.py": {
       "source": "scripts/sdk_execution/acp_streams.py",
-      "sha256": "3c04c1fbe8aa3643e953aea74cda0bd927041802a60083992b26d481284df5e2",
+      "sha256": "0dd63c1f1b12c1c2562d8a0408c354c502243412e6683b1762f0c864823834fa",
       "destination": "scripts/sdk_execution/acp_streams.py"
     },
     "sdk_execution/claude.py": {
@@ -95,7 +95,7 @@
     "sdk_execution/dispatch.py": {
       "source": "scripts/sdk_execution/dispatch.py",
       "destination": "scripts/sdk_execution/dispatch.py",
-      "sha256": "93df64a3a2cea1238e3329f935c7ab5d4acebc7bcbd82a0ae504c2f5a0651032"
+      "sha256": "b160d9ae578a54ccbe72486f28be4f116248aa9ee8fc7e061157b02d882b1c82"
     },
     "sdk_execution/contracts.py": {
       "source": "scripts/sdk_execution/contracts.py",

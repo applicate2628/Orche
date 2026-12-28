@@ -34,6 +34,21 @@ struct Resolution {
     profession: Profession,
     #[serde(default, deserialize_with = "object")]
     task_context: TaskContext,
+    #[serde(default, deserialize_with = "checkpoint")]
+    critical_checkpoint: Option<Checkpoint>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Checkpoint {
+    task_class: String,
+    role: String,
+    requested_profile: String,
+}
+
+// The field may be absent, but a supplied checkpoint must be a named object.
+fn checkpoint<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Checkpoint>, D::Error> {
+    object(d).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -169,6 +184,19 @@ pub fn preview_route(
     }
     if r.task_class != task || r.role != role {
         return Err("task-binding-changed");
+    }
+    // A resolved checkpoint always specifies the pair selected for its profile.
+    // Compare the resolver's bindings without repeating model discovery here.
+    if let Some(checkpoint) = &r.critical_checkpoint {
+        if checkpoint.task_class != task || checkpoint.role != role {
+            return Err("task-binding-changed");
+        }
+        if checkpoint.requested_profile != r.resolved_profile {
+            return Err("profile-mismatch");
+        }
+        if r.requested_model.is_null() || r.requested_effort.is_null() {
+            return Err("request-mismatch");
+        }
     }
     let scope = &r.approved_execution_scope;
     if scope.write == Some(true) || (!scope.read_only && scope.write != Some(false)) {

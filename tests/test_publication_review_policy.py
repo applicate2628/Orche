@@ -795,7 +795,7 @@ class PolicyIOContractTests(unittest.TestCase):
         packet["occurrences"] = sorted(rows, key=lambda row: row["id"])
         original = policy.C(packet).decode("ascii")
         packet["packetId"] = policy.candidate_packet_id(packet)
-        decisions = [dict(id=row["id"], verdict="reject" if i % 2 else "approve", reason="fixture")
+        decisions = [dict(id=row["id"], verdict="reject" if i % 2 else "approve", reason=f"fixture {i}")
                      for i, row in enumerate(packet["occurrences"])]
         expected = dict(packetId=packet["packetId"], decisions=decisions, removalCondition="end of test")
         windows = [dict(expected, decisions=decisions[i:i + 12]) for i in range(0, len(rows), 12)]
@@ -832,9 +832,11 @@ class PolicyIOContractTests(unittest.TestCase):
         complete = assemble(windows)
         self.assertEqual(complete.returncode, 0, complete.stderr)
         self.assertEqual(json.loads(complete.stdout), expected)
+        resumed = assemble(windows[:13] + [dict(w, decisions=w["decisions"][::-1]) for w in windows[13:]])
+        self.assertEqual((resumed.returncode, resumed.stdout, resumed.stderr), (0, complete.stdout, b""))
         with patch.object(policy.Path, "home", return_value=self.home):
             preview = policy.finalize_received_review(
-                policy.resolve_trusted_origin(), packet, complete.stdout,
+                policy.resolve_trusted_origin(), packet, resumed.stdout,
                 receiving_reference="synthetic-run", review_artifact_reference="synthetic-result", apply=False,
             )
         self.assertEqual((preview["kind"], preview["effect"]), ("preview", "not-applied"))

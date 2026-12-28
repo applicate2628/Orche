@@ -31,13 +31,15 @@ class AgentsModeContractTest(unittest.TestCase):
         codex_profile = scalars["externalCodexProfile"]
 
         # Shipped default is the best-effort profile (symmetric to externalClaudeProfile: opus-xhigh).
-        self.assertEqual(codex_profile["default"], "gpt-6.2-sol-xhigh")
-        # Only current GPT-6.2 Sol profiles belong to this external Codex enum.
+        self.assertEqual(codex_profile["default"], "sol-latest-xhigh")
+        # Dynamic family selectors and explicit versioned Sol profiles coexist.
         # Native task/profile selection and its other model families are separate.
         self.assertEqual(
             codex_profile["allowed"],
             [
                 "default",
+                "sol-latest-high",
+                "sol-latest-xhigh",
                 "gpt-6.2-sol-high",
                 "gpt-6.2-sol-xhigh",
                 "gpt-6.2-sol-max",
@@ -46,16 +48,16 @@ class AgentsModeContractTest(unittest.TestCase):
         self.assertNotIn("providers", codex_profile)
 
         # Per-preset assignments must correspond to each preset's intent:
-        #   best-effort presets → gpt-6.2-sol-xhigh
-        #   speed preset → gpt-6.2-sol-high
+        #   best-effort presets → sol-latest-xhigh
+        #   speed preset → sol-latest-high
         #   balanced everyday presets → default (inherit externalModelMode)
         expected_per_preset = {
-            "default": "gpt-6.2-sol-xhigh",
+            "default": "sol-latest-xhigh",
             "absolute-balance": "default",
             "external-aggressive": "default",
-            "correctness-first": "gpt-6.2-sol-xhigh",
-            "power-mode": "gpt-6.2-sol-xhigh",
-            "max-speed": "gpt-6.2-sol-high",
+            "correctness-first": "sol-latest-xhigh",
+            "power-mode": "sol-latest-xhigh",
+            "max-speed": "sol-latest-high",
         }
         for preset in presets["presetOrder"]:
             with self.subTest(preset=preset):
@@ -119,7 +121,7 @@ class AgentsModeContractTest(unittest.TestCase):
                 self.assertNotIn("externalCodexProfile:", init)
                 self.assertNotIn("## Preset expansion table", init)
                 default_row = next(line for line in first_write.splitlines() if line.startswith(f"| {label} |"))
-                self.assertIn("`runtime-default` | `gpt-6.2-sol-xhigh`", default_row)
+                self.assertIn("`runtime-default` | `sol-latest-xhigh`", default_row)
             with self.subTest(provider=provider, owner="read-only policy"):
                 self.assertIn("[Canonical maintenance](#canonical-maintenance)", row)
                 self.assertIn("inspection grants no write", init_read)

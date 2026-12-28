@@ -67,6 +67,12 @@ procedures before acting. If retrieval fails, restore the full selected
 instructions before continuing. The bundle is a source review artifact.
 Do not install it or inject it wholesale into a conversation.
 
+Bundle version 2 retains the authored Claude import in the inventory and
+expands it once inside the candidate `.claude/CLAUDE.md`. Nested sessions
+can then read shared controls without resolving a parent import. Regenerate
+version 1 bundles before checking them. With `--project`, both local
+Claude files contribute to the measured size. Neither file is written.
+
 Rust checks section boundaries, shared control markers, distinct client
 entry points and an 8 KiB ceiling per component. The dispatcher accepts at
 most 1 MiB of JSON for these three policy inputs including escaping. The
@@ -145,6 +151,8 @@ window size and packet fixed on recovery.
 The command `orche-native assemble-review` checks the packet digest,
 per-window ID sets, decisions and shared removal condition. A complete
 result exits 0 and writes one review object in the receiver's format.
+Assembly restores packet order within each window. Reordering the same
+decisions during a retry leaves the receiver's input byte-identical.
 After a clean interruption, an intact prefix exits 3 with
 `incomplete-review verified=N` on stderr and no result. Resume at the
 zero-based occurrence offset N, retain the validated prefix and submit

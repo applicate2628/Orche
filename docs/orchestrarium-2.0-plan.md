@@ -263,6 +263,28 @@ Claude Code 2.1.310 listed both project files in an isolated context check.
 Removing the import removed the shared file from the list. That check
 exercised loading only. Neither client performed a publication.
 
+**REF3 and REF4 client checks, December 29.** With the #218 defaults
+integrated into #202, the optional version 2 bundle keeps the source
+import in the inventory and expands it once in the Claude entry. The
+previous import alone left shared controls absent in all seven nested
+checks. The clean entries now measure 14,906 bytes for Codex and 15,616
+for Claude. Both remain under the 16 KiB design budget.
+
+- Codex CLI 0.180.0 prompt inspection found the complete entry and the
+  selected procedure once each in 11 of 11 child directories (two
+  publication, four review and five resume procedures).
+- Claude Code 2.1.310 sent the complete shared entry and each selected
+  procedure once per request in seven root and seven nested cases (one
+  publication, three review and three resume procedures per location).
+  An isolated loopback receiver deliberately refused inference.
+- These synthetic projects supplied procedures as local instruction
+  files. This verifies client input, not automatic dispatch, compliance
+  by a model or installation. The full-document installer remains active.
+- The review receiver preview now exercises a 188-row synthetic packet
+  interrupted after 156 decisions. Reversing the remaining decisions
+  within each window yields the same bytes in packet order. No decision
+  is applied. This is a replay check without model calls.
+
 **Other streams.** The route preview checks resolver compatibility for
 the selected profile. The desktop rejects repeated or impossible evidence
 links without replacing the last valid view. The SDK worker orders an

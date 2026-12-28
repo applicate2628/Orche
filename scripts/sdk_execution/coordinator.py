@@ -147,6 +147,14 @@ def _sync_method(owner: object, name: str) -> Any:
     return method
 
 
+def _check_cancellation() -> None:
+    # A pending cancel is only injected at a suspension point. An SDK
+    # restoration or pending tool can run synchronously all the way through.
+    caller = asyncio.current_task()
+    if caller is not None and caller.cancelling():
+        raise asyncio.CancelledError()
+
+
 class AgentsCoordinator:
     """One selected coordinator and one execution tool, with no launch on import.
 
@@ -273,16 +281,17 @@ class AgentsCoordinator:
             if request_id != bound_request_id:
                 raise CoordinatorBindingError("model requested an unbound request identity")
             current = self._current(request_id, request, "execute")
+            _check_cancellation()
             result = await self._executor.execute(current)
-            if asyncio.current_task().cancelling():
-                # The executor may consume cancellation to drain and persist
-                # its result. Keep that receipt, but do not deliver tool output.
-                raise asyncio.CancelledError()
+            # The executor may consume cancellation to drain and persist
+            # its result. Keep that receipt, but do not deliver tool output.
+            _check_cancellation()
             if not isinstance(result, ExecutionResult) or result.request != current:
                 raise CoordinatorBindingError("executor returned evidence for another request")
             # Completed artifacts are not a fresh launch conflict. Recheck only
             # current identity/authority here, preserving the executor receipt.
             self._current(request_id, current, "executor_result", preflight=False)
+            _check_cancellation()
             return json_text(result.to_tool_output())
 
         bound_request_id = request_id
@@ -298,9 +307,7 @@ class AgentsCoordinator:
             async def on_llm_start(self, context, agent, system_prompt, input_items):
                 from .runtime import SdkReviewExecutor
 
-                caller = asyncio.current_task()
-                if caller is not None and caller.cancelling():
-                    raise asyncio.CancelledError()
+                _check_cancellation()
                 executor = coordinator._executor
                 if issubclass(type(executor), SdkReviewExecutor):
                     await executor._prepare_worker_sdk_for_model(
@@ -309,9 +316,9 @@ class AgentsCoordinator:
                             bound_request_id, request, "coordinator_model", preflight=False,
                         ),
                     )
-                if caller is not None and caller.cancelling():
-                    raise asyncio.CancelledError()
+                _check_cancellation()
                 coordinator._current(bound_request_id, request, "coordinator_model")
+                _check_cancellation()
 
         agent = sdk.Agent(
             name="Orchestrarium admitted executor",
@@ -371,6 +378,7 @@ class AgentsCoordinator:
         _require_call(getattr(getattr(sdk, "RunState", None), "from_json", None),
                       "RunState.from_json", agent, {}, context_override={},
                       strict_context=True, asynchronous=True)
+        _check_cancellation()
         snapshot = claim(request, snapshot_id)
         if not isinstance(snapshot, dict):
             raise CoordinatorBindingError("resume owner did not return a verified snapshot object")
@@ -391,6 +399,7 @@ class AgentsCoordinator:
         # Deserialization may await. A saved approval or a check made before it
         # cannot authorize the resumed pending effect or a later model invocation.
         self._current(request_id, request, "coordinator_resume")
+        _check_cancellation()
         return await sdk.Runner.run(
             agent,
             input=state,

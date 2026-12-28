@@ -327,3 +327,49 @@ def test_close_reports_preexisting_owner_failure_without_pending_read():
         assert second.value is first.value
         assert streams.closed
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("requested", [2, 4])
+def test_close_does_not_start_another_owner_read_after_acquired_line(requested):
+    """A successful owner read may be shorter than the pending readexactly."""
+    from sdk_execution.acp_streams import OwnedAcpStreams
+    channel, lines = channel_fixture()
+    lines.feed(b"x\n")
+    entered, release = threading.Event(), threading.Event()
+    original_read, original_stop = channel.read_line, channel.stop_reads
+    calls = []
+
+    def read_line():
+        calls.append("read")
+        value = original_read()
+        if len(calls) == 1:
+            entered.set()  # The first complete line was consumed by the owner.
+            assert release.wait(2)
+        return value
+
+    def stop_reads():
+        try:
+            original_stop()
+        finally:
+            release.set()
+
+    channel.read_line, channel.stop_reads = read_line, stop_reads
+
+    async def scenario():
+        streams = OwnedAcpStreams(channel, max_buffer_bytes=16)
+        pending = asyncio.create_task(streams.readexactly(requested))
+        try:
+            assert await asyncio.to_thread(entered.wait, 1)
+            await streams.close()
+            if requested == 2:
+                assert await pending == b"x\n"
+            else:
+                with pytest.raises(owner.DialogueReadStoppedV1):
+                    await pending
+            assert calls == ["read"]
+            assert streams.closed and streams._read_task is None
+            assert not streams._read_buffer and not lines._eof
+        finally:
+            release.set()
+            await asyncio.gather(pending, return_exceptions=True)
+    asyncio.run(scenario())

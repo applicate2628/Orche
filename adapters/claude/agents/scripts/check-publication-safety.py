@@ -2633,7 +2633,7 @@ class _HistoryReviewCapture:
 
 
 def capture_history_review(remote=None, destination=None, *, source_revision=None,
-                           native_payload=None) -> dict:
+                           native_payload=None, _capture_witness=None) -> dict:
     """Capture through existing range/native traversal; no model or policy write.
 
     Native input must come from the existing native selection owner. Returning
@@ -2671,8 +2671,11 @@ def capture_history_review(remote=None, destination=None, *, source_revision=Non
     packet = (_review_packet(list(capture.occurrences.values()), observed["repository"],
               ["range-blob-text"], {"kind": "exact-commits", "commits": commits}, policy)
               if capture.occurrences else None)
-    return {"status": "unsupported" if capture.unsupported else "reviewable" if packet else "no-candidates",
-            "packet": packet, "content": capture.content, "unsupported": sorted(capture.unsupported)}
+    result = {"status": "unsupported" if capture.unsupported else "reviewable" if packet else "no-candidates",
+              "packet": packet, "content": capture.content, "unsupported": sorted(capture.unsupported)}
+    if _capture_witness is not None and not native:
+        _capture_witness(result, outcome, observed, policy, deadline)
+    return result
 
 
 def project_review_candidate(raw: bytes, path: bytes, detector: dict, review_region: dict, *, policy_module) -> dict:
@@ -8460,6 +8463,208 @@ def read_private_reviewed_range(workspace, checkout, source_oid, destination_oid
         return read(cap.workspace, root, request_id, binding)
     except Exception:
         return None
+
+
+def _private_capture_material(material, policy):
+    """Validate supplied complete in-process material and return only its compact identity."""
+    if (type(material) is not dict or set(material) != {"status", "packet", "content", "unsupported"}
+            or material["status"] != "reviewable" or material["unsupported"] != []):
+        raise ValueError("complete capture unavailable")
+    packet, content = material["packet"], material["content"]
+    if (type(packet) is not dict or set(packet) != {"packetId", "repository", "modes", "rangeScope", "occurrences"}
+            or packet["modes"] != ["range-blob-text"] or type(content) is not dict
+            or not 0 < len(content) <= _MAX_BLOBS):
+        raise ValueError("complete capture shape")
+    occurrences = packet["occurrences"]
+    repo = packet["repository"]
+    fmt = repo["objectFormat"]
+    scope = packet["rangeScope"]
+    if (fmt not in ("sha1", "sha256") or type(occurrences) is not list or not occurrences
+            or type(scope) is not dict or set(scope) != {"kind", "commits"} or scope["kind"] != "exact-commits"
+            or type(scope["commits"]) is not list or not 0 < len(scope["commits"]) <= _MAX_COMMITS):
+        raise ValueError("complete capture scope")
+    oid_length = 40 if fmt == "sha1" else 64
+    commits = scope["commits"]
+    if (any(type(oid) is not str or re.fullmatch(r"[0-9a-f]{%d}" % oid_length, oid) is None for oid in commits)
+            or commits != sorted(set(commits))):
+        raise ValueError("complete capture commits")
+    expected = {}
+    seen = set()
+    metadata_bytes = 0
+    for row in occurrences:
+        body = {k: v for k, v in row.items() if k != "id"}
+        identity = row["id"]
+        if identity in seen or identity != policy.review_candidate_id(body):
+            raise ValueError("complete capture occurrence identity")
+        seen.add(identity)
+        metadata_bytes += len(policy.C(row))
+        if metadata_bytes > _MAX_REVIEW_CAPTURE_BYTES:
+            raise ValueError("complete capture metadata budget")
+        oid, sha, count = row["blobOid"], row["blobSha256"], row["blobByteCount"]
+        if (not re.fullmatch(r"[0-9a-f]{%d}" % oid_length, oid)
+                or not re.fullmatch(r"[0-9a-f]{64}", sha)
+                or type(count) is not int or not 0 <= count <= _MAX_BLOB_BYTES):
+            raise ValueError("complete capture object identity")
+        previous = expected.setdefault(oid, (sha, count))
+        if previous != (sha, count):
+            raise ValueError("complete capture object conflict")
+    if set(content) != expected.keys():
+        raise ValueError("complete capture material set")
+    total = 0
+    identities = []
+    for oid, (sha, count) in sorted(expected.items()):
+        entry = content[oid]
+        if (type(entry) is not dict or set(entry) != {"rawBase64", "sha256"}
+                or entry["sha256"] != sha or type(entry["rawBase64"]) is not str
+                or len(entry["rawBase64"]) != 4 * ((count + 2) // 3)):
+            raise ValueError("complete capture material shape")
+        total += count
+        if total > _MAX_REVIEW_CAPTURE_BYTES:
+            raise ValueError("complete capture material budget")
+        raw = base64.b64decode(entry["rawBase64"], validate=True)
+        if (len(raw) != count or hashlib.sha256(raw).hexdigest() != sha
+                or _git_object_oid(fmt, "blob", raw) != oid
+                or base64.b64encode(raw).decode("ascii") != entry["rawBase64"]):
+            raise ValueError("complete capture material changed")
+        identities.append([oid, sha, count])
+    packet_id = policy.candidate_packet_id({k: v for k, v in packet.items() if k != "packetId"})
+    if packet_id != packet["packetId"]:
+        raise ValueError("complete capture packet changed")
+    return {"packetId": packet_id, "packetSha256": hashlib.sha256(policy.C(packet)).hexdigest(),
+            "contentSha256": hashlib.sha256(policy.C(identities)).hexdigest(),
+            "occurrences": len(occurrences), "blobs": len(content), "bytes": total}
+
+
+def _private_capture_commission(workspace, checkout, source_oid, destination_oid, request_id,
+                                remote, destination, source):
+    # Only the standalone, explicit in-process owner uses this preparation.
+    if (any(key.startswith("__injected_") for key in globals()) or not all(
+            isinstance(name, str) and name and not name.startswith("-") for name in (remote, destination, source))):
+        return None
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        return None
+    root = _repo_root()
+    cap = _PrivateHistoryReceipt.begin((workspace, checkout, source_oid, destination_oid, request_id), root)
+    if cap is None:
+        return None
+    namespace = _standalone_private_owner_module()
+    if not namespace["_history_receipt_workspace"](cap.workspace, root):
+        return None
+    policy = _load_review_policy_module()
+    snapshot = policy.read_policy_snapshot(policy.resolve_trusted_origin(), root)
+    if not cap.qualified_policy(snapshot):
+        return None
+    return root, cap, namespace, policy, snapshot
+
+
+def prepare_private_history_capture(workspace, checkout, source_oid, destination_oid, request_id, *,
+                                    remote, destination, source):
+    """Explicit owner-local non-sending capture. Raw material stays in this process.
+
+    Only the compact identity witness is persisted. No authority or review
+    result is received here, and missing material is not repaired by a scan.
+    """
+    unavailable = {"status": "unavailable", "publicationAuthority": False}
+    try:
+        commission = _private_capture_commission(workspace, checkout, source_oid, destination_oid,
+                                                  request_id, remote, destination, source)
+        if commission is None:
+            return unavailable
+        root, cap, namespace, policy, before = commission
+        if not namespace["private_capture_slot_available"](cap.workspace, root):
+            return unavailable  # Reconcile an earlier request; never capture again to manufacture a receipt.
+        witness = None
+
+        def receive_capture(material, outcome, observed, capture_policy, deadline):
+            nonlocal witness
+            sel, hist, cov, reader = outcome.selection, outcome.history, outcome.coverage, outcome.reap_certificate
+            if (outcome.mode != "range" or outcome.kind not in ("clean", "findings") or outcome.refusal is not None
+                    or sel is None or not cap.matches(sel) or observed != cap.repository or hist is None
+                    or not isinstance(cov, CoverageProof) or reader is None or not reader.complete
+                    or not cov.expected_count or not (cov.expected_count == cov.scanned_count == cov.acquired_count
+                    == cov.requested_count == len(hist.commit_ids) == len(sel.expected_oids))
+                    or hist.commit_ids != sel.expected_oids or deadline.remaining() <= 0):
+                return
+            identity = _private_capture_material(material, capture_policy)
+            packet = material["packet"]
+            if (packet["repository"] != observed["repository"]
+                    or packet["rangeScope"]["commits"] != sorted(hist.commit_ids)):
+                return
+            again, _ = _capture_review_repository(capture_policy, root, deadline)
+            current = capture_policy.read_policy_snapshot(capture_policy.resolve_trusted_origin(), root)
+            if (again != observed or not cap.qualified_policy(current)
+                    or current.snapshot_id != before.snapshot_id or not cap._selection_current(sel, deadline)):
+                return
+            scope = _private_history_binding(capture_policy, observed, sel.remote, sel.source, sel.destination,
+                sel.tip, sel.destination_oid, sel.destination_endpoint_sha256, current.snapshot_id)
+            scope.update(coverageSha256=cov.coverage_digest, commitSetSha256=hist.commit_set,
+                         objectSetSha256=hist.object_set, subjectSetSha256=hist.subject_set, pathSetSha256=hist.path_set)
+            candidate = {"schema": "orche.private-history-capture.v1", "publicationAuthority": False,
+                         "requestId": cap.nonce, "scope": scope, "settlement": "complete",
+                         "readerExitCode": reader.returncode, "material": identity}
+            if deadline.remaining() > 0 and namespace["write_private_capture_witness"](cap.workspace, root, candidate):
+                witness = candidate
+
+        material = capture_history_review(remote, destination, source_revision=source,
+                                          _capture_witness=receive_capture)
+        if witness is None:
+            return unavailable
+        return {"status": "prepared", "publicationAuthority": False, "material": material, "witness": witness}
+    except (Exception, KeyboardInterrupt):
+        return unavailable
+
+
+def read_private_history_capture(workspace, checkout, source_oid, destination_oid, request_id, material, *,
+                                 remote, destination, source):
+    """Reconcile only independently supplied material and the compact owner witness.
+
+    Re-observe the actual configured recipient/ref, not the old caller's claim.
+    No history traversal, capture, policy mutation or publication authority.
+    """
+    unavailable = {"status": "unavailable", "publicationAuthority": False}
+    try:
+        commission = _private_capture_commission(workspace, checkout, source_oid, destination_oid,
+                                                  request_id, remote, destination, source)
+        if commission is None:
+            return unavailable
+        root, cap, namespace, policy, snapshot = commission
+        identity = _private_capture_material(material, policy)
+        deadline = _new_scan_budget(_SCAN_DEADLINE_SECONDS)
+        object_format = _detect_git_object_format(_remaining_seconds(deadline))
+        if (_resolve_commit(source, _remaining_seconds(deadline), object_format=object_format) != source_oid
+                or material["packet"]["repository"] != cap.repository["repository"]):
+            return unavailable
+
+        async def receiver():
+            endpoint = await _unique_push_destination(remote, deadline=_loop_scan_deadline(deadline))
+            if isinstance(endpoint, Refusal):
+                return None
+            actual = await _remote_destination_oid(endpoint, destination,
+                deadline=_loop_scan_deadline(deadline), object_format=object_format)
+            if actual != destination_oid:
+                return None
+            return hashlib.sha256(_native_json_bytes(endpoint)).hexdigest()
+
+        endpoint_id = asyncio.run(receiver())
+        if endpoint_id is None:
+            return unavailable
+        binding = _private_history_binding(policy, cap.repository, remote, source, destination,
+                                           source_oid, destination_oid, endpoint_id, snapshot.snapshot_id)
+        witness = namespace["read_private_capture_witness"](cap.workspace, root, request_id, binding)
+        again, _ = _capture_review_repository(policy, root, deadline)
+        current = policy.read_policy_snapshot(policy.resolve_trusted_origin(), root)
+        if (witness is None or witness["material"] != identity or again != cap.repository
+                or current.snapshot_id != snapshot.snapshot_id or not cap.qualified_policy(current)
+                or _resolve_commit(source, _remaining_seconds(deadline), object_format=object_format) != source_oid
+                or _resolve_commit("HEAD", _remaining_seconds(deadline), object_format=object_format) != source_oid):
+            return unavailable
+        return {"status": "identity-matched", "publicationAuthority": False, "witness": witness}
+    except (Exception, KeyboardInterrupt):
+        return unavailable
 
 
 class _PrivateHistoryReceipt:

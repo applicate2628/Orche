@@ -5,7 +5,7 @@
   "roles": {
     "algorithm-scientist": {
       "relativePath": "algorithm-scientist.toml",
-      "sha256": "c59108d9df0b7f74bbb3083b2847111967373821caca4c912b0d91164d740826",
+      "sha256": "edcf6c6cc86dce6217766c77e813f07b6be8392a4c5f8fb2bf4a43416137d80f",
       "developerInstructionsSha256": "ae6d8000250d892796c08e5264153e82616750dd94215e87168c4ee43906069b"
     },
     "analyst": {
@@ -30,7 +30,7 @@
     },
     "computational-scientist": {
       "relativePath": "computational-scientist.toml",
-      "sha256": "6d0edd8dab99ae03e260f60ad79afeb5b543ca5d1ccc890aee459adcdc4f30c8",
+      "sha256": "219d14bcb8b2eba68edeb5b1f2eb5b041c6f788b942f42a8c82ea0bd34bcb6da",
       "developerInstructionsSha256": "8ae2d9dd61ed5d128f4c8e7e0d0bf66375b606568993e5bf91d2665c38291263"
     },
     "default": {
