@@ -308,9 +308,11 @@ class TestRefusalDiagnostics(unittest.TestCase):
                             " Scanner finding sample: commit-message machine-path=1; history-blob other=1; other-object other=1."
                             if output == findings else "")
                         expected = sample + (
-                            " Keep the candidate and refusal receipt. This aggregate diagnostic alone "
-                            "cannot identify a safe correction; request a confidential scoped disposition "
-                            "from the existing authorized publication review owner."
+                            " This aggregate diagnostic does not establish the full finding count, prior review "
+                            "disposition, decision application in this attempt, or the operation (preview or send). "
+                            "Keep the candidate and refusal receipt. Consult the existing scoped review and refusal "
+                            "with the authorized publication review owner; this diagnostic cannot identify a safe correction "
+                            "or establish a transfer outcome."
                         )
                         detail = g._format_scanner_refusal(exc)
                         self.assertEqual(detail, expected)
