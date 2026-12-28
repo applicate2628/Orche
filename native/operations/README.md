@@ -72,6 +72,23 @@ most 1 MiB of JSON for these three policy inputs including escaping. The
 validator applies the 16 KiB clean design target after installer formatting.
 `--project` also measures retained text locally, checks the Codex 32 KiB
 project budget by default and never includes user text in emitted JSON.
+To preflight a particular Codex session, add both
+`--codex-home HOME_DIR --codex-cwd PROJECT_SUBDIR` to the third command.
+Use the actual Codex configuration directory and a working directory inside
+the project. Omitted home means no global layer. The working directory
+defaults to the project root. No ambient home is discovered. Linked
+instruction files and directories are refused. Keep the original links intact
+and check their actual effect with the client in a separate test.
+
+The Rust check selects the global nonblank override or its base, followed
+by one file per directory through the working directory. A project override,
+even empty, hides its sibling. At the root this hides the proposed entry and
+fails validation. Use `--codex-budget BYTES` for a different combined limit.
+Only sizes and override presence go to Rust. This file budget excludes
+client framing, custom fallback names and dynamically injected context.
+Check actual loading independently with `codex debug prompt-input` in an
+isolated fixture. Keep private prompts out of logs and review artifacts.
+
 Select a separate Claude budget only when applicable. None of these checks
 proves that a client loaded the documents or followed a procedure.
 

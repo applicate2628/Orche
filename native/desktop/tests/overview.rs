@@ -220,6 +220,38 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
 }
 
 #[test]
+fn invalid_artifact_lists_cannot_replace_selected_evidence() {
+    let mut view = Overview::new(project());
+    let mut data: Value = serde_json::from_slice(SAMPLE).unwrap();
+    // Artifact paths and event evidence annotations are independent in overview v1.
+    data["withEvidence"] = json!(0);
+    data["items"][0]["withEvidence"] = json!(0);
+    observe(&mut view, data.to_string().as_bytes());
+    assert!(view.select("ledger-helper"));
+    let original = data["items"][0]["evidenceLinks"][0].as_str().unwrap();
+    for (runs, links) in [
+        (0, json!(["ghost.md"])),
+        (1, json!(["one.md", "two.md"])),
+        (2, json!(["one.md", "one.md"])),
+        (1, json!([""])),
+    ] {
+        let mut invalid = data.clone();
+        invalid["totalRuns"] = json!(runs);
+        invalid["items"][0]["totalRuns"] = json!(runs);
+        invalid["items"][0]["evidenceLinks"] = links;
+        if runs == 0 {
+            invalid["state"] = json!("empty");
+            invalid["items"][0]["state"] = json!("empty");
+        }
+        observe(&mut view, invalid.to_string().as_bytes());
+        assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+        let selection = view.selection();
+        assert!(selection.current.is_none());
+        assert_eq!(selection.stale.unwrap().evidence_links[0], original);
+    }
+}
+
+#[test]
 fn rejects_ambiguous_selection_and_totals_that_cannot_be_reconciled() {
     let mut view = Overview::new(project());
     let mut data: Value = serde_json::from_slice(SAMPLE).unwrap();

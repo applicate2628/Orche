@@ -98,6 +98,7 @@ impl Snapshot {
             return false;
         }
         let mut names = HashSet::with_capacity(self.items.len());
+        let mut links = HashSet::new();
         for row in &self.items {
             if row.work_item.is_empty()
                 || !names.insert(&row.work_item)
@@ -107,7 +108,17 @@ impl Snapshot {
                         self.scope.active_dir, row.work_item, self.source
                     )
                 || !row.state.accepts_counts(row.total_runs, row.with_evidence)
-                || (!row.state.known() && !row.evidence_links.is_empty())
+            {
+                return false;
+            }
+            // The ledger emits at most one artifact per included event, deduplicated
+            // per journal. withEvidence counts a separate event field.
+            links.clear();
+            if row.evidence_links.len() as u64 > row.total_runs.unwrap_or(0)
+                || row
+                    .evidence_links
+                    .iter()
+                    .any(|link| link.is_empty() || !links.insert(link))
             {
                 return false;
             }

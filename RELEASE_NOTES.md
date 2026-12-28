@@ -7,6 +7,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- Project maintainers can check a proposed Codex entry with explicit global
+  and nested instructions. The Rust check flags a hidden entry or combined
+  size over budget before installation, without emitting local instructions.
+- Route previews reject conflicting profile compatibility data. Desktop
+  users keep the last valid selection when a journal reports duplicate
+  or impossible evidence links.
+- SDK clients receive accepted cancellation acknowledgements before the
+  final result. A late cancellation cannot append a second reply.
+
 - Claude Code's publication-safety command now explains observed finding
   dispositions, the responsible reviewer and safe next action, including the
   distinction between displayed counts and complete historical coverage.

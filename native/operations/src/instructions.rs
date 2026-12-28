@@ -238,14 +238,18 @@ fn project(s: &Sources) -> Result<serde_json::Value, (&'static str, &'static str
     Ok(serde_json::json!({"shared": shared, "codex": codex, "claude": claude}))
 }
 
-pub fn run() -> io::Result<ExitCode> {
+fn request<T: serde::de::DeserializeOwned>() -> io::Result<Option<T>> {
     // Bound a single in-memory request, including JSON escaping. Reject rather than truncate.
     const LIMIT: u64 = 1024 * 1024;
     let mut raw = Vec::new();
     io::stdin().lock().take(LIMIT + 1).read_to_end(&mut raw)?;
-    let result = (raw.len() <= LIMIT as usize)
-        .then(|| serde_json::from_slice::<Sources>(&raw).ok())
-        .flatten();
+    Ok((raw.len() <= LIMIT as usize)
+        .then(|| serde_json::from_slice(&raw).ok())
+        .flatten())
+}
+
+pub fn run() -> io::Result<ExitCode> {
+    let result = request::<Sources>()?;
     let Some(sources) = result else {
         writeln!(io::stderr().lock(), "invalid instruction sources")?;
         return Ok(ExitCode::from(2));
@@ -257,6 +261,72 @@ pub fn run() -> io::Result<ExitCode> {
         }
         Err((source, reason)) => {
             writeln!(io::stderr().lock(), "{source}: {reason}")?;
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+// Inputs are UTF-8 sizes of nonblank documents, never private file contents.
+// The project entry is the installer proposal including retained user text.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Layer {
+    base: u64,
+    // A missing file is null. Even an empty project override hides its sibling.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    replacement: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Chain {
+    global: Layer,
+    project: Layer,
+    descendants: Vec<Layer>,
+    budget: u64,
+}
+
+impl Chain {
+    fn check(&self) -> Result<u64, &'static str> {
+        if self.project.replacement.is_some() {
+            return Err("project-override-hides-proposal");
+        }
+        if self.project.base == 0 {
+            return Err("missing-project-proposal");
+        }
+        // Only the global loader falls back on a blank override.
+        let global = self
+            .global
+            .replacement
+            .filter(|&n| n > 0)
+            .unwrap_or(self.global.base);
+        let bytes = [global, self.project.base]
+            .into_iter()
+            .chain(
+                self.descendants
+                    .iter()
+                    .map(|d| d.replacement.unwrap_or(d.base)),
+            )
+            .try_fold(0u64, u64::checked_add)
+            .ok_or("instruction-size-overflow")?;
+        if bytes > self.budget {
+            return Err("combined-instructions-over-budget");
+        }
+        Ok(bytes)
+    }
+}
+
+pub fn check_chain() -> io::Result<ExitCode> {
+    let result = request::<Chain>()?
+        .ok_or("invalid-chain")
+        .and_then(|chain| chain.check());
+    match result {
+        Ok(total) => {
+            writeln!(io::stdout().lock(), "{total}")?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(reason) => {
+            writeln!(io::stderr().lock(), "{reason}")?;
             Ok(ExitCode::from(2))
         }
     }

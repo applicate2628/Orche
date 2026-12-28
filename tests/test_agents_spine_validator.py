@@ -301,3 +301,44 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
         result = invoke("--project", tmp_path, "--emit-projection")
         assert result.returncode == 1 and not result.stdout and local.read_bytes() == before
         assert b"Traceback" not in result.stderr and b"private" not in result.stderr
+
+
+def test_codex_chain_checks_selected_files_without_exposing_text(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    project = tmp_path / "project"
+    child = project / "packages" / "app"
+    home.mkdir()
+    child.mkdir(parents=True)
+    command = [sys.executable, "-B", str(VALIDATOR), "--native-projection", _dispatcher(),
+               "--project", project, "--codex-home", home, "--codex-cwd", child, "--emit-projection"]
+
+    def check(*extra):
+        result = subprocess.run([*command, *extra], capture_output=True, timeout=45)
+        assert b"zyRULE7" not in result.stdout + result.stderr
+        return result
+
+    baseline = check()
+    assert baseline.returncode == 0, baseline.stderr
+    size = len(json.loads(baseline.stdout)["documents"]["AGENTS.md"].encode())
+    (home / "AGENTS.md").write_bytes(b"zyRULE7" * 4800)
+    (home / "AGENTS.override.md").write_bytes(b"\x1c")
+    assert check().returncode == 0
+    (home / "AGENTS.override.md").write_bytes(b" \t\n\xc2\xa0")
+    over = check()
+    assert over.returncode == 1 and not over.stdout and b"combined-instructions-over-budget" in over.stderr
+    (home / "AGENTS.override.md").write_bytes(b"zyRULE7")
+    (child.parent / "AGENTS.md").write_bytes("Я".encode())
+    (child / "AGENTS.md").write_bytes(b"zyRULE7" * 4800)
+    (child / "AGENTS.override.md").write_bytes(b"ok")
+    exact = size + 7 + 2 + 2
+    selected = check("--codex-budget", str(exact))
+    assert selected.returncode == 0 and selected.stdout == baseline.stdout
+    assert check("--codex-budget", str(exact - 1)).returncode == 1
+    (child / "AGENTS.override.md").write_bytes(b"")
+    assert check("--codex-budget", str(exact - 2)).returncode == 0
+    for override in (b"", b" \n", b"zyRULE7"):
+        (project / "AGENTS.override.md").write_bytes(override)
+        hidden = check()
+        assert hidden.returncode == 1 and not hidden.stdout
+        assert b"project-override-hides-proposal" in hidden.stderr
+    assert not (project / "AGENTS.md").exists()

@@ -249,6 +249,27 @@ overlay intact produced 26,543 bytes on that checkout. Actual line endings
 and retained user instructions count. Tests cover rejection without writing.
 Use the [reproduction commands](../native/operations/README.md#instruction-projections).
 
+**Client checks · December 28.** For the candidate at
+[f1d889f9](https://github.com/applicate2628/Orche/tree/f1d889f94e71cb9e5935c0a8bfc5cb2a0eee2a93),
+Codex CLI 0.180.0 loaded beginning, middle and end markers in an isolated
+prompt inspection. A 1,024-byte limit lost the latter two. A blank global
+override allowed the base file, while blank project and child overrides
+each hid their local base. The Rust preflight now checks explicit layers
+and refuses a hidden project entry. In a separate live session, Codex
+classified a changed revision as blocked and recognized independent approval
+on an unchanged fixture. Its existing global instructions alone exceeded
+32 KiB, so those answers cannot establish isolated behavior or cost.
+Claude Code 2.1.310 listed both project files in an isolated context check.
+Removing the import removed the shared file from the list. That check
+exercised loading only. Neither client performed a publication.
+
+**Other streams.** The route preview checks resolver compatibility for
+the selected profile. The desktop rejects repeated or impossible evidence
+links without replacing the last valid view. The SDK worker orders an
+accepted cancellation receipt before the result and ignores control frames
+arriving after the terminal write starts. These changes leave provider
+selection, journal ownership and the process deadline with their existing owners.
+
 **Open P0.** Neither full installation has switched to the candidate.
 Verify procedure delivery and recovery with fresh direct, parent, child and
 assistant sessions, including absent hooks, stale global context, overrides

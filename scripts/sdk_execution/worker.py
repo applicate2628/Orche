@@ -155,7 +155,12 @@ async def serve_operation(
         nonlocal cancel_sent
         try:
             while True:
-                frame = decode_frame(await read_frame())
+                payload = await read_frame()
+                if terminal_emitted:
+                    # A blocked write may yield to a late control. The result
+                    # closes the dialogue even if that write only partly succeeds.
+                    return
+                frame = decode_frame(payload)
                 if frame["kind"] == "authority_response" and authority_sink is not None:
                     authority_sink.accept_authority(frame)
                     continue
@@ -217,7 +222,13 @@ async def serve_operation(
             # After a cancel receipt, keep caller cancellation with this owner.
             # Only finish() cancels execution, which may return an interrupted result.
             await asyncio.wait((execution,))
-        await emit_terminal(execution.result())
+        result = execution.result()
+        if cancel_sent and control not in done:
+            # Interrupt acknowledgement may lag execution. Finish the accepted
+            # control before the terminal frame, under the process owner's deadline.
+            await asyncio.wait((control,))
+            control.result()
+        await emit_terminal(result)
     except BaseException as error:
         operation_error = error
         raise

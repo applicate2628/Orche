@@ -10,7 +10,8 @@ limit. Required protections remain in the canonical shared governance spine.
 --codex-budget and --claude-budget each enable a check for that client alone.
 --project DIR includes retained project rules in the proposed UTF-8 byte
 counts without writing. It reports both clients unless a budget selects one.
-Overrides, nested imports and global policy are outside this projection.
+With --native-projection and --project the Codex check also observes the
+project override and any explicitly selected home and descendant layers.
 It does not establish what a running client loaded.
 
 This validator fails closed if:
@@ -438,6 +439,62 @@ def _project_instructions(root: Path, native: Path) -> dict:
     return {"version": 1, "inventory": inventory, "documents": targets}
 
 
+def _check_codex_chain(args, proposal_size: int) -> None:
+    """Observe explicit layers only. Client-specific framing is not a file."""
+    from production_installer import _contains_reparse
+
+    def layer(directory: Path, *, proposal=None):
+        if _contains_reparse(directory):
+            raise ValueError("ambiguous instruction directory")
+        paths = ["AGENTS.override.md"]
+        if proposal is None:
+            paths.append("AGENTS.md")
+        try:
+            inputs = _project_preimages(directory, {name: name for name in paths})
+        except (ValueError, OSError):
+            print("FAIL: Codex layer requires readable regular UTF-8 files without links", file=sys.stderr)
+            raise
+
+        def size(name):
+            value = inputs[directory / name]
+            if value is None:
+                return None
+            # Python alone treats the four ASCII separators as whitespace.
+            nonblank = value.strip() or any("\x1c" <= c <= "\x1f" for c in value)
+            return len(value.encode()) if nonblank else 0
+
+        return {
+            "base": (size("AGENTS.md") or 0) if proposal is None else proposal,
+            "replacement": size("AGENTS.override.md"),
+        }
+
+    project = args.project.absolute()
+    home = args.codex_home.absolute() if args.codex_home else None
+    cwd = args.codex_cwd.absolute() if args.codex_cwd else project
+    if ".." in cwd.parts or ".." in project.parts or (home and ".." in home.parts):
+        raise ValueError("ambiguous instruction path")
+    tail = cwd.relative_to(project)
+    folders = [project.joinpath(*tail.parts[:i]) for i in range(1, len(tail.parts) + 1)]
+    if home == project or home in folders:
+        raise ValueError("duplicate instruction directory")
+    request = {
+        "global": layer(home) if home else {"base": 0, "replacement": None},
+        "project": layer(project, proposal=proposal_size),
+        "descendants": [layer(directory) for directory in folders],
+        "budget": 32768 if args.codex_budget is None else args.codex_budget,
+    }
+    result = subprocess.run(
+        [str(args.native_projection.resolve(strict=True)), "check-codex-chain"],
+        input=json.dumps(request).encode(), capture_output=True, timeout=20,
+    )
+    if result.returncode or result.stderr or not result.stdout.strip().isdigit():
+        reason = result.stderr.strip()
+        if reason in (b"project-override-hides-proposal", b"combined-instructions-over-budget"):
+            print(f"FAIL: {reason.decode()}", file=sys.stderr)
+        raise ValueError("Codex chain refused")
+    print(f"Selected Codex files: {int(result.stdout)} bytes, excluding client framing", file=sys.stderr)
+
+
 def _validate_projection(args, root: Path) -> None:
     from production_installer import _render_claude_document, _render_codex_document
 
@@ -447,6 +504,10 @@ def _validate_projection(args, root: Path) -> None:
     if max(sizes["AGENTS.md"], sizes[".claude/CLAUDE.md"] + sizes[".claude/AGENTS.md"]) > 16 * 1024:
         raise ValueError("clean projection exceeds the 16 KiB design budget")
     if args.project is not None:
+        from production_installer import _contains_reparse
+
+        if ".." in args.project.parts or _contains_reparse(args.project.absolute()):
+            raise ValueError("ambiguous project path")
         existing = _project_preimages(args.project, {name: name for name in docs})
         for name, body in docs.items():
             before = existing[args.project / name]
@@ -465,6 +526,8 @@ def _validate_projection(args, root: Path) -> None:
         if budget is not None and total > budget:
             print(f"FAIL: {client} proposal exceeds budget by {total - budget} bytes", file=sys.stderr)
             raise ValueError("over budget")
+    if args.project is not None:
+        _check_codex_chain(args, sizes["AGENTS.md"])
     # Canonical bytes, including all deferred text, import, fences and source map.
     encoded = (json.dumps(bundle, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
     if args.check_projection:
@@ -514,9 +577,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project", type=Path, metavar="DIR",
                         help="Include retained rules from an existing project without writing.")
     parser.add_argument("--codex-budget", type=int,
-                        help="Check standalone project AGENTS.md against this byte budget.")
+                        help="Check proposed Codex files against this byte budget, including selected layers.")
     parser.add_argument("--claude-budget", type=int,
                         help="Check CLAUDE.md plus its imported AGENTS.md against this byte budget.")
+    parser.add_argument("--codex-home", type=Path, metavar="DIR",
+                        help="Count instructions from this explicit Codex home, including override precedence.")
+    parser.add_argument("--codex-cwd", type=Path, metavar="DIR",
+                        help="Include instruction layers from project root down to this directory.")
     parser.add_argument("--native-projection", type=Path, metavar="BINARY",
                         help="Check both candidate layouts with an explicit source-built dispatcher. No install.")
     mode = parser.add_mutually_exclusive_group()
@@ -524,6 +591,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check-projection", type=Path, metavar="FILE", help="Reject drift from current sources.")
     mode.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
     args = parser.parse_args(argv)
+    if (args.codex_home or args.codex_cwd) and not (args.project and args.native_projection):
+        parser.error("Codex chain checks require --project and --native-projection")
     if (args.emit_projection or args.check_projection or args.procedure is not None) and not args.native_projection:
         parser.error("projection actions require --native-projection")
     if args.native_projection and (args.rendered or args.spine != repo_root / "shared/AGENTS.shared.md"):

@@ -176,6 +176,23 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         ):
             with self.subTest(field=field, value=value):
                 rejected(json.dumps({**result, field: value}), error)
+        provenance = result["configurationProvenance"]
+        profile = result["resolvedProfile"]
+        for field, value in (
+            ("genericCarrier", "unacquired"),
+            ("genericProfileCompatibility", {"unrelated": "compatible"}),
+            ("genericProfileCompatibility", {profile: "conflict"}),
+            ("genericProfileCompatibility", {profile: "unacquired"}),
+        ):
+            with self.subTest(provenance=field, value=value):
+                changed = dict(result, configurationProvenance={**provenance, field: value})
+                rejected(json.dumps(changed), "profile-mismatch")
+        # A conflict for a different profile must not veto the selected one.
+        mixed = dict(provenance, genericProfileCompatibility={profile: "compatible", "unrelated": "conflict"})
+        encoded = json.dumps(dict(result, configurationProvenance=mixed))
+        self.assertEqual(preview(encoded).returncode, 0)
+        key = json.dumps(profile) + ": "
+        rejected(encoded.replace(key, key + '"conflict", ' + key, 1), "invalid-resolution")
         incomplete = dict(default)
         del incomplete["requestedModel"]
         rejected(json.dumps(incomplete), "invalid-resolution")

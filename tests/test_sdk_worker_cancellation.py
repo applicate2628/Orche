@@ -117,6 +117,59 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
         await self.check_cleanup("terminal", control_error=ValueError("fixture control failure"),
                                  cleanup_error=OSError("private partial write detail"))
 
+    async def test_cancel_reply_precedes_result_when_execution_settles_first(self):
+        stopping = asyncio.Event()
+        writes, cancellations = [], []
+
+        class Adapter:
+            async def execute(self, request):
+                self.execution = asyncio.current_task()
+                await stopping.wait()
+                return ExecutionResult(request, "interrupted")
+
+            async def cancel(self, run_id):
+                cancellations.append(run_id)
+                stopping.set()
+                # The SDK interrupt can return after the execution has settled.
+                await self.execution
+                await asyncio.sleep(0)
+                return CancelReceipt(run_id, True, True)
+
+        async def read():
+            return encode_frame({"kind": "cancel", "run_id": self.request.run_id})
+
+        async def write(payload):
+            writes.append(decode_frame(payload)["kind"])
+
+        await asyncio.wait_for(serve_operation(self.request, Adapter(), read, write), 2)
+        self.assertEqual(cancellations, [self.request.run_id])
+        self.assertEqual(writes, ["cancel", "result"])
+
+    async def test_cancel_received_after_terminal_write_starts_cannot_append_a_reply(self):
+        writing = asyncio.Event()
+        writes, cancellations = [], []
+
+        class Adapter:
+            async def execute(self, request):
+                return ExecutionResult(request, "interrupted")
+
+            async def cancel(self, run_id):
+                cancellations.append(run_id)
+                return CancelReceipt(run_id, False, False)
+
+        async def read():
+            await writing.wait()
+            return encode_frame({"kind": "cancel", "run_id": self.request.run_id})
+
+        async def write(payload):
+            writes.append(decode_frame(payload)["kind"])
+            writing.set()
+            await asyncio.sleep(0)
+
+        await asyncio.wait_for(serve_operation(self.request, Adapter(), read, write), 2)
+        self.assertEqual(cancellations, [])
+        self.assertEqual(writes, ["result"])
+
     async def test_disconnect_after_cancel_receipt_survives_terminal_pipe_loss(self):
         acknowledged = asyncio.Event()
         cancellations, writes = [], []

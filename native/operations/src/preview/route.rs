@@ -4,6 +4,7 @@ use crate::preview::read_only_requirements;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,9 +26,41 @@ struct Resolution {
     #[serde(deserialize_with = "object")]
     approved_execution_scope: Scope,
     #[serde(deserialize_with = "object")]
+    configuration_provenance: Configuration,
+    #[serde(deserialize_with = "object")]
     invocation: Invocation,
     #[serde(deserialize_with = "object")]
     profession: Profession,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Configuration {
+    generic_carrier: String,
+    #[serde(deserialize_with = "profile_map")]
+    generic_profile_compatibility: BTreeMap<String, String>,
+}
+
+// Profile names are dynamic. A normal map silently replaces an earlier
+// conflict if the same profile is repeated with a compatible value.
+fn profile_map<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, String>, D::Error> {
+    struct Profiles;
+    impl<'de> Visitor<'de> for Profiles {
+        type Value = BTreeMap<String, String>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("unique profile compatibility entries")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+            let mut profiles = BTreeMap::new();
+            while let Some((profile, status)) = map.next_entry()? {
+                if profiles.insert(profile, status).is_some() {
+                    return Err(serde::de::Error::custom("duplicate profile"));
+                }
+            }
+            Ok(profiles)
+        }
+    }
+    d.deserialize_map(Profiles)
 }
 
 #[derive(Deserialize)]
@@ -116,6 +149,17 @@ pub fn preview_route(
         && (r.requested_model != r.resolved_model || r.requested_effort != r.resolved_effort)
     {
         return Err("request-mismatch");
+    }
+    // An explicit predecessor may differ from the preferred model. Consume
+    // the resolver's compatibility decision for this profile without reranking.
+    let config = r.configuration_provenance;
+    if config.generic_carrier != "known"
+        || !matches!(
+            config.generic_profile_compatibility.get(&r.resolved_profile),
+            Some(status) if status == "compatible"
+        )
+    {
+        return Err("profile-mismatch");
     }
     if !matches!(
         r.host_capability.as_str(),
