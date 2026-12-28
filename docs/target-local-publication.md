@@ -297,6 +297,46 @@ A receipt explains **this** range observation, never an earlier push or a native
 callback that was not captured. Known redirects and unqualified filesystems
 are rejected; the operator must select a workspace that is not synchronized.
 
+### Preparing a complete private history-review case
+
+The finding display and the reviewed-range receipt above are diagnostic
+views, not complete review assignments. In particular, the 32-row display
+limit is not the scope of a complete capture. For one explicitly commissioned
+owner-private case, the standalone scanner supports the in-process
+`prepare_private_history_capture` boundary. It uses the existing complete
+capture and requires the explicit checkout, local private workspace,
+independently observed source and destination commit IDs, selected refs and
+a fresh request ID. It does not run a reviewer.
+
+The preparation returns review material only to the in-process private owner.
+The existing private namespace retains a bounded identity witness, not the
+captured contents or a copy of the findings. A witness for a complete capture
+requires qualified selection and coverage, settled resources, matching
+repository, range and receiver bindings, and successful private storage
+readback. Unsupported, incomplete or unavailable evidence is not a complete
+case. The capture remains subject to its existing resource bounds.
+
+The owner can reconcile the existing request and the independently retained
+material through `read_private_history_capture`. It checks the identity of
+the supplied complete material against the private witness, rechecks the
+local binding and independently observes the configured receiver endpoint
+and exact destination ref with a bounded read-only query. That observation
+must match the expected destination and the witness. No history traversal
+or object transfer is repeated. A match describes the observed state only;
+any inability to verify it leaves reconciliation unavailable. It does not
+establish future currentness.
+Keep the material and witness private; do not print either or copy them into
+a repository or synchronized folder. A previously saved packet without its
+own verified witness is unverified material, not a receipted capture.
+
+A complete witness describes the observed capture identity and scope only.
+Material availability must be verified separately. It does not establish
+authorship, upstream origin, safety, a reviewer disposition, or authority to
+publish. Resolve remaining cases through the existing confidential independent
+review. Only the actual review received by its authorized owner can support
+a scoped disposition. Ordinary publication coverage, currentness, consent
+and receiver checks remain unchanged.
+
 ## Large full-history checks
 
 New native branches may require a conservative full-history scan. Blob identity is verified during acquisition. Large blobs are read in bounded chunks, and the private staged bytes used for classification must match the verified object. Each path keeps its own classification and review context; the scanner does not retain all raw blob payloads in memory. Every selected object still receives the existing coverage and cleanup checks.

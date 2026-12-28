@@ -15,6 +15,10 @@ import tempfile
 import unittest
 from unittest import mock
 
+# Keep native FFI modules stable across the loader's temporary sys.modules map.
+if os.name == "nt":
+    import ctypes.wintypes
+
 ROOT = Path(__file__).resolve().parents[1]
 SCANNER = ROOT / "scripts" / "universal-hooks" / "scripts" / "check-publication-safety.py"
 OWNER = ROOT / "scripts" / "private_object_namespace.py"
@@ -151,6 +155,96 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                 actual = {row[1] for row in cap.rows.values()}
                 self.assertIn(digest("remaining-demo.txt"), actual)
                 self.assertNotIn(digest("approved-demo.txt"), actual)
+
+    def test_complete_capture_witness_is_private_and_requires_exact_material(self):
+        import copy
+        s = self.scanner
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo, home, receiver = root / "repo", root / "home", root / "receiver.git"
+            repo.mkdir()
+            home.mkdir()
+            env = {"HOME": str(home), "USERPROFILE": str(home),
+                   "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            with mock.patch.dict(os.environ, env), contextlib.chdir(repo):
+                git(repo, "init", "-q", "-b", "candidate")
+                (repo / "seed.txt").write_text("safe fixture\n", encoding="ascii")
+                git(repo, "add", ".")
+                git(repo, "commit", "-qm", "seed")
+                base = git(repo, "rev-parse", "HEAD")
+                git(repo, "branch", "main")
+                git(repo, "clone", "-q", "--bare", str(repo), str(receiver))
+                git(repo, "remote", "add", "origin", str(receiver))
+                lines = ["/".join(("C:", "Use" + "rs", f"inert-fixture-{i}", "sample.txt"))
+                         for i in range(35)]
+                (repo / "fixture.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
+                git(repo, "add", "fixture.txt")
+                git(repo, "commit", "-qm", "inert history")
+                head = git(repo, "rev-parse", "HEAD")
+                nonce = "9" * 32
+                args = (root, repo, head, base, nonce)
+                kwargs = dict(remote="origin", destination="main", source="candidate")
+                with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                    prepared = s.prepare_private_history_capture(*args, **kwargs)
+                    self.assertEqual(prepared["status"], "prepared")
+                    self.assertFalse(prepared["publicationAuthority"])
+                    material = prepared["material"]
+                    witness = prepared["witness"]
+                    self.assertEqual(len(material["packet"]["occurrences"]), 35)
+                    self.assertEqual(witness["material"]["occurrences"], 35)
+                    self.assertFalse(witness["publicationAuthority"])
+                    self.assertEqual(witness["scope"]["sourceOid"], head)
+                    self.assertEqual(witness["scope"]["destinationOid"], base)
+                    self.assertEqual(witness["settlement"], "complete")
+                    def receive(supplied=material, expected=args):
+                        return s.read_private_history_capture(*expected, supplied, **kwargs)
+                    actual = receive()
+                    self.assertEqual(actual["status"], "identity-matched")
+                    self.assertFalse(actual["publicationAuthority"])
+                    self.assertEqual(actual["witness"], witness)
+                    self.assertEqual(receive(None)["status"], "unavailable")
+                    bad = copy.deepcopy(material)
+                    bad["packet"]["packetId"] = "1" * 64
+                    self.assertEqual(receive(bad)["status"], "unavailable")
+                    bad = copy.deepcopy(material)
+                    content = next(iter(bad["content"].values()))
+                    content["rawBase64"] = "aW5lcnQ="
+                    self.assertEqual(receive(bad)["status"], "unavailable")
+                    bad = copy.deepcopy(material)
+                    bad["content"].clear()
+                    self.assertEqual(receive(bad)["status"], "unavailable")
+                    bad = copy.deepcopy(material)
+                    bad["content"]["1" * 40] = next(iter(bad["content"].values()))
+                    self.assertEqual(receive(bad)["status"], "unavailable")
+                    bad = copy.deepcopy(material)
+                    bad["unsupported"] = ["inert-incomplete-fixture"]
+                    self.assertEqual(receive(bad)["status"], "unavailable")
+                    self.assertEqual(receive(expected=(root, repo, base, base, nonce))["status"], "unavailable")
+                    self.assertEqual(receive(expected=(root, repo, head, "1" * 40, nonce))["status"], "unavailable")
+                    self.assertIsNone(s.read_private_reviewed_range(*args, **kwargs))
+                    owner = load("_complete_capture_owner_validation", OWNER)
+                    self.assertTrue(owner._valid_private_capture_witness(witness))
+                    self.assertFalse(owner._valid_private_history_receipt(witness))
+                    self.assertFalse(owner._valid_private_capture_witness(dict(witness, publicationAuthority=True)))
+                    self.assertFalse(owner._valid_private_capture_witness(dict(witness, rawMaterial="inert")))
+                    with mock.patch.object(s, "capture_history_review") as no_replay:
+                        self.assertEqual(s.prepare_private_history_capture(*args, **kwargs)["status"], "unavailable")
+                        no_replay.assert_not_called()
+                    leaf = root / ".orche-private-history" / (nonce + ".json")
+                    wire = leaf.read_bytes()
+                    self.assertLessEqual(len(wire), 16384)
+                    self.assertNotIn(b"rawBase64", wire)
+                    self.assertNotIn(b"rawPathBase64", wire)
+                    self.assertNotIn(b"fixture.txt", wire)
+                    self.assertNotIn(lines[0].encode("ascii"), wire)
+                    self.assertNotIn(str(repo).encode("ascii"), wire)
+                    # Advance only this inert local bare receiver, without a transfer.
+                    tree = git(receiver, "rev-parse", base + "^{tree}")
+                    newer = git(receiver, "commit-tree", tree, "-p", base, "-m", "receiver-only fixture")
+                    git(receiver, "update-ref", "refs/heads/main", newer)
+                    self.assertEqual(receive()["status"], "unavailable")
+                self.assertEqual(out.getvalue(), "")
+                self.assertEqual(err.getvalue(), "")
 
     def test_optional_preflight_cannot_consume_the_ordinary_scan_budget(self):
         from types import SimpleNamespace as Bag
