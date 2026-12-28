@@ -1303,6 +1303,40 @@ snapshot is published; the original report is captured by its existing
 item-relative or repository-relative locator. Preserve current text records,
 reserved custody, unknown material, and existing mandatory verification.
 
+The Root performing an unrelated close can itself receive an actual independent
+assessment into the attachment's existing active owner item. Neither the
+previous client session nor the closing item's ledger is the authority for the
+attachment. There is no separate session-registration requirement. The existing
+writer also accepts a shorthand without hand-building a retained descriptor:
+
+```text
+agent-run-ledger.py --work-item work-items/active/<attachment-owner> append \
+  --role knowledge-archivist --execution-role internal --status completed \
+  --gate PASS --event-kind standalone --run-id <actual-run-id> \
+  --started-at <actual-start> --updated-at <actual-finish> \
+  --scope <owner-relative-attachment> --artifact <received-report-ref> \
+  --artifact-revision <accepted-report-sha256> --retained-work-attachment-assessment
+```
+
+The report must already have been received and accepted as the actual
+stewardship output, at its existing ordinary item-relative or repository-relative
+locator. If that output is in a private handoff directory outside the repository,
+the current receiving Root itself copies the accepted bytes to a new ordinary
+item-relative or repository-relative report path, verifies the copy against the
+already accepted SHA-256, and supplies that locator. Reuse an existing exact copy;
+do not replace a conflicting report or consume an unchecked external input. This
+is ordinary owner intake, not another user's decision or a prior session's
+registration. Supply the actual recorded run identity and timestamps from the
+received result and any other applicable ordinary event fields; do not derive
+these from file metadata. This option derives the existing descriptor from the pinned report;
+the writer rechecks precisely the same ownership, scope, report, input bytes,
+authority and immutable custody as the explicit evidence form. It records even
+a genuine applicable or unresolved assessment truthfully, without qualifying
+the attachment for relocation. On an incomplete or changed assessment, the
+ordinary closure remains unresolved. Do not invent a verdict or manufacture an
+event from a report encountered on disk. After positive receiving, retry the
+original normal close; the unrelated owner's task remains active.
+
 For an expanded legacy package, use purpose legacy-package-tree with a reviewed
 JSON report. Its bundle is the exact item-relative directory; files maps every
 ordinary member path to its SHA-256; links is empty; entryCount bounds member and

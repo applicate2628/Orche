@@ -67,7 +67,11 @@ def test_unassessed_work_attachment_refusal_names_owner_and_decision(module, tmp
     assert "active/other/agent-runs.jsonl" in message
     assert "retained-work-attachment" in message and "incoming-consumer-body" in message
     if suffix == ".payload":
-        assert "verifies the incoming-consumer-body assessment" in message
+        assert "current repository Root can receive" in message
+        assert refused.value.detail == module.LifecycleDiagnosticDetail(
+            "incoming-consumer", (("phase", "relationship"), ("owner", "active/other"),
+                                  ("attachmentRef", "retained-fixtures/sample.payload"),
+                                  ("receiveOption", "--retained-work-attachment-assessment")))
     else:
         assert "declared text suffix cannot qualify as retained-work-attachment" in message
     assert consumer.read_bytes() == before
@@ -571,7 +575,10 @@ def test_unclassified_inputs_keep_strict_and_tolerant_policy(module, tmp_path, n
             module._incoming_link_result(tmp_path, {source}, REFERENCE, **options)
         assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
         if module._incoming_attachment_kind(payload).identity == "zip":
-            assert refused.value.detail == module.LifecycleDiagnosticDetail("incoming-consumer", (("phase", "relationship"),))
+            assert refused.value.detail == module.LifecycleDiagnosticDetail(
+                "incoming-consumer", (("phase", "relationship"), ("owner", "active/other"),
+                                      ("attachmentRef", "unknown.doc"),
+                                      ("receiveOption", "--retained-work-attachment-assessment")))
         else:
             assert isinstance(refused.value.__cause__, UnicodeDecodeError)
             assert refused.value.detail == module.LifecycleDiagnosticDetail("incoming-consumer", (("phase", "decode"),))
