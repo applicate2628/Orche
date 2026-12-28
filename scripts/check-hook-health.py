@@ -1380,6 +1380,21 @@ def _invoked_script(
     return None, False
 
 
+def _stock_hook_operand(argv, *, windows_inventory_key=False):
+    """Historical two-token shape, or the exact no-bytecode Python successor.
+
+    This only recognizes shape; callers independently bind command/target,
+    event, matcher, receipt, package and source before treating a row as owned.
+    """
+    if len(argv) == 2:
+        return argv[1]
+    if len(argv) == 3 and argv[1] == ("-b" if windows_inventory_key else "-B"):
+        target, direct = _invoked_script(argv, windows_inventory_key=windows_inventory_key)
+        if direct and target == argv[2]:
+            return target
+    return None
+
+
 def classify_hook_invocation(
     hook: dict[str, Any], stems: set[str], platform: str, host_os: str,
     managed_targets: dict[str, set[str]] | None = None,
@@ -1600,8 +1615,8 @@ def _retained_selection_home():
 
 
 def _require_retained_hook_set(binding, authority, expected, identities, host):
-    _, python, _, specs = binding
-    desired = {canonical_identity(event, [str(python), str(script)], host, matcher=matcher,
+    _, python, _, specs, flags = binding
+    desired = {canonical_identity(event, [str(python), *flags, str(script)], host, matcher=matcher,
                                   source_path=authority.resolved_target)
                for _, script, event, matcher in specs}
     if not authority.link_chain or expected != {row[0] for row in specs} or identities != desired:

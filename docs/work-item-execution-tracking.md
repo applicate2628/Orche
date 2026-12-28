@@ -271,6 +271,9 @@ and bytes before reporting. `stale` indicates a detected change to that image
 or the selected active directory during the read, not merely unavailable
 verification. Counts that cannot be established are JSON `null`, not
 zero; an incomplete collection may still report individually complete items.
+If listing or observing the type of an entry fails, separately validated items
+remain visible while the collection's item count and aggregate counts are
+unknown. An entry that disappears during discovery marks the collection stale.
 The state is not a task outcome, live worker count, progress, or authorization.
 The process status indicates whether a structured observation was returned;
 a successful process exit does not establish complete data.
@@ -283,7 +286,10 @@ last complete same-scope snapshot, with its original observation time and
 the new error. A viewer timeout or missing response supplies no new snapshot.
 There is no atomic snapshot across independent journals and no new freshness
 threshold, retained cache, dispatch, mutation, or ownership authority.
-The legacy `rollup` command and its output remain unchanged.
+Both `overview` and `rollup --json` escape non-ASCII characters in their JSON
+output, so Unicode names survive even when the output pipe uses a legacy code
+page. Decoding the JSON returns the original names. The legacy rollup schema
+and human-readable summary remain unchanged.
 
 ## Installed Runtime Paths
 

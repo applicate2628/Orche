@@ -27,6 +27,26 @@ def _codex_revision(model: str) -> tuple[str, tuple[int, ...]] | None:
     return match[2], tuple(parts)
 
 
+def newest_unadmitted_successor(model: str, reported_models, native_models: frozenset[str]) -> str | None:
+    """Detect a newer same-family observed name without extending catalogue admission."""
+    baseline = _codex_revision(model)
+    if baseline is None:
+        return None
+    newest = None
+    for candidate in reported_models:
+        if candidate in native_models:
+            continue
+        try:
+            revision = _codex_revision(candidate)
+        except ValueError:
+            # A malformed or unrepresentably long reported version is not a revision.
+            continue
+        if revision is not None and revision[0] == baseline[0] and revision[1] > baseline[1]:
+            newest = candidate
+            baseline = revision
+    return newest
+
+
 def native_codex_model_lineages(upgrades: dict[str, str]) -> dict[str, tuple[str, ...]]:
     """Compile one authored, rooted successor chain per affected Codex family."""
     family_nodes: dict[str, set[str]] = {}
@@ -51,6 +71,38 @@ def native_codex_model_lineages(upgrades: dict[str, str]) -> dict[str, tuple[str
         lineage = tuple(chain)
         lineages.update((model, lineage) for model in lineage)
     return lineages
+
+class NewerExternalSolNotAdmitted(ValueError):
+    def __init__(self, observed_model: str):
+        self.observed_model = observed_model
+        super().__init__("newer-model-not-admitted")
+
+
+def latest_external_sol(effort: str, reported: dict[str, list[str]] | None = None) -> str:
+    """Select by numeric generation within the external catalogue; a host report cannot admit a model.
+
+    Omitting the report produces a compatibility preference, not an availability claim.
+    """
+    if effort not in {"high", "xhigh"}:
+        raise ValueError("unsupported external Sol family profile")
+    catalogue = [
+        (revision[1], model) for model in CURRENT_CODEX_FAMILY_MODELS
+        if (revision := _codex_revision(model)) is not None and revision[0] == "sol"
+    ]
+    candidates = [(revision, model) for revision, model in catalogue
+                  if reported is None or effort in reported.get(model, ())]
+    if reported is not None and catalogue:
+        successor = newest_unadmitted_successor(
+            max(candidates or catalogue)[1],
+            (item for item, efforts in reported.items() if effort in efforts),
+            CURRENT_CODEX_FAMILY_MODELS,
+        )
+        if successor is not None:
+            raise NewerExternalSolNotAdmitted(successor)
+    if not candidates:
+        raise ValueError("no admitted external Sol model at the requested effort")
+    return max(candidates)[1]
+
 
 def launch_requirements(provider: str, model: str, effort: str, *,
                         native_models: frozenset[str] | None = None) -> tuple[str | None, bool]:

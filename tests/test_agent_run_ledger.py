@@ -1222,6 +1222,26 @@ def test_overview_distinguishes_absent_and_empty_sources(tmp_path):
     assert overview_snapshot(tmp_path) == before
 
 
+@pytest.mark.parametrize("command", ("overview", "rollup"))
+def test_read_only_json_reports_unicode_item_through_legacy_pipe(tmp_path, monkeypatch, command):
+    item = tmp_path / "work-items" / "active" / "task-\u7ba1\u7406"
+    item.mkdir(parents=True)
+    (item / "agent-runs.jsonl").write_bytes(b"")
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252:strict")
+    args = [sys.executable, "-B", str(LEDGER), "--work-item", str(item),
+            command, "--root", str(tmp_path)]
+    if command == "rollup":
+        args.append("--json")
+    result = subprocess.run(args, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    if command == "overview":
+        assert data["scope"]["workItem"] == data["items"][0]["workItem"] == item.name
+        assert data["state"] == "empty"
+    else:
+        assert data["perItem"] == {item.name: 0}
+
+
 def test_overview_incomplete_source_never_reports_zero_as_complete(tmp_path):
     item = prepare_valid_work_item(tmp_path)
     ledger = item / "agent-runs.jsonl"
@@ -1274,6 +1294,70 @@ def test_overview_preserves_complete_item_when_another_journal_is_missing(tmp_pa
     rows = {row["workItem"]: row for row in data["items"]}
     assert rows[good.name]["state"] == "complete" and rows[good.name]["totalRuns"] == 1
     assert rows[missing.name]["state"] == "missing" and rows[missing.name]["totalRuns"] is None
+    assert overview_snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("failure, expected_state, expected_cause", (
+    ("unavailable-child", "incomplete", "source-read-failed"),
+    ("vanished-child", "stale", "active-directory-changed"),
+    ("vanished-child-parent-unavailable", "stale", "active-directory-changed"),
+    ("interrupted-listing", "incomplete", "source-read-failed"),
+))
+def test_overview_preserves_qualified_rows_when_active_enumeration_is_incomplete(
+        tmp_path, monkeypatch, capsys, failure, expected_state, expected_cause):
+    good = prepare_valid_work_item(tmp_path)
+    unavailable = make_second_item(tmp_path, "unavailable-sibling")
+    (good / "agent-runs.jsonl").write_text(json.dumps(overview_event(good)) + "\n", encoding="utf-8")
+    active = good.parent.resolve()
+    good = good.resolve()
+    unavailable = unavailable.resolve()
+    ledger = load_ledger_module()
+    before = overview_snapshot(tmp_path)
+    real_lstat, real_iterdir = Path.lstat, Path.iterdir
+    real_overview_item = ledger._overview_item
+    parent_recheck_failures = []
+    row_observed = False
+
+    def observed_item(*args, **kwargs):
+        nonlocal row_observed
+        result = real_overview_item(*args, **kwargs)
+        row_observed = True
+        return result
+
+    def failed_child(path, *args, **kwargs):
+        if path == active and row_observed and failure == "vanished-child-parent-unavailable":
+            parent_recheck_failures.append(path)
+            raise PermissionError("inert final active directory metadata unavailable")
+        if path == unavailable:
+            if failure in {"vanished-child", "vanished-child-parent-unavailable"}:
+                raise FileNotFoundError("inert sibling vanished during enumeration")
+            raise PermissionError("inert sibling metadata unavailable")
+        return real_lstat(path, *args, **kwargs)
+
+    def interrupted_listing(path):
+        if path == active:
+            yield good
+            raise PermissionError("inert listing interrupted after one observed child")
+        yield from real_iterdir(path)
+
+    with monkeypatch.context() as patch:
+        if failure == "interrupted-listing":
+            patch.setattr(Path, "iterdir", interrupted_listing)
+        else:
+            patch.setattr(Path, "lstat", failed_child)
+        if failure == "vanished-child-parent-unavailable":
+            patch.setattr(ledger, "_overview_item", observed_item)
+        assert ledger.main(["overview", "--root", str(tmp_path)]) == 0
+        data = json.loads(capsys.readouterr().out)
+    if failure == "vanished-child-parent-unavailable":
+        assert parent_recheck_failures == [active]
+    assert data["state"] == expected_state and data["cause"] == expected_cause
+    assert data["itemCount"] is None
+    assert data["totalRuns"] is None and data["withEvidence"] is None
+    rows = {row["workItem"]: row for row in data["items"]}
+    assert set(rows) == {good.name}
+    assert rows[good.name]["state"] == "complete" and rows[good.name]["totalRuns"] == 1
+    assert rows[good.name]["withEvidence"] == 1
     assert overview_snapshot(tmp_path) == before
 
 

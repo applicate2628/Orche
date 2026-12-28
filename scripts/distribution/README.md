@@ -155,8 +155,12 @@ or project installs, and for retry after a known failed installer dispatch.
 That route does not copy the runtime. An occupied default directory results
 in actionable guidance, not a claim that the existing tree was verified.
 Preserve unknown or incomplete copies; settle uncertain installer effects
-before retrying. There is no automatic
-elevation or change to access permissions.
+before retrying. On Windows, the launcher uses the calling account's existing
+token, whether ordinary or already elevated. Elevation itself is neither
+requested nor an eligibility check, and the launcher does not change existing
+access permissions. Existing runtime ownership and destination checks still
+apply. A matching seal does not establish that a producer or retained
+directory is protected from lower-privilege writers for elevated execution.
 Other applies, including separate maintenance and SDK operations, shared
 hook registration, unprepared bundles and non-Windows hosts, require explicit
 --retain-to ABSOLUTE_DIRECTORY or --permanent-runtime; retain the selected

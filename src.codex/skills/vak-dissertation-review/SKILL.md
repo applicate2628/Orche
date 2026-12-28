@@ -96,6 +96,10 @@ in §1 of `references/verification-discipline.md`. Keep an unresolved question l
   Separate automatic output from corrections made using the answer key. For a causal claim
   with competing explanations name a design or evidence that would distinguish them.
   Compare a summary with the original claim including qualifiers and quantifiers.
+- In each applicable target trace notation, derivations and exhibits under J and O of
+  `references/review-dimensions.md`. Check whether a shortened account changes the question,
+  the role of an input or the conditions of a result. Distinguish a misleading change of meaning
+  from an editorial preference or a separately established formal requirement.
 - Match records by their identifiers and conditions. Distinguish independent units from repeated
   entries, and an aggregate from a claim about each unit. For a threshold, check the original
   values and the rule actually applied, including any tolerance. Keep enough digits to justify

@@ -1320,14 +1320,13 @@ _RECEIPT_BINDING_KEYS = frozenset({"repositorySha256", "sourceOid", "destination
                                    "policySha256", "sourceRefSha256", "destinationRefSha256", "remoteSha256"})
 
 
-def _valid_private_history_receipt(receipt):
-    """One closed, bounded schema for storage and independent owner reconciliation."""
+def _valid_private_receipt_header(receipt, schema, payload_key):
     import re
     if type(receipt) is not dict:
         return False
-    if (set(receipt) != {"schema", "publicationAuthority", "requestId", "scope", "settlement", "readerExitCode", "rows"}
+    if (set(receipt) != {"schema", "publicationAuthority", "requestId", "scope", "settlement", "readerExitCode", payload_key}
             or type(receipt["readerExitCode"]) is not int or not -(1 << 31) <= receipt["readerExitCode"] < (1 << 32)
-            or receipt["schema"] != "orche.private-reviewed-history.v1" or receipt["publicationAuthority"] is not False
+            or receipt["schema"] != schema or receipt["publicationAuthority"] is not False
             or receipt["settlement"] != "complete" or not re.fullmatch(r"[0-9a-f]{32}", receipt["requestId"])):
         return False
     scope = receipt["scope"]
@@ -1338,6 +1337,15 @@ def _valid_private_history_receipt(receipt):
             or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", scope["sourceOid"])
             or not re.fullmatch(r"[0-9a-f]{%d}" % len(scope["sourceOid"]), scope["destinationOid"])):
         return False
+    return True
+
+
+def _valid_private_history_receipt(receipt):
+    """One closed, bounded schema for storage and independent owner reconciliation."""
+    import re
+    if not _valid_private_receipt_header(receipt, "orche.private-reviewed-history.v1", "rows"):
+        return False
+    scope = receipt["scope"]
     if (not isinstance(receipt["rows"], list) or not 0 < len(receipt["rows"]) <= 32 or any(
             set(row) != {"blobOid", "pathSha256", "class", "decision"} or row["decision"] != "unresolved"
             or row["class"] not in {"machine-path", "content-marker", "file-name"}
@@ -1347,12 +1355,28 @@ def _valid_private_history_receipt(receipt):
     return True
 
 
+def _valid_private_capture_witness(receipt):
+    """Closed non-authorizing identity only: never the captured material or decisions."""
+    import re
+    if not _valid_private_receipt_header(receipt, "orche.private-history-capture.v1", "material"):
+        return False
+    value = receipt["material"]
+    return (type(value) is dict and set(value) == {
+            "packetId", "packetSha256", "contentSha256", "occurrences", "blobs", "bytes"}
+            and all(type(value[key]) is str and re.fullmatch(r"[0-9a-f]{64}", value[key])
+                    for key in ("packetId", "packetSha256", "contentSha256"))
+            and all(type(value[key]) is int for key in ("occurrences", "blobs", "bytes"))
+            and 0 < value["blobs"] <= min(value["occurrences"], 50000)
+            and 0 < value["occurrences"] <= 64 * 1048576
+            and 0 <= value["bytes"] <= 64 * 1048576)
+
+
 def _receipt_wire(receipt):
     import json
     return (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + chr(10)).encode("ascii")
 
 
-def read_private_history_receipt(workspace, repo, request, expected_scope):
+def _read_private_witness(workspace, repo, request, expected_scope, validator):
     """No effects. A failed or ambiguous read returns None, not an empty or successful diagnosis."""
     import json
     try:
@@ -1364,13 +1388,47 @@ def read_private_history_receipt(workspace, repo, request, expected_scope):
         if data is None:
             return None
         receipt = json.loads(data)
-        if (not _valid_private_history_receipt(receipt) or receipt["requestId"] != request
+        if (not validator(receipt) or receipt["requestId"] != request
                 or _receipt_wire(receipt) != data or any(
                 receipt["scope"].get(k) != v or k not in receipt["scope"] for k, v in expected_scope.items())):
             return None
         return receipt
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
         return None
+
+
+def read_private_history_receipt(workspace, repo, request, expected_scope):
+    return _read_private_witness(workspace, repo, request, expected_scope, _valid_private_history_receipt)
+
+
+def read_private_capture_witness(workspace, repo, request, expected_scope):
+    return _read_private_witness(workspace, repo, request, expected_scope, _valid_private_capture_witness)
+
+
+def private_capture_slot_available(workspace, repo):
+    """Read-only preflight; the existing writer still exclusively owns creation."""
+    try:
+        if not _history_receipt_workspace(workspace, repo):
+            return False
+        directory = Path(workspace) / ".orche-private-history"
+        if not os.path.lexists(directory):
+            return True
+        with publication_private_namespace(directory, existing_only=True):
+            return not any(directory.iterdir())
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        return False
+
+
+def write_private_capture_witness(workspace, repo, receipt):
+    """Use the same fresh exclusive bounded namespace; no raw capture is written."""
+    try:
+        if not _history_receipt_workspace(workspace, repo) or not _valid_private_capture_witness(receipt):
+            return False
+        directory = Path(workspace) / ".orche-private-history"
+        return (_write_private_publication_receipt(directory, receipt["requestId"], _receipt_wire(receipt))
+                and read_private_capture_witness(workspace, repo, receipt["requestId"], receipt["scope"]) == receipt)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        return False
 
 
 def write_private_history_receipt(workspace, repo, receipt):

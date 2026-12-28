@@ -11,8 +11,30 @@ For a given result keep the claim, grounds, connecting argument, scope and means
 
 1. Start with the whole question and the result the reader needs to understand or use. Show where the narrower question arises, what enters it and how its answer returns to the whole. Distinguish an illustrative setting from the case actually examined.
 2. Work backwards from each decisive claim. Locate the supporting observation, primary passage, calculation or proof and the assumption that permits the inference. Keep source locators, versions and relevant conditions. Mark what is reported, derived, inferred, disputed or unknown. Narrow a claim when support is missing. Never invent an intermediate result or attribution.
-3. Write forwards in dependency order. Introduce a term or symbol with its meaning, origin, range, units and role where relevant. Map borrowed notation explicitly. Carry the same names and visual cues across text, formulas, exhibits and examples. If the meaning, scale or encoding changes, show the correspondence at the transition. For repeated changes, give a compact key. End each part with the result the next part needs. Give the reasoning in prose around the evidence so the reader can follow without guessing what a display proves.
-4. Walk one consequential example from the original inputs to the final interpretation. Include a check that could actually fail. Explain a plausible wrong turn, the result it would change and how the reader would notice. State where the conclusion stops applying.
+3. When reorganizing accumulated work, keep a private map of unique arguments, displays and evidence to their new location, merger or reason for removal. Cut chronology and repeated summaries. After moving material, check first uses and inherited conditions again.
+4. Write forwards in dependency order. At first use explain each term or symbol, its origin, range, units and role as applicable. Prefer familiar notation and map any borrowed notation explicitly. Distinguish what is given, what is sought and what is supplied only in an auxiliary calculation. Separate a quantity from its representation. Show changes of meaning, scale or encoding where they occur, including in figures. Explain in prose how the evidence yields the result the next part needs.
+5. Read the closing passage of each section with the opening of the next. Can the reader identify the question still open, the result carried over and the reason for the next step? Show the conversion if the object changes. Independent sections need orientation, not an invented dependency. Write these transitions as prose.
+6. Walk one consequential example from the original inputs to the final interpretation. Include a check that could actually fail. Explain a plausible wrong turn, the result it would change and how the reader would notice. State where the conclusion stops applying.
+
+## Read once as a newcomer
+
+State privately what the intended reader already knows. Read in order, including figure labels and table headings. Hide later pages, working notes and the answer. Just before a new idea, can the reader say what remains unknown and why the preceding result is insufficient? After it, can they describe the operation in ordinary words, tell where its inputs came from and use its output in the next step? A definition alone can pass a symbol check while leaving the reason for the step missing.
+
+At the first unsupported inference, supply the smallest useful bridge. Show the ambiguity with a familiar case, perform one operation or explain which condition makes it valid. When a role changes, carry one value across both representations. Under a length limit replace repetition or move an existing explanation forward. Preserve the reasoning and readable type. Reread through the next use without looking ahead, then continue to the end. Keep the audit trail outside the narrative.
+
+## Make each publication independently readable
+
+Identify the current outputs in scope, including separately circulated summaries, supplements and collected editions. Preserve historical evidence as issued. In each current output with substantial notation, link a compact symbol list to the definitions. Include roles, units and relevant sizes or index ranges. A short local key can serve a single figure or slide.
+
+For every formula, including unnumbered expressions, let the reader answer three questions at the point of use. Refer to earlier definitions and shared conditions by stable labels and links instead of repeating them.
+
+- **What enters and what follows?** Explain each quantity and how it is obtained. Trace inputs to definitions, measured records, chosen values, constants or earlier results. Identify missing inputs explicitly.
+- **Where does the relation come from?** Mark a definition, cite the exact source passage or show the operation on earlier expressions. Identify any adaptation.
+- **When does it hold?** State the domain, assumptions, approximations and exclusions that matter. If a step adds no restrictions, say which conditions it inherits. Carry decisive limits into the conclusion.
+
+Temporarily hide appendices, tooltips and outbound links. Reconstruct a central passage from the main text and earlier definitions. Keep the decisive operation, its inputs and any condition that changes the answer locally. For a new derived object, work through an inspectable instance from definition to evaluation and downstream use. Explain what would prevent reversing the step when an inverse is used. A locator can carry an extended proof.
+
+Open each standalone export at a main result. Can a reader recover the question, meaning of the symbols, decisive step, supporting record and limits without guessing which other file to open? Check the same route after combining or separating documents. Keep long proofs in one place with precise references and access limits.
 
 ## Check what produced the result
 
@@ -21,6 +43,10 @@ Follow the path actually taken from input through selection, transformation and 
 If the method is claimed to work independently of a reference, check whether it can produce its result before seeing the reference answer. Where feasible, hold the input fixed and vary only the disputed step. Distinguish proposed checks from completed ones.
 
 ## Compare the same quantity
+
+For a selection, first define the required outcome and survey credible families. Separate assumptions, representation, algorithm and implementation. State the filter that narrows the choice. Reconsider an excluded alternative under a changed requirement. For a combination, explain what each part supplies, how they interact, and which loss or expense would follow if either were removed. Check that the combination covers the whole requested output without gaps or double counting.
+
+Before comparing methods, explain the inputs, main operation, outputs and limits of each. Where domains overlap, follow the same example through each branch until the results enter the same downstream operation. Where a diagram clarifies the mechanism, draw one with labeled steps, directions and a legend that works on its own. Distinguish a method from the particular implementation tested. Match cost rows by output, scale, quality, prior information, setup, reuse and excluded work. Split incomparable operations. One successful observation does not establish a claim over a population or all possible inputs. State the coverage argument or narrow the claim.
 
 - **Match the objects.** Keep each value with its identifying conditions. After a table edit, match complete rows and headers to the original records. Where possible, recompute a quantity that links the labels to the values. If order, sign, phase or basis is arbitrary, justify a common convention or compare a quantity that is invariant under the allowed change. Keep physically or substantively meaningful differences. Choosing the pairing that gives the smallest discrepancy needs independent justification.
 - **Check what the comparison can detect.** Try a harmless change of representation and a change that should matter. For example, reordering labeled rows preserves the assignments. Swapping just their values can preserve the total while changing the conclusion about each row. Count independent inputs separately from repetitions and combinations of existing inputs. In a cost comparison, name the operation measured and what was already available.
@@ -51,6 +77,15 @@ Apply these checks when presenting or reviewing a layout. Follow the intended me
 - **Tables.** Put comparable values side by side or use consistently labeled, stacked pairs on narrow media. Group unlike measures under clear headers with units and repeat headers on continuations. Align text to the reading edge and numbers by place value or decimal mark. Keep meaningful precision and label missing data. Use spacing and restrained rules before adding fills. State what emphasis means. A smallest observation does not establish superiority. Keep qualifying evidence beside it.
 - **Graphics and access.** Match scales across panels being compared or disclose differences. Use an appropriate baseline for the encoding. Label series near the data where legible. Check contrast of text, notes, symbols and lines against their actual background at reading size, after reduction and in monochrome. Provide a text equivalent for the important relationship. Preserve logical reading order and header associations in formats supporting them.
 
+## Choose color for the reading task
+
+When color matters, identify the decisions readers must make. Assign distinct roles to running text, navigation, findings and qualifications as needed. Keep the same meaning across the document and related formats. Reserve emphasis for differences that affect interpretation. Keep a neutral reading path. A highlighted row needs an explicit reason, especially when different columns favor different options.
+
+- If the choice is open, compare plausible palettes on the **same** dense passage, table and figure at final size. Hold content, typography and spacing fixed. Test one real lookup and its limiting condition in each version. Prefer the simplest scheme that preserves both. Separate measured legibility from preference. Record the rationale outside the reading path.
+- For categories, pair color with names, marks or patterns. For magnitudes, use ordered lightness and a labeled scale. Center a diverging scale on a meaningful reference. Preserve the data mapping when restyling. Check cross-references and captions that name colors. Retain required conventions and resolve conflicts with an additional cue.
+- Inspect the final export, including placed artwork, links, small notes, shaded cells and overlays. Measure foreground against the actual adjacent background, accounting for transparency. Where applicable, use [WCAG2ICT](https://www.w3.org/TR/wcag2ict-22/) as a screen reference (1.4.1, 1.4.3, 1.4.11). Check unrounded ratios of at least 4.5:1 for ordinary text and 3:1 for large text and essential graphical distinctions, subject to scope and exceptions. A palette check alone cannot establish accessibility.
+- Repeat the lookup in monochrome and check relevant color-vision differences. When print or projection matters, check the intended output or state which simulation was used and what remains untested. Repair the shared style or artwork at its source and check the affected exports again.
+
 ## Page-by-page review
 
 When asked for a complete review, identify the edition and account for each page or slide, including front matter and appendices. Inspect each rendering at reading size and read across its boundaries. Keep a compact record of the specific check, location and finding or unverified item. A thumbnail pass, extracted text or a sample alone cannot establish full coverage.
@@ -61,7 +96,9 @@ When asked for a complete review, identify the edition and account for each page
 
 ## Review and repair
 
-- Independently follow a central conclusion back to its inputs and conditions. Reconstruct the argument or repeat a decisive calculation using only what the reader can access. If blocked, identify the first missing input or decision and what can still be verified. Compare every decisive value, denominator, attribution and degree of certainty with the original. Label recalculations and explain differences.
+When revising a reusable workflow, challenge it with a plausible failure and a valid variation in another field. See [review exercises](review-exercises.md).
+
+- After the forward reading, independently trace a central conclusion backwards to its inputs and conditions. Reconstruct the argument or repeat a decisive calculation using only what the reader can access. If blocked, identify the first missing input or decision and what can still be verified. Compare every decisive value, denominator, attribution and degree of certainty with the original. Label recalculations and explain differences.
 - Change units, labels, language or medium while preserving meaning. Check what must stay fixed and what must transform. Then change a material premise and test whether the claim still follows.
 - Inspect the exported sequence in overview for hierarchy and uneven density, then at intended reading size for labels, equations, links and breaks. Try the hardest lookup without relying on color. Can a reader locate the claim, its support and its limits, including units and comparison basis where applicable? For reflowable content test zoom and spacing changes. For projection check at viewing distance when possible. If rendering or recomputation is unavailable, state precisely what remains unchecked.
 - For an audit alone, leave the work unchanged. Return each finding with its location, evidence, consequence and proposed correction. Distinguish defects from preferences.

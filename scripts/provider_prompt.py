@@ -3159,8 +3159,9 @@ def normalize_launch_flags(provider: str, flags: object) -> tuple[str, ...]:
 
 
 def resolved_profile(
-    provider: str, flags: list[str], *, kimi_effort: str = "high"
+    provider: str, flags: list[str], *, kimi_effort: str = "high", runtime_namespace: Path | None = None
 ) -> tuple[list[str], str, str]:
+    """Freeze explicit flags; empty Codex flags express a catalogue preference, not a host observation."""
     if provider == "kimi":
         if flags or kimi_effort not in {"high", "max"}:
             raise ValueError(
@@ -3172,7 +3173,8 @@ def resolved_profile(
         return list(frozen), model, effort
     if not flags:
         flags = (
-            ["--model", "gpt-6.2-sol", "-c", "model_reasoning_effort=xhigh"]
+            ["--model", _load_model_launch_policy(runtime_namespace=runtime_namespace).latest_external_sol("xhigh"),
+             "-c", "model_reasoning_effort=xhigh"]
             if provider == "codex"
             else [
                 "-p",
@@ -3201,7 +3203,7 @@ def resolved_profile(
         raise
     if not model or not effort:
         example = (
-            "--model gpt-6.2-sol -c model_reasoning_effort=xhigh"
+            "--model <selected-model-id> -c model_reasoning_effort=xhigh"
             if provider == "codex"
             else "-p --output-format text --model opus --effort xhigh"
         )
@@ -8313,7 +8315,8 @@ def _launch_with_setup_outcome(
             control = parse_control(argv, provider=provider)
             topic = validate_topic(control.topic)
             flags, model, effort = resolved_profile(
-                provider, control.provider_flags, kimi_effort=control.kimi_effort
+                provider, control.provider_flags, kimi_effort=control.kimi_effort,
+                runtime_namespace=runtime_namespace,
             )
             if control.ledger_closes:
                 return fail(

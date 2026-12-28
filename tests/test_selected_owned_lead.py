@@ -279,3 +279,115 @@ def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(stat
     identical = (state.receipt.read_bytes(), record.read_bytes())
     assert impl.install("codex", args) == 0
     assert (state.receipt.read_bytes(), record.read_bytes()) == identical
+
+
+@pytest.mark.parametrize(("operation", "code", "expected"), [
+    ("apply", 32, "operation:apply-canonical-skills;owner-slot:canonical-lead"),
+    ("receipt", 32, "operation:finalize-canonical-receipt;owner-slot:canonical-lead-receipt"),
+    ("receipt", 5, None),
+])
+def test_selected_lead_native_sharing_failure_names_operation_without_raw_path(
+        state, monkeypatch, capsys, operation, code, expected):
+    """Actual fixture transaction rolls back before reporting a synthetic native failure."""
+    impl, home = state.installer, state.home
+    target = home / ".codex"
+    target.mkdir()
+    leaf = state.lead / "SKILL.md"
+    original = leaf.read_bytes()
+    leaf.write_bytes(original + b"\nSynthetic older Lead.\n")
+    manifest = impl._stage_tree_manifest(state.lead, ignore_runtime_cache=True)
+    canonical = impl._lead_receipt_bytes(impl._tree_manifest_sha256(manifest))
+    state.receipt.write_bytes(canonical)
+    codec = impl._provider_ownership_module(ROOT)
+    record = target / codec.RECEIPT_NAME
+    key = state.lead.relative_to(home).as_posix()
+    files = {f"{key}/{path}": sha for path, sha in manifest if sha != "directory"}
+    files[state.receipt.relative_to(home).as_posix()] = digest(canonical)
+    directories = [key, *(f"{key}/{path}" for path, sha in manifest if sha == "directory")]
+    record.write_bytes(codec.encode_record(files, "codex", "global", directories=directories))
+    with impl._install_receipt_writers(
+            ROOT, (state.skills / impl._NONLEAD_RECEIPT_NAME, record), dry_run=False) as check:
+        check()
+    before = _bytes_tree(home)
+    affected = []
+    apply = impl._apply_canonical_skills_plan
+
+    def native_failure():
+        # This locator is deliberately untrusted, not the known operation slot.
+        affected.append(leaf.read_bytes() == original)
+        raise OSError(13, "private-never-output", str(home / "private-never-output"), code)
+
+    def fail_apply(*args, **kwargs):
+        apply(*args, **kwargs)
+        native_failure()
+
+    def fail_receipt(*args, **kwargs):
+        native_failure()
+
+    monkeypatch.setattr(impl, "_apply_canonical_skills_plan" if operation == "apply"
+                        else "_finalize_canonical_lead_receipt",
+                        fail_apply if operation == "apply" else fail_receipt)
+    assert impl.install("codex", ["--global", "--update-owned-lead"]) == 1
+    output = capsys.readouterr()
+    assert affected == [True] and _bytes_tree(home) == before
+    assert f"winerror:{code}" in output.err
+    assert "private-never-output" not in output.out + output.err
+    assert str(home) not in output.err
+    if expected is None:
+        assert "selected-lead-sharing=" not in output.err
+    else:
+        assert "selected-lead-sharing=" + expected in output.err
+
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows sharing error projection")
+@pytest.mark.parametrize("foreign_kind", ["string", "stale-observation"])
+def test_selected_lead_sharing_observer_binds_exact_error(impl, foreign_kind):
+    """A public-looking tag is not provenance; the nearer actual observer wins."""
+    def sharing_error():
+        return OSError(13, "private-observer-fixture", "private-observer-fixture", 32)
+
+    error = sharing_error()
+    if foreign_kind == "string":
+        error._selected_lead_sharing_operation = "publish-provider-receipt"
+    else:
+        stale = sharing_error()
+        with pytest.raises(OSError):
+            with impl._selected_lead_sharing_operation("publish-provider-receipt"):
+                raise stale
+        error._selected_lead_sharing_operation = stale._selected_lead_sharing_operation
+    output = impl._installer_failure_text(error)
+    assert "winerror:32" in output
+    assert "selected-lead-sharing=" not in output
+    assert "private-observer-fixture" not in output
+
+    with pytest.raises(OSError) as raised:
+        with impl._selected_lead_sharing_operation("selected-lead-transaction"):
+            with impl._selected_lead_sharing_operation("apply-canonical-skills"):
+                raise error
+    assert raised.value is error
+    output = impl._installer_failure_text(error)
+    assert "selected-lead-sharing=operation:apply-canonical-skills;owner-slot:canonical-lead" in output
+    assert "publish-provider-receipt" not in output
+    assert "private-observer-fixture" not in output
+
+
+def test_selected_lead_sharing_observer_never_compares_foreign_exception_type(impl):
+    comparisons = []
+
+    class ForeignType(type):
+        def __eq__(self, other):
+            comparisons.append(True)
+            raise AssertionError("foreign comparison")
+
+        __hash__ = type.__hash__
+
+    class ForeignError(OSError, metaclass=ForeignType):
+        pass
+
+    error = ForeignError("private-observer-fixture")
+    with pytest.raises(OSError) as raised:
+        with impl._selected_lead_sharing_operation("selected-lead-transaction"):
+            raise error
+    assert raised.value is error
+    assert comparisons == []

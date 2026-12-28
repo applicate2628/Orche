@@ -318,3 +318,25 @@ def _exercise_linked_home_wrapper(tmp_path, monkeypatch, capsys, checker, target
     assert target.parent.resolve() == other_home.resolve()
     assert "E_EXTERNAL_PROVIDER_HOOK_TRUST" in capsys.readouterr().err
     assert len(reached) == before_capture
+
+
+def test_versioned_retained_hook_uses_only_its_sealed_python_flags(tmp_path):
+    # These are literal command identities, not a provider trust decision.
+    from _module_loading_support import load_module
+    checker = load_module(ROOT / "scripts/check-hook-health.py", "retained_flags_checker")
+    source = tmp_path / "hooks.json"
+    py = tmp_path / "python.exe"
+    hook = tmp_path / "test-hook.py"
+    from types import SimpleNamespace
+    authority = SimpleNamespace(link_chain=(source,), resolved_target=source)
+    def identity(flags):
+        return {checker.canonical_identity("Stop", [str(py), *flags, str(hook)],
+                    "windows", matcher=None, source_path=source)}
+    specs = [("test-hook", hook, "Stop", None)]
+    for declared in ((), ("-B",)):
+        binding = (b"scoped-selection", py, hook.parent, specs, declared)
+        checker._require_retained_hook_set(binding, authority, {"test-hook"}, identity(declared), "windows")
+        for other in ((), ("-B",), ("-u",), ("-B", "-B")):
+            if other != declared:
+                with pytest.raises(checker._HookHealthFailure, match="verified retained package"):
+                    checker._require_retained_hook_set(binding, authority, {"test-hook"}, identity(other), "windows")

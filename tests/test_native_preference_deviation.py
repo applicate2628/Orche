@@ -31,7 +31,9 @@ def select(model, effort, *args, rationale="Review the accepted scientific evide
 def test_admitted_nonpreferred_selection_needs_a_reason(flags):
     result = select("gpt-6.2-sol", "xhigh", *flags)
     assert result["stableId"] == REQUIRED
-    assert result["configurationDiagnostic"]["preferredModel"] == "gpt-6.3-astra"
+    # Missing paired inventory does not name a preferred concrete generation.
+    assert result["configurationDiagnostic"]["preferredModel"] is None
+    assert result["configurationDiagnostic"]["preferredEffort"] == "high"
     assert "invocation" not in result
     assert result["fallback"] == "none"
 
@@ -42,7 +44,7 @@ def test_equal_reason_text_and_unavailable_preference_do_not_create_false_refusa
     assert result["status"] == "resolved"
     assert result["invocation"]["model"] == "gpt-6.2-sol"
     assert result["preferenceDeviation"] == {
-        "preferredModel": "gpt-6.3-astra", "preferredEffort": "high", "reason": REASON,
+        "preferredModel": None, "preferredEffort": "high", "reason": REASON,
     }
     assert "preferenceDeviationChoices" not in result
 
@@ -53,13 +55,14 @@ def test_preference_does_not_grant_approval_and_effort_changes_need_a_reason():
     assert extra["status"] == "resolved"
     assert extra["invocation"]["reasoningEffort"] == "xhigh"
     assert extra["preferenceDeviation"] == {
-        "preferredModel": "gpt-6.3-astra", "preferredEffort": "high", "reason": reason,
+        "preferredModel": None, "preferredEffort": "high", "reason": reason,
     }
     assert extra["approvedExecutionScope"] == {"read": True}
     assert extra["astraTaskAuthorization"] is None
     assert select("gpt-6.3-astra", "xhigh", "--user-approved-launch")["stableId"] == REQUIRED
     same = select("gpt-6.3-astra", "high")
     assert same["status"] == "resolved"
+    assert same["hostCapability"] == "capability-unknown"
     assert "preferenceDeviation" not in same
 
 

@@ -2070,6 +2070,58 @@ class _PosixHookHealthCleanup:
     stderr_close_failed: bool
 
 
+_SELECTED_LEAD_SHARING_OPERATIONS = {
+    "preflight-directory-move": "canonical-lead",
+    "selected-lead-transaction": "canonical-lead-and-receipts",
+    "apply-canonical-skills": "canonical-lead",
+    "finalize-canonical-receipt": "canonical-lead-receipt",
+    "publish-provider-receipt": "codex-provider-receipt",
+    "discard-staging": "lead-staging",
+}
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _SelectedLeadSharingObservation:
+    error: OSError
+    operation: str
+
+
+def _bound_selected_lead_sharing_operation(error, attributes):
+    """Use only an observation bound to this exact native error."""
+    if type(attributes) is not dict:
+        return None
+    observed = dict.get(attributes, "_selected_lead_sharing_operation")
+    if type(observed) is _SelectedLeadSharingObservation:
+        try:
+            operation = observed.operation
+            if (observed.error is error and type(operation) is str
+                    and operation in _SELECTED_LEAD_SHARING_OPERATIONS):
+                return operation
+        except BaseException:
+            pass  # Uninitialized or invalid foreign storage is not evidence.
+    return None
+
+
+@contextmanager
+def _selected_lead_sharing_operation(operation: str):
+    """Observe an existing operation without changing its native exception or settlement."""
+    try:
+        yield
+    except OSError as exc:
+        if type(exc) is OSError or type(exc) is PermissionError:
+            try:
+                attributes = _passive_owner_storage(BaseException, exc)
+                if (type(attributes) is dict and type(operation) is str
+                        and operation in _SELECTED_LEAD_SHARING_OPERATIONS
+                        and _bound_selected_lead_sharing_operation(exc, attributes) is None):
+                    # A nearer bound observation wins; foreign or stale storage cannot.
+                    dict.__setitem__(attributes, "_selected_lead_sharing_operation",
+                                     _SelectedLeadSharingObservation(exc, operation))
+            except BaseException:
+                pass  # Diagnostic storage is optional, never a replacement failure.
+        raise
+
+
 def _installer_failure_text(error: BaseException) -> str:
     """The CLI alone adds safe details; original exception strings stay intact."""
     original = "failure-id=unavailable | context=unavailable | cause=operation-failed"
@@ -2248,6 +2300,13 @@ def _installer_failure_text(error: BaseException) -> str:
         primary_source = error if not typed or attributes is None else dict.get(attributes, "cause")
         kind, cause_id, cause_context, cause_errno, cause_winerror = safe_cause_projection(primary_source)
         additions.append(f"primary-cause=kind:{kind};id:{cause_id};context:{cause_context};errno:{cause_errno};winerror:{cause_winerror}")
+        if kind == "filesystem-error" and cause_winerror == "32":
+            source_storage = _passive_owner_storage(BaseException, primary_source)
+            operation = _bound_selected_lead_sharing_operation(primary_source, source_storage)
+            slot = _SELECTED_LEAD_SHARING_OPERATIONS.get(operation)
+            if slot is not None:
+                additions.append(f"selected-lead-sharing=operation:{operation};owner-slot:{slot}"
+                                 ";native-path:unavailable;lock-owner:unavailable")
         if (typed and attributes is not None and identity == "E_SHARED_LAYOUT_MIGRATION_REQUIRED"
                 and safe_context(dict.get(attributes, "context")) == "migration"):
             primary_attributes = _passive_owner_storage(BaseException, primary_source)
@@ -9931,6 +9990,18 @@ _ASTRA_62_FACTORY_ROLES = {
     "algorithm-scientist": "fcf89a9be74b37259c767415253e9f498004a5402d6e867e7f8bd4a1140769a7",
     "computational-scientist": "b10b4f9f37057f9fa5d4f4dad0ca1d3abd5990a1ddf6db52bbc43d22c1f112f6",
 }
+# Factory TOMLs are also valid explicit user choices. Only the exact former
+# contract and joint global ownership make these bytes eligible for migration.
+_ASTRA_NATIVE_FACTORY_ROLES = {
+    _ASTRA_62_FACTORY_PAIR: _ASTRA_62_FACTORY_ROLES,
+    (
+        (Path("shared/role-routing-policy.v1.json"), "0a14e86476d56de058a29b5a23b7b5576211b05e4deb5ccd83ccae61ce3b1efb"),
+        (Path("shared/orchestrarium-role-manifest.json"), "4f847c71d197caf62e6f09a317b4eb308204b92be27fc290a0fd193aae051996"),
+    ): {
+        "algorithm-scientist": "c59108d9df0b7f74bbb3083b2847111967373821caca4c912b0d91164d740826",
+        "computational-scientist": "6d0edd8dab99ae03e260f60ad79afeb5b543ca5d1ccc890aee459adcdc4f30c8",
+    },
+}
 _TERRA_RANKING_PRIOR_ROLE_SHA256 = frozenset({
     "03375f98ee2f442d1b236afce90919547f738348dd77cb9ca67c704e21772172",
     "392be7e7e35a5e76f27c0073c2be0545a1be6aa856753209cb4f8ba95976ce5e",
@@ -10080,6 +10151,8 @@ def _source_codex_role_manifest_unchecked(
         raise ValueError("E_NATIVE_ROLE_MANIFEST_INVALID: role policy digest drifted")
     policy = _load_json_object(root / "shared/role-routing-policy.v1.json", "E_NATIVE_ROLE_MANIFEST_INVALID")
     policy_roles = policy["roles"]
+    launch_policy = None
+    native_models = frozenset()
     if set(manifest["roles"]) != set(policy_roles):
         raise ValueError("E_NATIVE_ROLE_MANIFEST_INVALID: role catalogue")
     for name, record in manifest["roles"].items():
@@ -10097,9 +10170,30 @@ def _source_codex_role_manifest_unchecked(
             raise ValueError(f"E_NATIVE_ROLE_MANIFEST_INVALID: role digest {name}")
         parsed = tomllib.loads(source.read_text(encoding="utf-8"))
         profile = policy["profiles"][policy_roles[name]["defaultProfile"]]
+        controls = parsed.get("model"), parsed.get("model_reasoning_effort")
         expected_tuple = (None, None) if name == "default" else (profile["codexModel"], profile["effort"])
-        if (parsed.get("model"), parsed.get("model_reasoning_effort")) != expected_tuple:
-            raise ValueError(f"E_NATIVE_ROLE_MANIFEST_INVALID: factory profile {name}")
+        if controls != expected_tuple:
+            inherits_astra = False
+            if (manifest["schemaVersion"] == 2 and controls == (None, None)
+                    and name not in {"mechanical-scout", "mechanical-worker"}
+                    and policy_roles[name]["defaultProfile"] in policy_roles[name]["allowedProfiles"]):
+                # Reuse the admitted native catalogue, even when a family has
+                # no predecessor/successor edge. The ordinary resolver supplies
+                # the actual model pair; native named roles inherit controls.
+                if launch_policy is None:
+                    launch_policy = _load_module_from_path(
+                        "orchestrarium_source_model_launch_policy",
+                        root / "scripts/model_routing/launch_policy.py")
+                    native_models = frozenset(launch_policy.native_codex_model_lineages(
+                        policy.get("codexModelUpgrades", {})))
+                model = profile["codexModel"]
+                inherits_astra = (
+                    type(model) is str and model in native_models and model.endswith("-astra")
+                    and launch_policy.launch_requirements(
+                        "codex", model, profile["effort"], native_models=native_models)[0] is None
+                )
+            if not inherits_astra:
+                raise ValueError(f"E_NATIVE_ROLE_MANIFEST_INVALID: factory profile {name}")
         if manifest["schemaVersion"] == 2 and (
             type(parsed.get("developer_instructions")) is not str
             or record.get("developerInstructionsSha256") != hashlib.sha256(
@@ -10527,6 +10621,7 @@ def _preflight_codex_native_roles(
         "orchestrarium_native_role_contract", root / "scripts/resolve-agents-mode.py")
     policy = _load_json_object(root / "shared/role-routing-policy.v1.json", "E_NATIVE_ROLE_MANIFEST_INVALID")
     prior_pair = _STOCK_NATIVE_ROLE_CONTRACT_PRIOR_PAIRS[-1]
+    previous_factory_roles = _ASTRA_NATIVE_FACTORY_ROLES.get(prior_factory_pair, {})
     for name, record in sorted(manifest["roles"].items()):
         relative = Path(record["relativePath"])
         source_payload = (source_agents / relative).read_bytes()
@@ -10542,7 +10637,7 @@ def _preflight_codex_native_roles(
         accepted_prior = None
         configured = False
         if installed_digest is not None and installed_digest != source_digest:
-            if prior_factory_pair == _ASTRA_62_FACTORY_PAIR and installed_digest == _ASTRA_62_FACTORY_ROLES.get(name):
+            if installed_digest == previous_factory_roles.get(name):
                 accepted_prior = installed_digest
             elif (installed_digest not in _STOCK_NATIVE_ROLE_MIGRATION_SHA256.get(name, frozenset())
                 or (installed_digest in _TERRA_RANKING_PRIOR_ROLE_SHA256 and prior_factory_pair != prior_pair)):
@@ -11142,15 +11237,17 @@ def _native_role_factory_pair(
         return terra
     receipt = plan.lead_receipt
     if (global_install and receipt is not None and receipt.selection is None
-            and receipt.observed is not None and receipt.observed[2:] == (installed, _LEAD_RECEIPT_SCHEMA)
-            and all(files.get(path.as_posix()) == digest for path, digest in _ASTRA_62_FACTORY_PAIR)):
-        return _ASTRA_62_FACTORY_PAIR
+            and receipt.observed is not None and receipt.observed[2:] == (installed, _LEAD_RECEIPT_SCHEMA)):
+        for pair in _ASTRA_NATIVE_FACTORY_ROLES:
+            if all(files.get(path.as_posix()) == digest for path, digest in pair):
+                return pair
     return ()
 
 
-def _assert_astra_factory_ownership(receipt: _LeadReceiptPlan, owned: dict[str, str]) -> None:
+def _assert_astra_factory_ownership(receipt: _LeadReceiptPlan, owned: dict[str, str],
+                                    pair: tuple[tuple[Path, str], ...]) -> None:
     """The provider owns Lead and its receipt, not the user's native TOML files."""
-    expected = {f".agents/skills/lead/{path.as_posix()}": digest for path, digest in _ASTRA_62_FACTORY_PAIR}
+    expected = {f".agents/skills/lead/{path.as_posix()}": digest for path, digest in pair}
     expected[f".agents/skills/{_LEAD_RECEIPT_NAME}"] = hashlib.sha256(receipt.observed[0]).hexdigest()
     if not expected.items() <= owned.items():
         raise ValueError("E_PROVIDER_RECEIPT_DRIFT: native role predecessor")
@@ -14377,7 +14474,7 @@ def _publish_hook_data(helper, registration: Path, data: dict[str, Any],
 
 def _transform_hook_registration(helper, registration: Path, owner: _CreateOnlyMutablePath,
                                  marker: str, event: str, platform: str, host: str, *,
-                                 entry=None, expected_entry=None, managed_targets=None,
+                                 entry=None, expected_entry=None, stock_retirement=False, managed_targets=None,
                                  staged_data: dict[str, Any] | None = None,
                                  native_invocation=None, previous_native_invocation=None) -> None:
     data = (staged_data if staged_data is not None else
@@ -14385,7 +14482,7 @@ def _transform_hook_registration(helper, registration: Path, owner: _CreateOnlyM
     removal = entry is None
     if removal:
         changed = helper.remove(data, event, marker, expected_entry=expected_entry,
-                                platform=platform, host_os=host)
+                                stock_retirement=stock_retirement, platform=platform, host_os=host)
         remaining = data.get("hooks")
         entries = remaining.get(event) if isinstance(remaining, dict) else None
         if expected_entry is not None and isinstance(entries, list) and helper.find_our_entry_indices(
@@ -14676,7 +14773,8 @@ def _install_hooks(
                                                              require_script=False)
                     expected_entry = helper.build_codex_entry(hook_target, host, event, identity_arguments[3])
                 _transform_hook_registration(helper, registration, mutable_owner, marker, event,
-                    provider, host, expected_entry=expected_entry, staged_data=staged_data)
+                    provider, host, expected_entry=expected_entry, stock_retirement=bool(identity_arguments),
+                    staged_data=staged_data)
             except helper.CodexHookSlotShift as exc:
                 raise _InstallFailure(exc.stable_id, "migration", exc) from exc
             except (OSError, ValueError, SystemExit) as exc:
@@ -15011,7 +15109,7 @@ def _reclaim_retired(
                     unresolved_targets = True
                 else:
                     registered_targets.append(target.resolve())
-                    if len(argv) != 2:
+                    if hook_health._stock_hook_operand(argv) is None:
                         unresolved_targets = True
         except (OSError, ValueError, RuntimeError):
             unresolved_targets = True
@@ -16611,6 +16709,12 @@ def _plan_selected_lead_role_projection(
         intended = current
 
     after_hashes = companion_hashes(projected_pair)
+    if (intended[1:] == installed_hashes != after_hashes
+            and any(value[1:] == after_hashes for value in successors.values())):
+        # A separately authored cohort retains its already verified companions:
+        # a selected Lead update must not reclassify native TOMLs it does not own.
+        # A malformed/foreign supplier or an unlisted tree cannot enter this path.
+        projected_pair, after_hashes = installed_pair, installed_hashes
     admitted_companions(stock_manifest)
     replacements = dict(zip(_SELECTED_LEAD_ROLE_COMPANIONS, after_hashes))
     manifest = tuple((path, replacements.get(path, value)) for path, value in stock_manifest)
@@ -16886,25 +16990,29 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
                     root, (skills / _NONLEAD_RECEIPT_NAME, receipt), dry_run=False) as writer_check:
                 writer_check()
                 assert_preimage()
-                plan = replace(plan, directory_move_parents=_preflight_directory_move_capabilities(plan, skills))
+                with _selected_lead_sharing_operation("preflight-directory-move"):
+                    plan = replace(plan, directory_move_parents=_preflight_directory_move_capabilities(plan, skills))
                 # Never give rollback authority over an absent provider receipt.
                 paths = list(_canonical_skill_snapshot_paths(skills, plan))
                 if old is not None:
                     paths.append(receipt)
                 transaction = _InstallTransaction(paths, enabled=True)
-                with transaction:
+                with _selected_lead_sharing_operation("selected-lead-transaction"), transaction:
                     owner = _CreateOnlyMutablePath(home, transaction, dry_run=False)
                     skills_owner = _canonical_agents_writer(authority, owner)
                     writer_check()
                     assert_role_inputs(before=True)
                     assert_absent_receipt()
-                    _apply_canonical_skills_plan(plan, skills, skills_owner, root=root,
-                        preserve_selected_lead_posix_modes=os.name == "posix")
-                    final = _finalize_canonical_lead_receipt(plan, skills, skills_owner)
+                    with _selected_lead_sharing_operation("apply-canonical-skills"):
+                        _apply_canonical_skills_plan(plan, skills, skills_owner, root=root,
+                            preserve_selected_lead_posix_modes=os.name == "posix")
+                    with _selected_lead_sharing_operation("finalize-canonical-receipt"):
+                        final = _finalize_canonical_lead_receipt(plan, skills, skills_owner)
                     if final != plan.stage.digest:
                         raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
                     if old is not None:
-                        published = _publish_bound_provider_receipt(owner, receipt, node, parents, old, updated)
+                        with _selected_lead_sharing_operation("publish-provider-receipt"):
+                            published = _publish_bound_provider_receipt(owner, receipt, node, parents, old, updated)
                         if owner._assert_bound_file(receipt, published, parents) != updated:
                             raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
                     assert_projection()
@@ -16926,7 +17034,8 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
     finally:
         if plan is not None:
             try:
-                _discard_canonical_skills_plan(plan, strict=True)
+                with _selected_lead_sharing_operation("discard-staging"):
+                    _discard_canonical_skills_plan(plan, strict=True)
             except BaseException as exc:
                 cleanup = exc
     if primary is not None or cleanup is not None:
@@ -17402,7 +17511,8 @@ def _apply_shared_hooks_only(root: Path, target: Path, *, dry_run: bool,
             for _stem, script, _event, _matcher in _hook_specs("codex", retained)
         }
         registered_commands = [json.loads(identity)["command"].split("\0") for identity in identities]
-        registered_scripts = {argv[1] for argv in registered_commands if len(argv) == 2}
+        registered_scripts = {health._stock_hook_operand(argv, windows_inventory_key=host == "windows")
+                              for argv in registered_commands}
         if registered_scripts != owned_scripts and previous_release is not None:
             try:
                 predecessor, previous_python, previous_specs = _previous_retained_hook_root(root, previous_release)
@@ -17446,7 +17556,7 @@ def _apply_shared_hooks_only(root: Path, target: Path, *, dry_run: bool,
                        for event, stem, _argv, matcher in rows}
     # Exact stock direct command only; a sidecar cannot grant authority to
     # remove operator-chosen arguments or interpreter flags.
-    if any(len(argv) != 2 or not Path(argv[0]).is_absolute()
+    if any(health._stock_hook_operand(argv) is None or not Path(argv[0]).is_absolute()
            for _event, _stem, argv, _matcher in rows):
         raise _InstallFailure("E_SHARED_HOOK_RUNTIME", "inventory",
                               ValueError("non-stock predecessor invocation"))
@@ -18204,10 +18314,11 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             previous_record = (_provider_ownership_module(root).decode_record(
                 ownership_before.encode("utf-8"), provider,
                 "global" if mode == "global" else "project") if ownership_before is not None else {})
-            if (provider == "codex" and prior_factory_pair == _ASTRA_62_FACTORY_PAIR
-                    and any(item.accepted_prior in _ASTRA_62_FACTORY_ROLES.values()
+            if (provider == "codex" and prior_factory_pair in _ASTRA_NATIVE_FACTORY_ROLES
+                    and any(item.accepted_prior in _ASTRA_NATIVE_FACTORY_ROLES[prior_factory_pair].values()
                             for item in codex_native_role_plan.role_files)):
-                _assert_astra_factory_ownership(canonical_plan.lead_receipt, previous_record.get("files", {}))
+                _assert_astra_factory_ownership(canonical_plan.lead_receipt, previous_record.get("files", {}),
+                                                prior_factory_pair)
             config_before = {path: _read_owned_text(path, create_only, preserve_newlines=True)
                              for path in byte_targets}
             if provider == "codex":

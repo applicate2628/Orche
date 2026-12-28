@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 from tests.fixtures.codex_hook_fixture import prepare_codex_home
+from tests.fixtures.provider_prompt_projection import materialize_provider_prompt_runtime
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -276,7 +277,7 @@ def _projected_entrypoint(tmp_path: Path, provider: str) -> Path:
     (policy_shared / "role-routing-policy.v1.json").write_bytes(
         (ROOT / "shared" / "role-routing-policy.v1.json").read_bytes()
     )
-    (scripts / "provider_prompt.py").write_bytes(MODULE.read_bytes())
+    materialize_provider_prompt_runtime(ROOT, scripts)
     (scripts / "resolve-agents-mode.py").write_bytes(
         (ROOT / "scripts" / "resolve-agents-mode.py").read_bytes()
     )
@@ -285,20 +286,6 @@ def _projected_entrypoint(tmp_path: Path, provider: str) -> Path:
     )
     (scripts / "external-role-taxonomy.v1.json").write_bytes(
         (ROOT / "shared" / "external-role-taxonomy.v1.json").read_bytes()
-    )
-    process_supervision = scripts / "process_supervision"
-    process_supervision.mkdir()
-    for name in ("__init__.py", "process_runner.py", "windows_job.py"):
-        (process_supervision / name).write_bytes(
-            (ROOT / "scripts" / "process_supervision" / name).read_bytes()
-        )
-    hooks = scripts.parent / "hooks"
-    hooks.mkdir()
-    (hooks / "check-machine-local-path.py").write_bytes(
-        (ROOT / "scripts" / "universal-hooks" / "hooks" / "check-machine-local-path.py").read_bytes()
-    )
-    (scripts / "hook_common.py").write_bytes(
-        (ROOT / "scripts" / "universal-hooks" / "scripts" / "hook_common.py").read_bytes()
     )
     entrypoint = scripts / ENTRYPOINTS[provider].name
     entrypoint.write_bytes(ENTRYPOINTS[provider].read_bytes())

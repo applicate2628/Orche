@@ -359,7 +359,7 @@ class TestInstallHypothesisHook(unittest.TestCase):
         hook = pretool[0]["hooks"][0]
         # Claude POSIX = direct exec form (args array, no shell interpretation).
         self.assertEqual(Path(hook["command"]), Path(sys.executable))
-        self.assertEqual(hook["args"], [str(PY_SCRIPT_PATH.resolve())])
+        self.assertEqual(hook["args"], ["-B", str(PY_SCRIPT_PATH.resolve())])
         # Matcher fires on code-mutating tool calls (script self-filters on
         # bug-context from session transcript). No `if` filter anymore — the
         # decision lives inside the script, not in the hook permission rule.
@@ -376,7 +376,7 @@ class TestInstallHypothesisHook(unittest.TestCase):
         data = load_json(self.target)
         hook = data["hooks"]["PreToolUse"][0]["hooks"][0]
         self.assertEqual(Path(hook["command"]), Path(sys.executable))
-        self.assertEqual(hook["args"], [str(PY_SCRIPT_PATH.resolve())])
+        self.assertEqual(hook["args"], ["-B", str(PY_SCRIPT_PATH.resolve())])
         self.assertNotIn("bash", hook["command"])
         self.assertNotIn("powershell", hook["command"].casefold())
         self.assertNotIn("if", hook)
@@ -432,7 +432,7 @@ class TestInstallHypothesisHook(unittest.TestCase):
         hook = entry["hooks"][0]
         self.assertEqual(entry["matcher"], "Edit|Write|NotebookEdit|apply_patch")
         self.assertEqual(Path(hook["command"]), Path(sys.executable))
-        self.assertEqual(hook["args"], [str(PY_SCRIPT_PATH.resolve())])
+        self.assertEqual(hook["args"], ["-B", str(PY_SCRIPT_PATH.resolve())])
         self.assertNotIn("if", hook)
 
     def test_codex_windows_writes_direct_python_entry(self) -> None:
@@ -483,8 +483,8 @@ class TestInstallHypothesisHook(unittest.TestCase):
         self.assertNotIn("matcher", entries[0])
         hook = entries[0]["hooks"][0]
         self.assertEqual(Path(hook["command"]), Path(sys.executable))
-        self.assertEqual(hook["args"], [str(REMINDER_PY_SCRIPT_PATH.resolve())])
-        self.assertIn("mcp-usage-reminder", hook["args"][0])
+        self.assertEqual(hook["args"], ["-B", str(REMINDER_PY_SCRIPT_PATH.resolve())])
+        self.assertIn("mcp-usage-reminder", hook["args"][-1])
 
     def test_install_posttooluse_hook_uses_default_matcher_for_all_platforms(self) -> None:
         for platform in ("claude", "codex", "generic"):
@@ -509,7 +509,7 @@ class TestInstallHypothesisHook(unittest.TestCase):
                     self.assertIn("mcp-usage-reminder", hook["command"])
                 else:
                     self.assertEqual(Path(hook["command"]), Path(sys.executable))
-                    self.assertEqual(hook["args"], [str(REMINDER_PY_SCRIPT_PATH.resolve())])
+                    self.assertEqual(hook["args"], ["-B", str(REMINDER_PY_SCRIPT_PATH.resolve())])
 
     def test_install_posttooluse_hook_uses_custom_matcher_for_all_platforms(self) -> None:
         for platform in ("claude", "codex", "generic"):
@@ -538,13 +538,15 @@ class TestInstallHypothesisHook(unittest.TestCase):
         owned = {"type": "command", "command": command, "statusMessage": "Check MCP tool use"}
         sibling = {"type": "command", "command": "echo custom-sibling", "timeout": 7}
         near_match = {"type": "command", "command": command + " --custom"}
+        new_target = HOOK_MODULE.resolve_hook_target(str(script), "windows", "codex", require_script=False)
+        current = HOOK_MODULE.build_codex_entry(new_target, "windows", "PreToolUse", matcher)["hooks"][0]
         changed_matcher = {"matcher": "CustomTool", "hooks": [owned]}
         changed_event = {"hooks": [owned]}
         original = {
             "metadata": {"keep": True},
             "hooks": {
                 "PreToolUse": [
-                    {"matcher": matcher, "groupMetadata": "keep", "hooks": [sibling, near_match, owned]},
+                    {"matcher": matcher, "groupMetadata": "keep", "hooks": [sibling, near_match, owned, current]},
                     changed_matcher,
                 ],
                 "Stop": [changed_event],
@@ -672,7 +674,7 @@ class TestInstallHypothesisHook(unittest.TestCase):
                 expected_entry = HOOK_MODULE.build_codex_entry(hook_target, host, "PreToolUse", matcher)
                 installer._transform_hook_registration(
                     HOOK_MODULE, self.target, owner, "check-mcp-momentum", "PreToolUse",
-                    "codex", host, expected_entry=expected_entry,
+                    "codex", host, expected_entry=expected_entry, stock_retirement=True,
                 )
                 self.assertEqual(load_json(self.target)["hooks"]["PreToolUse"][0]["hooks"], [sibling])
                 raise RuntimeError("injected verification failure")
@@ -736,9 +738,9 @@ class TestInstallHypothesisHook(unittest.TestCase):
         self.assertEqual(len(data["hooks"]["PreToolUse"]), 2)
         self.assertEqual(data["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "echo user-other-hook")
         our_hook = data["hooks"]["PreToolUse"][1]["hooks"][0]
-        # Direct Python exec form: marker lives in args[0], not in command.
+        # Direct Python exec form: marker lives in the last argument, not in command.
         self.assertEqual(Path(our_hook["command"]), Path(sys.executable))
-        self.assertIn("check-bugfix-discipline", our_hook["args"][0])
+        self.assertIn("check-bugfix-discipline", our_hook["args"][-1])
         self.assertEqual(data["hooks"]["Stop"], [{"hooks": [{"type": "command", "command": "echo stop"}]}])
 
     def test_install_stop_hook_entry_shape(self) -> None:
@@ -757,8 +759,8 @@ class TestInstallHypothesisHook(unittest.TestCase):
         self.assertNotIn("matcher", stop_entries[0])
         hook = stop_entries[0]["hooks"][0]
         self.assertEqual(Path(hook["command"]), Path(sys.executable))
-        self.assertEqual(hook["args"], [str(STOP_PY_SCRIPT_PATH.resolve())])
-        self.assertIn("check-passive-polling-stop", hook["args"][0])
+        self.assertEqual(hook["args"], ["-B", str(STOP_PY_SCRIPT_PATH.resolve())])
+        self.assertIn("check-passive-polling-stop", hook["args"][-1])
 
     def test_both_hooks_installed_without_overwrite(self) -> None:
         first = run_installer(self.target)
@@ -777,8 +779,8 @@ class TestInstallHypothesisHook(unittest.TestCase):
         self.assertEqual(len(data["hooks"]["Stop"]), 1)
         pre_hook = data["hooks"]["PreToolUse"][0]["hooks"][0]
         stop_hook = data["hooks"]["Stop"][0]["hooks"][0]
-        self.assertIn("check-bugfix-discipline", pre_hook["args"][0])
-        self.assertIn("check-passive-polling-stop", stop_hook["args"][0])
+        self.assertIn("check-bugfix-discipline", pre_hook["args"][-1])
+        self.assertIn("check-passive-polling-stop", stop_hook["args"][-1])
 
     def test_remove_stop_hook_preserves_pretool_hook(self) -> None:
         run_installer(self.target)
@@ -805,7 +807,7 @@ class TestInstallHypothesisHook(unittest.TestCase):
         self.assertNotIn("Stop", data["hooks"])
         self.assertIn(
             "check-bugfix-discipline",
-            data["hooks"]["PreToolUse"][0]["hooks"][0]["args"][0],
+            data["hooks"]["PreToolUse"][0]["hooks"][0]["args"][-1],
         )
 
     def test_remove_pretool_hook_preserves_stop_hook(self) -> None:
@@ -825,7 +827,7 @@ class TestInstallHypothesisHook(unittest.TestCase):
         self.assertNotIn("PreToolUse", data["hooks"])
         self.assertIn(
             "check-passive-polling-stop",
-            data["hooks"]["Stop"][0]["hooks"][0]["args"][0],
+            data["hooks"]["Stop"][0]["hooks"][0]["args"][-1],
         )
 
     def test_stop_hook_idempotent_reinstall(self) -> None:
@@ -869,7 +871,7 @@ class TestInstallHypothesisHook(unittest.TestCase):
         # After collapse, the remaining entry uses the direct Python form.
         hook = data["hooks"]["PreToolUse"][0]["hooks"][0]
         self.assertEqual(Path(hook["command"]), Path(sys.executable))
-        self.assertEqual(hook["args"], [str(PY_SCRIPT_PATH.resolve())])
+        self.assertEqual(hook["args"], ["-B", str(PY_SCRIPT_PATH.resolve())])
 
     def test_duplicates_all_removed_on_uninstall(self) -> None:
         # Exact selected targets remain removable in legacy shell form.
@@ -999,14 +1001,38 @@ class TestInstallHypothesisHook(unittest.TestCase):
         self.assertTrue(nested.exists(), "Codex+Windows must write the entry to target")
         self.assertTrue(nested.parent.is_dir(), "parent directory must be created")
 
+    def test_registered_python_leaves_imported_package_bytes_unchanged(self) -> None:
+        # Execute the installed command with an inert sibling import, not a real hook.
+        host = "windows" if os.name == "nt" else "posix"
+        for platform in ("codex", "claude", "generic"):
+            with self.subTest(platform=platform):
+                root = self.tmpdir / platform
+                root.mkdir()
+                script = root / "fixture_hook.py"
+                script.write_text("import fixture_peer\nprint(fixture_peer.value)\n", encoding="utf-8")
+                (root / "fixture_peer.py").write_text("value = 42\n", encoding="utf-8")
+                target = HOOK_MODULE.resolve_hook_target(str(script), host, platform)
+                entry = (HOOK_MODULE.build_codex_entry(target, host) if platform == "codex"
+                         else HOOK_MODULE.build_generic_entry(target))
+                actual = HOOK_MODULE._hook_health_owner()._command_argv(
+                    entry["hooks"][0], "codex" if platform == "codex" else "claude", host)
+                env = os.environ.copy()
+                for key in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"):
+                    env.pop(key, None)
+                before = {p.name: p.read_bytes() for p in root.iterdir()}
+                result = subprocess.run(actual, capture_output=True, text=True, env=env, timeout=10)
+                self.assertEqual((result.returncode, result.stdout.strip()), (0, "42"), result.stderr)
+                self.assertEqual({p.name for p in root.iterdir()}, set(before))
+                self.assertEqual({p.name: p.read_bytes() for p in root.iterdir()}, before)
+
     def test_default_runtime_registers_absolute_python_target(self) -> None:
         result = run_installer(self.target)
         self.assertEqual(result.returncode, 0, result.stderr)
         hook = load_json(self.target)["hooks"]["PreToolUse"][0]["hooks"][0]
         self.assertEqual(Path(hook["command"]).resolve(), Path(sys.executable).resolve())
-        self.assertEqual(hook["args"], [str(PY_SCRIPT_PATH)])
+        self.assertEqual(hook["args"], ["-B", str(PY_SCRIPT_PATH)])
         self.assertTrue(Path(hook["command"]).is_absolute())
-        self.assertTrue(Path(hook["args"][0]).is_absolute())
+        self.assertTrue(Path(hook["args"][-1]).is_absolute())
 
     def test_no_registered_entry_invokes_an_interpreter_wrapper(self) -> None:
         forbidden = ("powershell.exe", "pwsh", ".ps1", "bash", ".sh")
@@ -1037,9 +1063,9 @@ class TestInstallHypothesisHook(unittest.TestCase):
                             serialized,
                         )
                         self.assertTrue(Path(target.executable).is_absolute())
-                        self.assertEqual(len(target.args), 1)
-                        self.assertTrue(Path(target.args[0]).is_absolute())
-                        self.assertTrue(Path(target.args[0]).is_file())
+                        self.assertEqual(target.args[:-1], ("-B",))
+                        self.assertTrue(Path(target.args[-1]).is_absolute())
+                        self.assertTrue(Path(target.args[-1]).is_file())
 
     def test_direct_python_preflights_before_mutation(self) -> None:
         original = b'{\n  "sentinel": true\n}\n'
@@ -1079,8 +1105,8 @@ class TestInstallHypothesisHook(unittest.TestCase):
             python_executable=self._profile_python("windows"),
         )
         self.assertTrue(Path(target.executable).is_absolute())
-        self.assertEqual(len(target.args), 1)
-        self.assertTrue(Path(target.args[0]).is_absolute())
+        self.assertEqual(target.args[:-1], ("-B",))
+        self.assertTrue(Path(target.args[-1]).is_absolute())
 
     def test_missing_python_target_fails_before_registration_mutation(self) -> None:
         original = b'{\n  "user": true\n}\n'

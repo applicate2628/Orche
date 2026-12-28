@@ -230,7 +230,8 @@ def resolve_hook_target(
     )
     if script.suffix.lower() != ".py":
         raise ValueError(f"Python hook target must end in .py: {script}")
-    target = HookTarget(str(executable), (str(script),))
+    flags = _hook_health_owner()._hook_manifest(Path(__file__).resolve().parents[1]).REGISTERED_PYTHON_HOOK_FLAGS
+    target = HookTarget(str(executable), (*flags, str(script)))
     if platform == "codex" and host_os == "windows":
         target = _codex_windows_command_tokens(target)
         _validate_windows_command_tokens(target)
@@ -558,6 +559,7 @@ def remove(
     script_marker: str,
     *,
     expected_entry: dict[str, Any] | None = None,
+    stock_retirement: bool = False,
     platform: str = "claude", host_os: str = "posix",
     managed_targets: dict[str, set[str]] | None = None,
 ) -> bool:
@@ -578,7 +580,16 @@ def remove(
     if not indices:
         return False
     updated = []
-    expected_handler = expected_entry["hooks"][0] if expected_entry is not None else None
+    expected_handlers = [expected_entry["hooks"][0]] if expected_entry is not None else []
+    if stock_retirement:
+        # Explicit installer-owned retirement only; witnessed slot transitions
+        # still match only the one exact handler the caller supplied.
+        if not expected_handlers or len(selected_argv) != 3 or selected_argv[1] != "-B" or not selected_target:
+            raise ValueError("stock retirement requires the current direct Python command")
+        previous = HookTarget(selected_argv[0], (selected_target,))
+        old_entry = (build_codex_entry(previous, host_os) if platform == "codex"
+                     else build_generic_entry(previous))
+        expected_handlers.append(old_entry["hooks"][0])
     # Plan every edited group before publishing any of them.
     for idx in reversed(indices):
         entry = hook_entries[idx]
@@ -590,8 +601,9 @@ def remove(
                 matched = (
                     _hook_contains_marker(
                         handler, script_marker, platform, host_os, owner=owner, managed_targets=managed_targets
-                    ) if expected_handler is None else (
-                        all(handler.get(key) == expected_handler.get(key) for key in ("type", "command", "args"))
+                    ) if not expected_handlers else (
+                        any(all(handler.get(key) == candidate.get(key) for key in ("type", "command", "args"))
+                            for candidate in expected_handlers)
                         and not set(handler).difference({"type", "command", "args", "statusMessage"})
                     )
                 )
@@ -754,10 +766,10 @@ def main() -> int:
                     else build_generic_entry(hook_target, args.hook_event, args.tool_matcher)
                 )
                 expected_entry = selected_entry if args.tool_matcher is not None else None
-                managed_targets = {args.script_marker: {hook_target.args[0]}}
+                managed_targets = {args.script_marker: {hook_target.args[-1]}}
             changed = remove(
                 data, args.hook_event, args.script_marker, expected_entry=expected_entry,
-                platform=args.platform, host_os=args.host_os, managed_targets=managed_targets,
+                stock_retirement=expected_entry is not None, platform=args.platform, host_os=args.host_os, managed_targets=managed_targets,
             )
             remaining_hooks = data.get("hooks")
             remaining_entries = (

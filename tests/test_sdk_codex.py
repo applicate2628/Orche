@@ -582,6 +582,30 @@ def test_contract_roundtrip_is_immutable_and_strict():
         validate_review('{"run_id":"evidence-1","run_id":"other"}')
 
 
+@pytest.mark.parametrize("representation", ["text", "object", "result"])
+def test_review_output_budget_is_independent_of_representation(representation):
+    # Count UTF-8 bytes, not Python characters, including the entire review envelope.
+    payload = review_payload(findings=[{
+        "severity": "low", "path": "src/example.py", "line": 1,
+        "message": "caf\u00e9", "evidence": "documented behavior",
+    }])
+    wire = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    exact = len(wire.encode("utf-8"))
+    expected = ReviewResult.from_dict(payload)
+
+    def read(limit):
+        req = request(max_output_bytes=limit)
+        if representation == "result":
+            record = ExecutionResult(req, "incomplete").to_dict()
+            record["review"] = payload
+            return ExecutionResult.from_dict(record).review
+        return validate_review(wire if representation == "text" else payload, request=req)
+
+    assert read(exact) == expected
+    with pytest.raises(ValueError, match="review output too large"):
+        read(exact - 1)
+
+
 def test_import_never_loads_provider_package():
     assert "openai_codex" not in sys.modules
 

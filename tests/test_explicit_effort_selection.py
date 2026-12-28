@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from _native_role_fixture import with_exact_role_pin
 from scripts import production_installer as installer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -144,10 +145,15 @@ class ExplicitSelectionTests(unittest.TestCase):
     def test_astra_compatibility_is_not_a_silent_alias_or_flattened_promotion(self):
         old, new = "gpt-6.2-astra", "gpt-6.3-astra"
         for inventory in ({}, {"reportedModels": [old, new], "reportedEfforts": ["high", "max"]}):
-            desc = self.describe("computational-scientist", "critical-design", {**HOST, **inventory})
-            default = self.select(desc, user_approved_launch=True)
-            self.assertEqual((default["resolvedModel"], default["hostCapability"]), (new, "capability-unknown"))
-            self.assertEqual(self.select(desc, old, "high", user_approved_launch=True)["status"], "denied")
+            with self.subTest(inventory=inventory):
+                desc = resolver.describe_ordinary_native_role_options(
+                    "computational-scientist", "critical-design", {**HOST, **inventory}, repo_root=ROOT)
+                grant = {"model": new, "taskClass": "critical-design", "scope": "fixture", "approvalReference": "prior"}
+                for approval in ({"user_approved_launch": True}, {"astra_task_authorization": grant}):
+                    decision = self.select(desc, **approval)
+                    self.assertNotIn("invocation", decision.keys())
+                self.assertIsNone(desc.get("defaultInvocation"))
+                self.assertNotIn("invocation", self.select(desc, old, "high", user_approved_launch=True).keys())
         desc = self.describe("computational-scientist", "critical-design",
                              {**HOST, "reportedModelEfforts": {old: ["high", "max"]}})
         self.assertEqual(self.select(desc, user_approved_launch=True)["resolvedModel"], old)
@@ -211,7 +217,7 @@ class ExplicitSelectionTests(unittest.TestCase):
 
             for pinned, other in ((old, new), (new, old)):
                 with self.subTest(pinned=pinned):
-                    configured = factory.replace(f'model = "{new}"'.encode(), f'model = "{pinned}"'.encode())
+                    configured = with_exact_role_pin(factory, pinned)
                     configured += b"\n# Keep the configured model.\n"
                     path.write_bytes(configured)
                     carrier.write_bytes(stock)

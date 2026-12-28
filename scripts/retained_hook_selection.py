@@ -67,8 +67,8 @@ def qualified(target, package, pin, candidate, *, seal=None):
     python, entry = launcher.resolve_launch(package, package / "python/python.exe")
     lead = entry.parent / "src.codex/skills/lead"
     catalog = launcher._member(package, "app/scripts/universal_hooks_manifest.py")
-    specs = _sibling("universal_hooks_manifest.py").retained_hook_specs(catalog, "codex", lead)
-    return packet, python, lead, specs
+    flags, specs = _sibling("universal_hooks_manifest.py").retained_hook_contract(catalog, "codex", lead)
+    return packet, python, lead, specs, flags
 
 
 def _read(home):

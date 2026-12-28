@@ -83,6 +83,15 @@ authorize a later send.
 must cover that exact transfer; the sending Git callback must obtain its own
 fresh V3 and V4 results. The receiver still enforces its branch protections.
 
+For an existing pull request, apply the
+[authorization continuity rule](../shared/references/github-pr-review-bot-protocol.md#authorization-continuity)
+before asking again. Do not duplicate a request for a decision already
+received for the reviewed publication: ordinary corrections covered by the
+active same-PR grant remain within that scope. An unreviewed delta, changed
+target, revoked consent or later no-push instruction remains subject to the
+existing rules. Required human review, publication checks and receiver
+approvals remain separate.
+
 For an installed Codex hook, identify the registered runner and its actual
 owner before selecting the health-check input. A retained release and the
 ordinary installed Lead files can be different. Follow the existing
@@ -198,6 +207,31 @@ repeated unresolved locations within the same path and blob before applying
 the output limit, without changing the review decision. Neither report
 authorizes a push.
 
+**When syncing a fork:** comparing the current fork and parent trees does not
+describe every version in the history proposed to the receiver. A clean diff
+or an edit at the tip does not change an older commit.
+
+In the private case record, keep origin separate from disposition. A historical
+finding may carry a blob ID and path digest without a commit ID or raw path.
+The digest alone does not establish the actual path or the commit. Unless an
+authorized private record independently establishes the exact commit and path
+binding for the finding, record origin as **unverified**.
+
+- **Inherited, unchanged at that path:** verify the fork's relationship to
+  the public parent and pin the parent ref to a commit ID. Verify the bound
+  historical commit is reachable from that tip and its tree has the exact
+  path and blob. A matching filename, a blob at a different path, or a public
+  API response alone does not establish that origin.
+- **Added or changed in the fork:** identify the fork-side change to the path
+  or content. If neither attribution is established, record **unverified**.
+
+State what each count measures: displayed findings, distinct verified blobs
+and paths, or reviewed and unresolved cases. If the full population is
+unknown, do not infer it from the sample. Even proven inheritance does not
+mean the receiver already has the object or that the finding is harmless.
+Keep unresolved findings in the ordinary confidential review; no origin label
+changes scan coverage or authorizes publication.
+
 A finding still exits with status 1; an unqualified scan exits with status 2
 without a locations report. No history, hook, policy or remote ref is changed.
 This JSON is for diagnosis, not a clean-scan receipt, approval, or transfer
@@ -263,6 +297,46 @@ A receipt explains **this** range observation, never an earlier push or a native
 callback that was not captured. Known redirects and unqualified filesystems
 are rejected; the operator must select a workspace that is not synchronized.
 
+### Preparing a complete private history-review case
+
+The finding display and the reviewed-range receipt above are diagnostic
+views, not complete review assignments. In particular, the 32-row display
+limit is not the scope of a complete capture. For one explicitly commissioned
+owner-private case, the standalone scanner supports the in-process
+`prepare_private_history_capture` boundary. It uses the existing complete
+capture and requires the explicit checkout, local private workspace,
+independently observed source and destination commit IDs, selected refs and
+a fresh request ID. It does not run a reviewer.
+
+The preparation returns review material only to the in-process private owner.
+The existing private namespace retains a bounded identity witness, not the
+captured contents or a copy of the findings. A witness for a complete capture
+requires qualified selection and coverage, settled resources, matching
+repository, range and receiver bindings, and successful private storage
+readback. Unsupported, incomplete or unavailable evidence is not a complete
+case. The capture remains subject to its existing resource bounds.
+
+The owner can reconcile the existing request and the independently retained
+material through `read_private_history_capture`. It checks the identity of
+the supplied complete material against the private witness, rechecks the
+local binding and independently observes the configured receiver endpoint
+and exact destination ref with a bounded read-only query. That observation
+must match the expected destination and the witness. No history traversal
+or object transfer is repeated. A match describes the observed state only;
+any inability to verify it leaves reconciliation unavailable. It does not
+establish future currentness.
+Keep the material and witness private; do not print either or copy them into
+a repository or synchronized folder. A previously saved packet without its
+own verified witness is unverified material, not a receipted capture.
+
+A complete witness describes the observed capture identity and scope only.
+Material availability must be verified separately. It does not establish
+authorship, upstream origin, safety, a reviewer disposition, or authority to
+publish. Resolve remaining cases through the existing confidential independent
+review. Only the actual review received by its authorized owner can support
+a scoped disposition. Ordinary publication coverage, currentness, consent
+and receiver checks remain unchanged.
+
 ## Large full-history checks
 
 New native branches may require a conservative full-history scan. Blob identity is verified during acquisition. Large blobs are read in bounded chunks, and the private staged bytes used for classification must match the verified object. Each path keeps its own classification and review context; the scanner does not retain all raw blob payloads in memory. Every selected object still receives the existing coverage and cleanup checks.
@@ -299,6 +373,14 @@ input settlement results. Unconfirmed settlement is not evidence that a
 process remains running; confirmed settlement is not scan completion. A
 generic deadline from another owner still does not identify the phase or
 establish the selection child's settlement.
+
+A `PGG-SCAN-IDENTITY-DRIFT` during the native range scan concerns the gate's
+own scanner files, containing directories or interpreter, not necessarily a
+changed Git ref. New post-child refusals report the failed comparison, or an
+unavailable observation, without paths or scanner output. `child=settled`
+and its exit code describe only that supervised child; even exit zero is
+not a clean scan receipt or authority to push. An older refusal without
+these details does not identify which comparison failed or the child's exit.
 
 These are distinct resource concerns, not proof that every current numeric
 default is appropriate for supported repositories. Before changing a default,

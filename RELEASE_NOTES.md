@@ -5,7 +5,152 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-29
+
+- Newly installed managed Python hooks run without writing bytecode beside their
+  package, so launching a hook need not change the directory being verified.
+  The installer recognizes the exact earlier stock command when migrating;
+  publication checks and native hook trust are unchanged.
+
+- Astra default routing now resolves the newest trusted compatible model
+  from the current host's exact model/effort observation, rather than a
+  concrete factory generation. A missing or flat inventory is not evidence
+  of availability. Explicit authorized older choices and original
+  model-specific grants remain intact; no cache-based default or implicit
+  permission transfer is introduced. If a current host reports a newer compatible
+  version not yet admitted by the routing policy, the automatic default reports
+  that condition instead of silently choosing the older implementation. A deliberate
+  admitted older choice remains supported.
+
+- External Codex default and speed profiles use version-neutral Sol
+  selectors at their existing Extra high or High effort. The selected
+  host's complete model/effort catalogue resolves concrete flags for
+  the normal managed CLI and SDK routes. A newer observed but unadmitted
+  generation is reported as unresolved rather than called latest;
+  explicit supported pins and Max authorization remain unchanged.
+  Legacy unflagged compatibility derives the newest trusted Sol
+  generation without claiming a live availability observation.
+
+## 2026-12-28
+
+- Pure native-role receipt planning now retains uncertainty for both the
+  actual mapping target and the supplied possible target when those observations
+  disagree. Independent disjoint proposals remain available; no installer
+  write or permission is changed.
+
+- The pure native-role receipt planner can now classify proposed component
+  changes and shared payload relationships from supplied observations.
+  Unresolved or contradictory references hold only the affected proposal;
+  independent proposals remain available. This adds no installer execution,
+  receipt writer, durable recovery, or permission to modify a role.
+
+- The Windows distribution guide now distinguishes an ordinary or already
+  elevated calling token from runtime ownership and destination verification.
+  Elevation alone is not an installer refusal, and a matching payload seal is
+  not evidence that writable storage is safe for elevated execution.
+
+- Opt-in source-authoring parity diagnostics now report the already-observed
+  SHA-256 digest as unverified when an authored transport file differs from
+  its recorded digest. This helps maintainers identify the exact changed
+  source without another read. The check still fails and does not modify
+  the manifest, projections, or accepted digest; runtime and build checks
+  keep their existing refusal behavior.
+
+- Scientific exposition reviews now follow the text in reading order before
+  checking the conclusion backwards. This catches unexplained choices even
+  when every term has a definition. Editors can repair the first gap within
+  the existing length by moving an explanation or dropping a repetition.
+
+- Release preparation now verifies the corrected ACP stream bytes against
+  their updated transport source digest. This restores ordinary candidate
+  assembly after the stream-close fix without changing the parity checks.
+
+- Selected Lead updates now identify the observed installer operation and
+  managed storage slot when Windows reports a sharing violation. The diagnostic
+  does not reveal an unverified native path or lock owner; rollback and exit
+  status are unchanged, so operators can investigate the actual failing step.
+
+- Closing the owned Agent Client Protocol byte stream no longer starts a new
+  owner read when a short line arrives during shutdown. An already complete
+  read still returns its bytes; an incomplete read reports local stop rather
+  than peer end-of-file or a new pending operation.
+
+- Scientific exposition reviews now check whether readers can reconstruct
+  a derivation without the appendix, follow changes in quantities between
+  sections and tell what a combined method contributes. Worked exercises
+  expose missing assumptions, coverage gaps and unequal cost comparisons.
+
+- The read-only task overview keeps independently validated task rows when
+  another active entry disappears or cannot be observed during directory
+  discovery. The overall collection remains stale or incomplete with unknown
+  item and event counts, so a partial read neither hides available evidence
+  nor presents it as a complete snapshot.
+
+- The task overview preserves a definitely stale collection when the final
+  directory metadata recheck is unavailable after an observed disappearance.
+
+- An explicit owner-local complete-history review preparation can now retain
+  a compact private identity witness even when the ordinary finding display
+  is capped. It binds the new capture and material to the observed selection,
+  recipient and settled evidence; a later owner read requires the exact
+  supplied material and a current recipient observation. No raw material is
+  stored by this operation, and the witness neither approves findings nor
+  changes ordinary publication checks.
+
+- The target-local publication guide now points existing pull-request work to
+  the existing authorization-continuity rule before requesting consent again.
+  Review scope, mandatory checks and receiver approvals are unchanged.
+
+- Native publication finding refusals now label the displayed sample separately
+  from an established total and state that review disposition, decision use,
+  and preview/send or transfer outcome are not established by that message.
+  They direct the operator to use any existing scoped review and the refusal
+  record, or request confidential review when absent. Scan decisions, exit
+  results and mandatory checks are unchanged.
+
+- Claude Code's publication-safety command now explains observed finding
+  dispositions, the responsible reviewer and safe next action, including the
+  distinction between displayed counts and complete historical coverage.
+  Diagnostic reporting does not change the publication checks or authority.
+
+- A historical finding without an established commit/path binding has
+  unverified origin, even if a blob ID and path digest are available. The
+  [fork triage guide](docs/target-local-publication.md#local-history-diagnostics)
+  distinguishes tip changes from historical findings and keeps public origin
+  separate from permission to publish.
+
+- Scientific exposition now introduces the methods before ranking them and
+  traces each formula to its inputs, derivation or source and conditions in
+  every standalone publication. Dissertation reviewers can spot a test input
+  presented as known in a summary and identify which conclusions this affects.
+  Editorial advice stays separate from applicable submission requirements.
+
+- The [provider access map](docs/provider-access-policy.md) now distinguishes
+  MiniMax Code subscription use from separately billed model API calls. It
+  explains which automation interfaces the vendor documents without treating
+  them as an Orche installation, a live worker, or permission to spend quota.
+
+- The read-only task overview and JSON rollup now return the original Unicode
+  project and task names after JSON decoding, even through a Windows pipe whose
+  code page cannot represent those names. No journal or schema migration is needed.
+
+- SDK reviews now enforce the caller's existing output byte limit on the
+  compact UTF-8 JSON form of a validated review, whether supplied as a
+  structured value or decoded from a saved result. JSON text still has
+  its own raw UTF-8 byte check before parsing, then the same compact-form
+  check. The limit itself has not changed.
+
 ## 2026-12-27
+
+- If the publication gate cannot recheck its scanner after the child runs, its
+  refusal now identifies the failed comparison or unavailable observation and
+  reports the child's exit only when its own supervisor certified it. Neither
+  that exit nor the diagnostic qualifies the transfer.
+
+- Scientific exposition now compares color choices on identical material and
+  checks the exported text, shaded cells and embedded figures. Readers must be
+  able to recover a finding and its limits without relying on hue. Screen
+  measurements and untested print conditions are reported separately.
 
 - Required archive checks no longer mistake ordinary ZIP metadata for live text
   just because it decodes as UTF-8. A missing navigation assessment points to

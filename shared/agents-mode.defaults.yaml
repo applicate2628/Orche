@@ -61,10 +61,7 @@ externalOpinionCounts:  # allowed: lane -> minimum distinct external opinions re
 externalCodexWorkdirMode: neutral  # allowed: neutral | project; default: neutral
 externalClaudeWorkdirMode: neutral  # allowed: neutral | project; default: neutral
 externalModelMode: runtime-default  # allowed: runtime-default | pinned-top-pro; default: runtime-default
-# externalCodexProfile notes: matches Claude opus-xhigh as the shipped best-effort default; `default` inherits externalModelMode;
-# `gpt-6.2-sol-xhigh` pins model = gpt-6.2-sol, reasoning_effort = xhigh; `gpt-6.2-sol-max` pins model = gpt-6.2-sol, reasoning_effort = max,
-# for higher-complexity/hard lanes (NOT gpt-6.2-sol-ultra — ultra spawns subagents itself and must never be shipped on a subagent lane);
-# Model families and admitted successors follow shared/role-routing-policy.v1.json.
-# For unpinned routes, confirm the exact model and effort on the selected host before dispatch.
-# Preserve explicit pins and report unavailable pairs. A predecessor's approval does not authorize a successor.
-externalCodexProfile: gpt-6.2-sol-xhigh  # allowed: default | gpt-6.2-sol-high | gpt-6.2-sol-xhigh | gpt-6.2-sol-max; default: gpt-6.2-sol-xhigh
+# Family profiles retain the requested effort across admitted Sol generations. Select the newest
+# exact pair from the selected external Codex host; a model cache or a native-host list is not proof.
+# Versioned profiles are explicit pins, not defaults. Max retains its separate approval.
+externalCodexProfile: sol-latest-xhigh  # allowed: default | sol-latest-high | sol-latest-xhigh | gpt-6.2-sol-high | gpt-6.2-sol-xhigh | gpt-6.2-sol-max; default: sol-latest-xhigh

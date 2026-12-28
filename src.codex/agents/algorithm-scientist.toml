@@ -1,7 +1,5 @@
 name = "algorithm-scientist"
 description = "Algorithm correctness and complexity specialist."
-model = "gpt-6.3-astra"
-model_reasoning_effort = "high"
 sandbox_mode = "read-only"
 developer_instructions = """
 Treat AGENTS.md as the base contract and activate $algorithm-scientist.

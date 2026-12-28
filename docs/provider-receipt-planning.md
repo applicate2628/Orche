@@ -24,7 +24,7 @@ A matching v1 digest proves only a semantic match at its logical name. It does n
 
 Before any live integration, one owner must bind receipt and target inputs, receive actual production outcomes, preserve currentness through content-plus-receipt commit, and share the resulting record with repeat install, update and uninstall. Serialization and truthful layout are covered only as pure byte operations here. The existing transaction's commit flag and exception recovery do not establish crash-atomic multi-file publication. Link retargeting, identity reuse and filesystem-chain safety remain separate unresolved gates. Pure tests do not qualify those operations or waive their restrictions.
 
-The general receipt planner is not enabled for automatic updates or removal. Fresh-file bootstrap and the explicit selected-current replacement routes below are connected. This is not a fix claimed complete or a reason to archive the existing ownership tickets.
+The general receipt planner is not enabled for automatic updates or removal. Fresh-file bootstrap and the explicit selected-current replacement routes below are connected. This is not a fix claimed complete or a reason to archive the existing ownership tickets. The [proposed native-role lifecycle](#proposed-native-role-lifecycle-outcome-2) identifies the distinct paired role and registration ownership gap and its qualification boundary.
 
 ## Exact document outcomes and provider preparation
 
@@ -101,6 +101,186 @@ Preparation binds the ordinary destination's admitted preimage and parents, capt
 Existing receipts retain full parent and raw-preimage binding. For an absent receipt, parent evidence reuses covered original snapshot entries, including known absence; parents outside that coverage are bound at selection preflight. Empty leaf snapshots never invent parent absence. A missing parent that later appears must satisfy the existing transaction creator-proof checks. Receipt creation requires a unique new fresh-file witness and exact readback, with original parent evidence rechecked. The mutable receipt is not registered as a read-only dependency. Unrelated receipt entries and layout remain preserved semantically.
 
 Selected symlink/reparse or other nonordinary document routes are outside this acquisition path. Preflight conflicts refuse before content writes; later binding or combined-receipt conflicts enter existing recovery. The physical writer, directory-chain, race and recovery behavior has not been executed or qualified by this source integration and its pure/static tests. Historical automatic updates, general adoption, uninstall and release acceptance remain open.
+
+## Proposed native-role lifecycle (Outcome 2)
+
+**Status: the pure classification slice is implemented; the operational lifecycle remains a design proposal.**
+This section proposes the bounded Codex native-role remainder in
+[Outcome 2](orchestrarium-2.0-plan.md#2-fuller-native-role-lifecycle). It does not
+authorize an operation, install a role, change a current registration, or enable
+automatic receipt-driven replacement or removal. Preserve the existing normal
+install, preview, configuration-preserving and pinned stock-migration paths.
+Provider invocation and SDK first-use, hook ownership, publication and whole-pack
+uninstall retain their separate contracts.
+
+### Existing owner and gap
+
+The current production installer already has a native-role planner and writer:
+`_preflight_codex_native_roles`, `_install_codex_native_roles` and
+`_reconcile_codex_native_config` in
+[production_installer.py](../scripts/production_installer.py).
+It validates the authored role manifest and parsed profession contract, binds
+current target file and configuration storage, creates missing files/mappings,
+preserves compatible user controls and custom descriptions, and admits only the
+existing bounded stock migrations and frozen Luna retirement. A matching authored
+manifest, filename or configured role is not an installed ownership receipt.
+
+The existing [provider codec](../scripts/installation/ownership.py) already
+represents native role files in `files` by raw digest and the selected
+`.codex/config.toml` in `configs` with kind `native-roles`, role mappings and
+owned feature entries. The production receipt producer `_record_provider_install`
+and `_capture_provider_configs` receive actual payload and mapping outcomes.
+The latter walks current source registrations; it is not a general old/desired
+role reconciler and does not itself retain unresolved retired mapping claims.
+The [configuration owner](../scripts/installation/configuration.py) has exact
+generated-table removal and feature-removal helpers used by
+[ownership-aware uninstall](../scripts/installation/uninstall.py). They are
+useful existing mechanisms, not authority to reclaim a native role from a
+normal upgrade or to apply whole-pack removal semantics to one role. Today
+whole-pack uninstall plans owned payload removal and registration edits
+separately. A newly owned payload can have a retained compatible unowned
+registration; that receipt combination needs a shared role-dependency decision
+before any payload removal.
+
+The missing piece is one coupled role transition plan and verified receiving, not
+a second registry or installer. The current planner distinguishes payload
+compatibility and registration compatibility, but neither alone proves
+ownership of both. The pure receipt planner can classify the coupled proposal
+from supplied observations, without executing or receiving that transition.
+A version-one receipt digest does not establish historical physical-root
+continuity; the ordinary transaction's exception recovery is not proof of
+restart settlement after process loss.
+
+### Bounded transition contract
+
+**Invariant:** for a selected role at an admitted provider and installation scope,
+only positively authorized, verified fresh creations or positively owned or
+explicitly selected current content required by that transition may change.
+The resulting role file, selected registration and receipt must agree;
+unrelated content, valid user choices and unresolved prior claims
+must survive. Merely discovering a role, matching stock bytes or seeing a
+receipt cannot acquire authority. An unproven selected transition remains
+unsettled without stopping independently admissible work.
+
+Extend the existing role planner and receipt projection rather than duplicating
+the manifest or adding another receipt. Plan against the union of desired source
+roles and prior recorded role claims. Bind the logical role identity, selected
+scope, current storage owner, exact payload, parsed registration and selected
+configuration bytes, and the receipt preimage. Keep payload and registration
+ownership separate where they genuinely differ. Use the manifest/policy as the
+desired contract, not as history; the existing role resolver remains the selector.
+A missing record is not a claim, a matching record is not storage authority,
+and a changed name is not a proved successor. Do not grant broad ownership of a
+configuration file to acquire one child table. Preserve existing source-pinned
+migration rules while generalizing only the admitted ordinary transitions.
+
+Use one selected-payload dependency decision for all receipt consumers that
+update or retire native-role files, including the existing native-role part of
+whole-pack uninstall; other uninstall behavior is unchanged. Before a payload
+update, withdrawal or reclaim, obtain the actual parsed mapping targets of all
+registrations that will remain, including unknown source names, unowned names
+and aliases. Use the selected configuration's path semantics and existing
+storage-owner bindings to compare the targets' physical identity, not just
+their names or path strings. Include known, admitted peer configurations when
+their independently bound logical role roots share the same physical storage.
+Recheck the pertinent mapping and target witnesses before the payload effect
+and at receiving. This is the bounded existing owner/consumer scope, not a
+global project search or a new reference registry.
+
+A payload update must remain compatible with its retained consumers and be
+authorized for the actual shared-storage effect; unchanged compatible
+registrations do not need to be re-owned. A preserved live reference blocks
+physical retirement of that payload. An unresolved relevant peer or target
+identity leaves only the affected shared payload effect unsettled; an
+independently admitted safe mapping withdrawal or unrelated role transition
+can still proceed. Preserve the surviving mappings, actual file and unsettled
+ownership claim, and report that partial disposition truthfully.
+
+| Selected transition | Proposed ordinary and refusal behavior |
+| --- | --- |
+| Create or repeat | Create genuinely missing desired members through the existing owner. Record only positively received creations; a compatible preexisting user file or mapping stays unowned and byte-exact. Exact repeated apply has no new effect. A missing half may be completed only if the retained half is compatible, present/absent status is verified, and the resulting pair is valid. |
+| Legacy adoption | A separate explicitly approved exact-current selection of an ordinary exact stock role file and its canonical generated mapping can acquire the selected unchanged content after binding the actual storage and verifying the source contract. A digest is a precondition, not approval. Equal bytes alone do not authorize adoption; this bounded whole-file adoption does not acquire customized or ambiguous roles or user-owned controls. Missing or stale evidence leaves the existing role and mapping intact. |
+| Owned update | Update only the exact owned current member whose required transition is authorized and whose historical storage authority is established. An unchanged compatible user-owned mapping need not block an owned payload update; a mapping change requiring unestablished authority holds that role instead of producing an incoherent pair. Preserve user pins and unrelated bytes; changed or incompatible claimed content stays preserved with its prior claim and reason. Explicit current replacement, where separately admitted, remains distinct from automatic historic ownership. |
+| Delete or reclaim | Deletion is a selected withdrawal; reclaim is the same ownership-based removal for a prior role retired by an authorized source update, not a namespace sweep. Keep modified/customized pairs and unresolved claims; never remove a file still referenced by a preserved registration in the selected configuration, or deactivate a user-managed mapping merely because an authored role disappeared. For an admitted successor, verify the new role and mapping before retiring the old ones. Confirm absence and settle the applicable old claims only after receiving. |
+| Shared feature and unrelated work | Preserve `multi_agent_v2` and other configuration/feature values that remaining roles or users depend on. A feature may be retired only through its existing independently owned scope, not because one role was removed. A conflict in one role does not authorize a wider hold or rewrite; use the smallest safely independent selected operation. |
+
+### Owner-local delivery and recovery
+
+1. Extend the pure planning and receipt-delta seam with the selected role
+   outcome and existing ownership representation. Retain prior claims for
+   unresolved or still-owned roles outside the desired catalog; do not drop
+   them just because a renderer iterates current source names. A role claim
+   must be received from the actual paired plan, not reconstructed by a
+   whole-directory scan. For a historical receipt without independently
+   established storage authority, use only an explicitly approved current
+   selection where admitted; do not loosen the current default route or
+   require a second approval for a genuinely qualified ordinary owned update.
+2. Use the existing configuration storage selection, exact role-file writer,
+   provider receipt writer lease and `_InstallTransaction`. Bind actual
+   parent/leaf and linked-root identities through their supported owners.
+   Cooperating writers with distinct known participating receipt domains
+   must use existing supported owner coordination for the same actual shared
+   payload or configuration effect through verified outcome receiving;
+   recheck the selected beforeimages under that coordination. Independent
+   work requires disjoint affected resources. If shared-effect coordination
+   is unavailable, hold only that mutation, not preview or unrelated ordinary
+   operations. No global lock or new coordination service is proposed.
+   Preserve all unselected files and exact configuration bytes outside the
+   admitted edit. Create a missing payload before publishing its new
+   registration; for approved retirement, deactivate the exact owned mapping
+   before retiring its now-unused payload. Read back the actual role and
+   registration at their owner boundary, derive and publish the receipt only
+   for received outcomes, then read back all three before commit. This is a
+   proposed recoverable multi-file transaction, not a
+   guarantee of atomic visibility to arbitrary readers.
+3. Qualify failure and restart disposition separately from ordinary exception
+   rollback. For a changed lifecycle transition in this proposed slice, bind
+   an unresolved-operation identifier and durably retain the selected storage
+   binding, role/registration and receipt beforeimages (including verified
+   absence), relevant retained-consumer witnesses, and intended afterimages
+   or retirement disposition before its first changed effect. An
+   unacknowledged preparation cannot start that selected change. Reuse
+   existing beforeimage custody, writer exclusion and operation-binding
+   mechanisms. A no-op or preview starts no new
+   mutating operation; unchanged supported routes keep their existing behavior.
+   Preserve both useful images and the actual acknowledgment state while
+   unsettled. After interruption, distinguish the original, a verified
+   acknowledged intended result, partial persistence, and a foreign or
+   uncertain replacement before retry or retirement. Settle the operation
+   only after durable receipt of its verified outcome. Visible bytes, a
+   commit flag or disappearance of a process do not settle an uncertain
+   operation. The optional selected-skill Hot Ship journal has its own
+   selected binding and does not qualify native-role restart recovery.
+   Reuse durable owner support only after it proves this exact role,
+   configuration and receipt transition; otherwise retain the unresolved
+   operation and its evidence. No universal journal, new background service
+   or optional Rust replacement is a prerequisite.
+
+### Proposed acceptance and reuse
+
+Reuse existing native-role Slice A tests and receipt-planning checks for
+unchanged preflight, registration, linked storage, byte preservation, collision,
+stock migration and rollback guarantees. A previous provider-free role
+description/selection proves only the matching selector and installed inputs,
+not adoption or removal. Use isolated ordinary fixtures at the actual owner
+for the distinct missing cases below; choose new regression cases only where
+existing checks would miss the changed contract.
+
+| Scenario | Decisive observation on the exact candidate |
+| --- | --- |
+| Fresh, repeat, mixed ownership | Both file and mapping receive their intended current values; the receipt records only the actual acquired components. Repeat is a no-op. Compatible preexisting user choices and unrelated configuration bytes remain unchanged. |
+| Current selection and owned upgrade | Approved exact legacy acquisition and valid recorded update succeed with actual afterimage/receipt readback. Wrong/stale selection, customized or nonordinary member, incompatible mapping or unresolved storage authority preserves the affected role and evidence; no implicit adoption. |
+| Removed source role and explicit withdrawal | Only positively owned, unchanged, no-longer-referenced selected members and mappings retire; modified or foreign pairs and remaining references stay valid, with unresolved claims retained. Independent authorized role work proceeds. Exact old/desired identity and receipt readback distinguishes retirement from an omitted role. |
+| Mixed ownership and shared payload consumers | Create an owned payload under a compatible unowned registration. For both selected retirement and whole-pack uninstall, preserve that payload, the unowned mapping and the unsettled payload claim. In a varied fixture include a foreign alias/name resolving to the same actual file and two known admitted peer configurations with different configuration paths but the same payload storage. An authorized compatible shared payload update preserves both live mappings; a conflicting or unresolved peer retains the payload. With either live mapping remaining, physical retirement stays unsettled; an independently authorized mapping withdrawal may still settle. An unshared, exact owned role update/retirement proceeds as the ordinary control. Read back the remaining actual mappings, payload bytes or absence, and receipt claims; do not infer a complete reference set from matching names or the receipt alone. |
+| Exception and interrupted settlement | Verify durable selected binding, operation identity, beforeimages and intent ahead of the first changed effect. Inject failure at the materially changed role, configuration and receipt boundaries and verify existing rollback and preserved unowned content. Terminate an isolated admitted operation before and after its durable acknowledgment; on restart reconcile original, acknowledged new, partial and foreign states through the actual owner. Preserve unresolved evidence and require durable receiving for settlement; no blind replay or false completion. Preview and exact repeat create no extra mutating operation. |
+| Coordination and target variants | Cooperating writers for the same actual affected resource serialize through verified receiving under existing owner coordination, including distinct receipt domains bound to shared physical payload/control effects. Two competing admitted operations with conflicting intended afterimages cannot both settle from the same stale beforeimage; the later operation observes the settled result and replans or refuses. Disjoint effects proceed; unavailable shared coordination holds only the affected mutation. A retargeted or stale selected binding does not authorize writes. Check the relevant supported global/project and Windows/POSIX or linked-storage differences through the existing owner; do not generalize a simulated result to an unqualified platform. |
+
+Acceptance requires exact source plus the changed physical owner outcomes,
+including interrupted settlement, for the selected supported slice.
+Installation receipt, registered role, provider-free receiving, and observed
+provider execution remain different facts. No model call, SDK provisioning,
+hook registration change, publication or real profile modification is authorized
+by this proposal. Independent design review precedes implementation.
 
 ## Terms and Abbreviations
 
