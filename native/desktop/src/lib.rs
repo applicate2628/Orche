@@ -79,6 +79,10 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    fn item(&self, name: &str) -> Option<&Item> {
+        self.items.iter().find(|row| row.work_item == name)
+    }
+
     // A partial collection can still have complete rows. Only complete
     // observations may supply totals or invalidate a previous selection.
     fn consistent(&self) -> bool {
@@ -168,6 +172,13 @@ impl Read {
     }
 }
 
+/// Only current rows participate in selection and navigation.
+#[derive(Default)]
+pub struct Selection<'a> {
+    pub current: Option<&'a Item>,
+    pub stale: Option<&'a Item>,
+}
+
 pub struct Overview {
     project: Arc<Project>,
     active: Option<Arc<Project>>,
@@ -235,9 +246,27 @@ impl Overview {
         self.selected.as_deref()
     }
 
+    /// Prefer a confirmed row even if a sibling failed. Never fill gaps in
+    /// the current observation with counts or evidence from another read.
+    pub fn selection(&self) -> Selection<'_> {
+        let Some(name) = self.selected() else {
+            return Selection::default();
+        };
+        let current = self
+            .latest()
+            .and_then(Result::ok)
+            .and_then(|data| data.item(name));
+        let stale = if current.is_some_and(|row| row.state.known()) {
+            None
+        } else {
+            self.stale().and_then(|data| data.item(name))
+        };
+        Selection { current, stale }
+    }
+
     pub fn select(&mut self, name: &str) -> bool {
         if let Some(Ok(data)) = self.latest()
-            && data.items.iter().any(|item| item.work_item == name)
+            && data.item(name).is_some()
         {
             self.selected = Some(name.to_owned());
             return true;
@@ -289,7 +318,7 @@ impl Overview {
                     self.selected = self
                         .selected
                         .take()
-                        .filter(|name| data.items.iter().any(|item| item.work_item == *name));
+                        .filter(|name| data.item(name).is_some());
                     self.complete = Some(data);
                     self.problem = None;
                 }

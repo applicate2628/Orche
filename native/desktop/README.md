@@ -98,8 +98,15 @@ Holding a key can repeat task navigation. Only a fresh key press can
 switch projects or refresh. A refresh keeps the focus handle for
 each surviving task by name, even if its position changes. When the focused
 task disappears, the overview receives focus. A failed read leaves no
-selectable stale rows. After recovery the previous selection can reappear
-if it is still present. Switching projects clears the task selection.
+selectable stale rows.
+
+If a refresh fails or cannot confirm the selected journal, the details
+show the failure and a separate, explicitly outdated record for that task
+from the last complete project snapshot, when available. Its timestamp,
+counts and evidence paths belong to that earlier read. A confirmed current
+row takes precedence even if a different journal failed. A complete refresh
+that drops the task clears the selection. Switching projects discards both
+the selection and the previous snapshot.
 
 The headless tests cover navigation and read state. In an isolated graphical
 session, also verify focus and scrolling on a long list, a refresh with

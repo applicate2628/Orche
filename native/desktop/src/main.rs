@@ -2,7 +2,7 @@
 
 use gpui_kit::{component::button::*, *};
 use orche_desktop::live::{DEADLINE, Ledger, Pending, read_snapshot};
-use orche_desktop::{Failure, Navigation, Overview, Project, Read as Request, State};
+use orche_desktop::{Failure, Item, Navigation, Overview, Project, Read as Request, State};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::{self, IsTerminal};
@@ -257,6 +257,42 @@ fn caption(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+fn item_panel(row: &Item, stale: bool) -> Div {
+    let mut panel = div().flex().flex_col().gap_3().child(
+        div()
+            .text_size(px(20.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(row.work_item.clone()),
+    );
+    if stale {
+        panel = panel.child("Последний полный снимок задачи   ·   Данные устарели");
+    } else {
+        panel = panel.child(status(&row.state));
+    }
+    panel = panel.child(caption(format!("{}   ·   {}", row.observed_at, row.source)));
+    if let Some(cause) = &row.cause {
+        panel = panel.child(caption(cause.clone()));
+    }
+    if row.total_runs.is_none() {
+        return panel.child("Число событий и материалы проверки неизвестны.");
+    }
+    panel = panel.child(format!(
+        "Событий — {}     С подтверждением — {}",
+        count(row.total_runs),
+        count(row.with_evidence)
+    ));
+    if row.evidence_links.is_empty() {
+        return panel.child("В снимке нет ссылок на материалы");
+    }
+    panel
+        .child(caption(if stale {
+            "Материалы проверки из прошлого снимка"
+        } else {
+            "Материалы проверки"
+        }))
+        .children(row.evidence_links.iter().cloned())
+}
+
 impl Render for WindowView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let project = self.view.project();
@@ -323,15 +359,33 @@ impl Render for WindowView {
             .text_color(rgb(0x172235))
             .text_size(px(15.));
         let mut previous = std::mem::take(&mut self.tasks);
+        let mut detail = div()
+            .id("details")
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_5()
+            .overflow_y_scroll();
+        let selection = self.view.selection();
+        if let Some(row) = selection.current {
+            detail = detail.child(item_panel(row, false));
+        } else if selected.is_some() && matches!(self.view.latest(), Some(Ok(_))) {
+            detail = detail.child("В новом снимке выбранная задача недоступна.");
+        }
+        if let Some(row) = selection.stale {
+            detail = detail.child(item_panel(row, true));
+        }
         let data = match self.view.latest() {
             Some(Ok(data)) => data,
             Some(Err(reason)) => {
                 self.recover_focus(previous, window);
-                return page.child(
-                    header
-                        .child(failure_message(reason))
-                        .child(caption("Проверьте источник и нажмите «Обновить».")),
-                );
+                header = header
+                    .child(failure_message(reason))
+                    .child(caption("Проверьте источник и нажмите «Обновить»."));
+                return page.child(header).child(detail);
             }
             None => return page.child(header),
         };
@@ -378,52 +432,14 @@ impl Render for WindowView {
         }
         self.recover_focus(previous, window);
 
-        let mut detail = div()
-            .id("details")
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_5()
-            .overflow_y_scroll();
-        if let Some(row) = data
-            .items
-            .iter()
-            .find(|item| selected == Some(item.work_item.as_str()))
-        {
-            detail = detail
-                .child(
-                    div()
-                        .text_size(px(20.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(row.work_item.clone()),
-                )
-                .child(status(&row.state))
-                .child(caption(format!("{}   ·   {}", row.observed_at, row.source)))
-                .child(format!(
-                    "Событий — {}     С подтверждением — {}",
-                    count(row.total_runs),
-                    count(row.with_evidence)
-                ))
-                .child(caption("Материалы проверки"));
-            if row.evidence_links.is_empty() {
-                detail = detail.child("В снимке нет ссылок на материалы");
-            }
-            for link in &row.evidence_links {
-                detail = detail.child(link.clone());
-            }
-            if let Some(cause) = &row.cause {
-                detail = detail.child(caption(cause.clone()));
-            }
-        } else if !data.items.is_empty() {
-            detail = detail.child("Выберите задачу слева, чтобы посмотреть её журнал.");
-        } else {
+        if selected.is_none() && data.items.is_empty() {
             detail = detail.child(if data.item_count == Some(0) {
                 "В проекте нет активных задач."
             } else {
                 "Не удалось получить список задач. Проверьте источник и создайте новый снимок."
             });
+        } else if selected.is_none() {
+            detail = detail.child("Выберите задачу слева, чтобы посмотреть её журнал.");
         }
 
         page.child(header)

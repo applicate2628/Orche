@@ -1,7 +1,7 @@
 #[cfg(windows)]
 mod reminder;
 
-use orche_native_operations::publication_match;
+use orche_native_operations::{preview_read_only, publication_match};
 use std::io::{self, Write};
 use std::process::ExitCode;
 
@@ -22,10 +22,24 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
         {
             publication_match::run(|| flag.is_some())?;
         }
+        (Some(name), Some(output), Some(mutation))
+            if name == "preview-read-only" && args.next().is_none() =>
+        {
+            match preview_read_only(
+                output.to_str().unwrap_or_default(),
+                mutation.to_str().unwrap_or_default(),
+            ) {
+                Ok(req) => writeln!(io::stdout().lock(), "{} {}", req.effect, req.evidence)?,
+                Err(reason) => {
+                    writeln!(io::stderr().lock(), "{reason}")?;
+                    return Ok(ExitCode::from(2));
+                }
+            }
+        }
         _ => {
             let _ = writeln!(
                 io::stderr().lock(),
-                "usage: orche-native publication-match [--serial] | mcp-usage-reminder"
+                "usage: orche-native publication-match [--serial] | mcp-usage-reminder | preview-read-only OUTPUT MUTATION"
             );
             return Ok(ExitCode::from(2));
         }

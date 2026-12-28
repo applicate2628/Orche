@@ -39,6 +39,21 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   its own raw UTF-8 byte check before parsing, then the same compact-form
   check. The limit itself has not changed.
 
+- Maintainers can use the [source-built dispatcher](native/operations/README.md)
+  to preview the evidence and access needed for chat, document review and
+  inspection. The read-only comparison rejects edits and write-capable roles
+  before dispatch. The installed resolver and hooks remain unchanged.
+- Run `python scripts/validate-agents-spine.py --rendered` to see the clean
+  project documents including client additions and imports. Separate
+  `--codex-budget` and `--claude-budget` byte limits catch overruns that a
+  check of the shared source alone misses. No user instructions are cut.
+- Repeated interruption of a child cancellation now waits for the same
+  cleanup request so the live coordinator cannot repeat or abandon it.
+  A failed cleanup still preserves the caller's cancellation.
+- If a refresh fails or the selected task is incomplete, the desktop preview
+  marks the last complete details as stale. Switching projects clears those
+  details so old evidence cannot be mistaken for a different project's data.
+
 ## 2026-12-27
 
 - If the publication gate cannot recheck its scanner after the child runs, its

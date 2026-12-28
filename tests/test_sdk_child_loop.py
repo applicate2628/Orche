@@ -188,3 +188,29 @@ def test_failed_subtree_cleanup_does_not_replace_caller_cancellation(monkeypatch
 
     asyncio.run(scenario())
     assert cleanup == ["child"] and "closed" not in calls
+
+
+@pytest.mark.parametrize("cancel_intent", [True, False])
+def test_interrupted_child_cancellation_drains_same_owner_once(monkeypatch, cancel_intent):
+    actions = [("cancel", None)] if cancel_intent else None
+    loop, calls = fixture(monkeypatch, actions=actions, swallow_cancel=not cancel_intent)
+    receipts = []
+
+    async def scenario():
+        async def cancel_child(assignment):
+            receipts.append(("started", assignment.child_id))
+            if len(receipts) == 1:
+                task.cancel()
+                await asyncio.sleep(0)
+                task.cancel()
+                await asyncio.sleep(0)
+            receipts.append(("settled", assignment.child_id))
+
+        monkeypatch.setattr(loop._authority, "cancel_child", cancel_child)
+        task = asyncio.create_task(loop.run())
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert receipts == [("started", "child"), ("settled", "child")]
+
+    asyncio.run(scenario())
+    assert "closed" not in calls

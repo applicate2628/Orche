@@ -23,6 +23,7 @@ import types
 import re
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ._async import drain_owned
 from .contracts import ExecutionRequest, ExecutionResult, json_text
 
 if TYPE_CHECKING:
@@ -521,6 +522,7 @@ class ChildLeadCoordinator:
         self._used = True
         assignment = self._authority.resolve_child(self._child_id)
         self._current(assignment, "child_start")
+        cancel_task = None
         try:
             while True:
                 projection = self._projection(assignment)
@@ -592,7 +594,8 @@ class ChildLeadCoordinator:
                                {item["request_id"] for item in current_state["catalog"]} for row in rows):
                             return {"status":"needs-host-refresh", "child_id":assignment.child_id}
                 if intent["action"] == "cancel":
-                    return await self._authority.cancel_child(assignment)
+                    cancel_task = asyncio.create_task(self._authority.cancel_child(assignment))
+                    return await asyncio.shield(cancel_task)
                 if intent["action"] == "finish":
                     return self._authority.receive_child_result(assignment)
                 request_id = intent["request_id"]
@@ -632,10 +635,12 @@ class ChildLeadCoordinator:
                 raise
             return {"status":"needs-host-refresh", "child_id":assignment.child_id}
         except asyncio.CancelledError as cancellation:
-            # Concrete executor cancellation drains its owned process before
-            # this lifecycle owner settles or preserves the uncertain child.
+            # Revocation may already have taken effect. Drain the same owner
+            # through repeated cancellation without replaying its request.
             try:
-                await self._authority.cancel_child(assignment)
+                if cancel_task is None:
+                    cancel_task = asyncio.create_task(self._authority.cancel_child(assignment))
+                await drain_owned(cancel_task)
             except (Exception, asyncio.CancelledError) as settlement:
                 BaseException.add_note(cancellation, f"Child cancellation settlement also failed: {type(settlement).__name__[:80]}")
             raise

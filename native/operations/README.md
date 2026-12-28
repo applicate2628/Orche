@@ -17,7 +17,14 @@ Selectors are case sensitive and checked before any input is read:
   other write or flush errors propagate. Other output keeps the advisory
   write and gets no pipe-specific flush or close. Other platforms reject
   this selector without claiming success.
-- Missing, unknown or extra arguments return 2 with a usage message on
+- `preview-read-only OUTPUT MUTATION` compares an explicit request with a
+  candidate's policy class. Use `conversation`, `document-review` or
+  `inspection` with `read-only` to see the required effect and evidence.
+  A `bounded-write` candidate fails with `read-only-scope`. A `code-change`
+  request requires a write even if the role is read-only. Refusals and
+  unknown values return 2 with a reason on stderr and no stdout. No input
+  text, project or credential is read. A match grants no permissions.
+- Missing, unknown or extra selector arguments return 2 with a usage message on
   stderr and nothing on stdout.
 
 Before building this binary on Windows (including tests with all features), capture
@@ -32,6 +39,13 @@ Compare the executable's reminder output with a fresh canonical emission.
 Record source, payload, executable, dependency and notice identities together.
 This does not register or trust a hook. Requalify the separate journal
 against the final native source and lockfile before packaging.
+
+Set `ORCHE_TEST_DISPATCHER` to the absolute path of this trusted build for
+the comparison test. From the repository root run
+`python -m pytest tests/test_native_model_version_admission.py -k read_only_preview`.
+The test checks two model profiles against the existing resolver without a
+provider call. It compares only the read-only constraint. Classification of
+free text, access to the requested material and launch remain separate.
 
 ## Publication tree walk
 

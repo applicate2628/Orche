@@ -48,6 +48,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VALIDATOR = REPO_ROOT / "scripts" / "validate-agents-spine.py"
@@ -125,6 +126,58 @@ class TestSpineValidatorHarness(unittest.TestCase):
             p = _run_cli(spine)
             self.assertEqual(p.returncode, 0, f"baseline copy CLI must exit 0:\n{p.stdout}\n{p.stderr}")
             self.assertIn("RESULT: PASS", p.stdout, p.stdout)
+
+
+class TestRenderedBudgets(unittest.TestCase):
+    def test_clean_budgets_match_written_documents_and_follow_shared_changes(self):
+        with patch.object(sys, "path", [str(VALIDATOR.parent), *sys.path]):
+            from production_installer import _merge_claude_docs, _merge_codex_agents
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            spine = _copy_spine_tree(root)
+            for name in ("src.codex/AGENTS.codex.md", "adapters/claude/CLAUDE.md"):
+                (root / name).parent.mkdir(parents=True)
+                shutil.copyfile(REPO_ROOT / name, root / name)
+
+            codex = root / "AGENTS.md"
+            claude = root / ".claude" / "CLAUDE.md"
+            imported = claude.with_name("AGENTS.md")
+            _merge_codex_agents(root, root / "src.codex", codex, False, project_scope=True)
+            _merge_claude_docs(root, root / "adapters/claude", claude, False, project_scope=True)
+            limits = ("--codex-budget", str(codex.stat().st_size),
+                      "--claude-budget", str(claude.stat().st_size + imported.stat().st_size))
+            codex.write_bytes(b"local user rules")
+            result = _run_cli(spine, *limits)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(f"{claude.name}={claude.stat().st_size}", result.stdout)
+            self.assertIn(f".claude/AGENTS.md={imported.stat().st_size}", result.stdout)
+
+            result = _run_cli(spine, "--rendered", "--codex-budget", "0")
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("FAIL: Codex standalone", result.stdout)
+            self.assertIn("INFO: Claude with import", result.stdout)
+
+            with spine.open("ab") as stream:
+                stream.write("Я\r\n".encode("utf-8"))
+            result = _run_cli(spine, *limits)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("FAIL: Codex standalone", result.stdout)
+            self.assertIn("FAIL: Claude with import", result.stdout)
+            self.assertEqual(result.stdout.count("over by 3 bytes"), 2, result.stdout)
+            self.assertEqual(codex.read_bytes(), b"local user rules")
+
+    def test_claude_render_rejects_broken_import_and_ignores_unselected_codex(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            spine = _copy_spine_tree(root)
+            entry = root / "adapters/claude/CLAUDE.md"
+            entry.parent.mkdir(parents=True)
+            entry.write_bytes(b"No import\n")
+            result = _run_cli(spine, "--claude-budget", "1000000")
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("E_CLAUDE_DOC_SOURCE_SHAPE", result.stdout)
+            self.assertNotIn("Codex standalone", result.stdout)
 
 
 class TestMissingManifestTokenFailsClosed(unittest.TestCase):

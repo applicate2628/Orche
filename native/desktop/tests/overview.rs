@@ -82,12 +82,25 @@ fn keeps_selection_and_marks_only_same_scope_data_stale_on_failure() {
     assert!(matches!(view.latest(), Some(Err(Failure::Timeout))));
     assert_eq!(view.navigate(Navigation::Next, Some("ledger-helper")), None);
     assert_eq!(view.stale().unwrap().observed_at, "2026-12-27T10:00:00Z");
+    let details = view.selection();
+    assert!(details.current.is_none());
+    let previous = details.stale.unwrap();
+    assert_eq!(previous.observed_at, "2026-12-27T10:00:01Z");
+    assert_eq!(
+        previous.evidence_links[0],
+        "work-items/active/ledger-helper/reviews/qa.md"
+    );
     observe(&mut view, SAMPLE);
     assert_eq!(view.selected(), Some("ledger-helper"));
     assert!(view.stale().is_none());
+    assert!(view.selection().stale.is_none());
+    let request = view.refresh().unwrap();
+    view.receive(request.finish(Err(Failure::Unavailable)));
+    assert!(view.selection().stale.is_some());
     let mut other = project();
     other.root.push_str("-other");
     let next = view.switch(other).unwrap();
+    assert!(view.selection().stale.is_none());
     assert!(view.selected().is_none());
     assert!(view.latest().is_none());
     view.receive(next.finish(Ok(SAMPLE)));
@@ -110,6 +123,8 @@ fn distinguishes_unknown_totals_from_zero_and_removes_only_confirmed_absences() 
     observe(&mut view, data.to_string().as_bytes());
     let missing = view.latest().unwrap().unwrap();
     assert_eq!(missing.state, State::Missing);
+    assert!(view.selection().current.is_none());
+    assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
     assert_eq!(missing.total_runs, None);
     assert_eq!(view.navigate(Navigation::Last, None), None);
     assert_eq!(view.selected(), Some("ledger-helper"));
@@ -154,6 +169,39 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
     observe(&mut view, data.to_string().as_bytes());
     let rows = &view.latest().unwrap().unwrap().items;
     assert_eq!((rows[0].total_runs, rows[1].total_runs), (Some(1), None));
+    assert!(view.select("ledger-helper"));
+    assert!(view.selection().stale.is_none());
+    assert!(view.select("missing"));
+    assert!(view.selection().stale.is_none());
+
+    // A task seen only in a partial read may disappear without a fallback.
+    let mut next = data.clone();
+    next["items"][1]["workItem"] = json!("other");
+    next["items"][1]["source"] = json!("work-items/active/other/agent-runs.jsonl");
+    observe(&mut view, next.to_string().as_bytes());
+    assert!(view.latest().unwrap().is_ok());
+    assert_eq!(view.selected(), Some("missing"));
+    assert!(view.selection().current.is_none());
+    assert!(view.selection().stale.is_none());
+
+    // The selected journal now fails while the collection remains partial.
+    assert!(view.select("ledger-helper"));
+    let mut changed = data.clone();
+    let row = &mut changed["items"][0];
+    row["state"] = json!("stale");
+    row["cause"] = json!("journal-changed");
+    row["totalRuns"] = Value::Null;
+    row["withEvidence"] = Value::Null;
+    row["evidenceLinks"] = json!([]);
+    observe(&mut view, changed.to_string().as_bytes());
+    let details = view.selection();
+    let current = details.current.unwrap();
+    assert_eq!(current.state, State::Stale);
+    assert_eq!(current.total_runs, None);
+    assert!(current.evidence_links.is_empty());
+    let old = details.stale.unwrap();
+    assert_eq!(old.total_runs, Some(1));
+    assert_eq!(old.evidence_links.len(), 1);
     data["state"] = json!("complete");
     observe(&mut view, data.to_string().as_bytes());
     assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));

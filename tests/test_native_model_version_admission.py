@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -86,6 +87,40 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         denied = self.resolve(engineering, scope={"readOnly": True})
         self.assertEqual(denied["configurationDiagnostic"]["reason"], "task-binding-changed")
         self.assertNotIn("invocation", denied)
+
+    @unittest.skipUnless(os.environ.get("ORCHE_TEST_DISPATCHER"), "requires the source-built native dispatcher")
+    def test_read_only_preview_agrees_with_bound_profiles(self):
+        binary = Path(os.environ["ORCHE_TEST_DISPATCHER"])
+        self.assertTrue(binary.is_absolute() and binary.is_file())
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        host = {"explicitModelControl": True, "explicitReasoningEffortControl": True}
+
+        def preview(*args):
+            return subprocess.run([binary, "preview-read-only", *args], stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=10)
+
+        for role, task in (("algorithm-scientist", "critical-design"), ("backend-engineer", "engineering")):
+            desc = self.resolver.describe_ordinary_native_role_options(role, task, host, repo_root=self.root)
+            for model in (CURRENT, "gpt-6.2-sol"):
+                result = self.resolve(desc, scope={"readOnly": True}, requested_model=model,
+                                      requested_effort="xhigh", preference_deviation_reason="Offline comparison.")
+                for output, needs in (("conversation", "none conversation"),
+                                      ("document-review", "read-selected-material source-references"),
+                                      ("inspection", "read-scoped-state observations")):
+                    with self.subTest(role=role, model=model, output=output):
+                        run = preview(output, desc["mutationClass"])
+                        actual = (run.returncode, run.stdout, run.stderr)
+                        if task == "engineering":
+                            self.assertNotIn("invocation", result)
+                            reason = result["configurationDiagnostic"]["reason"]
+                            self.assertEqual(reason, "read-only-scope")
+                            self.assertEqual(actual, (2, "", reason + "\n"))
+                        else:
+                            self.assertEqual(result["invocation"]["model"], model)
+                            self.assertEqual(actual, (0, needs + "\n", ""))
+        for args in ((), ("inspection",), ("inspection", "read-only", "extra")):
+            run = preview(*args)
+            self.assertEqual((run.returncode, run.stdout), (2, ""))
 
     def test_skill_only_task_default_survives_model_and_effort_selection(self):
         role = "performance-reviewer"

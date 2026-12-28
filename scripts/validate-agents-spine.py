@@ -6,8 +6,13 @@ Size is informational unless a selected local budget is supplied through
 code points and re-encoded UTF-8 bytes; it is not a loader or model-quality
 limit. Required protections remain in the canonical shared governance spine.
 
+--rendered measures clean project documents from the selected source tree.
+--codex-budget and --claude-budget each enable a check for that client alone.
+These UTF-8 byte counts exclude user additions, overrides and global policy.
+They do not establish what a running client loaded.
+
 This validator fails closed if:
-  (a) the spine exceeds an explicitly selected local size budget, OR
+  (a) a requested render fails or an explicitly selected budget is exceeded, OR
   (b) any required protection token is missing from the spine -- i.e. a cut
       silently dropped a rule's operational teeth (banned-phrase list, trigger,
       gate name, required probe, safety clause, status label), OR
@@ -350,6 +355,30 @@ def validate(spine_path: Path, size_cap: int | None = None) -> tuple[bool, list[
     return ok, messages
 
 
+def _clean_project_sizes(spine: Path, client: str) -> dict[str, int]:
+    """Use the installer proposals with absent targets and no global lookup."""
+    from installation.clients import get_client
+    from production_installer import _prepare_claude_docs, _prepare_codex_agents
+
+    root = spine.parent.parent
+    if spine != root / "shared" / "AGENTS.shared.md":
+        raise ValueError("rendering requires shared/AGENTS.shared.md in a source tree")
+    source = root / get_client(client)["source_root"]
+    if client == "codex":
+        target = root / "AGENTS.md"
+        documents = (_prepare_codex_agents(
+            root, source, target, project_scope=True, prefer_global=False,
+            preimages={target: None}),)
+    elif client == "claude":
+        target = root / ".claude/CLAUDE.md"
+        documents = _prepare_claude_docs(
+            root, source, target, project_scope=True,
+            preimages={target: None, target.with_name("AGENTS.md"): None})
+    else:
+        raise ValueError(f"No instruction render for {client}")
+    return {doc.path: len(doc.after) for doc in documents}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     repo_root = Path(__file__).resolve().parent.parent
@@ -365,9 +394,37 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Selected local size budget for max(code points, UTF-8 bytes); omitted: informational size only.",
     )
+    parser.add_argument("--rendered", action="store_true",
+                        help="Report both clean project layouts, including managed markers.")
+    parser.add_argument("--codex-budget", type=int,
+                        help="Check standalone project AGENTS.md against this byte budget.")
+    parser.add_argument("--claude-budget", type=int,
+                        help="Check CLAUDE.md plus its imported AGENTS.md against this byte budget.")
     args = parser.parse_args(argv)
 
     ok, messages = validate(args.spine, args.size_cap)
+    for client, label, budget in (
+        ("codex", "Codex standalone", args.codex_budget),
+        ("claude", "Claude with import", args.claude_budget),
+    ):
+        if not args.rendered and budget is None:
+            continue
+        try:
+            sizes = _clean_project_sizes(args.spine, client)
+        except (OSError, ValueError) as error:
+            messages.append(f"FAIL: {label} render failed: {error}")
+            ok = False
+            continue
+        total = sum(sizes.values())
+        parts = " + ".join(f"{path}={size}" for path, size in sizes.items())
+        detail = f"{label} clean project {total} UTF-8 bytes ({parts})"
+        if budget is None:
+            messages.append(f"INFO: {detail}")
+        elif total <= budget:
+            messages.append(f"PASS: {detail}, budget {budget}")
+        else:
+            messages.append(f"FAIL: {detail}, budget {budget}, over by {total - budget} bytes")
+            ok = False
     print(f"=== AGENTS.md spine validation ({args.spine}) ===")
     for m in messages:
         print(m)
