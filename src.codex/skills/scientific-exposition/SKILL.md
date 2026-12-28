@@ -16,6 +16,12 @@ For a given result keep the claim, grounds, connecting argument, scope and means
 5. Read the closing passage of each section with the opening of the next. Can the reader identify the question still open, the result carried over and the reason for the next step? Show the conversion if the object changes. Independent sections need orientation, not an invented dependency. Write these transitions as prose.
 6. Walk one consequential example from the original inputs to the final interpretation. Include a check that could actually fail. Explain a plausible wrong turn, the result it would change and how the reader would notice. State where the conclusion stops applying.
 
+## Read once as a newcomer
+
+State privately what the intended reader already knows. Read in order, including figure labels and table headings. Hide later pages, working notes and the answer. Just before a new idea, can the reader say what remains unknown and why the preceding result is insufficient? After it, can they describe the operation in ordinary words, tell where its inputs came from and use its output in the next step? A definition alone can pass a symbol check while leaving the reason for the step missing.
+
+At the first unsupported inference, supply the smallest useful bridge. Show the ambiguity with a familiar case, perform one operation or explain which condition makes it valid. When a role changes, carry one value across both representations. Under a length limit replace repetition or move an existing explanation forward. Preserve the reasoning and readable type. Reread through the next use without looking ahead, then continue to the end. Keep the audit trail outside the narrative.
+
 ## Make each publication independently readable
 
 Identify the current outputs in scope, including separately circulated summaries, supplements and collected editions. Preserve historical evidence as issued. In each current output with substantial notation, link a compact symbol list to the definitions. Include roles, units and relevant sizes or index ranges. A short local key can serve a single figure or slide.
@@ -92,7 +98,7 @@ When asked for a complete review, identify the edition and account for each page
 
 When revising a reusable workflow, challenge it with a plausible failure and a valid variation in another field. See [review exercises](review-exercises.md).
 
-- Independently follow a central conclusion back to its inputs and conditions. Reconstruct the argument or repeat a decisive calculation using only what the reader can access. If blocked, identify the first missing input or decision and what can still be verified. Compare every decisive value, denominator, attribution and degree of certainty with the original. Label recalculations and explain differences.
+- After the forward reading, independently trace a central conclusion backwards to its inputs and conditions. Reconstruct the argument or repeat a decisive calculation using only what the reader can access. If blocked, identify the first missing input or decision and what can still be verified. Compare every decisive value, denominator, attribution and degree of certainty with the original. Label recalculations and explain differences.
 - Change units, labels, language or medium while preserving meaning. Check what must stay fixed and what must transform. Then change a material premise and test whether the claim still follows.
 - Inspect the exported sequence in overview for hierarchy and uneven density, then at intended reading size for labels, equations, links and breaks. Try the hardest lookup without relying on color. Can a reader locate the claim, its support and its limits, including units and comparison basis where applicable? For reflowable content test zoom and spacing changes. For projection check at viewing distance when possible. If rendering or recomputation is unavailable, state precisely what remains unchecked.
 - For an audit alone, leave the work unchanged. Return each finding with its location, evidence, consequence and proposed correction. Distinguish defects from preferences.
