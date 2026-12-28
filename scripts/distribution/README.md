@@ -305,19 +305,25 @@ has been updated.
 
 After the updated Lead and shared registration pair have arrived, select the
 verified retained hooks on **each Windows host**, including the publisher.
-Use the trusted current installer, not an entry point discovered in the shared
-file:
+Use the launcher of a trusted current retained installer, independently verified
+against its original seal with its local installation owner confirmed, not an
+entry point discovered in the shared file. From that verified installer root:
 
-```text
-python install.py --clients codex --global --select-shared-hook-runtime RETAINED_DIRECTORY DETACHED_SEAL SEAL_SHA256 CANDIDATE_ID
+```powershell
+.\orche.ps1 --permanent-runtime --clients codex --global --select-shared-hook-runtime $RETAINED_DIRECTORY $DETACHED_SEAL $SEAL_SHA256 $CANDIDATE_ID --dry-run
 ```
 
-Use absolute paths and the independent release handoff for both digests. Add
-`--dry-run` for a read-only preview. This installer step writes only the active
-local selection under the Windows LocalAppData known folder. It does not publish
-hooks, copy a package, approve a provider operation, or execute code from the
-selected release. Ordinary Codex launches need no extra argument and no special
-working directory. They check the original whole-package pin, the selected
+Set the two path variables to absolute paths and obtain both digest variables
+from the independent release handoff. The selected retained package may be the
+same release as the verified installer. The generated launcher uses isolated
+Python with bytecode writing disabled for the launcher and installer; do not
+invoke the retained `app/install.py` directly. Remove only `--dry-run` to apply the
+previewed selection. This installer step writes only the active local selection
+under the Windows LocalAppData known folder. It does not publish hooks, copy a
+package, or approve a provider operation; the selector inspects the selected
+release as data, not as a source of executable authority. Ordinary Codex launches
+need no extra argument and no special working directory. They check the original
+whole-package pin, the selected
 release's catalog and exact shared registrations, then query Codex's own trust.
 A changed or disabled native registration is not authorized by installation.
 The shared registration and native-trust checks are the existing common contract.

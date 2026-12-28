@@ -12,6 +12,9 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   The installer recognizes the exact earlier stock command when migrating;
   publication checks and native hook trust are unchanged.
 
+- The shared runtime selection guide uses the supported retained launcher to
+  select hooks after independent package verification without writing bytecode.
+
 - Astra default routing now resolves the newest trusted compatible model
   from the current host's exact model/effort observation, rather than a
   concrete factory generation. A missing or flat inventory is not evidence
