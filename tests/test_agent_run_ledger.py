@@ -1297,6 +1297,53 @@ def test_overview_preserves_complete_item_when_another_journal_is_missing(tmp_pa
     assert overview_snapshot(tmp_path) == before
 
 
+@pytest.mark.parametrize("failure, expected_state, expected_cause", (
+    ("unavailable-child", "incomplete", "source-read-failed"),
+    ("vanished-child", "stale", "active-directory-changed"),
+    ("interrupted-listing", "incomplete", "source-read-failed"),
+))
+def test_overview_preserves_qualified_rows_when_active_enumeration_is_incomplete(
+        tmp_path, monkeypatch, capsys, failure, expected_state, expected_cause):
+    good = prepare_valid_work_item(tmp_path)
+    unavailable = make_second_item(tmp_path, "unavailable-sibling")
+    (good / "agent-runs.jsonl").write_text(json.dumps(overview_event(good)) + "\n", encoding="utf-8")
+    active = good.parent.resolve()
+    good = good.resolve()
+    unavailable = unavailable.resolve()
+    ledger = load_ledger_module()
+    before = overview_snapshot(tmp_path)
+    real_lstat, real_iterdir = Path.lstat, Path.iterdir
+
+    def failed_child(path, *args, **kwargs):
+        if path == unavailable:
+            if failure == "vanished-child":
+                raise FileNotFoundError("inert sibling vanished during enumeration")
+            raise PermissionError("inert sibling metadata unavailable")
+        return real_lstat(path, *args, **kwargs)
+
+    def interrupted_listing(path):
+        if path == active:
+            yield good
+            raise PermissionError("inert listing interrupted after one observed child")
+        yield from real_iterdir(path)
+
+    with monkeypatch.context() as patch:
+        if failure == "interrupted-listing":
+            patch.setattr(Path, "iterdir", interrupted_listing)
+        else:
+            patch.setattr(Path, "lstat", failed_child)
+        assert ledger.main(["overview", "--root", str(tmp_path)]) == 0
+        data = json.loads(capsys.readouterr().out)
+    assert data["state"] == expected_state and data["cause"] == expected_cause
+    assert data["itemCount"] is None
+    assert data["totalRuns"] is None and data["withEvidence"] is None
+    rows = {row["workItem"]: row for row in data["items"]}
+    assert set(rows) == {good.name}
+    assert rows[good.name]["state"] == "complete" and rows[good.name]["totalRuns"] == 1
+    assert rows[good.name]["withEvidence"] == 1
+    assert overview_snapshot(tmp_path) == before
+
+
 @pytest.mark.parametrize("change", ("size", "same-size", "unavailable", "parent-unavailable"))
 def test_overview_detected_source_change_is_stale_not_a_new_count(tmp_path, monkeypatch, capsys, change):
     item = prepare_valid_work_item(tmp_path)

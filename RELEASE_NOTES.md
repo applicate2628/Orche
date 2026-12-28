@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- The read-only task overview keeps independently validated task rows when
+  another active entry disappears or cannot be observed during directory
+  discovery. The overall collection remains stale or incomplete with unknown
+  item and event counts, so a partial read neither hides available evidence
+  nor presents it as a complete snapshot.
+
 - An explicit owner-local complete-history review preparation can now retain
   a compact private identity witness even when the ordinary finding display
   is capped. It binds the new capture and material to the observed selection,

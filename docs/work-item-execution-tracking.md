@@ -271,6 +271,9 @@ and bytes before reporting. `stale` indicates a detected change to that image
 or the selected active directory during the read, not merely unavailable
 verification. Counts that cannot be established are JSON `null`, not
 zero; an incomplete collection may still report individually complete items.
+If listing or observing the type of an entry fails, separately validated items
+remain visible while the collection's item count and aggregate counts are
+unknown. An entry that disappears during discovery marks the collection stale.
 The state is not a task outcome, live worker count, progress, or authorization.
 The process status indicates whether a structured observation was returned;
 a successful process exit does not establish complete data.
