@@ -1340,6 +1340,54 @@ def test_source_scope_validates_only_the_named_source_root(tmp_path: Path) -> No
     assert '"projections":[]' in result.stdout
 
 
+def test_source_cli_reports_unverified_exact_drift_digest_without_mutation(
+    tmp_path: Path,
+) -> None:
+    source, canonical, claude, manifest = _fixture(tmp_path)
+    name = "process_supervision/process_runner.py"
+    authored = _authored_transport_path(source, name)
+    changed = b"# synthetic authored change\r\n"
+    authored.write_bytes(changed)
+    scoped_manifest = source / "shared" / "provider-prompt-projections.v1.json"
+    unchanged = {
+        path: path.read_bytes()
+        for path in (manifest, scoped_manifest, canonical / name, claude / name)
+    }
+    command = [
+        str(VALIDATOR_PATH), "--require", "--scope", "source",
+        "--source-root", str(source),
+    ]
+    result = subprocess.run(
+        [sys.executable, "-B", *command, "--authoring-diagnostic"],
+        capture_output=True, text=True, encoding="utf-8",
+    )
+    error = f"E_TRANSPORT_PROJECTION_PARITY: source/{name} digest drift"
+    assert result.returncode == 1 and result.stdout == ""
+    assert result.stderr.strip() == (
+        f"{error}; UNVERIFIED observed source SHA-256: {_sha(changed)}"
+    )
+    # The Supplier build uses this ordinary source-scope invocation.
+    default = subprocess.run(
+        [sys.executable, "-I", "-B", "-S", *command],
+        capture_output=True, text=True, encoding="utf-8",
+    )
+    assert default.returncode == 1 and default.stdout == ""
+    assert default.stderr.strip() == error
+
+    validator = _load_validator()
+    for validate in (
+        lambda: validator.validate_source_manifest(manifest, source),
+        lambda: validator.validate_projection_manifest(
+            manifest, source, (("canonical", canonical), ("claude-host", claude))
+        ),
+    ):
+        with pytest.raises(validator.ProjectionParityError) as caught:
+            validate()
+        assert str(caught.value) == error
+    assert authored.read_bytes() == changed
+    assert all(path.read_bytes() == before for path, before in unchanged.items())
+
+
 def test_global_scope_uses_the_named_install_root_not_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
