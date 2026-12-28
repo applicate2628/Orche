@@ -69,7 +69,7 @@
     },
     "sdk_execution/acp_streams.py": {
       "source": "scripts/sdk_execution/acp_streams.py",
-      "sha256": "3c04c1fbe8aa3643e953aea74cda0bd927041802a60083992b26d481284df5e2",
+      "sha256": "0dd63c1f1b12c1c2562d8a0408c354c502243412e6683b1762f0c864823834fa",
       "destination": "scripts/sdk_execution/acp_streams.py"
     },
     "sdk_execution/claude.py": {
