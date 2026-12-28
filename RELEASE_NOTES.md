@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-28
 
+- Release preparation now verifies the corrected ACP stream bytes against
+  their updated transport source digest. This restores ordinary candidate
+  assembly after the stream-close fix without changing the parity checks.
+
 - Selected Lead updates now identify the observed installer operation and
   managed storage slot when Windows reports a sharing violation. The diagnostic
   does not reveal an unverified native path or lock owner; rollback and exit
