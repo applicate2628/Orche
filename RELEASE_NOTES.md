@@ -16,6 +16,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   qualification verifies decoded file content and complete layout, not
   payload version metadata, publisher identity or installation authority.
 
+- Scientific revisions now follow each argument through its later uses and
+  through the point where alternative approaches rejoin. Readers can check
+  a change of reference or an inference even when a worked example would
+  give the right answer by accident. The exercises show how to find a
+  second gap without lengthening sound explanations.
+
 - Scientific revisions now check whether readers can explain the decisive
   step with the rule and answer hidden. Worked examples show how to replace
   repetition with the missing reasoning within the same space and how to

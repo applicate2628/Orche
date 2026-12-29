@@ -1,6 +1,6 @@
 # Review exercises
 
-Use a relevant pair during a revision. Give the reader the specimen without the expected finding, record the first unsupported step, repair it and repeat. These are reasoning checks. Keyword counts cannot establish a pass.
+Use a relevant pair during a revision. Give the reader the specimen without the expected finding, record unsupported steps through the last use, repair them and repeat. These are reasoning checks. Keyword counts cannot establish a pass.
 
 | Specimen | Expected finding | Repair or valid variation |
 | --- | --- | --- |
@@ -43,6 +43,12 @@ Give the reader each short draft with its rule and conclusion covered. After rev
 **Chronology.** “When was the ditch dug relative to the floor? By the principle of cross-cutting relationships, the ditch is later than the floor it cuts.” Try “The ditch cuts through the laid floor. Digging could only interrupt those layers if the floor already existed. The digging came later.” A continuous floor laid over the filled ditch reverses the order for that floor. Mere proximity leaves the order open. Reject an added calendar date. Relative order supplies no date.
 
 For the pump exercise, keep all three readings but drop the assumption about change between them. A brief rise and fall between two readings can add water without changing either reading. The total is now undetermined even though both recipes still return the same number.
+
+### A convincing first step can hide a second gap
+
+**Two changes of price.** “A 20% discount on 100 takes off a fifth, leaving 80. Restoring the price requires a 25% increase.” Cover 25%. Changing 100 to 200 checks the discount but still leaves a novice guessing what the second percentage measures. Try “A fifth of 100 is 20, leaving 80. To restore 100, add 20 to the new base of 80. That is one quarter, or 25%.” With a 50% discount, restoring the price now requires 100%. Returning a fixed sum needs no percentage calculation.
+
+**A later use in a second branch.** Two catalogues each list a book under its translated title. The first catalogue identifies the original by its edition number. The second has the same title, so a draft counts one edition across both. Even granting the first identification, the title alone cannot establish the second. Keep the title fixed and supply a different verified edition of the same work in the second catalogue. The count of works stays one, the count of editions becomes two. Without that evidence the edition count remains open. If the question concerns only distinct title strings, the concise original comparison suffices.
 
 ### Finding the calculation
 
