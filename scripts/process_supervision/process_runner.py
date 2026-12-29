@@ -1344,7 +1344,10 @@ class BoundedCaptureV1:
             }
 
 
-def write_all_bytes(data: bytes, write: Callable[[memoryview], int]) -> int:
+def write_all_bytes(
+    data: bytes, write: Callable[[memoryview], int],
+    *, on_progress: Callable[[int], None] | None = None,
+) -> int:
     """Deliver every byte or raise a stable short-write/broken-pipe failure."""
 
     view = memoryview(data)
@@ -1363,11 +1366,13 @@ def write_all_bytes(data: bytes, write: Callable[[memoryview], int]) -> int:
             raise ProcessSupervisionError(
                 "PSV1-STDIN-BROKEN-PIPE", "stdin-delivery"
             ) from exc
-        if not isinstance(written, int) or written <= 0:
+        if type(written) is not int or not 0 < written <= len(view) - offset:
             raise ProcessSupervisionError(
                 "PSV1-STDIN-SHORT-WRITE", "stdin-delivery"
             )
         offset += written
+        if on_progress is not None:
+            on_progress(offset)
     return offset
 
 
@@ -3084,6 +3089,7 @@ class ProcessDialogueChannelV1:
         self._cleanup_mode = False
         self._cleanup_end: float | None = None
         self._cleanup_span: float | None = None
+        self.expected_bytes = 0
         self.written_bytes = 0
 
     def cancellation_requested(self) -> bool:
@@ -3135,9 +3141,15 @@ class ProcessDialogueChannelV1:
             raise ProcessSupervisionError(
                 self._lines.failure_id, "stdin-delivery"
         )
-        written = write_all_bytes(payload, lambda view: os.write(self._stdin_fd, view))
-        self.written_bytes += written
-        return written
+        self.expected_bytes += len(payload)
+        base = self.written_bytes
+
+        def record_progress(sent: int) -> None:
+            self.written_bytes = base + sent
+
+        return write_all_bytes(
+            payload, lambda view: os.write(self._stdin_fd, view), on_progress=record_progress,
+        )
 
     def read_line(self, *, reserve_cleanup_fraction: float = 0.0) -> bytes:
         if (
@@ -3176,24 +3188,16 @@ def _dialogue_fd(
             fd, lines, lifecycle, deadline, cancellation_probe
         )
         dialogue.handler(channel)
-        observation.update(
-            expected=channel.written_bytes,
-            written=channel.written_bytes,
-            complete=True,
-        )
+        if channel.written_bytes != channel.expected_bytes:
+            raise ProcessSupervisionError("PSV1-STDIN-SHORT-WRITE", "stdin-delivery")
+        observation.update(complete=True)
     except ProcessSupervisionError as exc:
-        observation.update(
-            failure=exc.failure_id,
-            written=channel.written_bytes if channel is not None else 0,
-            complete=False,
-        )
+        observation.update(failure=exc.failure_id, complete=False)
     except BaseException:
-        observation.update(
-            failure=_dialogue_failure_id(dialogue.protocol_id),
-            written=channel.written_bytes if channel is not None else 0,
-            complete=False,
-        )
+        observation.update(failure=_dialogue_failure_id(dialogue.protocol_id), complete=False)
     finally:
+        if channel is not None:
+            observation.update(expected=channel.expected_bytes, written=channel.written_bytes)
         if not lifecycle.close_resource(
             resource_name, time.monotonic() + RUNNER_CLOSE_TIMEOUT_SECONDS,
             worker_finally=True,
@@ -3257,8 +3261,11 @@ def _writer_fd(
         return count
 
     try:
-        written = write_all_bytes(payload, counted_write)
-        observation.update(written=written, complete=True)
+        write_all_bytes(
+            payload, counted_write,
+            on_progress=lambda sent: observation.update(written=sent),
+        )
+        observation.update(complete=True)
     except ProcessSupervisionError as exc:
         observation.update(failure=exc.failure_id, written=accepted, complete=False)
     except BaseException:
@@ -3447,11 +3454,12 @@ class _WindowsBackendV1:
         direct_reaped = False
         primary_thread_closed = False
         job_handle_closed = False
-        job_closure_recorded = False
+        job_closure: Any | None = None
         settlement = "AMBIGUOUS"
         exit_code: int | None = None
         reader_threads: list[threading.Thread] = []
         writer_thread: threading.Thread | None = None
+        launch_custody = _WINDOWS_JOB.WindowsJobLaunchCustodyV1()
         job_process: Any | None = None
         helper: Any | None = None
 
@@ -3469,6 +3477,31 @@ class _WindowsBackendV1:
         def record_cancellation() -> None:
             nonlocal failure_id, stage, cancelled
             failure_id, stage, cancelled = "PSV1-CANCELLED", "cancellation", True
+
+        def observe_io_failure(*, settled: bool = False) -> None:
+            nonlocal failure_id, stage, timed_out
+            if failure_id is not None:
+                return
+            if capture.limit_crossed and not (
+                dialogue is not None
+                and dialogue.continue_after_stdout_capture_limit
+                and capture.snapshot()["stdout"].truncated
+                and not capture.snapshot()["stderr"].truncated
+            ):
+                failure_id, stage = "PSV1-CAPTURE-LIMIT", "capture-limit"
+            elif capture.io_failed or "PSV1-CAPTURE-IO" in issues:
+                failure_id, stage = "PSV1-CAPTURE-IO", "execution"
+            elif stdin_state.get("failure") == "PSV1-CANCELLED":
+                record_cancellation()
+            elif stdin_state.get("failure") == "PSV1-DEADLINE":
+                failure_id, stage, timed_out = "PSV1-DEADLINE", "deadline", True
+            elif stdin_state.get("failure"):
+                failure_id, stage = str(stdin_state["failure"]), "stdin-delivery"
+            elif settled and (
+                not stdin_state["complete"]
+                or stdin_state["written"] != stdin_state.get("expected", len(request.stdin_bytes or b""))
+            ):
+                failure_id, stage = "PSV1-STDIN-SHORT-WRITE", "stdin-delivery"
 
         def observe_execution_stop(now: float) -> bool:
             nonlocal failure_id, stage, timed_out
@@ -3489,8 +3522,8 @@ class _WindowsBackendV1:
 
         def record_job_closure(closure: Any) -> None:
             nonlocal direct_reaped, exit_code, settlement, job_handle_closed
-            nonlocal primary_thread_closed, job_closure_recorded, windows_job_measurement
-            job_closure_recorded = True
+            nonlocal primary_thread_closed, job_closure, windows_job_measurement
+            job_closure = closure
             direct_reaped = closure.direct_reaped
             if exit_code is None:
                 exit_code = closure.direct_exit_code
@@ -3552,7 +3585,7 @@ class _WindowsBackendV1:
                     if deadline is None else deadline,
                 ):
                     issues.append("PSV1-DESCRIPTOR-OWNERSHIP")
-            if job_closure_recorded or name not in ("thread", "job"):
+            if job_closure is not None or name not in ("thread", "job"):
                 return
             closed = (
                 job_process.handle_closed(name) if job_process is not None else (
@@ -3602,17 +3635,21 @@ class _WindowsBackendV1:
             return thread
 
         def cleanup_windows_backend(remaining: float) -> None:
+            nonlocal job_process
+            # Resume or the return to Python can be interrupted after transfer.
+            # The registered resource owns the slot even without a launch result.
+            if job_process is None:
+                job_process = launch_custody.owner
             before = len(issues)
             deadline = min(final_cleanup_deadline(), time.monotonic() + remaining)
+            if job_process is not None and job_closure is None:
+                # On interruption stop the producer before waiting for its readers.
+                record_job_closure(job_process.settle(deadline, terminate=True))
             threads = (*reader_threads, *((writer_thread,) if writer_thread else ()))
             for thread in threads:
                 thread.join(max(0.0, deadline - time.monotonic()))
                 if thread.is_alive():
                     issues.append("PSV1-RESOURCE-CLOSE")
-            if job_process is not None:
-                closure = job_process.settle(deadline, terminate=True)
-                if not closure.complete:
-                    issues.extend(closure.issues or ("PSV1-TREE-SETTLEMENT",))
             for name in (
                 "thread",
                 "process",
@@ -3625,6 +3662,10 @@ class _WindowsBackendV1:
             ):
                 close_handle(name, deadline)
             close_handle("job", deadline)
+            if job_closure is not None and not job_closure.complete:
+                if not job_closure.issues:
+                    issues.append("PSV1-TREE-SETTLEMENT")
+                raise OSError("windows job settlement incomplete")
             if len(issues) != before:
                 raise OSError("windows backend cleanup incomplete")
 
@@ -3660,7 +3701,8 @@ class _WindowsBackendV1:
                         {"ownershipConfirmed": True},
                     )
 
-            job_process = helper.WindowsJobOwnerV1.launch(
+            helper.WindowsJobOwnerV1.launch(
+                custody=launch_custody,
                 executable=str(request.resolved_executable),
                 argv=request.argv,
                 cwd=validated_cwd.canonical_absolute,
@@ -3675,6 +3717,9 @@ class _WindowsBackendV1:
                 ),
                 **({"no_console": True} if quiet_probe else {}),
             )
+            job_process = launch_custody.owner
+            if job_process is None:
+                raise ProcessSupervisionError("PSV1-INTERNAL", "process-create")
             handles = job_process._handles
             ownership_confirmed = True
             for name in handles:
@@ -3682,24 +3727,15 @@ class _WindowsBackendV1:
             primary_thread_closed = handles["thread"] is None
             def take_parent(name: str) -> tuple[int, str]:
                 resource_name = f"{handle_prefix}{name}_parent"
-                descriptor = getattr(job_process, f"take_{name}_fd")()
+
+                def register(slot) -> None:
+                    lifecycle.transfer_resource(
+                        resource_name, lambda _remaining: slot.close(), state="FD_OWNED",
+                    )
+
+                descriptor = getattr(job_process, f"take_{name}_fd")(register=register)
                 if descriptor is None:
                     raise ProcessSupervisionError("PSV1-DESCRIPTOR-OWNERSHIP", "handle-preparation")
-                try:
-                    lifecycle.transfer_resource(
-                        resource_name,
-                        lambda _remaining, fd=descriptor: os.close(fd),
-                        state="FD_OWNED",
-                    )
-                except BaseException:
-                    try:
-                        os.close(descriptor)
-                    except OSError as close_error:
-                        lifecycle.mark_resource_uncertain(resource_name)
-                        raise ProcessSupervisionError(
-                            "PSV1-DESCRIPTOR-OWNERSHIP", "resource-cleanup"
-                        ) from close_error
-                    raise
                 return descriptor, resource_name
 
             stdin_fd, stdin_resource = take_parent("stdin")
@@ -3762,24 +3798,8 @@ class _WindowsBackendV1:
                 wait_failed = wait == self.api.INFINITE
                 if wait_failed:
                     failure_id, stage = "PSV1-INTERNAL", "execution"
-                elif capture.limit_crossed and not (
-                    dialogue is not None
-                    and dialogue.continue_after_stdout_capture_limit
-                    and capture.snapshot()["stdout"].truncated
-                    and not capture.snapshot()["stderr"].truncated
-                ):
-                    failure_id, stage = "PSV1-CAPTURE-LIMIT", "capture-limit"
-                elif capture.io_failed or "PSV1-CAPTURE-IO" in issues:
-                    failure_id, stage = "PSV1-CAPTURE-IO", "execution"
-                elif stdin_state.get("failure"):
-                    failure_id = str(stdin_state["failure"])
-                    if failure_id == "PSV1-CANCELLED":
-                        stage, cancelled = "cancellation", True
-                    elif failure_id == "PSV1-DEADLINE":
-                        stage, timed_out = "deadline", True
-                    else:
-                        stage = "stdin-delivery"
                 else:
+                    observe_io_failure()
                     observe_execution_stop(now)
                 if failure_id:
                     if not terminate_job():
@@ -3827,6 +3847,8 @@ class _WindowsBackendV1:
             readers_finished = not any(thread.is_alive() for thread in reader_threads)
             if not readers_finished or (writer_thread and writer_thread.is_alive()):
                 issues.append("PSV1-RESOURCE-CLOSE")
+            else:
+                observe_io_failure(settled=True)
             if job_process is not None:
                 entered = None
                 if request.diagnostic_port is not None and not internal_probe:
@@ -3868,13 +3890,14 @@ class _WindowsBackendV1:
             closure = getattr(exc, "windows_job_closure", None)
             if closure is not None:
                 record_job_closure(closure)
-            elif job_process is not None and not pending:
-                record_job_closure(job_process.settle(final_cleanup_deadline(), terminate=True))
+            elif launch_custody.owner is not None and not pending:
+                lifecycle.close_resource(backend_resource_name, final_cleanup_deadline())
         except BaseException as exc:
             pending = receive_failed_job_owner(exc)
             if helper is not None and isinstance(exc, helper.WindowsJobError):
                 mapping = {
                     "WJOB-STDIO": "PSV1-HANDLE-INHERITANCE",
+                    "WJOB-FD-TRANSFER": "PSV1-DESCRIPTOR-OWNERSHIP",
                     "WJOB-INHERITANCE": "PSV1-HANDLE-INHERITANCE",
                     "WJOB-INHERITANCE-POISONED": "PSV1-INHERITANCE-POISONED",
                     "WJOB-PROCESS-CREATE": "PSV1-PROCESS-CREATE",
@@ -3890,8 +3913,10 @@ class _WindowsBackendV1:
                 if closure is not None:
                     record_job_closure(closure)
             else:
-                if job_process is not None and not pending:
-                    job_process.settle(final_cleanup_deadline(), terminate=True)
+                if launch_custody.owner is not None and not pending:
+                    # Preserve the interruption and keep uncertain settlement in
+                    # the lifecycle rather than retrying it in the outer finalizer.
+                    lifecycle.close_resource(backend_resource_name, final_cleanup_deadline())
                 raise
         if internal_probe:
             if not lifecycle.close_resource(backend_resource_name, final_cleanup_deadline()):

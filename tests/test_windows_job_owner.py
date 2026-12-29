@@ -215,6 +215,49 @@ def test_natural_completion_after_positive_accounting_snapshot_is_not_terminated
         process.close()
 
 
+@pytest.mark.parametrize("record_count", [False, True])
+def test_grace_count_cannot_delay_termination_or_identify_the_member(
+    monkeypatch: pytest.MonkeyPatch, record_count: bool,
+) -> None:
+    """A new member can replace the earlier one while both counts stay at one."""
+    from types import SimpleNamespace
+    from unittest.mock import ANY, Mock, call
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    # Direct process reaped. One assignment between the samples is compatible
+    # both with replacement and with a short-lived extra member.
+    samples = iter(((2, 1), (3, 1), (3, 0)))
+
+    def query(handle, info, pointer, size, returned):
+        if info != 1:
+            return False
+        pointer._obj.TotalProcesses, pointer._obj.ActiveProcesses = next(samples)
+        returned._obj.value = size
+        return True
+
+    boundary = Mock()
+    boundary.QueryInformationJobObject.side_effect = query
+    boundary.TerminateJobObject.return_value = True
+    boundary.stop_requested.return_value = False
+    monkeypatch.setattr(job, "time", SimpleNamespace(monotonic=lambda: 9.875, sleep=boundary.sleep))
+    owner = job.WindowsJobProcessV1(SimpleNamespace(k32=boundary, close=lambda _: True))
+    owner._handles["job"] = 42
+    owner._exit_code = 0
+    if record_count:
+        owner.enable_grace_observation()
+
+    closure = owner.settle(10.0, stop_requested=boundary.stop_requested)
+
+    accounting = call.QueryInformationJobObject(42, 1, ANY, ANY, ANY)
+    # No optional native query, callback or wait between the fresh count and force.
+    assert boundary.mock_calls[:4] == [
+        accounting, call.stop_requested(), accounting, call.TerminateJobObject(42, 1),
+    ]
+    assert [op for op in boundary.mock_calls[4:] if op != call.sleep(ANY)] == [accounting]
+    assert closure.complete and closure.job_terminated
+    assert owner.grace_observation == ((9.875, 1) if record_count else None)
+
+
 def test_direct_exit_still_reaps_job_descendant(tmp_path: Path) -> None:
     """Direct-process exit must never stand in for an empty Job."""
     job = importlib.import_module("scripts.process_supervision.windows_job")
@@ -371,6 +414,34 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     pytest.fail("launch unexpectedly returned")
 
 
+def test_interrupted_fd_close_does_not_close_a_reused_number(monkeypatch):
+    from types import SimpleNamespace
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    raw = []
+    owner = job.WindowsJobProcessV1(SimpleNamespace(close=lambda h: raw.append(h) or True))
+    # Conversion already recorded the fd when interruption preempted the handle clear.
+    owner._handles["stdin_parent"] = 50099
+    owner._fds["stdin"].fd = 0  # Model a valid descriptor; never touch the real stdin.
+    owner._fds["stderr"].fd = 50100
+    calls = []
+
+    def close(fd):
+        calls.append(fd)
+        if len(calls) == 1:
+            raise KeyboardInterrupt("close acknowledgment lost")
+
+    monkeypatch.setattr(job, "os", SimpleNamespace(close=close))
+    with pytest.raises(KeyboardInterrupt, match="acknowledgment lost"):
+        owner.close()
+    assert calls == [0, 50100], "the original cleanup must still close sibling slots"
+    assert not raw, "a converted handle belongs to the fd, even on unconfirmed close"
+    closure = owner.close()
+    assert calls == [0, 50100]
+    assert not closure.complete and not closure.handles_closed
+    assert "WJOB-FD-CLOSE" in closure.issues
+
+
 def test_interrupted_close_acknowledgment_does_not_reissue_native_handle():
     from types import SimpleNamespace
 
@@ -458,7 +529,7 @@ def test_interrupted_early_job_close_preserves_failed_stop_and_drains_distinct_r
         ),
     )
     owner = j.WindowsJobProcessV1(api)
-    owner._fds.update(stdin=0)
+    owner._fds["stdin"].fd = 0
     owner._handles.update(thread=22, process=23, stdin_child=25, job=24)
     owner._pid = 777
     monkeypatch.setattr(j, "os", SimpleNamespace(close=close_fd))
@@ -508,7 +579,7 @@ def test_interrupted_crt_close_is_not_reissued_and_drains_native_owner(monkeypat
 
     api = SimpleNamespace(close=close_handle, k32=SimpleNamespace(QueryInformationJobObject=account))
     owner = j.WindowsJobProcessV1(api)
-    owner._fds.update(stdin=0, stdout=31, stderr=32)
+    owner._fds["stdin"].fd, owner._fds["stdout"].fd, owner._fds["stderr"].fd = 0, 31, 32
     owner._handles.update(thread=22, process=23, job=24)
     owner._pid, owner._exit_code = 777, 0  # Direct exit has already been observed.
     monkeypatch.setattr(j, "os", SimpleNamespace(close=close_fd))

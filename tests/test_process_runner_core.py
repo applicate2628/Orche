@@ -564,11 +564,14 @@ def test_write_all_handles_partial_positive_writes() -> None:
 
 
 def test_write_all_rejects_zero_progress() -> None:
-    """Catches an infinite stdin loop after a zero-byte write."""
+    """A zero-byte write refuses the remainder but preserves acknowledged progress."""
     runner = _load_runner()
+    writes = iter((3, 0))
+    progress = []
     with pytest.raises(runner.ProcessSupervisionError) as caught:
-        runner.write_all_bytes(b"payload", lambda _view: 0)
+        runner.write_all_bytes(b"payload", lambda _view: next(writes), on_progress=progress.append)
     assert caught.value.failure_id == "PSV1-STDIN-SHORT-WRITE"
+    assert progress == [3]
 
 
 def test_stdin_report_keeps_partial_write_before_broken_pipe(monkeypatch: pytest.MonkeyPatch) -> None:

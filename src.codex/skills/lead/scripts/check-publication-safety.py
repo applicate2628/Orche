@@ -1038,45 +1038,38 @@ def _run_windows_owned_process(
         environment=env, stdin="null", stdout="pipe", stderr="pipe",
         coordinator=_WINDOWS_JOB_COORDINATOR,
     )
+    slots = []
     streams: list[object] = []
     workers: list[threading.Thread] = []
     chunks: dict[str, list[bytes]] = {"stdout": [], "stderr": []}
     read_errors: list[BaseException] = []
-    settled = False
+    closure = None
     cleanup_deadline: float | None = None
     primary: BaseException | None = None
     try:
         for name in ("stdout", "stderr"):
-            fd = getattr(job, f"take_{name}_fd")()
+            fd = getattr(job, f"take_{name}_fd")(register=slots.append)
             if fd is None:
                 raise RuntimeError("owned Job output pipe unavailable")
-            stream = None
-            try:
-                stream = os.fdopen(fd, "rb", buffering=0)
-                streams.append(stream)
-            except BaseException:
-                if stream is None:
-                    os.close(fd)
-                else:
-                    stream.close()
-                raise
+            stream = os.fdopen(fd, "rb", buffering=0, closefd=False)
+            streams.append(stream)
 
-            def drain(source=stream, target=name):
+            def drain(source=stream, target=name, slot=slots[-1]):
                 try:
-                    while data := source.read(_READ_CHUNK_BYTES):
-                        chunks[target].append(data)
+                    with slot.borrow():
+                        while data := source.read(_READ_CHUNK_BYTES):
+                            chunks[target].append(data)
                 except BaseException as exc:
                     read_errors.append(exc)
 
             worker = threading.Thread(target=drain, name=f"publication-{name}")
-            worker.start()
             workers.append(worker)
+            worker.start()
         deadline = time.monotonic() + timeout
         exit_code = job.wait(deadline)
         expired = exit_code is None
         cleanup_deadline = time.monotonic() + _PROCESS_TREE_CLEANUP_SECONDS
         closure = job.settle(cleanup_deadline, terminate=True)
-        settled = True
         for worker in workers:
             worker.join(max(0.0, cleanup_deadline - time.monotonic()))
         if not closure.complete or any(worker.is_alive() for worker in workers) or read_errors:
@@ -1095,29 +1088,45 @@ def _run_windows_owned_process(
     finally:
         if cleanup_deadline is None:
             cleanup_deadline = time.monotonic() + _PROCESS_TREE_CLEANUP_SECONDS
-        cleanup_failed = False
-        if not settled:
+        # A started call does not mean the producer was stopped. The same Job
+        # caches its receipt and never reissues an uncertain handle or fd close.
+        if closure is None:
             try:
-                cleanup_failed = not job.settle(cleanup_deadline, terminate=True).complete
-            except Exception:
-                cleanup_failed = True
-        # An incomplete Job or one failed close cannot skip the other owners.
-        for stream in streams:
+                closure = job.settle(cleanup_deadline, terminate=True)
+            except BaseException:
+                closure = None
+        cleanup_failed = closure is None or not closure.complete
+        interruption = None
+        # Never tear down a stream beneath a live worker. The slot defers
+        # the descriptor close until its borrower has stopped accessing it.
+        for index, slot in enumerate(slots):
             try:
-                stream.close()
-            except Exception:
-                cleanup_failed = True
-        for worker in workers:
-            try:
-                worker.join(max(0.0, cleanup_deadline - time.monotonic()))
-                if worker.is_alive():
+                worker = workers[index] if index < len(workers) else None
+                if worker is not None and worker.ident is not None:
+                    worker.join(max(0.0, cleanup_deadline - time.monotonic()))
+                if worker is not None and worker.is_alive():
                     cleanup_failed = True
-            except Exception:
+                elif index < len(streams):
+                    streams[index].close()
+            except BaseException as exc:
                 cleanup_failed = True
+                if interruption is None and not isinstance(exc, Exception):
+                    interruption = exc
+            try:
+                slot.close()
+            except BaseException as exc:
+                cleanup_failed = True
+                if interruption is None and not isinstance(exc, Exception):
+                    interruption = exc
         if cleanup_failed:
-            if primary is None:
+            _WINDOWS_PENDING_LAUNCH_OWNERS.append((job, slots, streams, workers))
+            if primary is not None:
+                primary.add_note("owned Job cleanup incomplete")
+            elif interruption is not None:
+                interruption.add_note("owned Job cleanup incomplete")
+                raise interruption
+            else:
                 raise RuntimeError("owned Job cleanup incomplete")
-            primary.add_note("owned Job cleanup incomplete")
 
 
 def _run_owned_process(
@@ -1266,18 +1275,19 @@ class _AsyncioDirectProcessObservation:
 class _WindowsAsyncPipeReader:
     """Bounded thread-to-StreamReader bridge for a native anonymous pipe."""
 
-    def __init__(self, fd: int, loop: asyncio.AbstractEventLoop) -> None:
-        self.fd = fd
+    def __init__(self, slot, loop: asyncio.AbstractEventLoop) -> None:
+        self._slot = slot
         self.loop = loop
         self.reader = asyncio.StreamReader(limit=_READ_CHUNK_BYTES)
         self.reader.set_transport(self)
         self._can_read = threading.Event()
         self._can_read.set()
         self._closed = False
-        self._fd_closed = False
         self._ack_lock = threading.Lock()
         self._pending_ack: threading.Event | None = None
         self._thread = threading.Thread(target=self._pump, name="publication-pipe-read")
+
+    def start(self) -> None:
         self._thread.start()
 
     def pause_reading(self) -> None:
@@ -1301,12 +1311,20 @@ class _WindowsAsyncPipeReader:
             acknowledged.set()
 
     def _pump(self) -> None:
+        try:
+            with self._slot.borrow() as fd:
+                self._read(fd)
+        except OSError:
+            if not self._closed:
+                raise
+
+    def _read(self, fd: int) -> None:
         while not self._closed:
             self._can_read.wait()
             if self._closed:
                 break
             try:
-                data, error = os.read(self.fd, _READ_CHUNK_BYTES), None
+                data, error = os.read(fd, _READ_CHUNK_BYTES), None
             except OSError as exc:
                 data, error = None, exc
             acknowledged = threading.Event()
@@ -1334,23 +1352,21 @@ class _WindowsAsyncPipeReader:
         if pending_ack is not None:
             pending_ack.set()
         self._can_read.set()
-        self._thread.join(max(0.0, deadline - time.monotonic()))
-        if not self._fd_closed:
-            try:
-                os.close(self.fd)
-            except OSError:
-                return False
-            self._fd_closed = True
+        if self._thread.ident is not None:
+            self._thread.join(max(0.0, deadline - time.monotonic()))
+        try:
+            self._slot.close()
+        except OSError:
+            return False
         return not self._thread.is_alive()
 
 
 class _WindowsAsyncPipeWriter:
-    def __init__(self, fd: int) -> None:
-        self.fd = fd
+    def __init__(self, slot) -> None:
+        self._slot = slot
         self._pending: bytes | None = None
         self._task: asyncio.Task[None] | None = None
         self._closed = False
-        self._fd_closed = False
 
     def write(self, data: bytes) -> None:
         if self._closed or self._pending is not None or (
@@ -1360,12 +1376,13 @@ class _WindowsAsyncPipeWriter:
         self._pending = bytes(data)
 
     def _write_all(self, data: bytes) -> None:
-        view = memoryview(data)
-        while view:
-            written = os.write(self.fd, view)
-            if written <= 0:
-                raise OSError("owned Job input pipe short write")
-            view = view[written:]
+        with self._slot.borrow() as fd:
+            view = memoryview(data)
+            while view:
+                written = os.write(fd, view)
+                if written <= 0:
+                    raise OSError("owned Job input pipe short write")
+                view = view[written:]
 
     async def drain(self) -> None:
         if self._pending is not None:
@@ -1385,12 +1402,13 @@ class _WindowsAsyncPipeWriter:
         try:
             if self._task is not None:
                 await asyncio.shield(self._task)
-        finally:
-            if not self._fd_closed and (
-                self._task is None or self._task.done()
-            ):
-                os.close(self.fd)
-                self._fd_closed = True
+        except BaseException as primary:
+            try:
+                self._slot.close()
+            except BaseException:
+                primary.add_note("owned Job input pipe cleanup incomplete")
+            raise
+        self._slot.close()
 
 
 class _WindowsOwnedAsyncProcess:
@@ -1427,18 +1445,29 @@ class _WindowsOwnedAsyncProcess:
         if deadline is None:
             deadline = time.monotonic() + _PROCESS_TREE_CLEANUP_SECONDS
         closed = True
+        primary = None
         if self.stdin is not None:
-            self.stdin.close()
             try:
+                self.stdin.close()
                 await asyncio.wait_for(
                     self.stdin.wait_closed(),
                     timeout=max(0.001, deadline - time.monotonic()),
                 )
             except (OSError, asyncio.TimeoutError):
                 closed = False
+            except BaseException as exc:
+                primary = exc
         for bridge in self._bridges:
-            if not bridge.close(deadline):
-                closed = False
+            try:
+                if not bridge.close(deadline):
+                    closed = False
+            except BaseException as exc:
+                if primary is None:
+                    primary = exc
+        if not closed or primary is not None:
+            _WINDOWS_PENDING_LAUNCH_OWNERS.append(self)
+        if primary is not None:
+            raise primary
         return closed
 
 
@@ -1459,47 +1488,49 @@ async def _create_windows_owned_async_process(argv: tuple[str, ...], **kwargs):
         **modes,
     )
     loop = asyncio.get_running_loop()
+    slots = []
     bridges: list[_WindowsAsyncPipeReader] = []
-    pending_bridge: _WindowsAsyncPipeReader | None = None
     stdin = stdout = stderr = None
     try:
         for name in ("stdout", "stderr"):
             if modes[name] == "null":
                 continue
-            fd = getattr(job, f"take_{name}_fd")()
+            fd = getattr(job, f"take_{name}_fd")(register=slots.append)
             if fd is None:
                 raise RuntimeError("owned Job output pipe unavailable")
-            try:
-                bridge = _WindowsAsyncPipeReader(fd, loop)
-            except BaseException:
-                os.close(fd)
-                raise
-            pending_bridge = bridge
+            bridge = _WindowsAsyncPipeReader(slots[-1], loop)
             bridges.append(bridge)
-            pending_bridge = None
+            bridge.start()
             if name == "stdout":
                 stdout = bridge.reader
             else:
                 stderr = bridge.reader
         if modes["stdin"] == "pipe":
-            fd = job.take_stdin_fd()
-            if fd is None:
+            if job.take_stdin_fd(register=slots.append) is None:
                 raise RuntimeError("owned Job input pipe unavailable")
-            try:
-                stdin = _WindowsAsyncPipeWriter(fd)
-            except BaseException:
-                os.close(fd)
-                raise
+            stdin = _WindowsAsyncPipeWriter(slots[-1])
         return _WindowsOwnedAsyncProcess(job, bridges, stdin, stdout, stderr)
-    except BaseException:
-        job.close()
-        if stdin is not None:
-            stdin.close()
-            await stdin.wait_closed()
-        if pending_bridge is not None:
-            pending_bridge.close(time.monotonic() + _PROCESS_TREE_CLEANUP_SECONDS)
+    except BaseException as primary:
+        deadline = time.monotonic() + _PROCESS_TREE_CLEANUP_SECONDS
+        try:
+            complete = job.settle(deadline, terminate=True).complete
+        except BaseException:
+            complete = False
         for bridge in bridges:
-            bridge.close(time.monotonic() + _PROCESS_TREE_CLEANUP_SECONDS)
+            try:
+                if not bridge.close(deadline):
+                    complete = False
+            except BaseException:
+                complete = False
+        # Includes the last handoff even if take or construction never returned.
+        for slot in slots:
+            try:
+                slot.close()
+            except BaseException:
+                complete = False
+        if not complete:
+            _WINDOWS_PENDING_LAUNCH_OWNERS.append((job, slots, bridges))
+            primary.add_note("owned Job cleanup incomplete")
         raise
 
 

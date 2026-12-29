@@ -68,12 +68,10 @@ class TestPublicationWindowsCleanup(unittest.TestCase):
 
             def close(self):
                 self.closed = True
+                raise KeyboardInterrupt("secondary interruption")
 
-        class Job:
-            def take_stdout_fd(self):
-                return 42
-
-            def take_stderr_fd(self):
+        class Job(scanner._WINDOWS_JOB.WindowsJobProcessV1):
+            def take_stderr_fd(self, *, register):
                 raise OSError("fixture pipe setup failed")
 
             def settle(self, deadline, *, terminate):
@@ -84,13 +82,16 @@ class TestPublicationWindowsCleanup(unittest.TestCase):
             def close(self):
                 raise RuntimeError("fixture Job cleanup failed")
 
-        job, stream = Job(), Stream()
-        with patch.object(scanner, "_windows_job_argv", return_value=("fixture",)), \
+        job, stream, closed = Job(None), Stream(), []
+        job._fds["stdout"].fd = 42
+        with patch.object(scanner._WINDOWS_JOB, "os", SimpleNamespace(close=closed.append)), \
+             patch.object(scanner, "_windows_job_argv", return_value=("fixture",)), \
              patch.object(scanner.WindowsJobOwnerV1, "launch", return_value=job), \
              patch.object(scanner.os, "fdopen", return_value=stream):
             with self.assertRaisesRegex(OSError, "fixture pipe setup failed") as caught:
                 scanner._run_windows_owned_process(["fixture"], text=False, timeout=1.0, env=None)
         self.assertTrue(stream.closed)
+        self.assertEqual(closed, [42])
         self.assertTrue(job.terminate)
         self.assertIsInstance(job.deadline, float)
         self.assertIn("owned Job cleanup incomplete", caught.exception.__notes__)
@@ -109,31 +110,155 @@ class TestPublicationWindowsCleanup(unittest.TestCase):
             def close(self):
                 self.close_called = True
                 if self.fail:
+                    if phase == "stream":
+                        raise primary
                     raise OSError("fixture output close failed")
 
-        class Job:
-            def take_stdout_fd(self):
-                return 42
-
-            def take_stderr_fd(self):
-                return 43
-
+        class Job(scanner._WINDOWS_JOB.WindowsJobProcessV1):
             def wait(self, _deadline):
                 return 0
 
-            def settle(self, _deadline, *, terminate):
+            def settle(self, deadline, *, terminate):
+                attempts.append((deadline, terminate))
+                if phase == "settle" and len(attempts) == 1:
+                    raise primary
                 return SimpleNamespace(complete=terminate)
 
-        streams = (Stream(True), Stream(False))
-        try:
-            raise LookupError("ambient caller exception")
-        except LookupError:
-            with patch.object(scanner, "_windows_job_argv", return_value=("fixture",)), \
-                 patch.object(scanner.WindowsJobOwnerV1, "launch", return_value=Job()), \
-                 patch.object(scanner.os, "fdopen", side_effect=streams):
-                with self.assertRaisesRegex(RuntimeError, "owned Job cleanup incomplete"):
-                    scanner._run_windows_owned_process(["fixture"], text=False, timeout=1.0, env=None)
-        self.assertTrue(all(stream.close_called for stream in streams))
+        def close(fd):
+            closed.append(fd)
+            if phase == "slot" and fd == 42:
+                raise primary
+            if phase == "stream" and fd == 43:
+                raise SystemExit("later cleanup interruption")
+
+        for phase in ("ordinary", "settle", "stream", "slot"):
+            primary = SystemExit(phase) if phase == "slot" else KeyboardInterrupt(phase)
+            streams = (Stream(phase in {"ordinary", "stream"}), Stream(False))
+            job, closed, attempts = Job(None), [], []
+            job._fds["stdout"].fd = 42
+            job._fds["stderr"].fd = 43
+            try:
+                raise LookupError("ambient caller exception")
+            except LookupError:
+                with self.subTest(phase=phase), \
+                     patch.object(scanner, "_windows_job_argv", return_value=("fixture",)), \
+                     patch.object(scanner._WINDOWS_JOB, "os", SimpleNamespace(close=close)), \
+                     patch.object(scanner.WindowsJobOwnerV1, "launch", return_value=job), \
+                     patch.object(scanner.os, "fdopen", side_effect=streams):
+                    expected = (RuntimeError, "owned Job cleanup incomplete") if phase == "ordinary" else (
+                        type(primary), phase
+                    )
+                    with self.assertRaisesRegex(*expected) as caught:
+                        scanner._run_windows_owned_process(["fixture"], text=False, timeout=1.0, env=None)
+                    if phase != "ordinary":
+                        self.assertIs(caught.exception, primary)
+                    self.assertTrue(all(stream.close_called for stream in streams))
+                    self.assertCountEqual(closed, [42, 43])
+                    self.assertEqual(attempts, [(attempts[0][0], True)] * (2 if phase == "settle" else 1))
+
+    def test_scanner_keeps_the_descriptor_if_take_never_returns(self):
+        scanner = load_scanner()
+        for mode in ("sync", "async-output", "async-input"):
+            name = "stdin" if mode == "async-input" else "stdout"
+            job = scanner._WINDOWS_JOB.WindowsJobProcessV1(None)
+            job._fds[name].fd = 50101
+            take = getattr(job, f"take_{name}_fd")
+            closed = []
+
+            def interrupted(*args, **kwargs):
+                take(*args, **kwargs)
+                raise KeyboardInterrupt("lost fd return")
+
+            setattr(job, f"take_{name}_fd", interrupted)
+            with self.subTest(mode=mode), \
+                 patch.object(scanner, "_windows_job_argv", return_value=("fixture",)), \
+                 patch.object(scanner.WindowsJobOwnerV1, "launch", return_value=job), \
+                 patch.object(scanner._WINDOWS_JOB, "os", SimpleNamespace(close=closed.append)):
+                with self.assertRaisesRegex(KeyboardInterrupt, "lost fd return"):
+                    if mode == "sync":
+                        scanner._run_windows_owned_process(["fixture"], text=False, timeout=1.0, env=None)
+                    else:
+                        asyncio.run(scanner._create_windows_owned_async_process(
+                            ("fixture",), **{name: asyncio.subprocess.PIPE},
+                        ))
+                self.assertEqual(closed, [50101])
+
+    def test_reader_deadline_never_closes_a_running_pump(self):
+        import threading
+
+        scanner = load_scanner()
+        running, release = threading.Event(), threading.Event()
+        closed = []
+
+        def blocked_read(_fd, _size):
+            running.set()
+            release.wait(3)
+            return b""
+
+        async def exercise():
+            job = scanner._WINDOWS_JOB.WindowsJobProcessV1(None)
+            job._fds["stdout"].fd = 50102
+            slots = []
+            job.take_stdout_fd(register=slots.append)
+            reader = scanner._WindowsAsyncPipeReader(slots[0], asyncio.get_running_loop())
+            reader.start()
+            try:
+                self.assertTrue(running.wait(1))
+                self.assertFalse(reader.close(time.monotonic()))
+                self.assertEqual(closed, [])
+            finally:
+                release.set()
+                self.assertTrue(reader.close(time.monotonic() + 1))
+            self.assertEqual(closed, [50102])
+
+        io = SimpleNamespace(read=blocked_read, close=closed.append)
+        with patch.object(scanner, "os", io), patch.object(scanner._WINDOWS_JOB, "os", io):
+            asyncio.run(exercise())
+
+    def test_cancelled_write_waits_for_actual_io_and_releases_siblings(self):
+        import threading
+
+        scanner = load_scanner()
+        running, release, finished = threading.Event(), threading.Event(), threading.Event()
+        closed = []
+
+        def blocked_write(_fd, data):
+            running.set()
+            release.wait(3)
+            return len(data)
+
+        def close(fd):
+            closed.append(fd)
+            finished.set()
+
+        async def exercise():
+            job = scanner._WINDOWS_JOB.WindowsJobProcessV1(None)
+            job._fds["stdin"].fd = 50103
+            slots = []
+            job.take_stdin_fd(register=slots.append)
+            writer = scanner._WindowsAsyncPipeWriter(slots[0])
+            siblings = []
+            bridge = SimpleNamespace(close=lambda _until: siblings.append(True) or True)
+            process = scanner._WindowsOwnedAsyncProcess(job, [bridge], writer, None, None)
+            writer.write(b"test")
+            draining = asyncio.create_task(writer.drain())
+            try:
+                self.assertTrue(await asyncio.to_thread(running.wait, 1))
+                writer._task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await draining
+                with self.assertRaises(asyncio.CancelledError):
+                    await process.close_io()
+                self.assertEqual(siblings, [True])
+                self.assertEqual(closed, [])
+            finally:
+                release.set()
+            self.assertTrue(await asyncio.to_thread(finished.wait, 1))
+            self.assertEqual(closed, [50103])
+
+        io = SimpleNamespace(write=blocked_write, close=close)
+        with patch.object(scanner, "os", io), patch.object(scanner._WINDOWS_JOB, "os", io):
+            asyncio.run(exercise())
 
     def test_one_deadline(self):
         asyncio.run(probe(False))

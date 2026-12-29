@@ -7,6 +7,7 @@ descriptor only after ``take_*_fd`` transfers it. No PID-based operation exists.
 from __future__ import annotations
 
 import ctypes
+from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass
 from functools import cmp_to_key
@@ -280,6 +281,74 @@ class WindowsJobClosureV1:
         return self.direct_reaped and self.active_zero and self.handles_closed and not self.issues
 
 
+class _JobPipeFd:
+    """One close authority. Register a receiver before committing the handoff."""
+
+    def __init__(self) -> None:
+        self.fd: int | None = None
+        self._lock = threading.Lock()
+        self._owner = "job"
+        self._active = False
+        self._deferred = False
+        self._attempted = False
+
+    def take(self, register) -> int | None:
+        with self._lock:
+            if self.fd is None or self._owner != "job" or self._attempted:
+                return None
+            self._owner = "offered"
+        if register is not None:
+            register(self)
+        with self._lock:
+            if self._owner != "offered" or self._attempted:
+                raise WindowsJobError("WJOB-FD-TRANSFER", "handle-preparation")
+            self._owner = "receiver"
+            return self.fd
+
+    @property
+    def released_by_job(self) -> bool:
+        return self.fd is None or self._owner == "receiver"
+
+    @contextmanager
+    def borrow(self):
+        # A cancelled asyncio task does not stop a thread already doing I/O.
+        with self._lock:
+            if (self._owner != "receiver" or self.fd is None
+                    or self._active or self._deferred or self._attempted):
+                raise OSError("pipe unavailable")
+            self._active = True
+        try:
+            yield self.fd
+        finally:
+            with self._lock:
+                self._active = False
+                if self._deferred:
+                    self._close_once()
+
+    def close(self, *, by_job: bool = False) -> None:
+        with self._lock:
+            if by_job and self._owner == "receiver":
+                return
+            if not by_job and self._owner != "receiver":
+                # A cancelled receiver can withdraw while registration is running.
+                if self._owner == "offered":
+                    self._owner = "withdrawn"
+                return
+            if self._active:
+                self._deferred = True
+                raise OSError("pipe still in use")
+            self._close_once()
+
+    def _close_once(self) -> None:
+        if self.fd is None:
+            return
+        if self._attempted:
+            raise OSError("pipe close unconfirmed")
+        self._attempted = True
+        os.close(self.fd)
+        self.fd = None
+
+
 class WindowsJobProcessV1:
     def __init__(self, api: WindowsKernelV1) -> None:
         self._api = api
@@ -289,7 +358,7 @@ class WindowsJobProcessV1:
                 "stderr_child", "stderr_parent", "job", "process", "thread",
             )
         }
-        self._fds: dict[str, int | None] = {name: None for name in ("stdin", "stdout", "stderr")}
+        self._fds = {name: _JobPipeFd() for name in ("stdin", "stdout", "stderr")}
         self._attribute_buffer: ctypes.Array | None = None
         self._attribute_initialized = False
         self._pid = 0
@@ -301,8 +370,8 @@ class WindowsJobProcessV1:
         self.grace_observation: tuple[float, int] | None = None
         self._record_final_measurement = False
         self._final_cpu_time: tuple[int, int] | None = None
+        self._suspended_creation_confirmed = False
         self._unconfirmed_handle_closes: set[str] = set()
-        self._unconfirmed_fd_closes: set[str] = set()
 
     @property
     def pid(self) -> int:
@@ -336,37 +405,27 @@ class WindowsJobProcessV1:
         return self.handle_closed(name)
 
     def _close_fd(self, name: str) -> None:
-        fd = self._fds[name]
-        if fd is None or name in self._unconfirmed_fd_closes:
-            return
-        # Withdraw the ordinal before the CRT can release and reuse it.
-        self._unconfirmed_fd_closes.add(name)
-        self._fds[name] = None
+        slot = self._fds[name]
+        # Once conversion recorded an fd, it owns the native handle even
+        # if interruption preempted the next assignment in launch().
+        if slot.fd is not None:
+            self._handles[f"{name}_parent"] = None
         try:
-            os.close(fd)
+            slot.close(by_job=True)
         except OSError:
             self._issues.append("WJOB-FD-CLOSE")
         except BaseException:
             self._issues.append("WJOB-FD-CLOSE")
             raise
-        else:
-            self._unconfirmed_fd_closes.discard(name)
 
-    def _take_fd(self, name: str) -> int | None:
-        if name in self._unconfirmed_fd_closes:
-            return None
-        fd = self._fds[name]
-        self._fds[name] = None
-        return fd
+    def take_stdin_fd(self, *, register=None) -> int | None:
+        return self._fds["stdin"].take(register)
 
-    def take_stdin_fd(self) -> int | None:
-        return self._take_fd("stdin")
+    def take_stdout_fd(self, *, register=None) -> int | None:
+        return self._fds["stdout"].take(register)
 
-    def take_stdout_fd(self) -> int | None:
-        return self._take_fd("stdout")
-
-    def take_stderr_fd(self) -> int | None:
-        return self._take_fd("stderr")
+    def take_stderr_fd(self, *, register=None) -> int | None:
+        return self._fds["stderr"].take(register)
 
     def _active_processes(self) -> int:
         job = self._handles["job"]
@@ -523,13 +582,23 @@ class WindowsJobProcessV1:
         except WindowsJobError as exc:
             self._issues.append(exc.failure_id)
             self.terminate_job()
-        try:
-            self.wait(deadline)
-        except WindowsJobError as exc:
-            self._issues.append(exc.failure_id)
+        def observe_direct_exit() -> None:
+            try:
+                self.wait(deadline)
+            except WindowsJobError as exc:
+                self._issues.append(exc.failure_id)
+
+        observe_direct_exit()
         for name in self._fds:
             close_distinct(self._close_fd, name)
-        for name in ("thread", "process", "stdin_child", "stdin_parent", "stdout_child", "stdout_parent", "stderr_child", "stderr_parent"):
+        close_distinct(self._close_handle, "thread")
+        observe_after_release = (
+            terminate and self._suspended_creation_confirmed and self._exit_code is None
+            and self._handles["job"] is not None and self._handles["process"] is not None
+        )
+        if not observe_after_release:
+            close_distinct(self._close_handle, "process")
+        for name in ("stdin_child", "stdin_parent", "stdout_child", "stdout_parent", "stderr_child", "stderr_parent"):
             close_distinct(self._close_handle, name)
         if self._attribute_initialized and self._attribute_buffer is not None:
             try:
@@ -550,11 +619,22 @@ class WindowsJobProcessV1:
                 # Preserve a real interruption, but still close the owned Job.
                 interrupted_close = exc
         close_distinct(self._close_handle, "job")
+        if observe_after_release:
+            # Last-close termination can become observable only after release.
+            # Keep the original direct handle and the original settlement deadline.
+            if self.handle_closed("job"):
+                try:
+                    observe_direct_exit()
+                except BaseException as exc:
+                    if interrupted_close is None:
+                        interrupted_close = exc
+            close_distinct(self._close_handle, "process")
         self._closure = WindowsJobClosureV1(
             self._exit_code, self._exit_code is not None or self._pid == 0, active_zero,
             self._job_terminated,
-            all(self.handle_closed(name) for name in self._handles)
-            and not self._unconfirmed_fd_closes and all(fd is None for fd in self._fds.values()),
+            all(self.handle_closed(name) for name in self._handles) and all(
+                slot.released_by_job for slot in self._fds.values()
+            ),
             tuple(self._issues), stop_termination_failed=stop_termination_failed,
             primary_thread_closed=self.handle_closed("thread"),
             job_handle_closed=self.handle_closed("job"),
@@ -732,6 +812,7 @@ class WindowsJobOwnerV1:
                             env_block, cwd, ctypes.byref(startup.StartupInfo), ctypes.byref(pending_creation),
                         ))
                         if created:
+                            process._suspended_creation_confirmed = True
                             process._adopt_created_process(pending_creation)
                         pending_creation = None
                         return created
@@ -769,7 +850,7 @@ class WindowsJobOwnerV1:
                 if handle is None:
                     continue
                 try:
-                    process._fds[name] = msvcrt.open_osfhandle(handle, flags | os.O_BINARY)
+                    process._fds[name].fd = msvcrt.open_osfhandle(handle, flags | os.O_BINARY)
                     h[f"{name}_parent"] = None
                 except OSError as exc:
                     raise WindowsJobError("WJOB-FD-TRANSFER", "handle-preparation") from exc
@@ -778,6 +859,8 @@ class WindowsJobOwnerV1:
             if custody is not None:
                 # Transfer cleanup responsibility before the target can run.
                 custody.owner = process
+            # The native resume may take effect before Python receives its result.
+            process._suspended_creation_confirmed = False
             if k.ResumeThread(h["thread"]) != 1:
                 raise WindowsJobError("WJOB-RESUME", "process-resume")
             process._close_handle("thread")

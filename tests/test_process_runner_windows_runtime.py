@@ -266,7 +266,7 @@ def test_windows_pipe_preparation_finishes_before_target_resume(tmp_path, monkey
     )
     assert (created, failed_transfer, resumed) == (1, 1, 0)
     assert not marker.exists()
-    assert result.failure_id == "PSV1-ATTRIBUTE-LIST"
+    assert result.failure_id == "PSV1-DESCRIPTOR-OWNERSHIP"
     assert result.resources_closed and result.tree.tree_empty and result.tree.direct_reaped
 
 
@@ -280,11 +280,9 @@ def test_stdout_fd_transfer_failure_closes_taken_descriptor(
     original_take = owner_type.take_stdout_fd
     original_transfer = runner.RunLifecycleV1.transfer_resource
 
-    def record_take(self):
-        fd = original_take(self)
-        if fd is not None:
-            captured_fds.append(fd)
-        return fd
+    def record_take(self, **kwargs):
+        captured_fds.append(self._fds["stdout"].fd)
+        return original_take(self, **kwargs)
 
     def fail_stdout_transfer(self, name, action, *, state):
         if name.endswith(":stdout_parent"):
@@ -293,20 +291,17 @@ def test_stdout_fd_transfer_failure_closes_taken_descriptor(
 
     monkeypatch.setattr(owner_type, "take_stdout_fd", record_take)
     monkeypatch.setattr(runner.RunLifecycleV1, "transfer_resource", fail_stdout_transfer)
+    owner = runner.ProcessRunnerV1()
+    request = _request(runner, (sys.executable, str(CHILD), "identity"))
     try:
         with pytest.raises(RuntimeError, match="injected stdout handoff failure"):
-            runner.ProcessRunnerV1().run(
-                _request(runner, (sys.executable, str(CHILD), "identity"))
-            )
+            owner.run(request)
         assert captured_fds
         with pytest.raises(OSError):
             os.fstat(captured_fds[-1])
     finally:
-        for fd in captured_fds:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
+        request.capture_sink_binding.close()
+        owner.close()
 
 
 @pytest.mark.parametrize("resume_value", (0, 2, 0xFFFFFFFE, 0xFFFFFFFF))
@@ -562,6 +557,81 @@ def test_creation_fault_matrix_denies_before_target_marker(
     assert result.resources_closed is True
     assert result.inheritance_poisoned is poisoned
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("case", ("reaped", "unreaped", "job-close-unconfirmed"))
+def test_pre_resume_refusal_observes_exit_after_job_release(monkeypatch, case):
+    """Exercise the normal runner without launching a target or an argv probe."""
+    runner = _load_runner()
+    api = runner._WindowsKernelV1()
+    native = api.k32
+    close_native = native.CloseHandle
+    job, child, thread = 0x70001, 0x70003, 0x70005
+    events = []
+
+    def create(*args):
+        assert args[5] & api.CREATE_SUSPENDED
+        info = args[-1]._obj
+        info.hProcess, info.hThread, info.dwProcessId, info.dwThreadId = child, thread, 31, 32
+        return True
+
+    def close(handle):
+        if handle not in (job, child, thread):
+            return close_native(handle)
+        assert ("close", handle) not in events
+        events.append(("close", handle))
+        return handle != job or case != "job-close-unconfirmed"
+
+    def wait(handle, milliseconds):
+        assert (handle, milliseconds) == (child, 0) and ("close", child) not in events
+        events.append(("wait", child))
+        return api.WAIT_OBJECT_0 if case == "reaped" and ("close", job) in events else api.WAIT_TIMEOUT
+
+    def exit_code(handle, code):
+        assert handle == child and case == "reaped" and ("close", job) in events
+        code._obj.value = 17
+        return True
+
+    monkeypatch.setattr(native, "CreateJobObjectW", lambda *_: job)
+    for name in ("SetInformationJobObject", "UpdateProcThreadAttribute",
+                 "TerminateJobObject", "QueryInformationJobObject"):
+        monkeypatch.setattr(native, name, lambda *_: True)
+    monkeypatch.setattr(native, "CreateProcessW", create)
+    monkeypatch.setattr(native, "IsProcessInJob", lambda *_: False)
+    monkeypatch.setattr(native, "ResumeThread", lambda *_: pytest.fail("resumed refused child"))
+    monkeypatch.setattr(native, "WaitForSingleObject", wait)
+    monkeypatch.setattr(native, "GetExitCodeProcess", exit_code)
+    monkeypatch.setattr(native, "CloseHandle", close)
+    monkeypatch.setattr(runner._WINDOWS_JOB, "_SETTLEMENT_GRACE_SECONDS", 0.0)
+    request = runner.dataclasses.replace(
+        _request(runner, (str(Path(sys.executable).resolve()), "-c", "pass")),
+        windows_argv_profile_id="native-parser-contract-v1",
+        windows_parser_contract=runner.accept_windows_parser_contract(
+            family="msvcrt-v1", domain="wide-utf16-v1", codec="msvcrt-v1",
+            basis="Python wide CRT parser in inert Windows launch fixture",
+            origin="installed-integration",
+        ),
+    )
+    owner = runner.ProcessRunnerV1(windows_api=api)
+    try:
+        result = owner.run(request)
+    finally:
+        closed = owner.close()
+        request.capture_sink_binding.close()
+
+    assert (result.failure_id, result.terminal_stage) == ("PSV1-TREE-VERIFICATION", "tree-verification")
+    assert result.outcome == "supervisor-failure" and not result.tree.ownership_confirmed
+    reaped = case == "reaped"
+    assert result.tree.direct_reaped is reaped
+    assert result.target_exit_code == (17 if reaped else None)
+    assert result.resources_closed is reaped
+    assert result.cleanup_uncertain is (not reaped)
+    assert result.tree.job_handle_closed is (case != "job-close-unconfirmed")
+    assert closed.outcome == ("closed" if reaped else "failed-unsettled")
+    expected = [("wait", child), ("close", job)]
+    if case != "job-close-unconfirmed":
+        expected.append(("wait", child))
+    assert [entry for entry in events if entry != ("close", thread)] == [*expected, ("close", child)]
 
 
 def test_wait_failure_is_typed_and_settled() -> None:
@@ -820,7 +890,12 @@ def test_real_broken_stdin_pipe_reports_written_bytes_incomplete() -> None:
     request = _request(runner, (sys.executable, str(CHILD), "close-stdin", "--sleep", "30"))
     request = runner.dataclasses.replace(request, stdin_bytes=b"x" * (4 * 1024 * 1024))
     result = runner.ProcessRunnerV1().run(request)
-    assert result.failure_id in {"PSV1-STDIN-BROKEN-PIPE", "PSV1-STDIN-SHORT-WRITE"}
+    # The blocked writer only observes the broken pipe when the deadline
+    # terminates the child; that earlier deadline is not replaced by the
+    # later stdin failure, but the incomplete delivery is still reported.
+    assert result.failure_id in {
+        "PSV1-STDIN-BROKEN-PIPE", "PSV1-STDIN-SHORT-WRITE", "PSV1-DEADLINE",
+    }
     assert result.stdin.complete is False
     assert result.stdin.written_bytes < result.stdin.expected_bytes
     assert result.tree.tree_empty is True
@@ -1513,3 +1588,150 @@ def test_public_result_exposes_optional_job_measurement_without_changing_wire_sc
     finally:
         request.capture_sink_binding.close()
         assert owner.close().outcome == "closed"
+@pytest.mark.parametrize("phase", ["lost-return", "accepted-then-interrupted", "withdrawn"])
+def test_interrupted_fd_handoff_has_exactly_one_cleanup_owner(monkeypatch, phase):
+    runner = _load_runner()
+    job = runner._WINDOWS_JOB
+    owner = runner.ProcessRunnerV1()
+    request = _request(runner, (sys.executable, "-c", "pass"))
+    closed = []
+    original_transfer = runner.RunLifecycleV1.transfer_resource
+    original_close = os.close
+
+    def launch(*, custody, **_kwargs):
+        acquired = job.WindowsJobProcessV1(None)
+        # Synthetic descriptors never reach native I/O.
+        for name, fd in (("stdin", 50101), ("stdout", 50102), ("stderr", 50103)):
+            acquired._fds[name].fd = fd
+        take = acquired.take_stdout_fd
+
+        def lose_return(*args, **kwargs):
+            take(*args, **kwargs)
+            raise KeyboardInterrupt("lost-return")
+
+        if phase == "lost-return":
+            acquired.take_stdout_fd = lose_return
+        custody.owner = acquired
+        return acquired
+
+    def interrupt_after_accept(self, name, action, *, state):
+        original_transfer(self, name, action, state=state)
+        if name.endswith(":stdout_parent"):
+            if phase == "accepted-then-interrupted":
+                raise KeyboardInterrupt(phase)
+            if phase == "withdrawn":
+                self.close_resource(name, time.monotonic() + 1)
+
+    def close(fd):
+        if fd in (50101, 50102, 50103):
+            closed.append(fd)
+        else:
+            original_close(fd)
+
+    monkeypatch.setattr(runner.RunLifecycleV1, "transfer_resource", interrupt_after_accept)
+    monkeypatch.setattr(job.WindowsJobOwnerV1, "launch", staticmethod(launch))
+    monkeypatch.setattr(os, "close", close)
+    try:
+        if phase == "withdrawn":
+            result = owner.run(request)
+            assert result.failure_id == "PSV1-DESCRIPTOR-OWNERSHIP"
+        else:
+            with pytest.raises(KeyboardInterrupt, match=phase):
+                owner.run(request)
+    finally:
+        receipt = owner.close()
+        request.capture_sink_binding.close()
+    assert sorted(closed) == [50101, 50102, 50103]
+    assert receipt.outcome == "closed"
+
+
+@pytest.mark.parametrize("after_return", [False, True])
+@pytest.mark.parametrize("lost_close", [False, True])
+def test_interrupted_job_handoff_settles_transferred_owner_once(monkeypatch, lost_close, after_return):
+    import gc
+    import weakref
+
+    runner = _load_runner()
+    job = runner._WINDOWS_JOB
+    owner = runner.ProcessRunnerV1()
+    request = _request(runner, (sys.executable, "-c", "pass"))
+    transfers, settlements = [], []
+
+    class Acquired(job.WindowsJobProcessV1):
+        def settle(self, deadline, *, terminate=False):
+            settlements.append(terminate)
+            if lost_close:
+                raise OSError("lost settlement acknowledgment")
+            return super().settle(deadline, terminate=terminate)
+
+    def launch(*, custody=None, **_kwargs):
+        acquired = Acquired(None)  # No real handles or child process.
+        transfers.append(weakref.ref(acquired))
+        if custody is not None:
+            custody.owner = acquired
+        if not after_return:
+            raise KeyboardInterrupt("after transfer, before return")
+        return acquired
+
+    register = runner.RunLifecycleV1.register_resource
+
+    def interrupt_registration(self, name, *args, **kwargs):
+        if name.startswith(("windows-probe-handle:", "windows-handle:")):
+            raise KeyboardInterrupt("after transfer, before registration")
+        return register(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(runner.RunLifecycleV1, "register_resource", interrupt_registration)
+    monkeypatch.setattr(job.WindowsJobOwnerV1, "launch", staticmethod(launch))
+    try:
+        with pytest.raises(KeyboardInterrupt, match="after transfer"):
+            owner.run(request)
+    finally:
+        closed = owner.close()
+        request.capture_sink_binding.close()
+    assert settlements == [True]
+    assert closed.outcome == ("failed-unsettled" if lost_close else "closed")
+    if lost_close:
+        gc.collect()
+        assert len(closed.unsettled_run_token_sha256) == 1
+        assert transfers[0]() is not None
+
+
+def test_task_create_refusal_retains_job_when_close_receipt_is_lost(monkeypatch):
+    """A successful argv probe must not stand in for the task's launch."""
+    import gc
+    import weakref
+
+    runner = _load_runner()
+    api = runner._WindowsKernelV1()
+    owner = runner.ProcessRunnerV1(windows_api=api)
+    request = _request(runner, (sys.executable, "-I", "-B", "-c", "pass"))
+    job = runner._WINDOWS_JOB.WindowsJobProcessV1
+    create, close = api.k32.CreateProcessW, job.close
+    pending = []
+    task_refusals = 0
+
+    def refuse_task(*args):
+        nonlocal task_refusals
+        if args[1].value == subprocess.list2cmdline(request.argv):
+            task_refusals += 1
+            return 0
+        return create(*args)  # Real parser probe.
+
+    def lose_receipt(process):
+        receipt = close(process)
+        pending.append((weakref.ref(process), receipt.complete))
+        raise OSError("lost close acknowledgement")
+
+    monkeypatch.setattr(api.k32, "CreateProcessW", refuse_task)
+    monkeypatch.setattr(job, "close", lose_receipt)
+    try:
+        result = owner.run(request)
+    finally:
+        closed = owner.close()
+    assert task_refusals == 1
+    assert result.failure_id == "PSV1-PROCESS-CREATE"
+    assert result.target_exit_code is None
+    assert result.cleanup_uncertain and not result.resources_closed
+    assert closed.unsettled_run_token_sha256 == (result.run_token_sha256,)
+    gc.collect()
+    assert len(pending) == 1 and pending[0][1] and pending[0][0]() is not None
