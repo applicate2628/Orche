@@ -34,6 +34,16 @@ Now hide the subsections. The chapter must connect the two requirements to the d
 
 Repeat with the two-sentence catalogue entry above. One sentence can raise the question through the promised delivery and the next can interpret the programme while leaving actual performance unconfirmed. Accept this compact argument without extra headings.
 
+### A sound opening and answer can hide a gap
+
+Give the reader each short draft with its rule and conclusion covered. After revision, use the changed case without its answer. Keep the original space and preserve the conditions.
+
+**Geometry.** “How does doubling both sides of a rectangular print change its area? By the square law the new area is four times the original.” The name tells a novice nothing about the second factor. Try “Double both sides of a rectangular print. Two originals fit across in each of two rows, giving four times the area.” Can the reader explain why doubling only the width gives two copies and why rotating the entire arrangement preserves the count? The picture of rows works because the copies tile the rectangle.
+
+**Chronology.** “When was the ditch dug relative to the floor? By the principle of cross-cutting relationships, the ditch is later than the floor it cuts.” Try “The ditch cuts through the laid floor. Digging could only interrupt those layers if the floor already existed. The digging came later.” A continuous floor laid over the filled ditch reverses the order for that floor. Mere proximity leaves the order open. Reject an added calendar date. Relative order supplies no date.
+
+For the pump exercise, keep all three readings but drop the assumption about change between them. A brief rise and fall between two readings can add water without changing either reading. The total is now undetermined even though both recipes still return the same number.
+
 ### Finding the calculation
 
 Cover the final expression. Can the reader tell why time occurs in each contribution and why the middle reading enters twice? A possible explanation follows.

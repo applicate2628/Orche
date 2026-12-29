@@ -3731,8 +3731,22 @@ def test_global_claude_reviewed_transport_uses_normal_installer(
     monkeypatch.setattr(installer, "_finish_install_result", observe_finish)
     injected = ValueError("injected after transport receipt")
     flags = ["--global", "--no-hypothesis-hook"]
+    if settlement == "preview":
+        # Check a clean profile before any writer has reserved the receipt slots.
+        assert installer.install("claude", [*flags, "--dry-run"]) == 0
+        assert image() == before and not receipt.exists()
+        capsys.readouterr()
     assert installer.install("claude", flags) == 1
     assert "cause=atomic-projection-state" in capsys.readouterr().err
+    # Even a refused apply reserves both receipt slots before preflight.
+    # Check exactly those native markers and retain their identities on retry.
+    leases = {}
+    for slot in (receipt.name, "skills/" + installer._NONLEAD_RECEIPT_NAME):
+        marker = logical / f".orche-receipt-writer-{_sha(slot.encode())}.lock"
+        installer._CreateOnlyMutablePath._assert_regular(marker)
+        assert marker.stat().st_nlink == 1
+        leases[logical, Path(marker.name)] = (identity(marker), b"ORCHE RECEIPT WRITER LEASE v1\n")
+    before.update(leases)
     assert image() == before and not receipt.exists()
     assert installer.install("claude", [*flags, "--dry-run"]) == 0
     out = capsys.readouterr().out
@@ -3781,6 +3795,9 @@ def test_global_claude_reviewed_transport_uses_normal_installer(
     assert accepted[".claude/" + marker.name] == _sha(marker.read_bytes())
     assert accepted[".claude/agents/shared/" + manifest.name] == _sha(newest.read_bytes())
     after = image()
+    for key, expected_marker in leases.items():
+        assert after[key] == expected_marker
+        assert ".claude/" + key[1].name not in accepted
     observed = {}
     for name in TRANSPORT_FILES:
         logical_name = ".claude/agents/scripts/" + name

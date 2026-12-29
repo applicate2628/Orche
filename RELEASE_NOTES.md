@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Scientific revisions now check whether readers can explain the decisive
+  step with the rule and answer hidden. Worked examples show how to replace
+  repetition with the missing reasoning within the same space and how to
+  recognize a question the evidence leaves open.
+
 - Scientific explanations now introduce and answer the question at each
   level. A reader can interpret a subsection before reading ahead and see
   how its findings support the larger conclusion. Short explanations can
@@ -434,6 +439,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   the next available slot after a handoff. The original hold stays charged.
 - Desktop users can page through long task details with PageUp and PageDown
   while retaining the selection and keyboard focus.
+- The Claude transport test checks a clean preview before the first write.
+  It tracks both persistent receipt locks through refusal and rollback,
+  including their identities and contents, so an unrelated file still fails
+  the comparison.
 
 ## 2026-12-28
 
