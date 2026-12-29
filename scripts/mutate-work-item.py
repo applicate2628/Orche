@@ -19796,6 +19796,82 @@ def _safe_refresh_readme(root: Path, *, ledger_resource_budget=None) -> str:
     return digest
 
 
+def _copy_successor_readme_shadow(
+    work_items: Path, shadow_work_items: Path, active: Path,
+    plans: tuple[BugDispositionPlan, ...], links: list[dict] | None,
+) -> tuple[CapturedFileSnapshot, ...]:
+    """Copy the existing forecast view, except unrelated ordinary active payloads.
+
+    The board reads an active leaf through its status.md and category relations;
+    selected and non-status planned sources, archive classification and unknown
+    structure still use the original complete shadow. This is only a forecast.
+    """
+    active_root = work_items / "active"
+    changes = tuple(path for plan in plans for path in (plan.source, plan.target) if path is not None)
+    changes += tuple(row["path"] for row in links or ())
+    if (active.parent != active_root or any(
+            not isinstance(path, Path) or not path.is_absolute() or ".." in path.parts
+            or not path.is_relative_to(work_items) for path in changes)):
+        shutil.copytree(work_items, shadow_work_items, symlinks=True)
+        return ()
+
+    captured: dict[str, CapturedFileSnapshot] = {}
+
+    def ordinary(info: os.stat_result, mode) -> bool:
+        return mode(info.st_mode) and not bool(
+            getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        )
+
+    def ignore(directory, names):
+        if Path(directory) != active_root:
+            return ()
+        try:
+            root_info = active_root.lstat()
+        except OSError:
+            return ()  # Leave the original copy/renderer responsible for uncertain shape.
+        if not ordinary(root_info, stat.S_ISDIR):
+            return ()
+        for name in names:
+            item = active_root / name
+            status = item / "status.md"
+            if item == active or any(path != status and path.is_relative_to(item) for path in changes):
+                continue
+            try:
+                item_info = item.lstat()
+                if not ordinary(item_info, stat.S_ISDIR):
+                    continue  # Never inspect a child through an unqualified leaf.
+                status_info = status.lstat()
+            except OSError:
+                continue  # Missing/inaccessible inputs retain the existing strict path.
+            if not ordinary(status_info, stat.S_ISREG):
+                continue
+            snapshot = _capture_file_snapshot(
+                status, failure_id="WI-README-STALE", maximum_bytes=LEDGER_LOCATION_PROOF_BYTE_CAP,
+            )
+            try:
+                current = status.lstat()
+            except OSError as exc:
+                raise LifecycleError("WI-README-STALE", "forecast status no longer available") from exc
+            if (snapshot.parent_chain.participants[-2:] != (
+                    (active_root, _lifecycle_file_identity(root_info)),
+                    (item, _lifecycle_file_identity(item_info)))
+                    or snapshot.identity != _lifecycle_file_identity(status_info)
+                    or snapshot.length != status_info.st_size
+                    or _lifecycle_file_snapshot_key(status_info) != _lifecycle_file_snapshot_key(current)):
+                raise LifecycleError("WI-README-STALE", "forecast status changed during selection")
+            captured[name] = snapshot
+        return tuple(captured)
+
+    # Ignore whole qualified leaves at their parent, before copying or walking
+    # their attachments. The real lifecycle/link checks are not part of this view.
+    shutil.copytree(work_items, shadow_work_items, symlinks=True, ignore=ignore)
+    for snapshot in captured.values():
+        target = shadow_work_items / snapshot.path.relative_to(work_items)
+        target.parent.mkdir()
+        _atomic_write(target, snapshot.data)
+    return tuple(captured.values())
+
+
 def _precompute_transition_readme_sha256(
     root: Path,
     active: Path,
@@ -19815,7 +19891,9 @@ def _precompute_transition_readme_sha256(
         with tempfile.TemporaryDirectory(prefix="work-items-transition-readme-") as directory:
             shadow_root = Path(directory)
             shadow_work_items = shadow_root / "work-items"
-            shutil.copytree(work_items, shadow_work_items, symlinks=True)
+            captured_statuses = _copy_successor_readme_shadow(
+                work_items, shadow_work_items, active, plans, links,
+            )
 
             def shadow(path: Path) -> Path:
                 return shadow_work_items / path.relative_to(work_items)
@@ -19841,6 +19919,8 @@ def _precompute_transition_readme_sha256(
             rendered = render_readme_bytes(
                 shadow_root, static_guide_override=static_guide, ledger_resource_budget=ledger_resource_budget
             )
+            for snapshot in captured_statuses:
+                _verify_captured_file(snapshot, "WI-README-STALE")
         return _sha256_bytes(rendered)
     finally:
         _CURRENT_LIFECYCLE_OUTCOME_COMPOSER.reset(composer_token)

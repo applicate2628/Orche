@@ -7,6 +7,21 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- The distribution source tooling can read the exact independently pinned
+  MSI product, package, version and target metadata from a held ordinary file
+  without launching the installer. This is metadata observation only, not CAB
+  or payload qualification, release authentication or deployment authority.
+
+- Review loops now reject a new Git commit with the same committed tree as
+  the preceding reviewed artifact, including delta review rounds. Unchanged
+  content no longer spends a round or alters prior evidence; a changed tree
+  still starts the next review.
+
+- Archive-with-successor board prediction now uses exact status snapshots for
+  unrelated ordinary active tasks instead of copying their attachment trees.
+  Selected, uncertain and other planned sources retain the existing shadow;
+  the actual lifecycle/link checks and final README digest are unchanged.
+
 - Scientific documents connect each question to its solution and conclusion.
   Readers see why a concept enters, which related cases change the answer,
   and how the options compare in diagrams, tables and supported estimates.
