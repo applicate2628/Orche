@@ -13,6 +13,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   Consolidation preserves standalone alternatives and their dependencies.
   Review now checks each promised output even when methods share a step.
 
+- The distribution source tooling now correlates a qualified GitHub release
+  verification result with the independently selected tag, source and exact
+  manifest and named asset digests. This adds no release acquisition, runtime
+  authority or installer execution.
+
 - The Windows distribution source tooling now binds exact release artifact
   metadata to the verified candidate, complete detached seal and independently
   observed MSI identifiers and digests. The receiver checks independent pins
