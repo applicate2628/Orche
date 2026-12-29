@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Scientific document reviews now check the first chapter with the cover
+  hidden and keep working diagrams beside the setup. Follow a term into
+  later examples to catch changed assumptions and missing selection
+  rules. Check spacing on dense pages without shrinking the text.
+
 - A short request to consolidate a chat into a PDF now uses the discussion
   to distinguish an engineering explanation from minutes. An account of
   past decisions stays separate from any newly requested design or review.

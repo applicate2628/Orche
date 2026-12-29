@@ -124,3 +124,11 @@ For five queries the combined route takes 33 seconds, one less than indexing bot
 A school sends a finished enrolment spreadsheet. A new coordinator asks how a change in attendance affects the staffing estimate. The draft opens with (N + ΔN) / c. The count convention and the meaning of c first appear in a note at the end.
 
 Check that the explanation first identifies who counts, the date of the original count, how arrivals and departures change it, and how many pupils one teacher can supervise. A ratio alone still leaves the whole number of teachers unresolved. With 30 pupils, one arrival and capacity 15, the answer changes from two to three if each group needs a teacher and groups may be rearranged. Hide the note. Can the reader reconstruct both counts? In a one-line reference for a scheduler who supplies these definitions, allow the calculation first. In a map, make the equivalent check on the first unexplained arrow.
+
+### Entering at the first chapter
+
+A field guide has a cover photograph of two nesting sites. The legend for numbered observation points appears only on that photograph. Enter from the contents. Reject “Compare points 1 and 2” until the first chapter locates both points and explains the comparison. Keep the photograph and put the labeled map next to the question. In a single-page handout one labeled view can do both jobs. At the same page count and type size, check that the map key stays with the map and the next heading is closer to its own paragraph.
+
+### A familiar name with a new meaning
+
+A lab reports 90 successful runs out of 100. A training table then lists 8 of 10 as “success”. Can a newcomer tell whether those ten were selected from the hundred, measured separately or invented for practice? An unchanged column name and a correct percentage do not settle this. For invented values, label the example and keep the observed result at 90%. For a disjoint second batch with the same protocol, the pooled rate is 98/110. For an unspecified overlap, leave the pooled rate open. If the task requires selecting the batch with least downtime, neither rate supplies the missing durations.
