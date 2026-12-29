@@ -131,6 +131,32 @@ fn valid_component(name: &str) -> bool {
         && !(cfg!(windows) && name.contains(['\\', ':']))
 }
 
+// The v1 ledger emits UTC to whole seconds. An undated observation cannot
+// replace earlier evidence. The timestamp alone establishes no freshness.
+fn valid_observation_time(stamp: &str) -> bool {
+    const FORMAT: &[u8] = b"####-##-##T##:##:##Z";
+    if stamp.len() != FORMAT.len()
+        || !stamp.bytes().zip(FORMAT).all(|(byte, &part)| match part {
+            b'#' => byte.is_ascii_digit(),
+            _ => byte == part,
+        })
+    {
+        return false;
+    }
+    // All component boundaries are ASCII digits.
+    let year = stamp[..4].parse::<u16>().unwrap();
+    let pair = |i: usize| stamp[i..i + 2].parse::<u8>().unwrap();
+    let leap = year.is_multiple_of(400) || (year.is_multiple_of(4) && !year.is_multiple_of(100));
+    let days = match pair(5) {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    year > 0 && (1..=days).contains(&pair(8)) && pair(11) < 24 && pair(14) < 60 && pair(17) < 60
+}
+
 impl Snapshot {
     fn item(&self, name: &str) -> Option<&Item> {
         self.items.iter().find(|row| row.work_item == name)
@@ -148,6 +174,7 @@ impl Snapshot {
             None => !self.state.known(),
         };
         if !size_ok
+            || !valid_observation_time(&self.observed_at)
             || !self
                 .state
                 .accepts_observation(self.total_runs, self.with_evidence, self.cause.as_deref())
@@ -157,7 +184,8 @@ impl Snapshot {
         let mut names = HashSet::with_capacity(self.items.len());
         let mut links = HashSet::new();
         for row in &self.items {
-            if !valid_component(&row.work_item)
+            if !valid_observation_time(&row.observed_at)
+                || !valid_component(&row.work_item)
                 || !names.insert(&row.work_item)
                 || row.source
                     != format!(

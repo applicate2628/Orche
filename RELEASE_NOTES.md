@@ -7,6 +7,19 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Project delivery now rejects a changed Codex block and smaller local
+  instruction limits before sending a procedure. The isolated Claude
+  profile refuses additional project settings at startup and on each
+  submission. Operators can restore the checked inputs and retry.
+- The route resolver rejects repeated checkpoint or task authorization
+  records and duplicate fields. Rust checks the stated grounds for
+  escalation. Desktop retains the previous selection when a damaged
+  timestamp makes the latest observation unusable.
+- The [Orche plan](docs/orchestrarium-2.0-plan.md#capacity-and-progress-across-teams)
+  separates an account's working target from binding limits. Offline
+  examples compare different workloads and exercise rollback. Existing
+  runtime settings and approvals stay in effect.
+
 - The strict archive regression now distinguishes an unreadable owner
   journal from an invalid attachment and checks the original cause,
   ledger path and read phase before any transition.

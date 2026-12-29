@@ -55,7 +55,12 @@ def concurrent_ready():
 
 class SyntheticPool:
 
-    def __init__(self):
+    def __init__(self, *, target=6, hard_limit=6):
+        # Both defaults belong to the original six-worker examples.
+        assert target > 0 and hard_limit > 0
+        self.target = target
+        self.hard_limit = hard_limit
+        self.window = -1
         self.rights = {}
         self.started = set()
         self.actual = set()
@@ -66,7 +71,8 @@ class SyntheticPool:
     def verify(self):
         held = {i for i, x in self.rights.items() if x != 'settled'}
         assert self.actual <= held
-        assert len(held) <= 6
+        # A lower target can delay admission but never erase an existing right.
+        assert len(held) <= self.hard_limit
         self.peak = max(self.peak, len(self.actual))
         self.events.append((len(self.actual), len(held)))
 
@@ -74,7 +80,7 @@ class SyntheticPool:
         if self.authority is None or issuer != self.authority:
             return False
         if key not in self.rights:
-            if sum((v != 'settled' for v in self.rights.values())) == 6:
+            if sum(v != 'settled' for v in self.rights.values()) >= min(self.target, self.hard_limit):
                 return False
             self.rights[key] = 'reserved'
         self.verify()
@@ -102,6 +108,23 @@ class SyntheticPool:
         self.rights[key] = 'settled'
         self.verify()
         return True
+
+    def feedback(self, window, rates, *, healthy=True, issuer=1):
+        """Replay prequalified adjacent rates of accepted work. No live estimation."""
+        if self.authority is None or issuer != self.authority or window <= self.window:
+            return
+        self.window = window
+        level = self.target
+        if not healthy:  # Injected peer delay or excessive rework overrides growth.
+            self.target = max(1, level - 1)
+            return
+        running = sum(state == 'running' for state in self.rights.values())
+        if running != level or 'unknown' in self.rights.values() or level not in rates:
+            return
+        if level > 1 and level - 1 in rates and rates[level - 1] >= rates[level]:
+            self.target -= 1
+        elif level < self.hard_limit and level + 1 in rates and rates[level + 1] > rates[level]:
+            self.target += 1
 
 def fault(order):
     p = SyntheticPool()
@@ -239,8 +262,8 @@ def priority(selected):
                 current[child] = max(current[child], current[key])
     return current['C']
 
-def choose(candidates, held, external, fresh, all_gated):
-    if not fresh or not all_gated or len(set(held + external)) >= 6:
+def choose(candidates, held, external, fresh, all_gated, target=6):
+    if not fresh or not all_gated or not adaptive(held, external, target)[1]:
         return None
     permitted = [(i, identity) for i, (identity, signed, claimed, cancelled) in enumerate(candidates) if not cancelled]
     if not permitted:
@@ -256,9 +279,64 @@ def route(active, bounded, transferred, reported):
         return ('unknown-reconcile', 1)
     return ('ack-only', 1)
 
-def adaptive(held, external):
+def adaptive(held, external, target=6):
     occupied = len(set(held + external))
-    return (max(0, occupied - 6), max(0, 6 - occupied))
+    return (max(0, occupied - target), max(0, target - occupied))
+
+def target_replay():
+    # Historical reference minutes accepted per hour at matched loads.
+    # The fixture knows each plateau. The pool uses only adjacent observations.
+    small = {n: min(n, 3) for n in range(1, 13)}
+    large = {n: min(n, 9) for n in range(1, 13)}
+
+    def replay(rates, limit, tune):
+        pool = SyntheticPool(target=6, hard_limit=limit)
+        trace = []
+        for window in range(5):
+            for task in range(12):
+                key = window, task
+                if pool.grant(key):
+                    assert pool.begin(key)
+            trace.append(len(pool.actual))
+            if tune:
+                pool.feedback(window, rates)
+            for key in sorted(pool.actual):
+                assert pool.finish(key)
+        return trace
+
+    baseline = replay(large, 12, False)
+    first, second = [replay(rates, 12, True) for rates in (small, large)]
+    assert baseline == [6] * 5
+    assert first == [6, 5, 4, 3, 3] and second == [6, 7, 8, 9, 9]
+    assert replay(large, 5, True) == [5] * 5
+    ready = [('manual', True, True, False)]
+    assert choose(ready, [1, 2], [2, 3], True, True, first[-1]) is None
+    assert choose(ready, [1, 2], [2, 3], True, True, second[-1]) == 'manual'
+
+    pool = SyntheticPool(target=3, hard_limit=9)
+    for key in 'abc':
+        assert pool.grant(key) and pool.begin(key)
+    pool.feedback(1, {3: 3})  # No comparable evidence.
+    assert pool.target == 3
+    pool.feedback(2, large)
+    assert pool.target == 4 and pool.grant('d') and pool.begin('d')
+    pool.authority = 2
+    pool.feedback(2, large, issuer=2)  # Replayed after handoff.
+    pool.feedback(3, large, issuer=1)
+    assert pool.target == 4
+    pool.feedback(3, large, healthy=False, issuer=2)
+    assert pool.target == 3 and not pool.grant('next', 2)
+    pool.lose('a')
+    pool.feedback(4, large, issuer=2)  # Three running plus one unresolved.
+    assert pool.target == 3 and pool.rights['a'] == 'unknown'
+    assert pool.finish('b', 2) and not pool.grant('next', 2)
+    assert pool.grant('a', 2) and not pool.begin('a', 2)
+    assert not pool.finish('a', 1) and pool.finish('a', 2)
+    pool.feedback(5, large, issuer=2)  # A release is not evidence for growth.
+    assert pool.target == 3
+    assert pool.grant('next', 2) and pool.begin('next', 2)
+    assert not pool.grant('extra', 2)
+    return baseline, first, second
 
 def timed_fault(winner, replicated):
     """Every worker mark below is a fixture observation independent of the grant journal."""
@@ -414,3 +492,4 @@ if __name__ == '__main__':
             rows = timed_fault(host, majority)
             print(host, 'majority' if majority else 'single', len(rows), 'observed peak', max((row[2] for row in rows)), 'held peak', max((row[3] for row in rows)))
     print('manual waits (s)', manual_trace())
+    print('occupied per window, fixed and two feedback traces', target_replay())

@@ -47,6 +47,7 @@ import re
 import secrets
 import stat
 import sys
+import tomllib
 from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
@@ -517,8 +518,28 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
         "global": layer(home) if home else {"base": 0, "replacement": None},
         "project": layer(project, proposal=proposal_size),
         "descendants": [layer(directory) for directory in folders],
-        "budget": 32768 if args.codex_budget is None else args.codex_budget,
     }
+    budget = 32768 if args.codex_budget is None else args.codex_budget
+    if (args.for_action and args.for_action[0] == "codex"
+            and (args.deliver_action or args.stage_action or args.launch_action is not None)):
+        # A file can tighten the conservative chain estimate, never raise it.
+        # Recheck even absent inputs after a blocking task or frame read.
+        if budget > 32768:
+            raise ValueError("project delivery cannot raise the Codex budget")
+        sources = [(directory, ".codex/config.toml") for directory in [project, *folders]]
+        if home:
+            sources.append((home, "config.toml"))
+        for directory, name in sources:
+            config = _project_preimages(directory, {name: ""})
+            observed.update(config)
+            raw = config[directory / name]
+            if raw is None:
+                continue
+            limit = tomllib.loads(raw).get("project_doc_max_bytes", 32768)
+            if type(limit) is not int or limit <= 0:
+                raise ValueError("invalid Codex instruction limit")
+            budget = min(budget, limit)
+    request["budget"] = budget
     result = subprocess.run(
         [str(args.native_projection.resolve(strict=True)), "check-codex-chain"],
         input=json.dumps(request).encode(), capture_output=True, timeout=20,
@@ -543,6 +564,28 @@ def _hook_directory(args) -> Path:
             or _contains_reparse(directory) or not directory.is_dir()):
         raise ValueError("unbound hook directory")
     return directory
+
+
+def _check_hook_sources(project: Path, cwd: Path) -> None:
+    """The isolated pair cannot qualify settings merged from the project."""
+    from production_installer import _is_reparse_metadata
+
+    tail = cwd.relative_to(project).parts
+    for depth in range(len(tail) + 1):
+        folder = project.joinpath(*tail[:depth], ".claude")
+        try:
+            info = folder.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(info.st_mode) or _is_reparse_metadata(info):
+            raise ValueError("ambiguous Claude settings directory")
+        # Do not open local settings. Even an empty file is another source.
+        for name in ("settings.json", "settings.local.json"):
+            try:
+                (folder / name).lstat()
+            except FileNotFoundError:
+                continue
+            raise ValueError("additional Claude settings source")
 
 
 def _hook_binding(args, event: dict, encoded: bytes) -> tuple[Path, str]:
@@ -673,7 +716,7 @@ def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None]) -> Non
 def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str]) -> tuple[
     bytes, list[str] | None, bytes | tuple[bytes, ...], dict[Path, str | None]
 ]:
-    from production_installer import _render_codex_document
+    from production_installer import CODEX_BEGIN, CODEX_END, _render_codex_document
 
     # A caller may measure larger documents offline, never raise the
     # instruction limit for a managed Codex handoff.
@@ -741,7 +784,14 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
                     raise ValueError("unbound Codex instruction chain")
             elif not expanded:
                 raise ValueError("missing or changed project entry")
+            elif args.hook or args.check_hook_settings:
+                _check_hook_sources(args.project.absolute(), cwd)
         codex = _render_codex_document(codex_entry, docs["AGENTS.md"])
+        if args.deliver_action and args.for_action[0] == "codex":
+            # Rendering can repair a damaged block for measurement. The client
+            # still reads the original file, including any retained local rules.
+            if codex != codex_entry or codex.count(CODEX_BEGIN) != 1 or codex.count(CODEX_END) != 1:
+                raise ValueError("missing, duplicate or changed Codex instructions")
         claude = claude_entry if expanded else _claude_candidate(bundle["inventory"], claude_entry, shared_entry)
         sizes = {"AGENTS.md": len(codex.encode()), ".claude/CLAUDE.md": len(claude.encode())}
     # Count the exact bytes to be released, including any separators.
@@ -908,7 +958,7 @@ def main(argv: list[str] | None = None) -> int:
             ok, _ = validate(args.spine, args.size_cap)
             if ok:
                 return _validate_projection(args, repo_root)
-        except Exception:
+        except (Exception, KeyboardInterrupt):
             pass
         print("Blocked: mandatory Orche procedures unavailable", file=sys.stderr)
         return 2

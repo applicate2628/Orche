@@ -718,6 +718,12 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
                         dict(checkpoint, formulationKind=None),
                         {k: v for k, v in checkpoint.items() if k != "assignment"}):
             refused("invalid-resolution", flag, original, criticalCheckpoint=changed)
+        # A review needs actual grounds, even when its stage, digest and role agree.
+        for field in ("risks", "materialDissent", "complexityFactors"):
+            refused("invalid-resolution", flag, original,
+                    criticalCheckpoint={k: v for k, v in checkpoint.items() if k != field})
+        for risks in ([], ["broad-surface"], ["unknown"], ["cross-owner", "cross-owner"]):
+            refused("invalid-resolution", flag, original, criticalCheckpoint=dict(checkpoint, risks=risks))
         # Matching the outer selection is insufficient if the stage forbids that binding.
         for binding in ({"role": "analyst"}, {"taskClass": "review"}):
             rebound = dict(route, **binding, criticalCheckpoint=dict(checkpoint, **binding))
@@ -740,8 +746,21 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
 
         index = flags.index("--critical-checkpoint-json") + 1
         facts = json.loads(flags[index])
+        catalog["pages"][0]["result"]["data"][0]["supportedReasoningEfforts"].append({"reasoningEffort": "xhigh"})
+        for escalation in ({"materialDissent": True}, {"complexityFactors": ["coupled-contracts"]}):
+            refused("profile-mismatch", flag, original, criticalCheckpoint=dict(checkpoint, **escalation))
+            flags[index] = json.dumps(dict(facts, **escalation))
+            escalated = call([*flags, "--host-model-list-json", "-"], json.dumps(catalog))
+            high = json.dumps(dict(expected, requestedProfile="astra-xhigh"))
+            self.assertEqual(preview(flag, high, record=escalated).returncode, 0)
+            refused("profile-mismatch", flag, high, record=escalated,
+                    criticalCheckpoint=dict(checkpoint, requestedProfile="astra-xhigh"))
+            for factors in (["unknown"], ["coupled-contracts", "coupled-contracts"]):
+                refused("invalid-resolution", flag, high, record=escalated,
+                        criticalCheckpoint=dict(escalated["criticalCheckpoint"], complexityFactors=factors))
         for stage in ("diagnosis", "delivery", "audit"):
-            flags[index] = json.dumps(dict(facts, checkpoint=stage))
+            risks = ["cross-owner", "broad-surface"] if stage == "audit" else facts["risks"]
+            flags[index] = json.dumps(dict(facts, checkpoint=stage, risks=risks))
             review = call([*flags, "--host-model-list-json", "-"], json.dumps(catalog))
             self.assertEqual(preview(flag, json.dumps(dict(expected, checkpoint=stage)), record=review).returncode, 0)
 
@@ -754,7 +773,10 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
             checkpoint = producer["criticalCheckpoint"]
             self.assertEqual((producer["role"], checkpoint["assignment"]), (role, "producer"))
             self.assertEqual(preview(flag, original, record=producer).returncode, 0)
-            for changed in (dict(checkpoint, assignment="independent-review"), dict(checkpoint, formulationKind="other"),
+            self.assertEqual(preview(flag, original, record=producer,
+                                     criticalCheckpoint=dict(checkpoint, risks=[])).returncode, 0)
+            for changed in (dict(checkpoint, materialDissent=True),
+                            dict(checkpoint, assignment="independent-review"), dict(checkpoint, formulationKind="other"),
                             dict(checkpoint, formulationKind=other),
                             {k: v for k, v in checkpoint.items() if k != "formulationKind"}):
                 refused("invalid-resolution", flag, original, record=producer, criticalCheckpoint=changed)

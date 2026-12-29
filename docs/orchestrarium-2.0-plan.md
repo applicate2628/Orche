@@ -556,6 +556,36 @@ the corresponding byte offsets changed. Keep the complete rules installed.
   passed verified output to the client explicitly. It does not qualify
   automatic registration, the installed wrapper or provider inference.
 
+**Client recovery on December 29.** In the nested Codex CLI 0.180.0
+control, a 1,024-byte local limit left the beginning but lost the end
+of the 14,906-byte entry. A separate one-byte edit preserved both
+markers but changed the body. Both cases had released 9,225 bytes of
+publication procedures. After the [delivery checks](../native/operations/README.md#select-procedures-for-a-client-action)
+both returned exit 1 and zero bytes at root and below it. In each
+location, one initial and one restored request carried the full entry,
+procedure and task once each. The diagnostic client input confirmed
+the missing tail independently of the validator.
+
+With Claude Code 2.1.310, four invalid profiles per location stopped
+before launch, including a second project settings source. Both live
+sessions sent 1, 0, 1, 0, 1, 0 requests. Removing the reference,
+introducing local settings and changing the entry blocked turns two,
+four and six respectively. Restoring the inputs recovered three and
+five. Each accepted turn added exactly one procedure beyond retained
+history. These isolated loopback trials used synthetic prompts and
+fixed responses without model inference.
+
+In separate Codex review and resume trials, the receiver stopped on
+an interrupted exchange, a replayed reply from the previous exchange
+and a same-length change to the test configuration. Across both
+locations, all twelve refusals preceded any client request. A fresh
+exchange recovered four review procedures and five resume procedures
+at each location. The maximum entry plus encoded line was 27,898
+bytes. A loopback receiver rejected inference after observing each
+procedure in its own request with the entry and task exactly once
+(18 observations). This checks individual delivery. Cross-procedure
+reasoning and continuity in a single session remain unverified.
+
 For REF3 and REF4, verify the effective merged configuration, trusted
 installation and delivery on every required action, including recovery
 and oversized cases. The isolated settings check alone cannot authorize
@@ -1208,7 +1238,7 @@ while waiting for a remote grant. Recheck both before launch.
   Remove it when the last relevant edge ends. Never transfer spending
   rights. Recompute the maximum on each withdrawal. Count distinct
   critical dependencies, ignoring message and subtask counts.
-  With six busy slots, the next compatible grant goes to the Lead
+  In a busy six-slot example, the next compatible grant goes to the Lead
   unblocking four steps before two before a summary, all else equal.
 * Break comparable ties by lowest occupied slot-seconds per team weight
   across all hosts, then ready time and stable identity. Use equal weights
@@ -1233,15 +1263,23 @@ while waiting for a remote grant. Recheck both before launch.
 
 **One account across machines.** Resolve verified provider identity and
 limit scope to one opaque pool key across aliases. Refuse unknown identity.
-The Orche plan caps the selected account at six concurrent work units across all
-PCs and cloud workers. Enforce any lower provider bound. Provider concurrency
-is unknown. Fill all six with useful Astra Max work only when each attempt
-is approved. Never raise the ceiling automatically. Other accounts have
-their own limits.
-An open window is free only when proven idle. Each independently active
-unit including children needs prior admission or a proven upper bound
-reserved up front. At every transition, reserved + active + unresolved
-rights must stay within the ceiling. Count each right in exactly one state.
+Under the proposal F, the admission owner, tunes one concurrency target per account across
+PCs and cloud workers, including Astra Max. Six is an example. Neither
+that example nor a client setting defines the account's starting point,
+reserve or maximum. A target estimates useful concurrency. It grants no
+authority and reveals no hidden provider limit.
+
+Before each grant, count reserved, active and unresolved rights once,
+including verified external work without counting it twice. Require prior
+admission or a reserved upper bound for every active unit, including children.
+Require evidence of idleness before treating an open session as idle. Check the full request
+against the current target and every user, provider, budget and resource
+constraint. Check limits in their own units. A higher target cannot override
+a hard limit. If occupancy reaches or exceeds the target, preserve existing
+obligations and queue new work until a confirmed release or a valid target
+change permits admission. Recheck on that event. Count disconnected
+exclusive shares until confirmed return or revocation. An explicit
+six-unit user limit remains binding regardless of the proposed target.
 
 F records request identity, node generation, team, attempt, units and
 grant generation atomically before acknowledging. A replay returns the
@@ -1258,26 +1296,116 @@ work and the former issuer's inability to grant are established.
 | Coverage | External sessions and operator promise |
 | --- | --- |
 | Strict | Require a gate before every start or an enforceable bound over all consumers. Reconcile pre-existing activity before enabling. Pause new shared grants on any uncontrolled path, including invisible children. |
-| Adaptive | Deduplicate verified external starts against grants by work identity and retain unresolved work. Record observed overruns. Suspend new grants at or above the ceiling until confirmed use leaves capacity. Show observation age, estimates and unknown coverage. No hard account guarantee. |
+| Adaptive | Count unique external starts, retain unresolved rights and show observation age and uncertainty. Pause grants at the target. Report confirmed limit violations separately. Missing observations cannot justify an increase. No hard account guarantee. |
 | Orche only | Display managed capacity separately. No claim of free account capacity outside Orche. |
 
 Use authenticated initiation of the individual action. An external process
 can automate and an Orche action can be manual. Prefer dynamic priority.
 Priority ends with this action. A child or later turn must qualify again.
-An optional dedicated manual reserve consumes part of six even when idle.
+An optional manual reserve counts toward the same target even when idle.
 Charge its user against that reservation once. Manual priority grants no spend.
 It trades utilization for lower wait and cannot cover unbounded bypass.
 Never preempt a confirmed turn. Refuse a client unable to wait before
 start, without a hidden retry.
 
-**Pacing new grants, proposed.** At [34cc68f9](https://github.com/applicate2628/Orche/commit/34cc68f937e11a08f5e3245974c60d37a727b302)
-the [offline model](../tests/fixtures/coordination/acceptance_model.py#L220-L222)
-counts occupancy. The [SDK coordinator](../scripts/sdk_execution/coordinator.py#L340-L350)
+**Pacing new grants, proposed.** Coverage of external starts and target
+selection are independent decisions. The [offline model](../tests/fixtures/coordination/acceptance_model.py)
+counts occupancy and replays injected observations. The [SDK coordinator](../scripts/sdk_execution/coordinator.py#L340-L350)
 limits concurrent tool calls within a run. Neither coordinates pauses across machines.
 F applies [current runtime availability](../shared/references/subagent-operating-model.md#L755-L758)
-at each launch and settlement. Without a numeric signal, admit one eligible
-job at a time and reassess. Never probe or infer hidden capacity. Pace
-each verified pool even under strict coverage without changing coverage.
+on launch, settlement and changes in availability, within its observed scope.
+Keep the chosen coverage rules. Use three feedback intervals for the
+same admission decision. Events and sample size drive updates. The
+times below are illustrative. No extra polling is needed.
+
+| Interval | Evidence and decision by F |
+| --- | --- |
+| Seconds | On grants, sends, completions, tool transitions, waits, manual input or refusals, update occupancy and select eligible work. Apply prohibitions and pauses immediately. A release alone cannot raise the target. |
+| Minutes | During long tasks, use completed requests and elapsed delays to assess a provisional step for one model in the current mix. Check peers and manual wait before retaining the step. |
+| Hours or days | Confirm, correct or reverse the provisional step using accepted work, quality, retries, cost and quota use. Faster generation alone proves no gain. Keep estimates provisional while comparable outcomes are scarce. |
+
+Distinguish sessions, agent states, in-flight model requests and rights.
+Correlate task, attempt, turn and request identifiers. Count each request
+once across observers, including visible children and external work.
+Count from confirmed send through completion, including the wait for the
+first token. Keep sessions open during local tools or waits. Release only
+confirmed idle resources. Check each new send, retaining a reservation
+where automatic continuation cannot be intercepted. Silence, a lost
+connection or missing tokens never prove release. Show the observed
+minimum and the unknown remainder.
+
+**Table 8.14.4. Route evidence for the three intervals, December 29.**
+This maps the [client matrix](#active-turns-and-external-visibility)
+to remaining checks in F/H, BIL3 and OBS1. Keep existing permissions
+and versions. A field in a contract is a candidate until observed on
+that route. The Agent Client Protocol (ACP) bridge and the client's
+software development kit (SDK) can expose different scopes.
+
+| Client | Native or SDK evidence to reconcile | ACP or alternative path to check |
+| --- | --- | --- |
+| Codex | Match attempt number, request and model to turn events. Separate latest usage from inherited thread totals. Verify retries, cancellation and children. | Check resume and branch. A repeated usage update cannot start a request. |
+| Claude Code | Group message fragments by ID. Compare tool events, cancellations, first response and final usage. The first event can precede text. | Separate child totals, delayed reports and unattributed usage. |
+| Copilot | Match completion usage to initiator, model, timing and quota. Check resume without replayed usage. | Verify negotiated fields. Without request events use turn estimates only. |
+| Antigravity | Reconcile per-turn, session and trajectory totals with child work once. | Correlate invocation hooks with root and child conversations. Do not infer model latency from the first fragment. |
+| Kimi | Keep private SDK internals outside dependencies. A step can include multiple attempts. | Use comparable turns. Context occupancy alone supplies neither request count nor cost. |
+| MiniMax | Qualify the wrapper version, duration, tools and errors against the terminal summary. | Check incomplete usage, model, stop reason and resumed totals. |
+| Grok | Execution disabled. Distinguish step messages from cumulative run totals in fixtures. | Preserve offline inspection only. Context size is insufficient for attribution. |
+| MiMo | Verify package identity, message cost and timing definitions before use. | Match model and session. A turn duration cannot establish request latency. |
+| Muse | Check hooks for paired request and attempt IDs, retries and missing usage. | Leave experimental updates unqualified until observed independently. |
+| OpenCode | For the candidate server, join start, first token, stream and finish by session and message. Include failed attempts. | Reconcile session totals separately from children. Deduplicate repeated updates. |
+
+For every row, record source, version, time basis, join keys and
+coverage. Keep request start, first event, first generated token and
+completion distinct. A gap in the event stream leaves occupancy
+uncertain. Preserve unknown cost and usage instead of filling zeros.
+This matrix adds no provider, background probe or dependency.
+
+**Adjusting the shared target.** The pool owner journals the version,
+scope, window, reason, expiry and last confirmed target across all hosts.
+Reject stale changes. Apply at most one increase per window. Urgent stops
+and failed acceptance override provisional gains. Revalidate history when
+the account, service tier or quota scope changes. Preserve client settings.
+
+1. Without usable history, start from accounted occupancy and the next
+   eligible job. When numeric availability is unknown, admit one job and
+   reassess after launch without waiting for all jobs to finish. If an
+   indivisible request alone blocks progress, raise the target only enough
+   to fit it in full, subject to all hard limits.
+2. Compare adjacent levels of actual concurrency within one account,
+   model version, reasoning mode, context band and request type. Match
+   response lengths, peer mix, external load and resources. Separate
+   absent demand, dependency waits and local bottlenecks. Do not attribute
+   simultaneous changes to the last grant or add isolated model maxima.
+   Check pool and model bounds together. Investigate local slowdowns
+   before reallocating work for reproducible interference.
+3. Set the observation window, sample minimum, meaningful gain and delay
+   between reversals from existing traces before comparison. With stable
+   evidence, ready demand and a full target, try one additional right on
+   useful work in one scope. Measure before another increase. Retain it
+   provisionally only for a meaningful gain within all bounds.
+4. Prefer the lower load on a confirmed plateau or equivalent outcomes.
+   Insufficient evidence cannot establish a plateau. Step down under
+   sustained degradation. Recheck the next lower level as work drains
+   after a change in workload. On confirmed concurrency exhaustion, pause
+   and reduce the affected target immediately. Respect the wait and
+   recovery conditions below before trying another increase.
+
+**Comparing ordinary work.** Maximize accepted work per hour subject to
+quality, manual wait, refusal and cost bounds. Use unique accepted counts
+for like workloads. For mixed work, apply the same weights to both samples.
+
+| Measure | Interpretation |
+| --- | --- |
+| Latency | Separate dispatch to first token and dispatch to completion from local queue and tool time. Elapsed time bounds unfinished requests from below. Report median and 95th percentile with enough data. Measure manual wait to admission separately. |
+| Generation | Compare tokens per second of observed generation per request. Within one tokenizer and model divide window output by wall time including delays, counting overlap once. With final counts only, use completed cohorts from first send to last reply. |
+| Partial evidence | Without tokens compare durations and like completions per unit time. A turn can span multiple calls. Mark missing signals unknown and never increase on that basis. |
+| Complexity | Classify by type, size and role before launch. Freeze model-independent weights from median active minutes of accepted peers, excluding queues, external waits and pauses. Refresh between comparisons. Current duration, tokens and retries cannot raise a weight. |
+| Useful work | Sum weights once per accepted original task and divide by hours observed. Never credit corrections, children and parent twice. Compare long tasks by start cohort and exposure history, with similar unfinished shares and visible ages. Avoid assigning all credit to the last level. |
+| Guardrails | Compare refusals, retries, rework, tokens and cost per accepted volume and quota burn. Report weight coverage. Compare unknown weights within like groups only. Do not rank mixed samples by a single score when coverage differs. |
+
+Use ordinary work and existing events only. No probes, synthetic load,
+extra prompts, turns, retries, wake-ups or model calls to select or judge
+a target. Never infer or cache a provider limit from throughput.
 
 F and H reuse the traces below. Simulate four busy MiniMax child slots and
 deny the fifth until confirmed release. Keep another eligible tree moving. Then
@@ -1290,25 +1418,57 @@ inject HTTP 429 with four causes. Honor Retry-After where supplied.
 | Quota | Require verified replenishment. A free slot cannot restore spend. |
 | Unknown | As for timeout or rising latency, stop accelerating. Reconcile the original send and peer observations before retry. Never duplicate uncertain work. |
 
-Race both hosts on recovery. Allow just one initial grant if eligible,
-zero with six rights held even after quota reset. Increase by one grant per confirmed success
-with ready work. Pause on renewed overload. Refresh stale evidence first.
-Under [Table A.2](#integration-effort-and-reversibility), BIL3 and OBS1
-cover cost and observations. Table A.3 gains no tasks or person-days.
-On matched workloads record window, sample size and stability criterion.
-Compare accepted results per hour, manual wait, idle time by cause,
-refusal rate, retries and cost per accepted result. On regression restore
-prior pacing while retaining rights, constraints and history.
+Race both hosts on recovery. Allow only one initial grant if eligible.
+A quota reset cannot override a full target or a binding constraint.
+Refresh stale evidence before increasing. Pause on renewed overload.
+
+**Acceptance within F/H, BIL3 and OBS1 ([Table A.2](#integration-effort-and-reversibility)).**
+Replay identical events
+against prior admission and the proposed rule. With sustained demand,
+two accounts should approach distinct known optima (for example 3 and 9).
+Exercise both directions across six, a plateau, oscillating demand, overload,
+recovery and a hard bound below the optimum. A disconnect must never
+create apparent capacity. Replaying an event on another host must never
+double an adjustment.
+
+- Ten accepted tasks weighted at two minutes each and one at twenty in
+  separate one-hour windows each yield twenty reference minutes per hour.
+  Retries, splitting and slower execution earn no extra credit.
+- Ten sessions with three requests, four local tools and three waits have
+  three in-flight requests under full visibility. Check session continuity
+  and readmission. Remove one completion and keep its right unresolved.
+- Reject faster generation that breaches another model's latency bound.
+  Reverse provisional growth on excessive rework. Check a decision during
+  a long task. Replay affected transitions without tokens or request events.
+
+Compare the measures above, time to stability, idle time by cause and
+direction changes. Reconcile calls by task, attempt and request. Require
+zero extra model calls for tuning and none during offline replay.
+Incomplete accounting cannot prove zero. On regression disable tuning
+and admit one job at a time, preserving grants, constraints and history
+without restoring a fixed cap. Table A.3 gains no tasks or person-days.
+
+**Offline replay on December 29.** In [the existing fixture](../tests/fixtures/coordination/acceptance_model.py),
+each of five windows offered twelve tasks. Fixed occupancy stayed at
+six. Two supplied curves of accepted work yielded 6, 5, 4, 3, 3 and
+6, 7, 8, 9, 9. A binding five-unit limit kept the latter at five.
+After a quality refusal the target fell from four to three. The pool
+kept the fourth obligation, rejected a repeated window and a former
+issuer, and admitted a replacement only after verified release below
+three. The curves and quality signal were inputs. Account throughput,
+simultaneous live tuning, cross-host recovery and tuning cost still
+need evidence. No model ran in the replay. Runtime delivery remains
+within the existing work in Table A.4.
 
 **Table 8.12.1. Offline fault cases for F and H.** Compare the grant trace against
 independent simulated worker start/stop observations after every transition.
 
 | Injection | Required outcome |
 | --- | --- |
-| Five occupied, two hosts race. Then three on each, one host loses only coordinator access | Exactly one winner in the race. The partition retains three rights. After one confirmed return on the connected host a third host can get exactly one. |
+| Two hosts race for the last right. At full occupancy one host loses only coordinator access | Exactly one winner. Retain the partitioned host's rights. With an unchanged target, one confirmed return on the connected host frees only one right. |
 | Crash after commit before acknowledgement, replay, old issuer returns, delayed release | Recover the original grant. No second issuer or launch. The old generation cannot free replacement work. |
-| Same team on two hosts, another wakes on a third. Two aliases and a separate account | One team weight and one shared ceiling across aliases. Independent capacity keeps moving. |
-| Three managed plus two external, human and automation race | Human gets the sixth unless already committed. Reject forged priority. Cancel before grant with no late start or lost right. |
+| Same team on two hosts, another wakes on a third. Two aliases and a separate account | One team weight, target and grant journal across aliases. Independent capacity keeps moving. |
+| Managed and external work leave one right. Human and automation race | Human gets the last right unless already committed. Reject forged priority. Cancel before grant with no late start or lost right. |
 | Existing external turn seen twice, idle window, account switch, reconnect, hidden child or lost observer | Count one proven turn once. Reconcile both accounts. Mark uncertainty and withdraw strict coverage where necessary. |
 
 Trace candidate exclusions, initial and inherited urgency, service shares,
@@ -1397,7 +1557,7 @@ team weights and aliases for both issuer designs.
 
 | Placement of the same owners | Boundary and return condition |
 | --- | --- |
-| Local, baseline | Full local control and execution with independent resources. Switching modes never resets a shared account. Offline retain reads and preparation. Pause shared starts or preassign exclusive shares 3 + 1 + 1 + 1 already deducted from six. Transfer only after former rights are proven unusable. |
+| Local, baseline | Full local control and execution with independent resources. Switching modes never resets a shared account. Offline retain reads and preparation. Pause shared starts or deduct exclusive shares in advance (3 + 1 + 1 + 1 in the six-slot example). Transfer only after former rights are proven unusable. |
 | Hybrid, optional | A PC or VPS coordinates grants, with separate Leads and executors on user machines. Register and revoke node generations. After a grant the node checks project, revision, rights, process and receiver before invoking the existing adapter. Keep sources and credentials local. Send authorized metadata and evidence only. Reconcile before replacement. No automatic migration. |
 | Cloud, optional | Require explicit project and compute approval, isolated executor access to selected revision and inputs, and scoped return of artifacts and evidence. Verify revision and independent review even with the PC off. Charge infrastructure separately. No copied subscription, secret transfer or paid fallback. |
 
@@ -1428,9 +1588,10 @@ handoff, local scheduling or A2A twice.
 Extend [external controls](#external-control-coverage) and
 [Desktop](#desktop-client-and-acceptance) for optional browser and phone
 views. Show tasks, node freshness and wait reasons. Separate managed and
-external usage from estimates and uncertain grants. Show guaranteed free
-capacity only with proven coverage after deducting all uncertain grants.
-Otherwise display unknown. Resume notifications by
+external usage from estimates and uncertain grants. Show the target,
+reason for change, hard limits and admissible Orche grants after accounting
+for uncertainty. Claim free provider capacity only with proof. Otherwise
+display unknown. Resume notifications by
 cursor and reconcile gaps. Separate submit, spend approval, cancellation
 and continuation rights. Bind commands to operation and expected revision
 so refresh or two clients cannot duplicate work. Show stale views and

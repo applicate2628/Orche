@@ -57,6 +57,9 @@ struct Checkpoint {
     assignment: String,
     #[serde(default, deserialize_with = "reported_string")]
     formulation_kind: Option<String>,
+    risks: Vec<String>,
+    material_dissent: bool,
+    complexity_factors: Vec<String>,
     artifact_sha256: String,
     key: String,
     task_class: String,
@@ -65,6 +68,30 @@ struct Checkpoint {
 }
 
 impl Checkpoint {
+    // The v1 resolver returns sorted, unique grounds. No risk means no
+    // independent checkpoint. A formulation is original work, not dissent.
+    fn grounds_match(&self) -> bool {
+        let formulation = self.stage == "formulation";
+        (formulation || !self.risks.is_empty())
+            && !(formulation && self.material_dissent)
+            && self.risks.windows(2).all(|pair| pair[0] < pair[1])
+            && self.risks.iter().all(|risk| match risk.as_str() {
+                "cross-owner" | "shared-contract" | "costly-failure" => true,
+                "broad-surface" => self.stage == "audit",
+                _ => false,
+            })
+            && self
+                .complexity_factors
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+            && self.complexity_factors.iter().all(|factor| {
+                matches!(
+                    factor.as_str(),
+                    "coupled-contracts" | "method-uncertainty" | "hard-to-reverse"
+                )
+            })
+    }
+
     // In the resolver's v1 record only a formulation names an authoring task.
     // Check the resolver's bindings without selecting a role or ranking profiles.
     fn assignment_matches(&self) -> bool {
@@ -83,7 +110,8 @@ impl Checkpoint {
                     && self.role == "architecture-reviewer"
                     && matches!(
                         (stage, self.task_class.as_str()),
-                        ("plan", "critical-design") | ("delivery" | "diagnosis" | "audit", "review")
+                        ("plan", "critical-design")
+                            | ("delivery" | "diagnosis" | "audit", "review")
                     )
             }
             _ => false,
@@ -360,6 +388,7 @@ pub fn preview_bound_route(
         // internal claim without opening the artifact or selecting a profile.
         let digest = &checkpoint.artifact_sha256;
         if !checkpoint.assignment_matches()
+            || !checkpoint.grounds_match()
             || digest.len() != 64
             || !digest
                 .bytes()
@@ -368,7 +397,14 @@ pub fn preview_bound_route(
         {
             return Err("invalid-resolution");
         }
-        if checkpoint.requested_profile != r.resolved_profile {
+        // Check the resolver's v1 escalation claim without selecting a model.
+        let escalated = checkpoint.material_dissent || !checkpoint.complexity_factors.is_empty();
+        if checkpoint.requested_profile != r.resolved_profile
+            || !matches!(
+                (checkpoint.requested_profile.as_str(), escalated),
+                ("astra-high", false) | ("astra-xhigh", true)
+            )
+        {
             return Err("profile-mismatch");
         }
         if r.requested_model.is_null() || r.requested_effort.is_null() {

@@ -13,7 +13,8 @@ DIGEST = "a" * 64
 class CriticalReviewTriggerTests(unittest.TestCase):
     def select(self, checkpoint="plan", risks=("cross-owner",), dissent=False,
                approved=False, available=True, digest=DIGEST, extra=(), host="explicit",
-               complexity=None, formulation=None, action="resolve", scope_json='{"readOnly":true}'):
+               complexity=None, formulation=None, action="resolve", scope_json='{"readOnly":true}',
+               checkpoint_json=None):
         facts = dict(checkpoint=checkpoint, artifactSha256=digest, risks=list(risks),
                      materialDissent=dissent)
         if formulation is not None:
@@ -22,7 +23,7 @@ class CriticalReviewTriggerTests(unittest.TestCase):
             facts["complexityFactors"] = complexity
         command = [sys.executable, "-B", str(RESOLVER), "--provider", "codex",
                    "--ordinary-native-action", action, "--critical-checkpoint-json",
-                   json.dumps(facts), "--json", "--host-controls", host,
+                   json.dumps(facts) if checkpoint_json is None else checkpoint_json, "--json", "--host-controls", host,
                    "--host-model-list-json", "-", "--caller-rationale", "offline fixture",
                    "--approved-scope-json", scope_json]
         models = ["gpt-6.2-sol"]
@@ -45,6 +46,22 @@ class CriticalReviewTriggerTests(unittest.TestCase):
         decision = self.result(risks=())
         self.assertEqual(decision["status"], "no-critical-checkpoint")
         self.assertNotIn("invocation", decision)
+
+    def test_checkpoint_evidence_cannot_be_replaced_or_silently_repaired(self):
+        ordinary = json.dumps(dict(checkpoint="plan", artifactSha256=DIGEST,
+                                   risks=["cross-owner"], materialDissent=False))
+        for raw, extra in (
+            ('{"materialDissent":true,' + ordinary[1:], ()),
+            (None, ("--critical-checkpoint-json", ordinary)),
+            ("null", ()),
+            (ordinary[:-1], ()),
+            ("[" * 4096 + "]" * 4096, ()),
+        ):
+            with self.subTest(case=raw and raw[:40]):
+                failed = self.select(dissent=True, approved=True, checkpoint_json=raw, extra=extra)
+                self.assertEqual((failed.returncode, failed.stdout), (2, ""))
+                self.assertNotIn("Traceback", failed.stderr)
+                self.assertNotIn(DIGEST, failed.stderr)
 
     def test_checkpoints_and_exact_profile(self):
         for checkpoint, task in (("diagnosis", "review"), ("plan", "critical-design"), ("delivery", "review")):
@@ -165,6 +182,17 @@ class CriticalReviewTriggerTests(unittest.TestCase):
                     self.assertEqual(decision["configurationDiagnostic"]["reason"], reason)
                 self.assertEqual(decision["fallback"], "none")
                 self.assertNotIn("invocation", decision)
+
+    def test_conflicting_task_authorization_is_not_replaced(self):
+        flag = "--astra-task-authorization-json"
+        grant = dict(taskClass="critical-design", model="gpt-6.3-astra", scope="offline", approvalReference="fixture")
+        valid = json.dumps(grant)
+        self.assertEqual(self.result(extra=(flag, valid))["astraTaskAuthorization"], grant)
+        for extra in ((flag, json.dumps(dict(grant, taskClass="review")), flag, valid),
+                      (flag, '{"taskClass":"review",' + valid[1:]), (flag, "null")):
+            failed = self.select(extra=extra)
+            self.assertEqual((failed.returncode, failed.stdout), (2, ""))
+            self.assertNotIn("approvalReference", failed.stderr)
 
     def test_invalid_facts_and_override_are_errors(self):
         for kw in ({"digest": "wrong"}, {"risks": ("random",)}, {"dissent": True, "risks": ()},

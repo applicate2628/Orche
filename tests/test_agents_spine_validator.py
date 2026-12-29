@@ -440,6 +440,72 @@ def test_codex_chain_checks_selected_files_without_exposing_text(tmp_path: Path)
     assert not (project / "AGENTS.md").exists()
 
 
+def test_codex_delivery_checks_actual_managed_bytes_and_local_limits(tmp_path: Path) -> None:
+    project, home = tmp_path / "project", tmp_path / "home"
+    child = project / "nested"
+    child.mkdir(parents=True)
+    home.mkdir()
+    command = [sys.executable, "-B", VALIDATOR, "--native-projection", _dispatcher()]
+    reference = tmp_path / "reference.json"
+    reference.write_bytes(subprocess.check_output([*command, "--emit-projection"]))
+    entry = json.loads(reference.read_bytes())["documents"]["AGENTS.md"].encode()
+    target = project / "AGENTS.md"
+    command.extend(["--project", project, "--codex-home", home, "--codex-cwd", child,
+                    "--check-projection", reference, "--for-action", "codex", "publication", "--deliver-action"])
+
+    def check(accepted=False, *extra):
+        result = subprocess.run([*command, *extra], capture_output=True, timeout=45)
+        assert b"private fixture" not in result.stdout + result.stderr
+        assert result.returncode == (0 if accepted else 1)
+        assert bool(result.stdout) == accepted
+
+    changed = entry.replace(b"Shared Governance", b"Shared GovernancX", 1)
+    assert changed != entry and len(changed) == len(entry)
+    for content in (changed, b"private fixture", entry + entry):
+        target.write_bytes(content)
+        check()
+        assert target.read_bytes() == content
+    target.write_bytes(entry + b"\nprivate fixture\n")
+    check(True)
+    check(False, "--codex-budget", "65536")
+    cfg = home / "config.toml"
+    for value in ("1024", "false", '"private fixture"', "["):
+        cfg.write_text(f"project_doc_max_bytes = {value}\n", encoding="utf-8")
+        check()
+    cfg.write_bytes(b"project_doc_max_bytes = 65536\n")
+    local = child / ".codex/config.toml"
+    local.parent.mkdir()
+    local.write_bytes(b"project_doc_max_bytes = 1024\n")
+    check()
+    local.unlink()
+    check(True)
+
+
+def test_codex_refuses_linked_home_before_reading_its_settings(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    import production_installer
+
+    validator = load_module(VALIDATOR, "linked_home")
+    home = tmp_path / "alias" / "home"
+    home.mkdir(parents=True)
+    args = SimpleNamespace(project=tmp_path, codex_home=home, codex_cwd=None,
+                           for_action=["codex", "publication"], deliver_action=True, codex_budget=None)
+    monkeypatch.setattr(production_installer, "_contains_reparse", lambda path: path == home)
+    read = validator._project_preimages
+
+    def checked(directory, documents):
+        assert directory != home
+        return read(directory, documents)
+
+    monkeypatch.setattr(validator, "_project_preimages", checked)
+    with pytest.raises(ValueError, match="ambiguous instruction directory"):
+        validator._check_codex_chain(args, 1, report=False)
+
+
 def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, capsysbinary) -> None:
     import io
 
@@ -582,11 +648,12 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
     assert validator.main([*hook_scope, "--session-start-hook"]) == 0
     for layer, args, payload, code in (
         (child / "AGENTS.override.md", [*scoped[2:], *request, *options], task, 1),
+        (home / "config.toml", [*scoped[2:], *request, *options], task, 1),
         (project / ".claude/CLAUDE.md", [*hook_scope[2:], "--prompt-hook"],
          json.dumps(dict(session, hook_event_name="UserPromptSubmit")).encode(), 2),
     ):
         if not layer.exists():
-            layer.write_bytes(b"private-A")
+            layer.write_bytes(b"private-A = 1" if layer.name == "config.toml" else b"private-A")
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(ReplacedLayer(payload)))
         capsysbinary.readouterr()
         assert validator.main(["--project", str(project), *args]) == code
@@ -712,6 +779,13 @@ def test_isolated_claude_settings_require_both_exact_hooks_before_launch(tmp_pat
         result = check()
         assert result.returncode == 2 and not result.stdout and b"private project" not in result.stderr
     settings.write_bytes(valid)
+    for source in (entry.parent / "settings.json", work / ".claude/settings.local.json"):
+        source.parent.mkdir(exist_ok=True)
+        source.write_bytes(b'{"disableAllHooks":true}')
+        refused = check()
+        assert refused.returncode == 2 and not refused.stdout and b"private project" not in refused.stderr
+        assert source.read_bytes() == b'{"disableAllHooks":true}'
+        source.unlink()
     result = check()
     assert result.returncode == 0 and result.stdout.splitlines() == [hashlib.sha256(valid).hexdigest().encode()]
     for option, value in (("--codex-budget", "65536"), ("--claude-budget", "65536"),
@@ -763,8 +837,16 @@ def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tm
     assert hook(scoped).returncode == 2
     assert hook(json.dumps(dict(startup, source="resume")).encode(), "--session-start-hook").returncode == 2
     assert not list(run.iterdir())
+    settings = directory / "settings.local.json"
+    settings.write_bytes(b"{}")
+    assert hook(start, "--session-start-hook").returncode == 2 and not list(run.iterdir())
+    settings.unlink()
     bound = hook(start, "--session-start-hook")
     assert bound.returncode == 0 and not bound.stdout
+    settings.write_bytes(b"{}")
+    refused = hook(scoped)
+    assert refused.returncode == 2 and not refused.stdout
+    settings.unlink()
     assert hook(json.dumps(dict(json.loads(scoped), session_id="second")).encode()).returncode == 2
     assert hook(scoped).stdout == result.stdout
     assert hook(event).returncode == 2
@@ -801,10 +883,11 @@ def test_hook_preflight_error_is_blocking(monkeypatch, capsys) -> None:
     validator = load_module(VALIDATOR, "hook_error")
 
     def unavailable(*args):
-        raise OSError("private fixture")
+        raise failure
 
     monkeypatch.setattr(validator, "validate", unavailable)
-    assert validator.main(["--native-projection", "dispatcher", "--check-projection", "ref",
-                           "--for-action", "claude", "publication", "--prompt-hook"]) == 2
-    output = capsys.readouterr()
-    assert not output.out and "Blocked" in output.err and "private" not in output.err
+    for failure in (OSError("private fixture"), KeyboardInterrupt()):
+        assert validator.main(["--native-projection", "dispatcher", "--check-projection", "ref",
+                               "--for-action", "claude", "publication", "--prompt-hook"]) == 2
+        output = capsys.readouterr()
+        assert not output.out and "Blocked" in output.err and "private" not in output.err

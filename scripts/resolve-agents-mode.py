@@ -3418,6 +3418,17 @@ def _critical_checkpoint_selection(facts: Any) -> dict[str, Any]:
     }
 
 
+def _parse_route_evidence(raw: str) -> dict[str, Any]:
+    try:
+        evidence = json.loads(raw, object_pairs_hook=_unique_argument_fields)
+        if isinstance(evidence, dict):
+            return evidence
+    except (ValueError, RecursionError):
+        pass
+    # argparse's default type error echoes the supplied artifact or authorization.
+    raise argparse.ArgumentTypeError("expected one unambiguous route evidence object")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--provider", help="Required except for metadata-only skill search")
@@ -3431,7 +3442,7 @@ def main() -> int:
     parser.add_argument("--resolve-external-codex-profile", choices=_EXTERNAL_SOL_FAMILY_PROFILES,
                         help="Expand an external Sol family profile using the selected external Codex host's complete model/list capture.")
     parser.add_argument("--ordinary-native-action", choices=("describe", "resolve"))
-    parser.add_argument("--critical-checkpoint-json", type=json.loads, default=argparse.SUPPRESS,
+    parser.add_argument("--critical-checkpoint-json", type=_parse_route_evidence, action="append",
                         help="Select the assignment from typed critical checkpoint evidence")
     parser.add_argument("--task-class")
     parser.add_argument("--task-action", help="Selected contextual action for ordinary native resolve")
@@ -3461,11 +3472,15 @@ def main() -> int:
                         help="One approved execution scope with any readOnly, write or routingConstraints limits")
     parser.add_argument("--user-approved-max", action="store_true")
     parser.add_argument("--user-approved-launch", action="store_true")
-    parser.add_argument("--astra-task-authorization-json", type=json.loads, default=argparse.SUPPRESS)
+    parser.add_argument("--astra-task-authorization-json", type=_parse_route_evidence, action="append")
     parser.add_argument("--json", action="store_true", help="emit JSON output")
     args = parser.parse_args()
-    if args.approved_scope_json is not None and len(args.approved_scope_json) != 1:
-        parser.error("supply only one approved scope")
+    for name, values in (("approved scope", args.approved_scope_json),
+                         ("critical checkpoint", args.critical_checkpoint_json),
+                         ("Astra task authorization", args.astra_task_authorization_json)):
+        if values is not None and len(values) != 1:
+            parser.error(f"supply only one {name}")
+    authorization = args.astra_task_authorization_json[0] if args.astra_task_authorization_json else None
     selected_skills = getattr(args, "worker_skill_selection_json", ())
     if len(selected_skills) > 1 or (selected_skills and args.worker_skill_id is not None):
         parser.error("choose one worker skill selector")
@@ -3580,7 +3595,7 @@ def main() -> int:
     if dispatch_modes > 1:
         parser.error("choose exactly one dispatch resolver")
     critical_checkpoint = None
-    if hasattr(args, "critical_checkpoint_json"):
+    if args.critical_checkpoint_json is not None:
         if (args.provider != "codex" or not args.ordinary_native_action
             or not args.json or args.feature_state is not None
             or args.host_controls is None
@@ -3590,7 +3605,7 @@ def main() -> int:
             ))):
             parser.error("critical checkpoint requires the ordinary Codex selector and no manual route override")
         try:
-            critical_checkpoint = _critical_checkpoint_selection(args.critical_checkpoint_json)
+            critical_checkpoint = _critical_checkpoint_selection(args.critical_checkpoint_json[0])
         except ValueError as error:
             parser.error(str(error))
         if critical_checkpoint["requestedProfile"] is None:
@@ -3699,7 +3714,7 @@ def main() -> int:
                 preference_deviation_reason=args.preference_deviation_reason,
                 user_approved_max=args.user_approved_max,
                 user_approved_launch=args.user_approved_launch,
-                astra_task_authorization=getattr(args, "astra_task_authorization_json", None),
+                astra_task_authorization=authorization,
             )
             if skills_root is not None:
                 _apply_native_task_action(decision, args.task_action, skills_root)

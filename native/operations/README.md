@@ -126,6 +126,17 @@ procedures and separators. A short budget refuses the entire response.
 Do not truncate a procedure, raise a real client limit or persist the
 combined response as a permanent instruction file.
 
+For explicit Codex delivery, pass the actual project, home and working
+directory. The project file must already contain one unchanged managed
+block. A render can model a repair without making it. Local rules outside
+the block still count. In project delivery, staged retrieval and managed
+launch, the validator takes the smallest of the selected budget, 32,768
+bytes and each observed top-level `project_doc_max_bytes` setting. It
+checks `config.toml` under the supplied home and `.codex/config.toml`
+from project root through the selected directory. This conservative
+estimate includes the procedure. It does not resolve client profiles,
+system policy or command-line overrides. Verify actual input separately.
+
 Capture stdout and stderr separately. A caller must check the exit status
 and nonempty output **before** starting a client. Never pipe unchecked
 output into an execution request. On failure, stop the affected action,
@@ -215,7 +226,10 @@ installer templates separately.
   each argument and use forward slashes in paths. No handler runs here.
   Require exit zero and match stdout to the SHA-256 digest of the exact
   settings bytes supplied to Claude. Pass the verified snapshot inline.
-  Reject extra settings sources and check actual delivery separately.
+  The preflight and both handlers refuse additional `.claude/settings.json`
+  or `.claude/settings.local.json` from project root through the working
+  directory. The launcher must independently exclude other sources and
+  verify actual delivery. A missing handler cannot report its absence.
   The first handler accepts only a fresh startup. It writes one digest
   of the session, project, working directory, route and reviewed bundle.
   The second rechecks them before releasing any procedure. A repeated
@@ -336,6 +350,10 @@ expected profile independently. Pass them after the role with
 `checkpoint`, `artifactSha256` and `requestedProfile`. A missing checkpoint
 or a changed value stops the preview even if the resolver's key agrees with
 its changed digest. The worker skill check still applies when requested.
+The resolver accepts at most one checkpoint and one task authorization,
+each with unique JSON fields. The Rust preview checks the reported risks,
+dissent and complexity against the assignment and escalation profile.
+It cannot establish the truth of those inputs.
 Without the original values a consistent replacement cannot be detected.
 The preview never reads the artifact. Its owner must check the current
 bytes and permissions again at dispatch.

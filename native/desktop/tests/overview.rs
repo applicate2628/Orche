@@ -170,14 +170,35 @@ fn positional_records_cannot_confirm_absence_or_displace_a_queued_retry() {
 
     let data: Value = serde_json::from_slice(SAMPLE).unwrap();
     let positional = json!([
-        1, data["scope"], data["source"], data["observedAt"], "empty", null, 0, 0, 0, []
+        1,
+        data["scope"],
+        data["source"],
+        data["observedAt"],
+        "empty",
+        null,
+        0,
+        0,
+        0,
+        []
     ]);
     let mut scope = data.clone();
-    scope["scope"] = json!(["fixture-host", "/fixture/project", "work-items/active", null]);
+    scope["scope"] = json!([
+        "fixture-host",
+        "/fixture/project",
+        "work-items/active",
+        null
+    ]);
     let mut items = data.clone();
     let row = &data["items"][0];
     items["items"][0] = json!([
-        row["workItem"], row["source"], row["observedAt"], "complete", null, 1, 1, []
+        row["workItem"],
+        row["source"],
+        row["observedAt"],
+        "complete",
+        null,
+        1,
+        1,
+        []
     ]);
 
     for damaged in [positional, scope, items] {
@@ -193,6 +214,45 @@ fn positional_records_cannot_confirm_absence_or_displace_a_queued_retry() {
         assert!(view.stale().is_none());
         assert!(!view.loading());
     }
+}
+
+#[test]
+fn undated_observations_cannot_confirm_removal_or_replace_current_evidence() {
+    let mut view = Overview::new(project());
+    observe(&mut view, SAMPLE);
+    assert!(view.select("ledger-helper"));
+    let mut data: Value = serde_json::from_slice(SAMPLE).unwrap();
+    let mut empty = data.clone();
+    empty["items"] = json!([]);
+    empty["state"] = json!("empty");
+    for field in ["itemCount", "totalRuns", "withEvidence"] {
+        empty[field] = json!(0);
+    }
+    empty["observedAt"] = json!("");
+    observe(&mut view, empty.to_string().as_bytes());
+    assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+    assert_eq!(view.selected(), Some("ledger-helper"));
+    for invalid in [
+        "2026-12-27T10:00:01",
+        "2026-12-27T24:00:00Z",
+        "2100-02-29T10:00:01Z",
+        "2026-12-27T10:00:éZ",
+    ] {
+        data["items"][0]["observedAt"] = json!(invalid);
+        observe(&mut view, data.to_string().as_bytes());
+        assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+        assert!(view.selection().current.is_none());
+        assert_eq!(
+            view.selection().stale.unwrap().observed_at,
+            "2026-12-27T10:00:01Z"
+        );
+    }
+    let next = "2028-02-29T23:59:59Z";
+    data["observedAt"] = json!(next);
+    data["items"][0]["observedAt"] = json!(next);
+    observe(&mut view, data.to_string().as_bytes());
+    assert_eq!(view.selection().current.unwrap().observed_at, next);
+    assert!(view.stale().is_none());
 }
 
 #[test]
