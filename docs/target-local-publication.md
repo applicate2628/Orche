@@ -337,6 +337,36 @@ review. Only the actual review received by its authorized owner can support
 a scoped disposition. Ordinary publication coverage, currentness, consent
 and receiver checks remain unchanged.
 
+### Previewing a private review without applying it
+
+Use the standalone scanner from a trusted installation. The trusted
+receiving owner keeps one `PrivateReviewCustody()` in memory per request.
+Pass it as `custody` to `preview_private_history_review` with the same
+commission arguments as `prepare_private_history_capture`. If preparation
+already succeeded, initialize custody with `material=prepared["material"]`.
+The owner supplies `receive(material)`. It must return the original
+review bytes, actual receiving reference and artifact reference as a
+tuple. Only use a reviewer authorized for that private content. Never
+load a callback from the selected checkout or fabricate a receipt.
+
+A fresh case keeps its material in custody before the first reconciliation.
+The scanner verifies the original witness and observes the receiver before
+and after review. Supply the same custody to retry an interrupted check.
+The owner should return an existing exact review when available. A new
+callback invocation need not repeat reviewer work. A lost process cannot
+reconstruct material from a witness. After an uncertain write, inspect
+the original case separately. Do not clear the slot or recapture to retry.
+
+The display cap does not limit binary inspection. Binary objects with no
+detected finding are outside the text packet. A binary finding stops the
+private handoff with stage `binary-finding`. Other unavailable stages
+distinguish commission, slot, capture, coverage, material, currentness,
+witness, review and preview failures without exposing private bytes.
+A complete result needs one verdict per occurrence. The trusted policy
+owner still rejects invalid inputs and cannot promote an all-rejected set.
+Only `preview` with `effect=not-applied` reports counts. Nothing here
+authorizes publication or changes the ordinary scanner's display limit.
+
 ## Large full-history checks
 
 New native branches may require a conservative full-history scan. Blob identity is verified during acquisition. Large blobs are read in bounded chunks, and the private staged bytes used for classification must match the verified object. Each path keeps its own classification and review context; the scanner does not retain all raw blob payloads in memory. Every selected object still receives the existing coverage and cleanup checks.
