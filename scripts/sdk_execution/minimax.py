@@ -30,6 +30,18 @@ def _object(value):
     return value
 
 
+def _invalid_typed_stop_reason(exc):
+    # The optional SDK validates the prompt reply before returning a payload.
+    try:
+        from pydantic import ValidationError
+    except ImportError:
+        return False
+    if not isinstance(exc, ValidationError) or exc.error_count() != 1:
+        return False
+    issue, = exc.errors(include_url=False, include_input=False, include_context=False)
+    return issue['loc'] == ('stopReason',) and issue['type'] == 'literal_error'
+
+
 class MiniMaxAcpExchange:
     """One operation over an acquired ACP connection, never an OS process owner.
 
@@ -54,6 +66,7 @@ class MiniMaxAcpExchange:
         self._phase = None
         self._setup_session_ids = set()
         self._config_options = {}
+        self._confirmed_config = {}
         self.session_id = None
         self.observed_model = self.observed_effort = None
         self.cancel_sent = self.cancel_acknowledged = False
@@ -96,9 +109,14 @@ class MiniMaxAcpExchange:
         self._authority(effect)
         self._phase = effect
         try:
-            value = _object(await getattr(self._connection, method)(**kwargs))
+            value = await getattr(self._connection, method)(**kwargs)
+        except Exception as exc:
+            if method == 'prompt' and _invalid_typed_stop_reason(exc):
+                raise MiniMaxAcpError('minimax_invalid_stop_reason') from None
+            raise
         finally:
             self._phase = None
+        value = _object(value)
         if method == 'new_session':
             identity = value.get('sessionId')
             if not isinstance(identity, str) or not identity.strip() or len(identity.encode()) > 4096:
@@ -122,7 +140,10 @@ class MiniMaxAcpExchange:
         self._config_options = selected
         self.observed_model = selected.get('model', {}).get('currentValue')
         self.observed_effort = selected.get('thinkingEffort', {}).get('currentValue')
-        if self._configuration_ready and (self.observed_model, self.observed_effort) != (self._request.model, self._request.effort):
+        # Both notifications and setter replies are full snapshots. A field is
+        # fixed after its own setter confirms it, not after the last setter.
+        if any(selected.get(key, {}).get('currentValue') != value
+               for key, value in self._confirmed_config.items()):
             raise MiniMaxAcpError('minimax_config_mismatch')
 
     def _require_option(self, key, value):
@@ -218,11 +239,9 @@ class MiniMaxAcpExchange:
                 self._require_option(key, value)
                 response = await self._call('set_config_option', 'session/set_config_option',
                                             session_id=identity, config_id=key, value=value)
+                self._confirmed_config[key] = value
                 self._config(response)
-                if self._config_options.get(key, {}).get('currentValue') != value:
-                    raise MiniMaxAcpError('minimax_config_mismatch')
             self._configuration_ready = True
-            self._config(response)
             response = await self._call('prompt', 'session/prompt', session_id=identity,
                                         prompt=[{'type': 'text', 'text': request.prompt}])
             reason = response.get('stopReason')
@@ -231,9 +250,9 @@ class MiniMaxAcpExchange:
             stop_reason = reason
             self.cancel_acknowledged = self.cancel_sent and stop_reason == 'cancelled'
         except MiniMaxAcpError as exc:
-            error = str(exc)
+            error = self._event_error or str(exc)
         except Exception:
-            error = 'minimax_protocol_failed'
+            error = self._event_error or 'minimax_protocol_failed'
         finally:
             if self.session_id:
                 try:

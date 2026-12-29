@@ -321,6 +321,47 @@ def test_native_main_redacts_failure_and_does_not_invent_callback_success():
     assert "PGG-SCAN-EXECUTION" in stderr.getvalue()
 
 
+def test_native_source_refusal_names_only_the_failing_scan(monkeypatch, capsys):
+    owner = module()
+    wire = b"refs/heads/fixture " + b"a" * 40 + b" refs/heads/fixture " + b"0" * 40 + b"\n"
+    native = owner.NativePushInput("origin", "https://example.invalid/project.git", wire)
+    primary = SimpleNamespace(source_oid="a" * 40)
+    scan = owner._run_authoritative_scan
+    child = mock.Mock(return_value=object())
+
+    def staged_scan(request, root, git_exe, **kwargs):
+        if request == primary:
+            return SimpleNamespace(
+                parsed_outcome=SimpleNamespace(kind="valid-v3"), binding=primary,
+                execution=child(primary),
+            )
+        assert request == native
+        child.assert_called_once_with(primary)
+        return scan(request, root, git_exe, **kwargs)
+
+    monkeypatch.setattr(owner, "_normalize_repository_workdir", lambda *args, **kwargs: ".")
+    monkeypatch.setattr(owner, "_resolve_executable", lambda *args: "git")
+    monkeypatch.setattr(owner, "_prove_repository_root", lambda *args, **kwargs: ".")
+    monkeypatch.setattr(owner, "_native_callback_currentness", lambda *args: (b"current",))
+    monkeypatch.setattr(owner, "_native_configuration_query",
+                        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=primary.source_oid.encode()))
+    monkeypatch.setattr(owner, "_resolve_generic_scan_binding", lambda *args: primary)
+    monkeypatch.setattr(owner, "_run_authoritative_scan", staged_scan)
+    monkeypatch.setattr(owner, "_capture_source_closure", mock.Mock(side_effect=ValueError("private fixture")))
+    monkeypatch.setattr(owner, "_run_snapshot_child", child)
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(native.wire)))
+
+    assert owner._native_pre_push_main([native.remote_name, native.endpoint]) == 2
+    child.assert_called_once_with(primary)
+    owner._capture_source_closure.assert_called_once()
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err == (
+        "PGG-SCAN-PROVENANCE: Native publication scan did not qualify this transfer. Stage: native-coverage."
+        " Capture step: scanner-source. The scanner child for this scan was not launched.\n"
+    )
+
+
 @pytest.mark.parametrize("userinfo", ["synthetic-user", "synthetic-user:PUBLICATION_LITERAL_CANARY"])
 def test_credential_bearing_literal_remote_is_refused_before_child_argv(userinfo):
     owner = module()

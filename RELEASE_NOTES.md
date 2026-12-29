@@ -23,10 +23,41 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   evidence and where distributed execution needs separate qualification.
   The offline examples do not start a service or enable any provider.
 
+- Private history review can now prepare text findings in a mixed range
+  after checking binary content. A binary finding still blocks handoff
+  even after the display fills. The receiving owner can retry a failed
+  identity check with the original material in memory and preview a
+  complete review without applying it. Ordinary push checks are unchanged.
+
+- Windows Job callers can pass an absolute `time.monotonic()` deadline to
+  `WindowsJobOwnerV1.launch`. A rejected launch no longer gets another five
+  seconds to wait for cleanup when the caller supplies a deadline. The original
+  launch error and any unresolved cleanup remain visible. Leaving the deadline
+  out keeps the previous behavior.
+- Finite Windows Job waits now recalculate the remaining budget after native
+  settlement operations and do not round up a sub-millisecond wait. A caller
+  with no wait budget left receives the observed result or unresolved status.
+
+- A scanner-source capture refusal now reports that the failing scan's child
+  was not launched. It makes no claim about other scans in the same publication
+  request or earlier attempts, and does not change any publication checks.
+
+
+- During MiniMax ACP setup, a confirmed model that changes and changes back
+  no longer permits a prompt. During a prompt, the adapter keeps partial text
+  and reports an invalid stop reason from typed SDK replies without hiding an
+  earlier profile error. This does not enable live MiniMax dispatch.
+
 - Legacy `agent-run-ledger init` now uses the same project transaction as task
   closure before creating an active item or changing its status and ledger.
   If that project is busy, initialization leaves those files untouched and can
   be retried after the operation finishes. Other projects remain independent.
+
+- Retrying compatibility initialization after a task was archived no longer
+  recreates it as active. Unclassified archived data named for that task also
+  prevents a duplicate identity. A free identity remains available for
+  manual recovery.
+
 
 - The retained-assessment writer can now emit or recover a material-source
   receipt for the exact immutable historical evidence copy it created.

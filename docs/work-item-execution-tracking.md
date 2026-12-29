@@ -72,6 +72,11 @@ Compatibility initialization shares the selected project's lifecycle transaction
 If a close or other lifecycle operation holds it, `init` reports
 `WI-LIFECYCLE-LOCK-HELD` without creating an item or changing its status or
 ledger. Retry when that project is free; another project's work is independent.
+Before creating a missing active directory, initialization checks the selected
+work-item identity. A backlog or archived item cannot be recreated at the
+active address by retrying `init`; use the existing lifecycle location instead.
+An unresolved archive directory named for this identity also prevents creation.
+An unoccupied identity remains available for manual recovery.
 This coordinates Orche writers, not editors writing directly to the filesystem.
 
 ```bash
