@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Private history review can now prepare text findings in a mixed range
+  after checking binary content. A binary finding still blocks handoff
+  even after the display fills. The receiving owner can retry a failed
+  identity check with the original material in memory and preview a
+  complete review without applying it. Ordinary push checks are unchanged.
+
 - Legacy `agent-run-ledger init` now uses the same project transaction as task
   closure before creating an active item or changing its status and ledger.
   If that project is busy, initialization leaves those files untouched and can

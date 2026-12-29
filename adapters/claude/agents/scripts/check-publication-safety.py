@@ -2597,15 +2597,16 @@ class _HistoryReviewCapture:
     def observe(self, raw, path, blob_oid, owners, object_format, *, binary):
         if _filename_findings(path.decode("utf-8", "surrogateescape"), "history-blob"):
             self.unsupported.add("filename-finding")
-        if binary:
-            self.unsupported.add("binary-subject")
-            return
         modes = set()
         for _owner, mode, is_commit in owners:
             if not is_commit or mode not in ("100644", "100755"):
                 self.unsupported.add("non-commit-or-nonordinary-subject")
             else:
                 modes.add(mode)
+        if binary:
+            # Content findings are handled by the binary detector below.
+            # A binary object can never enter a text review packet.
+            return
         for mode in sorted(modes):
             try:
                 build = _build_blob_review_occurrences if isinstance(raw, _StagedHistoryBlob) else build_review_occurrences
@@ -7289,7 +7290,9 @@ async def _acquire_indexed_history(
                 index.owners(path, blob_oid),
                 selection.object_format.name, binary=binary)
         if binary:
-            room = max(0, _MAX_FINDINGS - len(findings))
+            # A full diagnostic sample cannot establish that another subject
+            # is clean. Keep one detection slot per binary in private capture.
+            room = max(1 if review_capture is not None else 0, _MAX_FINDINGS - len(findings))
             if matcher is None:
                 content_findings = _binary_content_hits(
                     raw, decoded_path, find_machine_paths, max_findings=room,
@@ -7298,6 +7301,8 @@ async def _acquire_indexed_history(
                 content_findings = await _binary_content_hits_with_matcher(
                     raw, decoded_path, find_machine_paths, matcher, scan_deadline, max_findings=room,
                 )
+            if review_capture is not None and content_findings:
+                review_capture.unsupported.add("binary-subject")
         elif review_evaluation is not None:
             content_findings = []
             shown_locations = set()
@@ -8568,19 +8573,22 @@ def prepare_private_history_capture(workspace, checkout, source_oid, destination
     Only the compact identity witness is persisted. No authority or review
     result is received here, and missing material is not repaired by a scan.
     """
-    unavailable = {"status": "unavailable", "publicationAuthority": False}
+    unavailable = {"status": "unavailable", "publicationAuthority": False, "stage": "commission"}
     try:
         commission = _private_capture_commission(workspace, checkout, source_oid, destination_oid,
                                                   request_id, remote, destination, source)
         if commission is None:
             return unavailable
         root, cap, namespace, policy, before = commission
+        unavailable["stage"] = "private-slot"
         if not namespace["private_capture_slot_available"](cap.workspace, root):
             return unavailable  # Reconcile an earlier request; never capture again to manufacture a receipt.
+        unavailable["stage"] = "capture"
         witness = None
 
         def receive_capture(material, outcome, observed, capture_policy, deadline):
             nonlocal witness
+            unavailable["stage"] = "coverage"
             sel, hist, cov, reader = outcome.selection, outcome.history, outcome.coverage, outcome.reap_certificate
             if (outcome.mode != "range" or outcome.kind not in ("clean", "findings") or outcome.refusal is not None
                     or sel is None or not cap.matches(sel) or observed != cap.repository or hist is None
@@ -8589,7 +8597,12 @@ def prepare_private_history_capture(workspace, checkout, source_oid, destination
                     == cov.requested_count == len(hist.commit_ids) == len(sel.expected_oids))
                     or hist.commit_ids != sel.expected_oids or deadline.remaining() <= 0):
                 return
+            unavailable["stage"] = "material"
+            if "binary-subject" in material["unsupported"]:
+                unavailable["stage"] = "binary-finding"
+                return
             identity = _private_capture_material(material, capture_policy)
+            unavailable["stage"] = "currentness"
             packet = material["packet"]
             if (packet["repository"] != observed["repository"]
                     or packet["rangeScope"]["commits"] != sorted(hist.commit_ids)):
@@ -8606,6 +8619,7 @@ def prepare_private_history_capture(workspace, checkout, source_oid, destination
             candidate = {"schema": "orche.private-history-capture.v1", "publicationAuthority": False,
                          "requestId": cap.nonce, "scope": scope, "settlement": "complete",
                          "readerExitCode": reader.returncode, "material": identity}
+            unavailable["stage"] = "witness"
             if deadline.remaining() > 0 and namespace["write_private_capture_witness"](cap.workspace, root, candidate):
                 witness = candidate
 
@@ -8663,6 +8677,66 @@ def read_private_history_capture(workspace, checkout, source_oid, destination_oi
                 or _resolve_commit("HEAD", _remaining_seconds(deadline), object_format=object_format) != source_oid):
             return unavailable
         return {"status": "identity-matched", "publicationAuthority": False, "witness": witness}
+    except (Exception, KeyboardInterrupt):
+        return unavailable
+
+
+@dataclass
+class PrivateReviewCustody:
+    """One caller-owned in-memory case. Never print or serialize its contents."""
+    material: dict | None = field(default=None, repr=False)
+
+
+def preview_private_history_review(workspace, checkout, source_oid, destination_oid, request_id, *,
+                                   remote, destination, source, custody, receive):
+    """Root-only in-process handoff. No CLI input, model selection, grant or push.
+
+    The trusted owner retains the original material and supplies a callable
+    returning the actual (review bytes, receiving reference, artifact reference).
+    Reuse the same custody on recovery; never recapture a failed reconciliation.
+    """
+    unavailable = {"status": "unavailable", "publicationAuthority": False, "stage": "commission"}
+    if type(custody) is not PrivateReviewCustody or not callable(receive):
+        return unavailable
+    args = workspace, checkout, source_oid, destination_oid, request_id
+    refs = dict(remote=remote, destination=destination, source=source)
+    try:
+        if custody.material is None:
+            prepared = prepare_private_history_capture(*args, **refs)
+            if prepared["status"] != "prepared":
+                return prepared
+            # The caller keeps the packet even if the very first receiver
+            # observation fails or the review is interrupted before returning.
+            custody.material = prepared["material"]
+        material = custody.material
+        unavailable["stage"] = "before-review"
+        original = read_private_history_capture(*args, material, **refs)
+        if original["status"] != "identity-matched":
+            return unavailable
+        unavailable["stage"] = "review"
+        review, receiving, artifact = receive(material)
+        if type(review) is not bytes:
+            return unavailable
+        unavailable["stage"] = "after-review"
+        if read_private_history_capture(*args, material, **refs) != original:
+            return unavailable
+        unavailable["stage"] = "preview"
+        policy = _load_review_policy_module()
+        # The existing receiver validates exact keys, packet binding, unique
+        # IDs and membership. Require full coverage here, not on partial reviews.
+        packet = material["packet"]
+        decisions = json.loads(review.decode("utf-8"))["decisions"]
+        if type(decisions) is not list or len(decisions) != len(packet["occurrences"]):
+            return unavailable
+        result = policy.finalize_received_review(
+            policy.resolve_trusted_origin(), packet, review, receiving_reference=receiving,
+            review_artifact_reference=artifact, apply=False,
+        )
+        if (result["kind"] != "preview" or result["effect"] != "not-applied"
+                or result["resourcesSettled"] is not True):
+            return unavailable
+        return {"status": "preview", "effect": "not-applied", "publicationAuthority": False,
+                "occurrences": len(decisions), "rejected": sum(d["verdict"] == "reject" for d in decisions)}
     except (Exception, KeyboardInterrupt):
         return unavailable
 
