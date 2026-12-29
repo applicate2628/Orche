@@ -9725,8 +9725,11 @@ def _canonical_category(reference: str) -> tuple[Category, str]:
     return category, slug
 
 
-def _archive_entity_rows_at(work_items: Path, *, selected_slug: str | None = None) -> tuple:
-    """Full archive catalogue, or the structural evidence for one physical placement."""
+def _archive_entity_rows_at(work_items: Path, *, selected_slug: str | None = None,
+                            named_slots_only: bool = False) -> tuple:
+    """Full catalogue, selected resolution (including aliases), or positive named slots."""
+    if named_slots_only:
+        _validate_slug(selected_slug)
     archive = work_items / "archive"
     evidence = []
     if _observe_project_path_at(archive, "directory", evidence, "WI-ARCHIVE-ENTITY-UNBOUND") is None:
@@ -9770,7 +9773,12 @@ def _archive_entity_rows_at(work_items: Path, *, selected_slug: str | None = Non
             canonical_month = False
         else:
             canonical_month = month.strftime("%Y-%m") == container.name
-        for item in children(container):
+        if named_slots_only:
+            slot = container / selected_slug
+            items = (slot,) if _category_archive_slot_is_directory(slot, "WI-ARCHIVE-ENTITY-UNBOUND") else ()
+        else:
+            items = children(container)
+        for item in items:
             if not item.is_dir():
                 if selected_slug is not None:
                     if canonical_month or item.name == selected_slug:
@@ -9795,7 +9803,7 @@ def _archive_entity_rows_at(work_items: Path, *, selected_slug: str | None = Non
                 # collection still needs classification, including after a replacement.
                 evidence.extend(("non-directory", path) for path in leaves)
                 continue
-            if _legacy_completion_recognized(item):
+            if not (named_slots_only and owned) and _legacy_completion_recognized(item):
                 owned.add(LEGACY_COMPLETION_METADATA)
             if not canonical_month and not owned:
                 continue
@@ -9811,6 +9819,20 @@ def _archive_entity_rows_at(work_items: Path, *, selected_slug: str | None = Non
                 rows.append((item, "unbound-flat-container", None, leaves))
     _verify_project_binding_evidence(tuple(evidence), "WI-ARCHIVE-ENTITY-UNBOUND")
     return tuple(rows), tuple(directories), None, tuple(evidence)
+
+
+def has_existing_work_item_placement(work_items: Path, slug: str) -> bool:
+    """Positive physical occupancy for compatibility creation, not terminal acceptance or a graph census."""
+    if not is_valid_slug(slug):
+        return False  # A legacy-only name cannot identify a canonical work item.
+    if (_category_locations_at(work_items, CATEGORIES["work-item"], slug, archive_rows=())
+            or _legacy_backlog_source_at(work_items, slug) is not None):
+        return True
+    rows, _, _, _ = _archive_entity_rows_at(work_items, selected_slug=slug, named_slots_only=True)
+    for row in rows:
+        if _archive_row_matches_unbound(row, slug=slug):
+            raise LifecycleError("WI-ARCHIVE-ENTITY-UNBOUND", f"selected identity has unresolved archive data: {row[0]}")
+    return any(reference == f"work-item:{slug}" for _, _, reference, _ in rows)
 
 
 def _archive_entity_inventory_at(work_items: Path) -> ArchiveEntityInventory:

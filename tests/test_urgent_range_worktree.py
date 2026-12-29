@@ -49,7 +49,7 @@ def test_native_capture_refuses_with_public_step_only():
             owner._run_authoritative_scan(payload,"unused","unused")
     child.assert_not_called()
     assert caught.value.failure_id=="PGG-SCAN-PROVENANCE"
-    assert owner._format_scanner_refusal(caught.value)==" Capture step: scanner-source."
+    assert owner._format_scanner_refusal(caught.value)==" Capture step: scanner-source. The scanner child for this scan was not launched."
 
 
 

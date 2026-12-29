@@ -368,7 +368,8 @@ def _format_scanner_refusal(exc: PrRouteDenied) -> str:
         )
     if type(exc) is _NativeScanProvenanceDenied:
         detail = exc.source_detail.format() if type(exc.source_detail) is _SourceCaptureDiagnostic else ""
-        return f" Capture step: {exc.step}." + detail
+        launch = " The scanner child for this scan was not launched." if exc.step == "scanner-source" else ""
+        return f" Capture step: {exc.step}." + launch + detail
     if type(exc) is _ScannerFindingDenied:
         sample = ""
         if exc.sample:

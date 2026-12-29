@@ -144,7 +144,7 @@
     },
     "sdk_execution/minimax.py": {
       "source": "scripts/sdk_execution/minimax.py",
-      "sha256": "08d806d036608c5d1a178ff0ce1cde00c788e32df07e553a49853a29eda47a86",
+      "sha256": "ef9e746cacc8946e2d4d1dfceb7afe7337a8251ea165a324bd474f570a76c2a8",
       "destination": "scripts/sdk_execution/minimax.py"
     },
     "sdk_execution/receiving.py": {

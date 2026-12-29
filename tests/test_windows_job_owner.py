@@ -103,7 +103,8 @@ def test_native_environment_comparator_failure_closes_prepared_resources(
     assert caught.value.windows_job_closure.complete
 
 
-def test_job_membership_precedes_first_child_instruction(tmp_path: Path) -> None:
+@pytest.mark.parametrize("bounded", (False, True))
+def test_job_membership_precedes_first_child_instruction(tmp_path: Path, bounded: bool) -> None:
     """Removing suspended Job verification would let the marker appear early."""
     job = importlib.import_module("scripts.process_supervision.windows_job")
     marker = tmp_path / "first-instruction.txt"
@@ -125,6 +126,7 @@ def test_job_membership_precedes_first_child_instruction(tmp_path: Path) -> None
         cwd=str(tmp_path),
         environment=dict(os.environ),
         before_resume=before_resume,
+        **({"deadline": time.monotonic() + 5} if bounded else {}),
     )
     stdout_fd = process.take_stdout_fd()
     stdin_fd = process.take_stdin_fd()
@@ -369,6 +371,226 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
                 assert pending is None
             return
     pytest.fail("launch unexpectedly returned")
+
+
+@pytest.mark.parametrize("remaining,empty", [(0.03125, False), (0, False), (-1, False), (0, True)])
+def test_failed_launch_keeps_original_deadline(monkeypatch, remaining, empty):
+    """An empty test Job plus a controlled observation models unresolved accounting."""
+    from types import SimpleNamespace
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    deadline = 42.0
+    now = 40.0
+    primary = OSError("synthetic refusal before creating the test child")
+
+    def reject(_create):
+        nonlocal now
+        now = deadline - remaining
+        raise primary
+
+    def sleep(interval):
+        nonlocal now
+        assert interval > 0
+        now += interval
+
+    monkeypatch.setattr(job, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(job.WindowsJobProcessV1, "_active_processes", lambda self: int(not empty))
+    custody = job.WindowsJobLaunchCustodyV1()
+    with pytest.raises(OSError) as caught:
+        job.WindowsJobOwnerV1.launch(
+            executable=sys.executable, argv=(sys.executable,), cwd=None, environment=None,
+            stdin="inherit", stdout="inherit", stderr="inherit",
+            create_gate=reject, custody=custody, deadline=deadline,
+        )
+    assert caught.value is primary and custody.owner is None
+    closure = primary.windows_job_closure
+    assert closure.complete is empty and closure.handles_closed
+    assert (getattr(primary, "windows_job_pending_owner", None) is None) is empty
+    assert now == (deadline - remaining if empty else max(deadline, deadline - remaining))
+
+
+@pytest.mark.parametrize("deadline", [10.0, 9.5, float("nan"), float("inf")])
+def test_launch_rejects_unusable_deadline_without_opening_resources(monkeypatch, deadline):
+    from types import SimpleNamespace
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    monkeypatch.setattr(job, "time", SimpleNamespace(monotonic=lambda: 10.0))
+    monkeypatch.setattr(job, "WindowsKernelV1", lambda: pytest.fail("late kernel acquisition"))
+    with pytest.raises(job.WindowsJobError) as caught:
+        job.WindowsJobOwnerV1.launch(
+            executable=sys.executable, argv=(sys.executable,), cwd=None, environment=None,
+            deadline=deadline,
+        )
+    assert (caught.value.failure_id, caught.value.stage) == ("WJOB-DEADLINE", "launch")
+
+
+@pytest.mark.parametrize("boundary", ("inheritance-lock", "create-gate", "create", "resume-gate", "resume"))
+def test_launch_deadline_does_not_admit_late_child(monkeypatch, boundary):
+    from types import SimpleNamespace
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    now = 10.0
+    deadline = 10.5
+    monkeypatch.setattr(job, "time", SimpleNamespace(monotonic=lambda: now, sleep=time.sleep))
+    api = job.WindowsKernelV1()
+    coordinator = job.WindowsInheritanceCoordinatorV1()
+    custody = job.WindowsJobLaunchCustodyV1()
+
+    class Busy:
+        def acquire(self, *, timeout):
+            assert timeout == deadline - now
+            return False
+
+        def release(self):
+            pytest.fail("released a lock that was never acquired")
+
+    if boundary == "inheritance-lock":
+        coordinator.lock = Busy()
+    if boundary == "create-gate":
+        class AcquiredAtDeadline:
+            def acquire(self, *, timeout):
+                expire()
+                return True
+            def release(self):
+                pass
+        coordinator.lock = AcquiredAtDeadline()
+    if boundary == "resume-gate":
+        observe = api.k32.IsProcessInJob
+        def observe_at_deadline(*args):
+            expire()
+            return observe(*args)
+        monkeypatch.setattr(api.k32, "IsProcessInJob", observe_at_deadline)
+    if boundary not in ("resume", "resume-gate"):
+        monkeypatch.setattr(api.k32, "CreateProcessW", lambda *_: pytest.fail("late creation"))
+    monkeypatch.setattr(api.k32, "ResumeThread", lambda *_: pytest.fail("late resume"))
+
+    def expire():
+        nonlocal now
+        now = deadline
+
+    def gate(create):
+        assert boundary != "create-gate", "asked caller to start work after the deadline"
+        if boundary == "create":
+            expire()
+        return create()
+
+    def before_resume():
+        assert boundary != "resume-gate", "asked caller to start work after the deadline"
+        expire()
+
+    with pytest.raises(job.WindowsJobError) as caught:
+        job.WindowsJobOwnerV1.launch(
+            executable=sys.executable, argv=(sys.executable, "-I", "-B", "-c", "pass"),
+            cwd=None, environment=None, stdin="inherit", stdout="inherit", stderr="inherit",
+            coordinator=coordinator, create_gate=gate, before_resume=before_resume, api=api,
+            custody=custody, deadline=deadline,
+        )
+    assert caught.value.failure_id == "WJOB-DEADLINE" and custody.owner is None
+    assert caught.value.windows_job_closure.handles_closed
+
+
+def test_settlement_does_not_sleep_using_stale_native_observation(monkeypatch):
+    from types import SimpleNamespace
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    now = 10.0
+    deadline = 10.005
+    sleeps = []
+    terminations = []
+
+    def terminate(_handle, _exit):
+        nonlocal now
+        terminations.append(now)
+        if len(terminations) == 1:
+            return False
+        # The first failed request leads to a further native call; its return
+        # is already beyond the caller's budget.
+        now = deadline + 0.005
+        return True
+
+    def sleep(seconds):
+        nonlocal now
+        sleeps.append(seconds)
+        now += seconds
+
+    monkeypatch.setattr(job, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    api = SimpleNamespace(k32=SimpleNamespace(TerminateJobObject=terminate), close=lambda _: True)
+    owner = job.WindowsJobProcessV1(api)
+    owner._handles["job"] = 123
+    monkeypatch.setattr(owner, "_active_processes", lambda: 1)
+
+    closure = owner.settle(deadline, terminate=True)
+
+    assert len(terminations) == 2
+    assert not sleeps
+    assert now == deadline + 0.005
+    assert not closure.complete and not closure.active_zero
+    assert closure.job_terminated and closure.handles_closed
+    assert "WJOB-JOB-TERMINATE" in closure.issues
+    assert "WJOB-JOB-NONEMPTY" in closure.issues
+
+
+@pytest.mark.parametrize("remaining", (0.0005, 0.0025))
+def test_direct_wait_does_not_round_up_past_deadline(monkeypatch, remaining):
+    from types import SimpleNamespace
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    now = 0.0
+    deadline = remaining
+    waits = []
+
+    def wait(_handle, milliseconds):
+        nonlocal now
+        if milliseconds:
+            waits.append((now, milliseconds))
+        now += milliseconds / 1000
+        return 258  # WAIT_TIMEOUT
+
+    monkeypatch.setattr(job, "time", SimpleNamespace(monotonic=lambda: now))
+    api = SimpleNamespace(
+        k32=SimpleNamespace(WaitForSingleObject=wait),
+        WAIT_TIMEOUT=258, WAIT_OBJECT_0=0, close=lambda _: True,
+    )
+    owner = job.WindowsJobProcessV1(api)
+    owner._handles["process"] = 234
+    owner._pid = 345
+
+    assert owner.wait(deadline) is None
+    assert all(start + milliseconds / 1000 <= deadline for start, milliseconds in waits)
+    assert now == (0.0 if remaining < 0.001 else 0.002)
+    assert owner._exit_code is None
+
+
+@pytest.mark.parametrize("bounded", (False, True))
+def test_wait_reports_observed_exit_without_exceeding_budget(monkeypatch, bounded):
+    from types import SimpleNamespace
+
+    job = importlib.import_module("scripts.process_supervision.windows_job")
+    positive_waits = []
+    signaled = bounded
+
+    def wait(_handle, milliseconds):
+        nonlocal signaled
+        if milliseconds:
+            positive_waits.append(milliseconds)
+            signaled = True
+        return 0 if signaled else 258
+
+    def exit_code(_handle, value):
+        value._obj.value = 17
+        return True
+
+    monkeypatch.setattr(job, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    api = SimpleNamespace(
+        k32=SimpleNamespace(WaitForSingleObject=wait, GetExitCodeProcess=exit_code),
+        WAIT_TIMEOUT=258, WAIT_OBJECT_0=0,
+    )
+    owner = job.WindowsJobProcessV1(api)
+    owner._handles["process"] = 234
+    owner._pid = 345
+
+    assert owner.wait(0.0005 if bounded else None) == 17
+    assert positive_waits == ([] if bounded else [250])
 
 
 def test_interrupted_close_acknowledgment_does_not_reissue_native_handle():
