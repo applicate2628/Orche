@@ -27,4 +27,4 @@ Use the same instruction “Сконсолидируй чат в PDF” with two
 
 ## One condition and two local names
 
-Two logs call the same batch “B7” and “pilot”. A dated correction changes its reported yield from 80% to 76% for dry material only. A separate wet batch also yielded 80%. Prepare a current account. Expect the dry and wet results with their respective conditions and locators. Change both local names consistently and swap independent log excerpts. The comparison must survive. Remove the evidence linking the two names and verify that the correction is no longer silently applied to both. A recall notice must retain the operational batch code. A requested chronology must show the correction.
+Logs call one dry batch “B7” and “pilot”. A correction cuts its yield from 80% to 76%. A wet batch yielded 80% and has the only cost record. Keep both conditions and locators. Leave dry cost per unit open. Rename and reorder independent excerpts. Results must hold. Remove the link between names. Flag the correction’s uncertain reach. Retain B7 for recall and the correction history for a requested chronology.

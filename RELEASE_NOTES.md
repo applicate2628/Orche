@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Consolidation preserves which results belong to the same case.
+  Scientific explanations check joint outcomes from common inputs and
+  catch swapped roles across figures and text even when totals agree.
+
 - Consolidation now distinguishes conditions that affect a result from
   labels used to look it up. Scientific reports follow the reader's task
   across sections. Checking transitions with headings hidden catches
