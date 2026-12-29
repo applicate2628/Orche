@@ -1262,7 +1262,7 @@ relationships, and the ordinary lifecycle requirements retain their checks.
 A completed stewardship assessment may truthfully report applicable or unresolved
 navigation, or incomplete applicable reading, without itself being a positive
 qualification. For the addressed attachment body, start with the latest assessment in
-the selected current owner ledger and verify its actual authority, exact
+the selected current owner ledger and verify its complete readable record, actual authority, exact
 identity and outcome. Only a fully verified assessment confined to a different
 relocation can be skipped when selecting the latest decision that covers this
 one. An unreadable, unverified or unscoped latest assessment never inherits

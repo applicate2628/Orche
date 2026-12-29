@@ -15,18 +15,32 @@ def _scope(slug, month="2026-10"):
     return {"source": f"active/{slug}", "destination": f"archive/{month}/{slug}"}
 
 
-def _case(tmp_path):
-    module, root, _, _, owner, *unused = retained_preimage_fixture(tmp_path)
-    stream = io.BytesIO()
-    with ZipFile(stream, "w") as bundle:
-        bundle.writestr("measurement.txt", b"ordinary synthetic measurement")
-    payload = owner / "fixture.zip"
-    content = stream.getvalue()
+def _case(tmp_path, *, word=False, minimal=False):
+    if word or minimal:
+        from test_mutate_work_item import load_module
+
+        module = load_module()
+        root = tmp_path / "repo"
+        seed_active(module, root, "custodian")
+        owner = root / "work-items" / "active" / "custodian"
+    else:
+        module, root, _, _, owner, *unused = retained_preimage_fixture(tmp_path)
+    if word:
+        from test_incoming_reference_consumers import package
+
+        payload = owner / "fixture.docx"
+        content = package()
+    else:
+        stream = io.BytesIO()
+        with ZipFile(stream, "w") as bundle:
+            bundle.writestr("measurement.txt", b"ordinary synthetic measurement")
+        payload = owner / "fixture.zip"
+        content = stream.getvalue()
     payload.write_bytes(content)
     evidence = {
         "schemaVersion": 1, "kind": "retained-work-attachment-assessment",
         "workItem": owner.name, "ref": payload.name, "byteCount": len(content),
-        "sha256": hashlib.sha256(content).hexdigest(), "representation": "zip",
+        "sha256": hashlib.sha256(content).hexdigest(), "representation": "word-ooxml" if word else "zip",
         "role": "retained-work-attachment", "relationshipScope": "incoming-consumer-body",
         "relationshipApplicability": "non-applicable", "applicableReading": "complete",
         "readingEvidence": "The only member contains an independently inspected measurement.",

@@ -74,6 +74,7 @@ def test_unreadable_owner_path_is_not_observed_absence(tmp_path, monkeypatch):
     prep = module._RetainedConsumerScanPreparation()
     with pytest.raises(module.LifecycleError) as refused:
         prep.require_readable_ledger(owner, items)
+    assert refused.value.failure_id == "WI-INCOMING-OWNER-LEDGER-READ"
     assert dict(refused.value.detail.fields)["ledger"] == "active/custodian/agent-runs.jsonl"
     causes = []
     error = refused.value

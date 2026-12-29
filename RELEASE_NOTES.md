@@ -21,6 +21,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   lists observed obstacles and their owners, marks incomplete lists, and never
   treats an unresolved relationship as permission to move the task.
 
+- A current retained attachment decision must come from a complete owner
+  journal. Ordinary Word admission also receives a current owner claim check;
+  an unread journal or a newly appeared claim cannot become permission to
+  archive. Earlier reviews with broken custody no longer erase the confirmed
+  scope of a later, valid review.
+
 - Authors adapting a clear explanation into a report can now check whether a
   reader can follow the same example and reach the key inference unaided.
   The scientific exposition exercises show how an omitted premise changes

@@ -21994,6 +21994,14 @@ class _RetainedConsumerScanPreparation:
             detail = getattr(exc, "detail", None)
             fields = detail.fields if detail is not None and detail.kind == "ledger-demand" else ()
             cause = exc.args[0] if isinstance(exc, LifecycleError) else type(exc).__name__
+            # Here the selected role is a single journal. Preserve genuine
+            # topology failures; a failed metadata read of that journal alone
+            # is not an H1 artifact-set topology violation.
+            if (code == "WI-LEDGER-COMPAT-SET-TOPOLOGY"
+                    and cause == "H1 artifact-set path cannot be inspected"
+                    and isinstance(exc.__cause__, OSError)):
+                code = "WI-INCOMING-OWNER-LEDGER-READ"
+                cause = type(exc.__cause__).__name__
             raise LifecycleError(code, f"cannot classify live incoming-link consumer: owner ledger {ledger}: {cause}",
                 detail=LifecycleDiagnosticDetail("incoming-owner-ledger", (
                     ("phase", "ledger-read"), ("ledger", ledger), ("cause", code), *fields))) from exc
@@ -22136,12 +22144,13 @@ def _retained_preimage_consumer(
             # Ordinary navigation checks still run; only profile decoding is skipped.
             preparation._observed_claim_indices.add(item)
             return False
-        if addressed and len(metadata) != len(events):
+        if addressed and (_diagnostics or len(metadata) != len(events)):
+            # A historical payload can be proved independently from one row;
+            # the *current* attachment decision cannot omit unparsed later rows.
+            preparation.current_attachment_consumers[consumer] = "ledger-unread"
             return False
         candidates = ((events[i], metadata[i]) for i in reversed(addressed)) if addressed else zip(events, metadata)
         for event, identity in candidates:
-            if addressed:
-                preparation.current_attachment_consumers[consumer] = "unqualified"
             profile_errors: list[str] = []
             profiles = validator.retained_preimage_profiles(event, selected_item, profile_errors)
             if profile_errors:
@@ -22426,7 +22435,7 @@ def _incoming_link_result(
         phase = "read"
         try:
             relationship_pending = current_assessment in {
-                "verified-nonpositive", "scope-unbound", "scope-mismatch", "content-mismatch",
+                "verified-nonpositive", "scope-unbound", "scope-mismatch", "content-mismatch", "ledger-unread",
             }
             if not relationship_pending:
                 if leaf_location is not None and leaf_location[1] == "agent-runs.jsonl":
@@ -22451,6 +22460,17 @@ def _incoming_link_result(
                     observed = _incoming_attachment_kind(consumer_bytes)
                     relationship_pending = current_assessment is not None and observed.identity is not None
                     if classify_attachment and not current_assessment and observed.admitted is not None:
+                        # Word, unlike the other native opaque formats here,
+                        # supports a retained current attachment assessment.
+                        # Its ordinary admission is conditional on the owner's
+                        # current, readable claim inventory, including absence.
+                        if observed.admitted == "word-ooxml" and leaf_location is not None:
+                            try:
+                                preparation.require_readable_ledger(leaf_location[0], work_items)
+                            except LifecycleError:
+                                if strict_consumer_reads:
+                                    raise
+                                unverified_consumers.append({"consumer": consumer_rel, "phase": "ledger-read"})
                         return
                     if strict_consumer_reads and observed.identity == "zip" and observed.cause is None:
                         relationship_pending = True
@@ -22472,7 +22492,7 @@ def _incoming_link_result(
             return
         if relationship_pending:
             if strict_consumer_reads:
-                if leaf_location is not None and not current_assessment:
+                if leaf_location is not None:
                     preparation.require_readable_ledger(leaf_location[0], work_items)
                 reason = "current attachment relationship verification is incomplete"
                 detail = (("phase", "relationship"),)
@@ -22482,7 +22502,7 @@ def _incoming_link_result(
                     else:
                         reason = ("registered attachment assessment has no machine-bound relationship scope"
                                   if current_assessment == "scope-unbound" else
-                                  "registered attachment assessment only covers another relocation")
+                                  "verified attachment assessment covers another relocation")
                         requested = " -> ".join(retained_relocation) if retained_relocation else reference
                         reason += (f"; scope does not establish {requested}. Preserve its receipt; "
                                    "use the owner's evidence for this exact move or the whole body's navigation role")
