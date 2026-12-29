@@ -125,3 +125,24 @@ def test_breakdown_attributes_checks_once_and_refuses_stale_totals(tmp_path, mon
             with pytest.raises(SystemExit, match="2"):
                 task_checks.main([mode, "C"])
             assert not capsys.readouterr().out
+
+
+def test_windows_receipt_requires_team_and_pool_work_without_optional_scopes():
+    """A missing grant dependency must not make a smaller QA1 look complete."""
+    rows = task_checks._index("work", "task")
+    pending = ["QA1"]
+    reached = set()
+    while pending:
+        key = pending.pop()
+        if key in reached:
+            continue
+        reached.add(key)
+        row = rows[key]
+        assert row["scope"] in {"Windows", "Windows accepted"}, key
+        if row["scope"] == "Windows":
+            pending.extend(row["requires"].split())
+
+    assert {"RUN3", "RUN5", "ADM1", "ADM2", "OBS1", "BIL3"} <= reached
+    assert {k for k, row in rows.items() if row["scope"] == "Windows"} <= reached
+    assert {"RUN5", "ADM1"} <= set(rows["ADM2"]["requires"].split())
+    assert {"RUN3", "ROU2", "OBS1", "BIL3"} <= set(rows["ADM1"]["requires"].split())

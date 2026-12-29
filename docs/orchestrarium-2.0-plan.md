@@ -680,13 +680,13 @@ The reduction is measured at entry, not as an observed session cost.
 | 0 | Map current owners, consumers, obligations and rollback paths (PAR1, REF2, REF3). | Each selected effect has one writer and a test that can disprove its guarantee. |
 | 1 | Establish the Rust foundation and qualify existing operations (F, A). | A headless operation and substitute client agree on success, refusal and failure. |
 | 2 | Reduce permanent instructions (REF3 → REF4). | Table B is reproduced and the new compositions pass the loader and behavior checks above. |
-| 3 | Resolve intent, roles, models, configuration, tools and funding (CLS1, ROU1–3, OWN3, CFG2, BIL1–3, MCP1–3). | Changing profile cannot grant a write. Stale approval prevents launch. Actual model and effort are checked on return. |
-| 4 | Settle execution and review (RUN3, then RUN5 and REF1 in parallel). | A disconnect cannot repeat a write. Cancellation settles owned descendants and preserves the initial error. |
+| 3 | Resolve intent, roles, models, configuration, tools and funding (CLS1, ROU1–3, OWN3, CFG2, BIL1–3, MCP1–3). Collect OBS1 evidence after RUN4 before ADM1. | Changing profile cannot grant a write. Stale approval prevents launch. Actual model and effort are checked on return. |
+| 4 | Bind events and rights to attempts in RUN3. Verify Teams in RUN5 alongside local admission ADM1 when ready. Extend both to ADM2. REF1 can proceed independently after RUN3. | A disconnect cannot repeat a write. Settle owned descendants and preserve the first error. Require [one grant across both PCs](#local-hybrid-and-cloud). |
 | 5 | Complete project hygiene (HYG1). | Recheck writers, revision and recovery before a move. Retain uncertain items. A second pass finds no settled work. |
 | 6 | Migrate installation and settings (OWN1 → OWN2, OWN4, CFG3). | Adoption is explicit. An interrupted update restores the coupled state and preserves user edits. |
-| 7 | Complete desktop views, controls and tray (GUI0–6, OBS1). | Selection survives refresh. Reconnect does not dispatch. Cancellation and review address the same operation. |
+| 7 | Complete desktop views, controls and tray (GUI0–6). Consume existing OBS1 observations. | Selection survives refresh. Reconnect does not dispatch. Cancellation and review address the same operation. |
 | 8 | Qualify real clients and assistants (PRO1, INT1–6, AST1). Test HUB1–3 separately. | Verify installed paths and the chat and cited-review workflows. Orche runs with the Hub absent. |
-| 9 | Verify actual workflow usage (EVA2 after RUN5), then receive the Windows candidate (QA1). | Separate host and child usage and preserve unknowns. Verify installation and recovery. Retire only proven duplicates. |
+| 9 | Verify actual workflow usage (EVA2 after RUN5), then receive the Windows candidate (QA1). | Separate host and child usage and preserve unknowns. H requires [Teams, adaptive admission and two PCs](#integration-effort-and-reversibility), installation and recovery. Retire only proven duplicates. |
 
 Start **five parallel workstreams** after identifying their owners. F/A qualify
 native operations, G/A tackle instruction size, B/C exercise classification
@@ -699,8 +699,12 @@ GUI4. Keep the [desktop scenarios](#desktop-client-and-acceptance) and
 
 #### Windows delivery and review
 
-December 29 audit of #202 at `b89df186` against main `c754ada5` and the
-integration request through §§8.14 and 9 (input digest `04596c787ab4`).
+December 29 update for request §6.1 (digest `56a0a197d73c`).
+The earlier audit used #202 `b89df186` and main `c754ada5`. The
+[previous change](https://github.com/applicate2628/Orche/commit/53b148c6e1da6166d2b62696a22ba7b572eb707c)
+corrected the late rejection and telemetry criteria. The new decision
+requires Teams, adaptive admission and a two-PC account pool on Windows.
+This supersedes the former optional classification and zero increment.
 Use this order for the combined delivery. Table C describes the wider
 program. [Task rows](orche-2.0-work.csv) own prerequisites and estimates.
 The [operation owners](#operation-owners) retain decision rights.
@@ -711,33 +715,38 @@ The letters below identify work owners, independent of team names.
 | Stream | Reuse | Next evidence and responsible owners |
 | --- | --- | --- |
 | Rules and installation | The REF3 owner map, Table B and the current full installer | G owns rule content and projections. A checks installation. For REF4 compare both effective entries on each supported client. Demonstrate automatic delivery, refusal before an effect when a mandatory procedure is missing, recovery and rollback. A printed procedure or an unbound wrapper launch cannot prove project loading. |
-| Rust and execution | [Native preview](../native/operations/README.md#read-only-route-preview) and the existing SDK operation | F compares CLI and SDK results for the same admitted operation, including failure and refusal. A qualifies the installed path and rollback. Move one owner at a time. REF1 and REF2 retain their own scope. |
+| Rust and execution | [Native preview](../native/operations/README.md#read-only-route-preview) and the existing SDK operation | F owns ADM1 and ADM2. A verifies each launch. F compares CLI and SDK results for the same admitted operation, including failure and refusal. A qualifies the installed path and rollback. Move one owner at a time. REF1 and REF2 retain their own scope. |
 | Routing and tools | CLS1 intent, C's role floor and B's explanation | F binds actual route, effort, tool grant and funding to the attempt. Recheck after a profile change. Before the metered leg of INT6 require ROU3 explanation and BIL3 reservation in addition to INT5. Without admission send nothing. Qualify local Qwen separately on synthetic input with no external fallback. |
-| Recovery and review | E's operation journal and SDK cancellation path | E proves restart without repeating an effect, even after loss of a terminal reply. D requires complete independent evidence for RUN5. Preserve unresolved private decisions. E rechecks active writers and recovery before HYG1 moves anything. |
+| Recovery and review | E's operation journal and SDK cancellation path | E proves restart without repeating an effect, even after loss of a terminal reply. D requires independent RUN5 evidence from each peer. Replaying an acknowledgment wakes the right session at most once. Preserve unresolved private decisions. E rechecks active writers and recovery before HYG1 moves anything. |
 | Desktop and assistants | B's [overview](../native/desktop/README.md) and shared read models | H checks two projects, reconnect without dispatch, isolated window and tray. Start AST1 independently once CLS1, ROU2, BIL2 and MCP2 hold. Test chat without a project and cited review with a refused edit. Test installed clients separately. Missing client evidence stays open. |
 
 **Table C.2. First possible start by dependency depth for QA1 plus REF4**
 
 | Depth | Open tasks, each counted once | Planning range in person-days |
 | --- | --- | ---: |
-| 1 | CLS1 GUI1 OBS1 OWN1 OWN3 PAR1 REF3 ROU1 RUN3 | 35–64 |
-| 2 | BIL1 CFG2 GUI0 HYG1 MCP1 OWN2 REF4 ROU2 RUN5 | 37–66 |
+| 1 | CLS1 GUI1 OBS1 OWN1 OWN3 PAR1 REF3 ROU1 RUN3 | 41–75 |
+| 2 | BIL1 CFG2 GUI0 HYG1 MCP1 OWN2 REF4 ROU2 RUN5 | 39–70 |
 | 3 | BIL2 EVA2 INT4 MCP2 OWN4 PRO1 ROU3 | 22–42 |
 | 4 | AST1 BIL3 CFG3 GUI2 MCP3 | 20–36 |
-| 5 | GUI3 GUI4 GUI6 INT1 INT2 INT3 INT5 | 21–39 |
-| 6 | GUI5 INT6 | 9–18 |
+| 5 | ADM1 GUI3 GUI4 GUI6 INT1 INT2 INT3 INT5 | 38–72 |
+| 6 | ADM2 GUI5 INT6 | 24–46 |
 | 7 | QA1 | 6–10 |
-| Total | 40 tasks | 150–275 |
+| Total | 42 tasks | 190–351 |
 
 Start a task when its own prerequisites hold. Depth imposes no group wait.
 Reuse the ten accepted Windows rows while their evidence still applies.
-QA1 alone covers 38 open tasks (139–254 days). **QA1 does not imply REF4.**
+QA1 alone covers 40 open tasks (179–330 days). **QA1 does not imply REF4.**
 Keep the full installation until REF3 and REF4 also pass and the switch
-is authorized. The two add 11–21 days inside the existing 77-task,
-404–781 day baseline. Optional HUB3 adds three rows and 9–18 days to
+is authorized. The two add 11–21 days inside the revised 79-task,
+444–857 day baseline. Optional HUB3 adds three rows and 9–18 days to
 either selection. Neither MCPHub nor Nabla is required for Local.
 
-**Table C.3. Batch checks on the audited inputs**
+**Table C.3. Batch checks collected at `b89df186`**
+
+The two new IDs have no historical selectors. Their acceptance requires
+the [coordination replay](../tests/fixtures/coordination/acceptance_model.py)
+and observed client and node evidence. Add the registry closure test.
+Recollect on changed inputs before using the earlier counts.
 
 | Selection | Sum of separate selections | Union | Interpretation |
 | --- | ---: | ---: | --- |
@@ -747,12 +756,12 @@ either selection. Neither MCPHub nor Nabla is required for Local.
 | Collected pytest cases | 422 | 355 | Weight the collected cases by selector multiplicity for the first column. Collection proves no pass or elapsed saving. |
 
 Use `python scripts/maintenance/task_checks.py --breakdown QA1 REF4` for
-the estimate (81.5–150 change days and 68.5–125 check and review days).
+the estimate (105.5–194 change days and 84.5–157 check and review days).
 For actual selection pass **all** IDs in Table C.2 together. The runner
 selects explicit IDs only. Add affected paths and failure cases before
-execution. At this revision 11 of 20 changed Python test modules against
+execution. At `b89df186`, 11 of 20 changed Python test modules against
 main had no selected case. Include both spine validator modules in full.
-Fifteen rows have no legacy selection (GUI0–6, INT3–5, OBS1, BIL3,
+Seventeen rows have no legacy selection (ADM1–2, GUI0–6, INT3–5, OBS1, BIL3,
 CLS1, AST1 and HYG1). Keep their scenario evidence. Include the otherwise
 ignored two-project test once with `--test overview -- --include-ignored`
 on a qualified desktop build. Check the actual window separately.
@@ -1157,9 +1166,13 @@ event. A strict account cap needs every path governed or provably bounded.
 
 ### Independent leads and message delivery
 
-These are acceptance criteria for the [existing owners](#operation-owners).
-The local exercises below use synthetic identities and events. They confer
-no client, network or production readiness.
+Teams is part of QA1. E extends RUN3 with durable addressed mail, D checks
+peer results in RUN5 and F admits work through ADM1. Require direct team
+mail and an assignment between two independent Leads with mixed teams.
+Confirm acceptance, clarification or refusal. On supported clients a reply
+after disconnect resumes the same session exactly once without polling,
+restarting or spending a model turn on delivery. Show unsupported behavior
+explicitly. Synthetic identities and events cannot qualify a real client.
 
 #### Who can assign and accept work
 
@@ -1277,8 +1290,8 @@ request visibility.
 
 [Parallel work and isolation](../shared/AGENTS.shared.md#L70) are instructions.
 The [child loop](../scripts/sdk_execution/coordinator.py#L550) selects work
-within one assignment. Shared admission and fairness across teams remain
-proposed behavior.
+within one assignment. ADM1 must cover shared admission and fairness
+across teams for Windows. The SDK limit alone cannot qualify it.
 
 F owns admission to scarce execution capacity. E owns accepted dependencies
 and resource holds. On changes to readiness, limits, priorities or edges,
@@ -1293,7 +1306,7 @@ while waiting for a remote grant. Recheck both before launch.
   Remove it when the last relevant edge ends. Never transfer spending
   rights. Recompute the maximum on each withdrawal. Count distinct
   critical dependencies, ignoring message and subtask counts.
-  In a busy six-slot example, the next compatible grant goes to the Lead
+  When fully occupied, wait for the next admissible right. Prefer the Lead
   unblocking four steps before two before a summary, all else equal.
 * Break comparable ties by lowest occupied slot-seconds per team weight
   across all hosts, then ready time and stable identity. Use equal weights
@@ -1318,11 +1331,11 @@ while waiting for a remote grant. Recheck both before launch.
 
 **One account across machines.** Resolve verified provider identity and
 limit scope to one opaque pool key across aliases. Refuse unknown identity.
-Under the proposal F, the admission owner, tunes one concurrency target per account across
-PCs and cloud workers, including Astra Max. Six is an example. Neither
-that example nor a client setting defines the account's starting point,
-reserve or maximum. A target estimates useful concurrency. It grants no
-authority and reveals no hidden provider limit.
+F tunes one versioned concurrency target per account across participating
+PCs, including aliases. Apply the same rule to future cloud workers.
+No implicit starting size, reserve or maximum applies, even after restart.
+A client setting applies only to its own scope. The target estimates useful
+concurrency. It grants no authority or knowledge of a provider ceiling.
 
 Before each grant, count reserved, active and unresolved rights once,
 including verified external work without counting it twice. Require prior
@@ -1333,8 +1346,10 @@ constraint. Check limits in their own units. A higher target cannot override
 a hard limit. If occupancy reaches or exceeds the target, preserve existing
 obligations and queue new work until a confirmed release or a valid target
 change permits admission. Recheck on that event. Count disconnected
-exclusive shares until confirmed return or revocation. An explicit
-six-unit user limit remains binding regardless of the proposed target.
+exclusive shares until confirmed return or revocation. All explicit
+limits remain binding. Rank work first. At issue atomically recheck the
+attempt, generation, unique occupancy, target version and every limit.
+Manual priority selects the next eligible grant without preemption.
 
 F records request identity, node generation, team, attempt, units and
 grant generation atomically before acknowledging. A replay returns the
@@ -1363,7 +1378,7 @@ It trades utilization for lower wait and cannot cover unbounded bypass.
 Never preempt a confirmed turn. Refuse a client unable to wait before
 start, without a hidden retry.
 
-**Pacing new grants, proposed.** Coverage of external starts and target
+**Adaptive admission required for Windows (ADM1).** Coverage of external starts and target
 selection are independent decisions. The [offline model](../tests/fixtures/coordination/acceptance_model.py)
 counts occupancy and replays injected observations. The [SDK coordinator](../scripts/sdk_execution/coordinator.py#L340-L350)
 limits concurrent tool calls within a run. Neither coordinates pauses across machines.
@@ -1444,7 +1459,7 @@ reasoning, children, internal calls and unexplained differences. Record
 coverage, deviations, anonymized evidence, usability and the next check
 for each interval.
 
-The offline replay applies identical demand to independent pools over
+The fixed-curve replay applies identical demand to independent pools over
 five shared windows. A late quality rejection reverses that window’s
 provisional increase once, even after authority changes. Preserve issued
 rights and reject stale feedback. This checks a single window correction.
@@ -1537,7 +1552,7 @@ direction changes. Reconcile calls by task, attempt and request. Require
 zero extra model calls for tuning and none during offline replay.
 Incomplete accounting cannot prove zero. On regression disable tuning
 and admit one job at a time, preserving grants, constraints and history
-without restoring a fixed cap. Table A.3 gains no tasks or person-days.
+without restoring a fixed cap. See the revised cost in Table A.3.
 
 **Offline replay on December 29.** In [the existing fixture](../tests/fixtures/coordination/acceptance_model.py),
 each of five windows offered twelve tasks. Fixed occupancy stayed at
@@ -1548,8 +1563,28 @@ kept the fourth obligation, rejected a repeated window and a former
 issuer, and admitted a replacement only after verified release below
 three. The curves and quality signal were inputs. Account throughput,
 simultaneous live tuning, cross-host recovery and tuning cost still
-need evidence. No model ran in the replay. Runtime delivery remains
-within the existing work in Table A.4.
+need evidence. No model ran in the replay. These fixed curves check response only. See the additional replay below
+and the Windows commitments in Table A.2.
+
+**Additional offline evidence, December 29.** Run
+`python tests/fixtures/coordination/acceptance_model.py` with assertions
+enabled. At target nine the model issued nine rights without a hard limit
+and five under a limit of five, before and after recovery. Four managed
+rights plus one unique external occupation blocked the next manual start
+under that limit. A duplicate did not consume another right. Recheck at
+the executor. A late rejection must match the recorded attempt and launch
+generation. A replacement attempt cannot reverse another attempt's gain.
+
+Two synthetic accounts started at one and shared 17 virtual hours of
+demand. The simulator supplied worker capacity, not a table of rates.
+With six ten-minute intervals per hour and equal jobs, the smallest loads
+giving the best observed accepted counts were three and nine (18 and 54
+per hour). One window with 35 observed requests for 36 results held the
+second target at six. Three rejections in 18 reduced the first target
+from three to two. The model also changed the comparison cohort. These
+results do not determine operational settings, mixed-work throughput,
+external coverage, price or two-PC behavior. H still needs the real
+observations in Table 8.14.4 and the installed fault cases below.
 
 **Table 8.12.1. Offline fault cases for F and H.** Compare the grant trace against
 independent simulated worker start/stop observations after every transition.
@@ -1611,26 +1646,30 @@ evidence recovery. No blind second write or charge.
 
 #### Local, Hybrid and Cloud
 
-**Figure 3. One call across the proposed placement boundary.** Follow the
-[existing Host call](#task-control-and-tool-access). In Hybrid the optional
-Orche Server manages shared rights only. Independent Leads retain their
-assignments. Local keeps the same checks on one machine. Cloud hosts control and only
-the executors and inputs approved under Table 9.1.
+**Figure 3. Minimum Windows placement.** Follow the
+[existing Host call](#task-control-and-tool-access). In Local both roles
+run on one PC. In Hybrid either machine can host the single issuer.
+Independent Leads keep their assignments. The optional Orche Server and
+Cloud placement do not own the minimum link.
 
 ```mermaid
 flowchart TD
-    L["Requesting Lead"] -->|Attempt| H["Execution Host"]
-    H -->|Request or return| F["Pool owner"]
-    F -->|Grant or revoke| H
-    H -->|Recheck generation| X["Node adapter"]
-    X -->|Scoped evidence| R["Original receiver"]
-    R -->|Verified result| L
+    L["Lead on PC 1"] --> H["Host 1"]
+    P["Lead on PC 2"] --> J["Host 2"]
+    H -->|Request| F["F · one issuer on PC 1"]
+    J -->|Authenticated request| F
+    F -->|Grant| X["A · recheck on PC 1"]
+    F -->|Grant| Y["A · recheck on PC 2"]
+    X --> R["Local data and executor 1"]
+    Y --> S["Local data and executor 2"]
+    R -->|Evidence| L
+    S -->|Evidence| P
     classDef task fill:#15579a,stroke:#084172,color:#fff
     classDef rights fill:#7734a4,stroke:#55207b,color:#fff
     classDef node fill:#007568,stroke:#005044,color:#fff
-    class L,R task
+    class L,P task
     class F rights
-    class H,X node
+    class H,J,X,Y,R,S node
 ```
 
 F records the grant before replying. The node acknowledges that exact
@@ -1648,8 +1687,8 @@ team weights and aliases for both issuer designs.
 
 | Placement of the same owners | Boundary and return condition |
 | --- | --- |
-| Local, baseline | Full local control and execution with independent resources. Switching modes never resets a shared account. Offline retain reads and preparation. Pause shared starts or deduct exclusive shares in advance (3 + 1 + 1 + 1 in the six-slot example). Transfer only after former rights are proven unusable. |
-| Hybrid, optional | A PC or VPS coordinates grants, with separate Leads and executors on user machines. Register and revoke node generations. After a grant the node checks project, revision, rights, process and receiver before invoking the existing adapter. Keep sources and credentials local. Send authorized metadata and evidence only. Reconcile before replacement. No automatic migration. |
+| Local, required default | Full local execution without a service. Switching modes never resets a shared account. Offline, continue independent work and pause new shared starts. If exclusive shares are ever enabled, count each once at issue and target changes until former rights are provably unusable. A timeout cannot reclaim one. |
+| Hybrid, required capability activated on demand | ADM2 connects two authenticated PCs through one issuer on a participant. Register and revoke generations. At launch check project, revision, rights, process and receiver. Keep sources and credentials local. Send authorized metadata and evidence only. Reconcile before replacement. No automatic migration or global Root. |
 | Cloud, optional | Require explicit project and compute approval, isolated executor access to selected revision and inputs, and scoped return of artifacts and evidence. Verify revision and independent review even with the PC off. Charge infrastructure separately. No copied subscription, secret transfer or paid fallback. |
 
 | Cloud operation | Minimum data and authority |
@@ -1665,13 +1704,13 @@ the proven free remainder.
 
 | Design | During partition | Proof before recovery | Cost and decision |
 | --- | --- | --- | --- |
-| One recoverable issuer on a PC or hosted machine | Only the active issuer grants. Disconnected clients can use only rights already assigned to them. | Recover the durable record and exclude the old issuer before replacement. | First Hybrid trial. Measure time to the first safe grant and monthly operator hours. |
+| One recoverable issuer on a PC or hosted machine | Only the active issuer grants. Disconnected clients can use only rights already assigned to them. | Recover the durable record and exclude the old issuer before replacement. | Required two-PC baseline. Measure time to the first safe grant and monthly operator hours. |
 | Replicated issuer | Only a majority can commit. Without one all replicas observe. | Preserve committed grants across elections. Block stale starts and returns. | Extra replicas and election recovery. Consider only after repeated measured misses of the agreed recovery budget. |
 
 Compare time to first safe grant, operator hours and cost on the same
 fault schedule. The [offline traces](../tests/fixtures/coordination/acceptance_model.py)
 use injected delays and cannot establish live recovery time or zero loss.
-Keep storage and cluster choices open. Price network operation, browser
+Keep storage and cluster choices open. Include the two-PC connection and recovery in ADM2. Price extended administration, browser
 access, cloud workers and replication separately under
 [Table A.4](#integration-effort-and-reversibility). Do not count SRV1, Desktop,
 handoff, local scheduling or A2A twice.
@@ -1688,7 +1727,7 @@ and continuation rights. Bind commands to operation and expected revision
 so refresh or two clients cannot duplicate work. Show stale views and
 unknown command outcomes. No shared client database, mandatory provider
 proxy or product dependency. Real node isolation, partition recovery,
-client hooks and provider accounting require separate live acceptance.
+client hooks and provider accounting need live evidence. QA1 requires the two-PC race and recovery on the installed pair. No network was opened for this planning audit.
 
 **Offline design check, December 29.** Run
 [`python -B tests/fixtures/coordination/acceptance_model.py`](../tests/fixtures/coordination/acceptance_model.py)
@@ -1740,7 +1779,7 @@ not new stages. Each range includes the existing change and verification
 allowance for its whole task. No discount for partial implementation.
 P0 blocks an affected effect. P1 blocks its qualification.
 
-**Table A.2. Existing allocations, person-days.** Start independent checks
+**Table A.2. Revised allocations, person-days.** Start independent checks
 in parallel. On failure keep the last admitted path for future work and
 reconcile every open attempt before retry. Never roll back an audit event.
 
@@ -1749,42 +1788,60 @@ reconcile every open attempt before retry. Never roll back an audit event.
 | Lead and assistants · G/A · P0 | REF3 then REF4. Keep one obligation owner and verify every procedure after reading input. | See [Table B.3](#instruction-budget-and-enforcement). Reject absent, stale or truncated policy before inference. Retain full installation. | 5–9 + 6–12 in Refactoring |
 | Native and SDK workers · C/F · P0 | Slice 2. Extend ROU2 after ROU1 and CLS1 from preview to exact dispatch and return binding. | Alter the checkpoint or account on the same endpoint. Refuse a stale attempt and keep preview only. | 4–7 |
 | Tool callers · B/F · P0 | Slice 5. MCP1 → MCP2 → MCP3, with ROU2 and BIL2 at issue. Recheck effective tools on resume. BIL3 follows BIL2. | Decline an inherited tool or second spend. Keep the grant closed and the outstanding allowance reserved. | 2–4 + 3–5 + 4–7 and BIL3 3–6 |
-| Child, reviewer and second client · E/D · P0 | Slices 6, 9, 10. Keep RUN1, RUN2 and RUN4 done. RUN3 tracks settlement. RUN5 joins the exact attempt and reviewer after RUN3 and FIX1. | Disconnect after send, then revoke. Return one matching receipt or pending reconciliation. Keep late evidence and block another write. | 4–8 + 4–7 |
+| Independent Leads and mixed teams · E/D · P0 | RUN3 after RUN1 binds mail, acknowledgment, waits, children and cancellation to each attempt. RUN5 after RUN3 and FIX1 checks peer acceptance, clarification or refusal independently. Keep RUN2 and RUN4 accepted. | [Reply races](#addressed-mail-and-turn-boundaries) must wake the same supported session once. On ambiguous delivery keep mail pending and reconcile before retry. No model turn for mail or polling. | RUN3 10–19 and RUN5 6–11, including the 8–15 increment below |
+| Shared local account · F · P0 | ADM1 after RUN3, ROU2, OBS1 and BIL3. E supplies observations. Combine fair selection, wait cycles and feedback at one atomic grant. | [Replay](../tests/fixtures/coordination/acceptance_model.py) cold start, competing teams, inheritance, mix changes and gaps. Preserve rights on a quality reversal. Disable tuning on regression and admit individually under the same limits. | 17–33 |
+| Two-PC account · F/A · P0 | ADM2 after RUN5 and ADM1. Reuse the identity, revision, attempt and reconciliation contract of the ledger without depending on optional SRV1. A fences stale launches. | [Fault cases](#capacity-and-progress-across-teams) on two PCs under aliases. Race for the last right. Lose the reply before acknowledgment, restart, replay and reconcile once. On lost state freeze new shared grants, preserve prior rights and keep an independent account working. | 15–28 |
 | Client authors · F/H · P1 | Slice 7 PRO1 after ROU2. Slice 9 INT1–3 after PRO1, MCP3 and RUN3, plus RUN2 for INT3. INT4 after RUN5. | Use [the role checks](#protocol-roles-and-review-criteria). Reject a transport substitution or wrong stop reason. Disable only the failed binding. | 4–8 + 3 × 2–4 + 1–3 |
 | Bounded tool and dialect trials · F · P1 | INT5 after PRO1, MCP3 and RUN3. INT6 follows INT5. | Reject any extra tool, changed dialect or unapproved endpoint. Restore the previous adapter before new work. | 4–7 + 4–8 |
 | Operator · B/E/H · P1 | Slice 8. Use RUN4 for GUI1 and OBS1. Add GUI6 visibility after GUI2, RUN3 and OBS1. GUI4 needs GUI2, MCP3 and RUN5. | Switch roots with an open read and reopen after cancellation. Reject stale replies. Fall back to the last qualified read-only view. | GUI0–6 29–51 in total, OBS1 5–10 |
 | Assistant and QA · H/E · P1 | AST1 after CLS1, ROU2, BIL2 and MCP2. EVA2 follows EVA1, RUN4 and RUN5. | Refuse unauthorized edits. Distinguish measured usage from unknowns. Withhold acceptance for an unobserved client. | 3–6 + 4–8 |
 | Future remote caller · F · optional | SRV1 after ROU2, BIL2, RUN3 and RUN4. Replay one observation and one interrupted command locally. | Revoke and drop a reply. Reconcile one attempt. Retain local-only operation. | 2–4 in Advanced |
 
-**Table A.3. Reconciliation, person-days.** Reuse means work already
-inside the indicated total. Rows overlap and must never be summed.
+**Table A.3. Reconciliation, person-days.** Rows overlap. The first two
+columns use the previous register, including its accepted rows at zero.
 
-| Scope | Before | Added | Removed | Reused example | After |
-| --- | ---: | ---: | ---: | --- | ---: |
-| Windows standalone, 38 tasks | 139–254 | 0 | 0 | RUN3 and RUN5 8–15 | 139–254 |
-| Windows with optional Orche connector, 41 tasks | 148–272 | 0 | 0 | HUB1–3 9–18 | 148–272 |
-| All 77 fixed estimates | 404–781 | 0 | 0 | REF3–4 11–21 and SRV1 2–4 | 404–781 |
-| Same with 52 qualification units | 430–833 | 0 | 0 | OSQA 26–52 | 430–833 |
+| Scope | Prior tasks and days | Increment | Revised tasks and days |
+| --- | ---: | ---: | ---: |
+| Windows QA1 | 38 · 139–254 | 40–76 | 40 · 179–330 |
+| Windows plus optional connector | 41 · 148–272 | 40–76 | 43 · 188–348 |
+| QA1 with REF3 and REF4 | 40 · 150–275 | 40–76 | 42 · 190–351 |
+| Same plus optional connector | 43 · 159–293 | 40–76 | 45 · 199–369 |
+| All fixed estimates | 77 · 404–781 | 40–76 | 79 · 444–857 |
+| Fixed plus 52 qualification units | 77 · 430–833 | 40–76 | 79 · 470–909 |
 
-No expanded Rust migration, network service or extra client is priced
-into Windows. No separate MCPHub work (8–16) belongs in Orche totals.
-The audit specifies checks and decisions. It does not promise that the
-following capabilities fit within the existing estimates.
+**Table A.3a. Allocation of the increment.** Use the existing event store,
+client hooks and one approved two-way transport. Assume one installed
+Windows pair, no new server and no new provider. The lower bound assumes
+compatible receipts. The upper bound allows for interrupted handoffs,
+partial observations and contention. Re-estimate if the selected transport
+cannot carry authenticated messages. Operation is an estimate per month.
 
-**Table A.4. Optional choices outside the totals.** Planning ranges
-assume one deployment, one selected binding per side, existing admission
-and ledger, and no fleet migration. Estimate one-time implementation plus
-fault checks separately from monthly operator effort. These are initial
-sizing assumptions in person-days, not measured savings or approved work.
-The first row owns local delivery, the second local fairness, the third
-remote grant persistence. Other rows consume those owners where relevant.
-Re-estimate against a selected client and measured demand before approval.
+| Work within the register | Build | Verify | Once | Monthly |
+| --- | ---: | ---: | ---: | ---: |
+| RUN3 delivery and wait, RUN5 peer review | 4–7 + 1–2 | 2–4 + 1–2 | 8–15 | 0.5–1 |
+| ADM1 priority inheritance, cycles and fairness | 4–8 | 3–6 | 7–14 | 0.5–1 |
+| ADM1 controller, scoped feedback and rollback | 6–11 | 4–8 | 10–19 | 0.5–1 |
+| ADM2 authenticated link and reconnect | 3–5 | 2–4 | 5–9 | 0.5–1 |
+| ADM2 durable issue, fencing and recovery | 6–11 | 4–8 | 10–19 | 0.5–2 |
+| Total increment | 24–44 | 16–32 | 40–76 | 2.5–6 |
+
+Move 30–57 days out of the former options (mail, fairness and two-PC
+issue including the link). The controller adds 10–19 for decisions and
+verification beyond OBS1 collection and BIL3 funding. Keep these two
+inputs, the existing RUN3/RUN5 work, REF3/4 and final QA1 review priced
+once. H consumes the new evidence in QA1. SRV1 remains a local contract
+replay. Its result cannot prove network admission. No fixed row was
+removed. Expanded Rust migration and separate MCPHub work (8–16) stay
+outside the increment.
+
+**Table A.4. Optional choices outside the totals.** Revisit only on the
+stated trigger. Assume one selected binding per side and no fleet
+migration. Reuse the minimum issuer. Price dedicated hosting or additional
+nodes only after measured demand or a recovery target warrants them.
 
 | Trigger and owner | Increment, risk and acceptance before enabling | Build + verify | Operate per month |
 | --- | --- | ---: | ---: |
-| Two autonomous teams need addressed work · E/F | Durable inbox, wait and acknowledgment on existing events. Exercise [reply races](#addressed-mail-and-turn-boundaries) and retain unresolved mail on shutdown. | 5–9 + 3–6 | 0.5–1 |
-| Contending local teams · E/F | Apply [dependency and fairness checks](#capacity-and-progress-across-teams) to one pool. Refuse closed waits with no reachable alternative, including retained writers. Return to explicit bounded admission if starvation occurs. | 4–8 + 3–6 | 0.5–1 |
-| One account on several machines · F/A | Hybrid issuer, authenticated nodes and durable grants after SRV1. Fence stale generations. Freeze shared starts on lost state. | 9–16 + 6–12 | 1–3 |
+| Additional managed nodes need operator controls · A/F | After ADM2 add inventory, scoped delegation and rotation for one managed group. Test loss of operator access, stale enrollment and revocation. Return to the two-PC profile after reconciliation. Exclude ADM2 transport, SRV1, browser UI and hosting. | 4–7 + 2–4 | 0.5–1.5 |
 | Required external start control · F/H | Qualify a pre-start hook for one client including children. Drop the strict claim if coverage fails. | 2–5 + 2–4 | 0.5–1 |
 | Both IDEs require Orche · F/B | One headless ACP Agent after local parity. Reject recursion, disconnect safely and disable registration on failure. | 4–8 + 3–5 | 0.5–1 |
 | An autonomous peer requires a wire protocol · F/E | One A2A direction after SRV1 and a proven peer. Verify scoped artifact recovery. Disable that binding on ambiguity. Price shared encoding once. | 4–8 + 3–6 for the first direction | 0.5–1 |
@@ -2587,8 +2644,9 @@ The mockup implements no native client and communicates with neither product.
 
 #### Desktop delivery order
 
-Tables 16a–19 describe the [December 27 task sheet](orche-2.0-work.csv). Its 92 rows
-retain the original effort and requirement links. Ten rows now have scope
+Tables 16a–19 use the [December 29 task sheet](orche-2.0-work.csv).
+It has 94 rows and 153 prerequisite links. The previous 92 rows kept
+their requirement IDs. RUN3 and RUN5 grew and QA1 now requires ADM2. Ten rows now have scope
 `Windows accepted` and contribute zero remaining effort. Select exact scope
 `Windows` and optionally `Hub`. Use eight hours per person-day. The estimates
 include checks and review. They measure engineering effort, not elapsed time.
@@ -2620,7 +2678,10 @@ in the checks column even for implementation tasks. See Table 19.
 | [RUN4](https://github.com/applicate2628/Orche/pull/198) scoped read command | −1 | −3 to −5 | 38 · 139–253 |
 | [CFG1 and EVA1](https://github.com/applicate2628/Orche/pull/200) settings comparison and offline controls | −2 | −9 to −16 | 36 · 130–237 |
 | CLS1 classification, AST1 assistant use and HYG1 project hygiene | +3 | +10 to +20 | 39 · 140–257 |
-| [RUN2](https://github.com/applicate2628/Orche/pull/199) shared request boundary | −1 | −1 to −3 | **38 · 139–254** |
+| [RUN2](https://github.com/applicate2628/Orche/pull/199) shared request boundary | −1 | −1 to −3 | 38 · 139–254 |
+| Expand RUN3 and RUN5 for Teams | 0 | +8 to +15 | 38 · 147–269 |
+| ADM1 local fairness and adaptive control | +1 | +17 to +33 | 39 · 164–302 |
+| ADM2 two-PC issue and recovery | +1 | +15 to +28 | **40 · 179–330** |
 
 The 15–28 days removed are prior estimates of delivered scope. No saving in
 human labor is inferred. EVA2 still requires isolated participant inputs,
@@ -2648,7 +2709,7 @@ The estimates assume existing owners and prepared clients. The lower
 end covers their ordinary paths and specified controls. The upper end
 allows for integration and rework at those boundaries. Seven GUI tasks
 account for 29–51 days. GUI5 plus distinct open predecessors spans 26
-tasks and 100–178 days, already included. MCP1–3 are Orche tool controls
+tasks and 108–193 days, already included. MCP1–3 are Orche tool controls
 even when the optional Hub connector is absent.
 
 **Table 18. Delivery milestones, cumulative open tasks and person-days**
@@ -2657,37 +2718,39 @@ even when the optional Hub connector is absent.
 | --- | --- | ---: | ---: |
 | 1. Read projects and evidence | GUI0 | 2 · 9–15 | 2 · 9–15 |
 | 2. Explain route, limits and host load | GUI2, OBS1, BIL3, optionally HUB1 | 13 · 44–78 | 14 · 47–84 |
-| 3. Follow real workers and returns | INT1, INT2, INT4, GUI6 | 21 · 68–125 | 22 · 71–131 |
-| 4. Migrate and restore settings | CFG3 | 27 · 96–173 | 28 · 99–179 |
-| 5. Reopen, cancel and review | GUI5, optionally HUB2 | 30 · 109–197 | 32 · 116–211 |
-| 6. Check Copilot and both submodel pilots | INT3, INT6 | 33 · 119–216 | 35 · 126–230 |
-| 7. Receive the build including assistant and cleanup checks | QA1, optionally HUB3 | **38 · 139–254** | **41 · 148–272** |
+| 3. Follow workers and team replies | INT1, INT2, INT4, GUI6 | 21 · 76–140 | 22 · 79–146 |
+| 4. Migrate and restore settings | CFG3 | 27 · 104–188 | 28 · 107–194 |
+| 5. Reopen, cancel and review under adaptive admission | GUI5, ADM1, optionally HUB2 | 31 · 134–245 | 33 · 141–259 |
+| 6. Check Copilot, both submodel pilots and the two-PC grant | INT3, INT6, ADM2 | 35 · 159–292 | 37 · 166–306 |
+| 7. Receive the build including assistants and cleanup | QA1, optionally HUB3 | **40 · 179–330** | **43 · 188–348** |
 
 For each column take the union through that row, following `requires`
 recursively and stopping at accepted rows. Sum low and high separately.
-Never add cumulative rows. QA1 includes AST1 and HYG1. HUB3 cannot hold
-up QA1. Start GUI1 alongside OWN1, CLS1 and ROU1. The longest dependency
-chain runs through ROU1, CFG2, OWN4, CFG3, GUI3, GUI5 and QA1, totaling
-34–60 person-days before waits. Partial code receives no extra discount.
+Never add cumulative rows. QA1 includes AST1, HYG1 and ADM2. HUB3
+cannot hold up QA1. Start GUI1, RUN3, OBS1, OWN1, CLS1 and ROU1 in
+parallel on disjoint surfaces. The longest dependency path through ROU2,
+BIL2, BIL3, ADM1, ADM2 and QA1 totals 51–95 person-days including the
+longer of CLS1 and ROU1 at each bound. This excludes waits and resource
+contention. Partial code receives no extra discount.
 
 **Table 19. Current Windows composition in the task sheet**
 
 | Primary type | Tasks | Changes | Checks and review | Total |
 | --- | ---: | ---: | ---: | ---: |
-| Behavior | 18 | 42–76 | 26–46 | 68–122 |
-| Integration | 15 | 28.5–55 | 24.5–46 | 53–101 |
+| Behavior | 19 | 56–102 | 35–64 | 91–166 |
+| Integration | 16 | 38.5–73 | 31.5–60 | 70–133 |
 | Refactoring | 2 | 4–6 | 2–4 | 6–10 |
 | Dedicated checks | 3 | 0 | 12–21 | 12–21 |
-| **Windows alone** | **38** | **74.5–137** | **64.5–117** | **139–254** |
+| **Windows alone** | **40** | **98.5–181** | **80.5–149** | **179–330** |
 | Optional connector integration | 2 | 4–8 | 3–6 | 7–14 |
 | Optional connector checks | 1 | 0 | 2–4 | 2–4 |
-| **Windows + Hub** | **41** | **78.5–145** | **69.5–127** | **148–272** |
+| **Windows + Hub** | **43** | **102.5–189** | **85.5–159** | **188–348** |
 
-With the connector, Operations takes the total to 46 tasks and 174–324 days.
-Adding Matrix reaches 53 and 235–448 before qualification units, or
-**261–500** with 52 OSQA checks. SRV1 adds 1–2 days of contract work and
-1–2 days of testing only in Advanced. All 77 open fixed estimates total
-**404–781**, or **430–833** with the 52 checks. Subtract 9–18 for each
+With the connector, Operations takes the total to 48 tasks and 214–400 days.
+Adding Matrix reaches 55 and 275–524 before qualification units, or
+**301–576** with 52 OSQA checks. SRV1 adds 1–2 days of contract work and
+1–2 days of testing only in Advanced. All 79 open fixed estimates total
+**444–857**, or **470–909** with the 52 checks. Subtract 9–18 for each
 standalone scenario. The two unit prices and three unsized decisions remain
 separate. Keep the [scope limits](#scope-beyond-the-windows-candidate)
 for additional providers, codecs and platforms. No unrestricted tool access,
@@ -2828,7 +2891,7 @@ revision and affected behavior.
 | 7. Protocol compatibility (F · adapter authors and QA) | 2 for fixtures. Require 5 and applicable fixes from 6 only for affected client trials | Compare native controls and directed conversions across three formats. Assert exact failure phase, no hidden retry, account change or duplicate tool result. |
 | 8. User workflows (B, E, F · product and UI owners) | Event counts can start now, 2 for preview, 4–7 as relevant for effects | Show selected task, host, root, revision, decision and reasons. Preserve focus, edits and last observation across refresh. A successful conversion can coexist with a denied route. Reconnect without replay. |
 | 9. Client qualification (C, D, F, H · execution and QA owners) | 2, 5, relevant 6–7 and separate permission for live work. Add 3 only for quality comparisons | Qualify each client, operation and endpoint separately, then validate the independent task result. A package, endpoint or connection alone proves none of these. |
-| 10. Recovery and release (A, D, E, H · lifecycle and release owners) | Only selected delivered slices | Verify cancellation, child settlement, restart, independent acceptance and receiving. Distinguish scan, execution admission, publication, install and observed use. Outcome 6 first requires a stopped writer and verified exclusion. |
+| 10. Recovery and release (A, D, E, F, H · lifecycle and release owners) | Only selected delivered slices | Verify Teams, adaptive admission on one and two PCs, cancellation, child settlement, restart, independent acceptance and receiving. Distinguish scan, execution admission, publication, install and observed use. Outcome 6 first requires a stopped writer and verified exclusion. |
 
 #### Desktop client and acceptance
 
@@ -3024,8 +3087,7 @@ blocks its own support claim only.
 
 These 8–16 days assume existing Go and web owners, one supported Windows
 target and focused Hub tests. They are an independent planning allowance,
-outside the Orche task sheet. Both product scopes together would cost
-156–288 days if all three additions were commissioned. Until then support
+outside the Orche task sheet. Until the Hub work is commissioned support
 explicit diagnostics and manual panel selection where necessary. Qualify
 an automatic passive read or precise navigation only after its contract
 exists. This plan commissions no Hub changes.

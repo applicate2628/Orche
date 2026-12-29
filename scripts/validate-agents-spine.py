@@ -916,7 +916,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="Run the managed CLI with verified procedures and a task from stdin. Must be last.")
     parser.add_argument("--for-action", nargs=2, metavar=("CLIENT", "ACTION"),
                         help="List required procedure keys only after verifying --check-projection.")
-    args = parser.parse_args(argv)
+    # An optional REMAINDER stops at "--". The wrapper needs that separator
+    # to distinguish its own controls from the provider profile.
+    argv = sys.argv[1:] if argv is None else argv
+    separator = argv.index("--") if "--" in argv else len(argv)
+    args = parser.parse_args(argv[:separator])
+    if separator < len(argv):
+        if args.launch_action is None:
+            parser.error("-- requires --launch-action")
+        args.launch_action.extend(argv[separator:])
     if args.stage_action:
         if args.for_action not in (["codex", "review"], ["codex", "resume"]):
             parser.error("staged retrieval requires --for-action codex review or resume")

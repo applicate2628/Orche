@@ -7,6 +7,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- [Windows acceptance](docs/orchestrarium-2.0-plan.md#windows-delivery-and-review)
+  now requires independent teams, adaptive account admission and a
+  shared pool on two PCs. Local work stays available on one machine.
+  Lead guidance admits useful work within confirmed limits and retains
+  uncertain reservations. The offline replay checks recovery and adjusts
+  two targets from accepted work. Installed behavior still needs verification.
+- Managed action launch preserves the provider argument separator across
+  Python versions. Claude profiles missing `-p` or requesting non-text input
+  are refused before task input or launch. Both pack validators check the
+  revised guidance.
 - The [Windows delivery plan](docs/orchestrarium-2.0-plan.md#windows-delivery-and-review)
   separates compact rule acceptance from the Windows milestone and groups
   repeated checks. The offline capacity replay now reverses a provisional

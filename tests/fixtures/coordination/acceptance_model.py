@@ -55,49 +55,71 @@ def concurrent_ready():
 
 class SyntheticPool:
 
-    def __init__(self, *, target=6, hard_limit=6):
-        # Both defaults belong to the original six-worker examples.
-        assert target > 0 and hard_limit > 0
+    def __init__(self, *, target, hard_limit=None):
+        assert target > 0 and (hard_limit is None or hard_limit > 0)
+        self.external = set()
+        self.fresh = self.all_gated = True
+        self.issued = {}
+        self.sample = set()
+        self.previous = None
         self.target = target
         self.hard_limit = hard_limit
         self.window = -1
         self.provisional_growth = False
         self.rights = {}
-        self.started = set()
+        self.started = {}
         self.actual = set()
         self.authority = 1
         self.peak = 0
         self.events = []
 
+    def held(self):
+        return {i for i, x in self.rights.items() if x != 'settled'}
+
     def verify(self):
-        held = {i for i, x in self.rights.items() if x != 'settled'}
+        held = self.held()
         assert self.actual <= held
         # A lower target can delay admission but never erase an existing right.
-        assert len(held) <= self.hard_limit
+        assert self.hard_limit is None or len(held) <= self.hard_limit
         self.peak = max(self.peak, len(self.actual))
         self.events.append((len(self.actual), len(held)))
+
+    def eligible(self, key):
+        # The executor rechecks the reservation without charging it twice.
+        return admissible(key, self.held() - {key}, self.external, self.fresh,
+                          self.all_gated, self.target, self.hard_limit)
+
+    def grant_next(self, candidates, issuer=1):
+        key = preferred(candidates)
+        if key is not None and self.grant(key, issuer):
+            return key
+        return None
 
     def grant(self, key, issuer=1):
         if self.authority is None or issuer != self.authority:
             return False
-        if key not in self.rights:
-            if sum(v != 'settled' for v in self.rights.values()) >= min(self.target, self.hard_limit):
+        state = self.rights.get(key)
+        if state is None or (state == 'reserved' and self.issued[key] != issuer):
+            if not self.eligible(key):
                 return False
             self.rights[key] = 'reserved'
+            self.issued[key] = issuer
         self.verify()
-        return True
+        return True  # Replaying a receipt never creates a second right.
 
     def begin(self, key, issuer=1):
-        if self.authority is None or issuer != self.authority or self.rights.get(key) != 'reserved' or key in self.started:
+        if (self.authority is None or issuer != self.authority or self.issued.get(key) != issuer
+                or self.rights.get(key) != 'reserved' or key in self.started or not self.eligible(key)):
             return False
         self.actual.add(key)
-        self.started.add(key)
+        self.started[key] = issuer
         self.verify()
         self.rights[key] = 'running'
         self.verify()
         return True
 
     def lose(self, key):
+        assert key in self.held()
         self.rights[key] = 'unknown'
         self.verify()
 
@@ -110,30 +132,76 @@ class SyntheticPool:
         self.verify()
         return True
 
-    def feedback(self, window, rates, *, healthy=True, issuer=1):
-        """Replay prequalified adjacent rates of accepted work. No live estimation."""
+    def record(self, window, attempts, step):
+        self.window = window
+        self.sample = {(key, self.started[key]) for key in attempts}
+        self.provisional_growth = step > 0
+        self.target = max(1, self.target + step)
+
+    def feedback(self, window, rates, *, rejection=None, issuer=1):
+        """Replay adjacent historical rates or a rejected (attempt, launch generation)."""
         if self.authority is None or issuer != self.authority or window < self.window:
             return
-        # Only a late rejection may revise this window, undoing its gain once.
-        if window == self.window and (healthy or not self.provisional_growth):
+        running = {key for key, state in self.rights.items() if state == 'running'}
+        if window == self.window:
+            # The current owner can reconcile the old owner's original attempt.
+            if self.provisional_growth and rejection in self.sample:
+                self.previous = None
+                self.record(window, (), -1)
             return
-        self.window = window
-        self.provisional_growth = False
+        if rejection is not None:
+            if rejection in {(key, self.started[key]) for key in running}:
+                self.record(window, running, -1)
+            return
         level = self.target
-        if not healthy:  # Injected peer delay or excessive rework overrides growth.
-            self.target = max(1, level - 1)
+        step = 0
+        if len(running) == level and self.comparable() and level in rates:
+            if level > 1 and level - 1 in rates and rates[level - 1] >= rates[level]:
+                step = -1
+            elif self.can_grow() and level + 1 in rates and rates[level + 1] > rates[level]:
+                step = 1
+        self.record(window, running, step)
+
+    def comparable(self):
+        return (self.fresh and self.all_gated and not self.external
+                and 'unknown' not in self.rights.values())
+
+    def can_grow(self):
+        return self.hard_limit is None or self.target < self.hard_limit
+
+    def observe(self, window, cohort, loads, outcomes, requests, issuer=1):
+        """One synthetic hour. One attempt per original task, matched within cohort."""
+        if self.authority is None or issuer != self.authority or window <= self.window:
             return
-        running = sum(state == 'running' for state in self.rights.values())
-        if running != level or 'unknown' in self.rights.values() or level not in rates:
+        level = self.target
+        # Six equal intervals at full demand. Require six distinct completions,
+        # paired request evidence and settled rights before comparing hours.
+        if (not self.comparable() or loads != [level] * 6 or len(outcomes) < 6
+                or requests != outcomes.keys()
+                or any(self.rights.get(key) != 'settled' for key in outcomes)):
+            self.record(window, (), 0)
             return
-        if level > 1 and level - 1 in rates and rates[level - 1] >= rates[level]:
-            self.target -= 1
-        elif level < self.hard_limit and level + 1 in rates and rates[level + 1] > rates[level]:
-            self.target += 1
-            self.provisional_growth = True
+        accepted = sum(outcomes.values())
+        step = 0
+        if accepted < len(outcomes):  # This fixture tolerates no rework.
+            step = -1
+            self.previous = None
+        else:
+            if self.previous is None:
+                step = 1
+            else:
+                group, prior_level, prior_count = self.previous
+                if group != cohort:
+                    step = -1  # Recheck the lower neighbor with the new mix.
+                elif level == prior_level + 1:
+                    step = 1 if accepted > prior_count else -1
+                elif level == prior_level - 1 and accepted < prior_count:
+                    step = 1
+            self.previous = cohort, level, accepted
+        self.record(window, outcomes, 0 if step > 0 and not self.can_grow() else step)
 
 def fault(order):
-    p = SyntheticPool()
+    p = SyntheticPool(target=6)
     for key in ['x1', 'x2', 'x3', 'y1', 'y2']:
         assert p.grant(key) and p.begin(key)
     winner, loser = order
@@ -154,7 +222,7 @@ def fault(order):
     return (len(p.events), p.peak)
 
 def alias_pressure():
-    first, second = (SyntheticPool(), SyntheticPool())
+    first, second = (SyntheticPool(target=6), SyntheticPool(target=6))
     registry = {'local': first, 'other-alias': first, 'independent': second}
     for i in range(6):
         pool = registry['local' if i % 2 else 'other-alias']
@@ -166,7 +234,7 @@ def alias_pressure():
 
 def exclusive_shares():
     """Each central right here represents one unit of an exclusive node share."""
-    shared = SyntheticPool()
+    shared = SyntheticPool(target=6)
     # All placements must retain this ledger. Mode changes are not simulated.
     slots = ('A1', 'A2', 'A3', 'B1', 'C1', 'D1')
     for slot in slots:
@@ -188,7 +256,7 @@ def exclusive_shares():
         assert start(slot[0], slot, i)
     shared.lose('D1')
     shared.authority = None
-    independent = SyntheticPool()
+    independent = SyntheticPool(target=6)
     assert independent.grant('local') and independent.begin('local')
     assert not shared.grant('extra')
     assert not start('B', 'D1', 5) and not start('D', 'D1', 0)
@@ -268,9 +336,17 @@ def priority(selected):
                 current[child] = max(current[child], current[key])
     return current['C']
 
-def choose(candidates, held, external, fresh, all_gated, target=6):
-    if not fresh or not all_gated or not adaptive(held, external, target)[1]:
-        return None
+def choose(candidates, held, external, fresh, all_gated, target, hard_limit=None):
+    key = preferred(candidates)
+    if admissible(key, held, external, fresh, all_gated, target, hard_limit):
+        return key
+    return None
+
+def admissible(key, held, external, fresh, all_gated, target, hard_limit):
+    return (fresh and all_gated and key not in held and key not in external
+            and adaptive(held, external, target, hard_limit)[1] > 0)
+
+def preferred(candidates):
     permitted = [(i, identity) for i, (identity, signed, claimed, cancelled) in enumerate(candidates) if not cancelled]
     if not permitted:
         return None
@@ -285,9 +361,68 @@ def route(active, bounded, transferred, reported):
         return ('unknown-reconcile', 1)
     return ('ack-only', 1)
 
-def adaptive(held, external, target=6):
-    occupied = len(set(held + external))
-    return (max(0, occupied - target), max(0, target - occupied))
+def adaptive(held, external, target, hard_limit=None):
+    occupied = len(set(held).union(external))
+    bound = target if hard_limit is None else min(target, hard_limit)
+    return (max(0, occupied - bound), max(0, bound - occupied))
+
+def admission_replay():
+    peaks = []
+    for limit, expected in ((None, 9), (5, 5)):
+        pool = SyntheticPool(target=9, hard_limit=limit)
+        for issuer in (1, 2):
+            if issuer == 2:
+                # Restore committed state, then fill the same pool from empty.
+                pool = deepcopy(pool)
+                pool.authority = 2
+                assert not pool.grant('stale', 1) and not pool.grant('extra', 2)
+                for key in sorted(pool.actual):
+                    assert pool.finish(key, 2)
+            for task in range(12):
+                key = issuer, task
+                if pool.grant(key, issuer):
+                    assert pool.begin(key, issuer)
+            assert len(pool.actual) == expected
+            peaks.append(len(pool.actual))
+        pool.target = 3
+        assert len(pool.actual) == expected
+        while len(pool.actual) >= 3:
+            assert not pool.grant('extra', 2)
+            assert pool.finish(min(pool.actual), 2)
+        assert pool.grant('extra', 2) and pool.begin('extra', 2)
+
+    pool = SyntheticPool(target=9, hard_limit=5)
+    for key in 'abcd':
+        assert pool.grant(key) and pool.begin(key)
+    queue = [('auto', False, True, False), ('manual', True, True, False)]
+    for report in ('outside', 'outside', 'a'):
+        pool.external.add(report)
+        assert preferred(queue) == 'manual' and pool.grant_next(queue) is None
+        assert not pool.grant('auto') and not pool.begin('manual')
+    assert pool.finish('b')
+    for flag in ('fresh', 'all_gated'):
+        setattr(pool, flag, False)
+        assert pool.grant_next(queue) is None
+        setattr(pool, flag, True)
+    assert pool.grant_next(queue) == 'manual'
+    pool.external.add('late')
+    assert not pool.begin('manual')
+    pool.external.remove('late')
+    pool.target = 4
+    assert not pool.begin('manual')
+    pool.target = 9
+    for flag in ('fresh', 'all_gated'):
+        setattr(pool, flag, False)
+        assert not pool.begin('manual')
+        setattr(pool, flag, True)
+    pool.authority = 2
+    assert not pool.begin('manual', 1) and not pool.begin('manual', 2)
+    assert pool.grant_next(queue, 2) == 'manual' and pool.begin('manual', 2)
+    pool.lose('manual')
+    assert not pool.begin('manual', 2) and not pool.grant('auto', 2)
+    assert not pool.finish('manual', 1) and pool.finish('manual', 2)
+    assert pool.grant('auto', 2) and pool.begin('auto', 2)
+    return peaks
 
 def acceptance_replay(rates):
     pool = SyntheticPool(target=3, hard_limit=9)
@@ -296,28 +431,80 @@ def acceptance_replay(rates):
     pool.feedback(1, rates)
     assert pool.target == 4
     pool.authority = None
-    pool.feedback(1, rates, healthy=False, issuer=None)
+    pool.feedback(1, rates, rejection=('a', 1), issuer=None)
     pool.authority = 2
-    pool.feedback(1, rates, healthy=False, issuer=1)
-    pool.feedback(0, rates, healthy=False, issuer=2)
+    pool.feedback(1, rates, rejection=('a', 1), issuer=1)
+    pool.feedback(0, rates, rejection=('a', 1), issuer=2)
+    pool.feedback(1, rates, rejection=('a', 2), issuer=2)
+    replacement = deepcopy(pool)
+    assert replacement.finish('a', 2)
+    assert replacement.grant('retry', 2) and replacement.begin('retry', 2)
+    replacement.feedback(1, rates, rejection=('retry', 2), issuer=2)
+    assert replacement.target == 4
+    replacement.feedback(1, rates, rejection=('a', 1), issuer=2)
+    assert replacement.target == 3 and replacement.actual == {'b', 'c', 'retry'}
     assert pool.target == 4
-    pool.feedback(1, rates, healthy=False, issuer=2)
+    pool.feedback(1, rates, rejection=('a', 1), issuer=2)
     assert pool.target == 3 and not pool.grant('d', 2)
-    pool.feedback(1, rates, healthy=False, issuer=2)
+    pool.feedback(1, rates, rejection=('a', 1), issuer=2)
     pool.feedback(1, rates, issuer=2)
     assert pool.target == 3
 
     # Negative first. Even at the new target, a replay cannot reopen growth.
-    pool.feedback(2, rates, healthy=False, issuer=2)
+    pool.feedback(2, rates, rejection=('a', 1), issuer=2)
     assert pool.target == 2 and pool.actual == set('abc')
     assert pool.finish('c', 2)
     pool.feedback(2, rates, issuer=2)
     assert pool.target == 2 and not pool.grant('d', 2)
     pool.feedback(3, rates, issuer=2)
     assert pool.target == 3 and pool.grant('d', 2)
-    pool.feedback(3, rates, healthy=False, issuer=2)
+    pool.feedback(3, rates, rejection=('a', 1), issuer=2)
     assert pool.target == 2 and pool.rights['d'] == 'reserved'
-    assert not pool.grant('extra', 2)
+    assert not pool.grant('extra', 2) and not pool.begin('d', 2)
+
+def measured_replay():
+    # No rate table. Two independent queues of homogeneous useful jobs.
+    # Each synthetic worker serves one job per ten minutes. Excess jobs
+    # retain their rights across intervals. Only the simulator sees workers.
+    pools = [SyntheticPool(target=1), SyntheticPool(target=1)]
+    traces = [[], []]
+    for hour in range(17):
+        loads = [[], []]
+        outcomes = [{}, {}]
+        requests = [set(), set()]
+        for tick in range(6):
+            for index, pool in enumerate(pools):
+                while pool.grant((index, len(pool.started))):
+                    assert pool.begin((index, len(pool.started)))
+                loads[index].append(len(pool.actual))
+            for index, workers in enumerate((3, 9)):
+                pool = pools[index]
+                for key in sorted(pool.actual)[:workers]:
+                    assert pool.finish(key)
+                    # A lost request event leaves the result visible to Orche.
+                    if not (index == 1 and hour == 5 and tick == 0 and not outcomes[index]):
+                        requests[index].add(key)
+                    outcomes[index][key] = not (index == 0 and hour == 6 and tick == 0)
+        for index, pool in enumerate(pools):
+            cohort = ('v2', 'review') if index == 0 and hour >= 11 else ('v1', 'build')
+            count = sum(outcomes[index].values())
+            traces[index].append((loads[index][0], count))
+            pool.observe(hour, cohort, loads[index], outcomes[index], requests[index])
+            target = pool.target
+            pool.observe(hour, cohort, loads[index], outcomes[index], requests[index])
+            assert pool.target == target
+            if index == 1 and hour == 5:
+                assert len(requests[index]) == 35 and count == 36 and target == 6
+    small, large = traces
+    assert small[:5] == [(1, 6), (2, 12), (3, 18), (4, 18), (3, 18)]
+    assert small[6:13] == [(3, 15), (2, 12), (3, 18), (4, 18), (3, 18), (3, 18), (2, 12)]
+    assert [level for level, _ in large] == [1, 2, 3, 4, 5, 6, 6, 7, 8, 9, 10] + [9] * 6
+    # Evaluate optima only within the final homogeneous cohort of each pool.
+    for trace, pool, optimum in zip((small[11:], large), pools, (3, 9)):
+        best = max(count for _, count in trace)
+        assert pool.target == min(level for level, count in trace if count == best) == optimum
+        assert trace[-2:] == [(optimum, best)] * 2
+    return [trace[-1] for trace in traces]
 
 def target_replay():
     # Historical reference minutes accepted per hour at matched loads.
@@ -328,10 +515,10 @@ def target_replay():
     # Offer the same demand to independent accounts in shared observation windows.
     baseline, first, second, limited = [], [], [], []
     runs = (
-        (SyntheticPool(hard_limit=12), None, baseline),
-        (SyntheticPool(hard_limit=12), small, first),
-        (SyntheticPool(hard_limit=12), large, second),
-        (SyntheticPool(hard_limit=5), large, limited),
+        (SyntheticPool(target=6, hard_limit=12), None, baseline),
+        (SyntheticPool(target=6, hard_limit=12), small, first),
+        (SyntheticPool(target=6, hard_limit=12), large, second),
+        (SyntheticPool(target=6, hard_limit=5), large, limited),
     )
     for window in range(5):
         for task in range(12):
@@ -366,7 +553,7 @@ def target_replay():
     pool.feedback(2, large, issuer=2)  # Replayed after handoff.
     pool.feedback(3, large, issuer=1)
     assert pool.target == 4
-    pool.feedback(3, large, healthy=False, issuer=2)
+    pool.feedback(3, large, rejection=('a', 1), issuer=2)
     assert pool.target == 3 and not pool.grant('next', 2)
     pool.lose('a')
     pool.feedback(4, large, issuer=2)  # Three running plus one unresolved.
@@ -378,11 +565,12 @@ def target_replay():
     assert pool.target == 3
     assert pool.grant('next', 2) and pool.begin('next', 2)
     assert not pool.grant('extra', 2)
+    print('measured (occupied, accepted/hour), 17 windows', measured_replay())
     return baseline, first, second
 
 def timed_fault(winner, replicated):
     """Every worker mark below is a fixture observation independent of the grant journal."""
-    pool = SyntheticPool()
+    pool = SyntheticPool(target=6)
     workers = set()
     starts = []
     trace = []
@@ -460,7 +648,7 @@ def manual_trace():
     assert set(managed + reports) == observed
     human = ('manual', True, True, False)
     background = ('automated', False, True, False)
-    assert choose([background, human], managed, reports, True, True) == 'manual'
+    assert choose([background, human], managed, reports, True, True, 6) == 'manual'
     managed.append('C1')
     observed.add('C1')
     # Background work committed before the second manual request.
@@ -470,20 +658,20 @@ def manual_trace():
             managed.remove('C1')
             observed.remove('C1')
         assert set(managed + reports) == observed
-        if choose([human], managed, reports, True, True):
+        if choose([human], managed, reports, True, True, 6):
             waits.append(t - 1)
     assert waits == [2]
-    assert choose([(*human[:3], True)], managed, reports, True, True) is None
-    assert choose([human], managed, reports, False, True) is None
-    assert choose([human], managed, reports, True, False) is None
+    assert choose([(*human[:3], True)], managed, reports, True, True, 6) is None
+    assert choose([human], managed, reports, False, True, 6) is None
+    assert choose([human], managed, reports, True, False, 6) is None
     actual = observed | {'B3', 'B4'}
-    assert adaptive(managed, reports + ['B3', 'B4']) == (len(actual) - 6, 0) == (1, 0)
+    assert adaptive(managed, reports + ['B3', 'B4'], 6) == (len(actual) - 6, 0) == (1, 0)
     return [0, *waits]
 if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('run with assertions enabled')
     # Check missing authority below capacity so exhaustion cannot mask a grant.
-    outage = SyntheticPool()
+    outage = SyntheticPool(target=6)
     assert outage.grant('held') and outage.begin('held') and outage.grant('queued')
     outage.authority = None
     for stale in (None, 1):
@@ -518,15 +706,15 @@ if __name__ == '__main__':
     candidates = [('auto', False, True, False), ('human', True, True, False)]
     external = [1, 4, 4, 5]
     held = [1, 2, 3]
-    assert choose(candidates, held, external, True, True) == 'human'
-    assert choose(candidates, held + [6], external, True, True) is None
-    assert choose(candidates, held, external, True, False) is None
-    assert choose(candidates, held, external, False, True) is None
-    assert adaptive(held, external + [6, 7]) == (1, 0)
-    assert adaptive(held, external + [6]) == (0, 0)
-    assert adaptive(held + [4], external) == (0, 1)
+    assert choose(candidates, held, external, True, True, 6) == 'human'
+    assert choose(candidates, held + [6], external, True, True, 6) is None
+    assert choose(candidates, held, external, True, False, 6) is None
+    assert choose(candidates, held, external, False, True, 6) is None
+    assert adaptive(held, external + [6, 7], 6) == (1, 0)
+    assert adaptive(held, external + [6], 6) == (0, 0)
+    assert adaptive(held + [4], external, 6) == (0, 1)
     candidates[1] = ('human', True, True, True)
-    assert choose(candidates, held, external, True, True) == 'auto'
+    assert choose(candidates, held, external, True, True, 6) == 'auto'
     assert [route(*s) for s in [(0, 1, 0, 0), (1, 0, 0, 0), (1, 1, 0, 0), (1, 1, 1, 0), (1, 1, 1, 1)]] == [('hold', 0), ('hold', 0), ('proven-unused', 1), ('unknown-reconcile', 1), ('ack-only', 1)]
     print('manual and external 5, adaptive 3, dispatch cases 5')
     for host in ('A', 'B'):
@@ -534,4 +722,5 @@ if __name__ == '__main__':
             rows = timed_fault(host, majority)
             print(host, 'majority' if majority else 'single', len(rows), 'observed peak', max((row[2] for row in rows)), 'held peak', max((row[3] for row in rows)))
     print('manual waits (s)', manual_trace())
+    print('target 9, before/after recovery, no cap then cap 5', admission_replay())
     print('occupied per window, fixed and two feedback traces', target_replay())
