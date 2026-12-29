@@ -135,6 +135,22 @@ payload qualification, and complete retained-tree verification remain with their
 existing owners. This data record cannot authenticate itself, acquire a release,
 grant deployment authority or start the installer.
 
+For official GitHub release verification, the source-only data consumer
+`scripts/distribution/github_release_binding.py` checks the settled qualified
+`gh release verify` JSON result against independently selected repository, tag,
+tag-ref object, peeled source commit, candidate, target and manifest digest.
+The manifest is named orche-<target>.release-manifest.json; each selected
+manifest, MSI and detached-seal name and digest must be present uniquely in
+the verified release statement. The tag ref and peeled source must already be
+qualified independently: an annotated tag need not be the commit object.
+The existing manifest verifier checks the actual artifact observations.
+This consumer reads the verified result projection, not unverified bundle
+claims. It does not invoke GitHub CLI, authenticate the caller, acquire
+artifacts or grant deployment authority. The official tool version, protected
+execution and publisher/release qualification remain separate prerequisites.
+The observed format is described by [GitHub CLI release verify](https://cli.github.com/manual/gh_release_verify)
+and its [release verifier source](https://github.com/cli/cli/blob/v2.108.0/pkg/cmd/release/verify/verify.go).
+
 The recipe uses the standard 64-bit Program Files directory and a single
 fixed `Orche/releases/<candidate-id>` leaf, per-machine scope, independent
 product/component identities per candidate, no major-upgrade strategy, and
