@@ -1,6 +1,6 @@
 ---
 name: scientific-exposition
-description: "Write/adapt/typeset/audit derivations, reports, slides, tables. Аудит, статья, отчёт, вёрстка, вывод формул."
+description: "Write/typeset/audit reports, derivations, slides, tables. Научный PDF, аудит, статья, вёрстка, формулы."
 ---
 
 # Scientific exposition
@@ -46,7 +46,7 @@ Where a split or a change of representation is difficult to follow, draw it besi
 
 Follow the same case to the same downstream use wherever domains overlap. For a combination, show why each part is needed, what passes between them, what remains and where overlap is resolved. Show on a worked example how to detect a missing or duplicated contribution when that risk exists. Identify costs that remain.
 
-When readers need to implement or repeat the work, show how.
+When readers need to implement or repeat the work, start with a hand-checkable example. If it gives away a decisive choice, continue with the smallest case where the reader must obtain that choice from the inputs. Use the same data across applicable methods through the requested output. Reuse a single example if it already does both jobs.
 
 - Follow one quantity through the hardest change of representation to the final observation. Track the actual value, units, scale, location, order and sign as applicable.
 - Give inputs, preparation, operations, checkable intermediate results, outputs and use. For algorithms include relevant dimensions and indices, decision rules, stopping and failure behavior. Show a calculation or precise pseudocode. Map symbols to real functions when available. Keep technical detail proportionate.
@@ -83,7 +83,7 @@ For a long document provide linked contents, stable numbering, cross-references 
 
 ## Compose for the reader's task
 
-Apply these checks when presenting or reviewing a layout. Follow the intended medium, language, reading direction and required house style. Treat sizes, margins, line counts and palettes as local choices.
+Apply these checks when presenting or reviewing a layout. Follow the intended medium, language, reading direction and required house style. For a new scientific PDF without an explicit style, apply the default print profile below. For an existing publication preserve its approved design unless asked to restyle it.
 
 - **Hierarchy and density.** Identify what readers should find first, what supports it and what could change their interpretation. Give those items a clear reading order. In a derivation, preserve prerequisite order. In a decision table, lead with the deciding comparison. Keep the scope of a highlight next to it. Remove decoration, redundant labels and repeated navigation that compete with evidence. Retain useful landmarks and space for grouping.
 - **Type and rhythm.** Fit line length, type size and leading together using real paragraphs, scripts, symbols and the longest labels. Check subscripts, minus signs, accents and similar glyphs in the exported fonts. Resolve missing glyphs with a supported font or a verified equivalent rendering. Check against the original and disclose any unresolved loss. Keep each quotation linked to its source and any translation. Use consistent alignment and a small set of spacing intervals. Leave less space within a group than between groups. Keep headings closer to the text they introduce. If content crowds the page, shorten repetition, reflow or split at a meaningful boundary before shrinking type.
@@ -91,11 +91,19 @@ Apply these checks when presenting or reviewing a layout. Follow the intended me
 - **Tables.** Put comparable values side by side or use consistently labeled, stacked pairs on narrow media. Group unlike measures under clear headers with units and repeat headers on continuations. Align text to the reading edge and numbers by place value or decimal mark. Keep meaningful precision and label missing data. Use spacing and restrained rules before adding fills. State what emphasis means. A smallest observation does not establish superiority. Keep qualifying evidence beside it.
 - **Graphics and access.** Match scales across panels being compared or disclose differences. Use an appropriate baseline for the encoding. Label series near the data where legible. Check contrast of text, notes, symbols and lines against their actual background at reading size, after reduction and in monochrome. Provide a text equivalent for the important relationship. Preserve logical reading order and header associations in formats supporting them.
 
+### Default print profile for scientific PDFs
+
+Use this reproducible starting point across sessions and renderers. Explicit user choices, required publication conventions and accessibility needs take priority. Apply overrides only to the roles they affect. Keep the content and the design independent of subject matter.
+
+- Set the page on white. Use dark navy `#152B44` for prose, equations and main titles, blue `#164F96` for subheads, navigation and links, and terracotta `#A14123` for section numbers and figure or table labels. Use slate `#3F5770` for secondary text, pale blue `#EEF4FC` for header rows or a rare key result, and `#BCCBDE` for decorative rules only. Keep semantic and data colors separate. Do not let template defaults tint headings, links, table headers or vector artwork.
+- Start with A4, 19 mm side margins and about 20 mm top and bottom. Use Noto Serif at 11.5 pt on 17 pt for text, IBM Plex Sans for headings (19 and 13 pt) and captions (10.5 pt on 13 pt), and Latin Modern Math for notation. Use available equivalents with full script coverage if needed. Recheck breaks after substitution. Keep a short running section label, page number and linked contents for long works.
+- Set the roles once in the publication source. Check representative text, links, headers, rules and embedded figures in the exported PDF against those roles. A readable but differently themed template still fails a requested match. If a renderer forces a deviation, fix it or identify the affected roles. Do not claim visual identity across engines on the strength of a palette alone.
+
 ## Choose color for the reading task
 
 When color matters, identify the decisions readers must make. Assign distinct roles to running text, navigation, findings and qualifications as needed. Keep the same meaning across the document and related formats. Reserve emphasis for differences that affect interpretation. Keep a neutral reading path. A highlighted row needs an explicit reason, especially when different columns favor different options.
 
-- If the choice is open, compare plausible palettes on the **same** dense passage, table and figure at final size. Hold content, typography and spacing fixed. Test one real lookup and its limiting condition in each version. Prefer the simplest scheme that preserves both. Separate measured legibility from preference. Record the rationale outside the reading path.
+- When choosing a new scheme or asked to explore alternatives, compare plausible palettes on the **same** dense passage, table and figure at final size. Hold content, typography and spacing fixed. Test one real lookup and its limiting condition in each version. Prefer the simplest scheme that preserves both. Separate measured legibility from preference. Record the rationale outside the reading path.
 - For categories, pair color with names, marks or patterns. For magnitudes, use ordered lightness and a labeled scale. Center a diverging scale on a meaningful reference. Preserve the data mapping when restyling. Check cross-references and captions that name colors. Retain required conventions and resolve conflicts with an additional cue.
 - Inspect the final export, including placed artwork, links, small notes, shaded cells and overlays. Measure foreground against the actual adjacent background, accounting for transparency. Where applicable, use [WCAG2ICT](https://www.w3.org/TR/wcag2ict-22/) as a screen reference (1.4.1, 1.4.3, 1.4.11). Check unrounded ratios of at least 4.5:1 for ordinary text and 3:1 for large text and essential graphical distinctions, subject to scope and exceptions. A palette check alone cannot establish accessibility.
 - Repeat the lookup in monochrome and check relevant color-vision differences. When print or projection matters, check the intended output or state which simulation was used and what remains untested. Repair the shared style or artwork at its source and check the affected exports again.
@@ -124,6 +132,7 @@ For reusable changes test a failure and a valid variation in another field. See 
 
 - Trace a central conclusion backwards to its inputs, conditions and record. Verify decisive values, denominators, attribution and certainty. Explain recalculations and differences. Check requested coverage in the final export.
 - Change units, labels, language or medium. What should stay fixed or transform? Change a premise. Should the conclusion survive?
+- If a wrong intermediate step can cancel out in the final check, inspect a second observable that must change. Deliberately try the error and a legitimate change of convention. For multiple formats compare the parsed math and rendered labels, signs, indices, sample coverage and limiting conditions against the same source. Check each table in isolation.
 - Inspect the export in overview, then at reading size. Check density, labels, equations, links and breaks. Find the claim, support and limits without color. Check reflow at different zoom and spacing or slides at viewing distance where applicable. Identify gaps in verification.
 - Audit only? Leave the work unchanged. Locate each finding, evidence, consequence and proposed fix. Separate defects from preferences.
 - For authorized edits, test objections against evidence. Repair the earliest cause, update affected prose, displays and references, repeat the failed check and test a neighboring case. Report remaining limits.

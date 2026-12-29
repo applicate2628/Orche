@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Knowledge consolidation keeps the cases that change a decision with the
+  evidence behind it. Scientific exposition carries those cases into a
+  worked check and looks for errors that a correct total can hide. New
+  scientific PDFs use consistent typography and blue and terracotta accents
+  by default, with explicit publication styles taking precedence.
+
 - Generated work-item boards now link to the exact archived evidence file even
   when its name contains spaces, parentheses, a hash, or a literal percent.
   Only the displayed Markdown destination is encoded; owner and input-digest

@@ -43,3 +43,8 @@ Suppose we must reuse the times for several sets of readings. How much time shou
 ### Limiting an inference
 
 A possible label reads, “The letter records an intention to send the score. The programme lists the work for performance, but neither record tells us whether it was played.” A reliable eyewitness account identifying the work as performed would change the conclusion. Adding arithmetic or a catalogue of possible failures would distract from the evidence.
+
+### Two independent checks
+
+- **Conservation.** A transfer moves three units from a store holding ten to one holding five. The report checks only that the total remains fifteen. Reverse the direction by mistake. The total still passes, but the two balances are thirteen and two instead of seven and eight. Reverse the display order together with the labels as a valid variation. The same named balances must survive in prose and tables.
+- **Cross-session rendering.** Request a new scientific PDF from plain notes in a fresh session. Start with a renderer that defaults to green headings and links. Check a subsection, a linked reference, an equation with a negative exponent, a table heading with a sample size and an imported figure against the default print profile after export. Repeat with an explicit publisher requirement for green headings only. Preserve those headings and the remaining roles. Reject both loss of the exponent and a missing sample size even if all colors match.
