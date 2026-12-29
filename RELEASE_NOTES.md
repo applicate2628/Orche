@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- A short request to consolidate a chat into a PDF now uses the discussion
+  to distinguish an engineering explanation from minutes. An account of
+  past decisions stays separate from any newly requested design or review.
+  Explanations introduce the practical question in plain language and
+  check whether readers can interpret the first formula and each change
+  of representation without looking ahead.
+
 - Scientific explanations of changes to an existing procedure now start
   where readers need the result. Reviewers check whether each route
   actually produces the input used there and distinguish the general
