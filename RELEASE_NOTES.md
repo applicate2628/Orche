@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- The strict archive regression now distinguishes an unreadable owner
+  journal from an invalid attachment and checks the original cause,
+  ledger path and read phase before any transition.
+
 - Strict work-item transitions stop before moving a task if another
   active status cannot be decoded as UTF-8. Ordinary Markdown still
   retains its original bytes. The plan also distinguishes live
