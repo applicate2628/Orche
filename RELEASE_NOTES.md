@@ -13,6 +13,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   the answer and when a shorter presentation still works. Both pack checks
   now recognize the revised shared text.
 
+- Goal observation now distinguishes admitted work from other active records
+  in the same root and reports whether their declared epic actually resolves
+  to the selected Goal. This lets operators tell a linked follow-up from work
+  on another epic without changing admission, closure or completion checks.
+
 - Astra default routing now resolves the newest trusted compatible model
   from the current host's exact model/effort observation, rather than a
   concrete factory generation. A missing or flat inventory is not evidence
