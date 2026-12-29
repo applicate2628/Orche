@@ -172,7 +172,7 @@ def test_one_tool_calls_one_executor_and_returns_nonauthorizing_evidence(harness
     result = asyncio.run(harness.instance.run("fixture-request"))
     assert harness.executor.calls == [harness.authority.current]
     assert harness.authority.effects == [
-        "coordinator_start", "coordinator_model", "execute", "executor_result", "executor_result",
+        "coordinator_start", "coordinator_start", "coordinator_model", "execute", "executor_result", "executor_result",
     ]
     output = json.loads(result.final_output)
     assert output["authoritative"] is False
@@ -273,7 +273,8 @@ def test_resume_claims_owner_state_and_rebinds_tool_without_a_model_call(harness
     result = asyncio.run(harness.instance.resume("fixture-request", "fixture-snapshot"))
     assert harness.authority.claims == ["fixture-snapshot"]
     assert harness.authority.effects == [
-        "coordinator_resume", "coordinator_resume", "execute", "executor_result", "executor_result",
+        "coordinator_resume", "coordinator_resume", "coordinator_resume", "coordinator_resume",
+        "execute", "executor_result", "executor_result",
     ]
     assert harness.sdk.model_calls == 0
     assert json.loads(result.final_output)["authoritative"] is False
@@ -1244,20 +1245,31 @@ def test_runner_settlement_withholds_output_on_drift_revocation_or_cancellation(
 
 
 @pytest.mark.parametrize("stage", ["run_setup", "resume_setup", "resume_claim"])
-def test_session_change_stops_before_next_runner_or_restore_effect(harness, stage):
+@pytest.mark.parametrize("drift", ["session", "account", "revocation"])
+def test_binding_change_stops_before_next_runner_or_restore_effect(harness, stage, drift):
     session = FakeSession()
     instance = with_session(harness, session)
     owner, name = ((harness.authority, "claim_resume") if stage == "resume_claim"
                    else (harness.sdk, "RunConfig"))
     original = getattr(owner, name)
 
-    def switch_session(*args, **kwargs):
+    def change_binding(*args, **kwargs):
         result = original(*args, **kwargs)
-        session.session_id = "different-conversation"
+        if drift == "session":
+            session.session_id = "different-conversation"
+        elif drift == "account":
+            harness.authority.current = replace(harness.authority.current, account_binding="other-account")
+        else:
+            harness.authority.denied.add("coordinator_start" if stage == "run_setup" else "coordinator_resume")
         return result
 
-    setattr(owner, name, switch_session)
-    with pytest.raises(coordinator.CoordinatorBindingError, match="session identity changed"):
+    setattr(owner, name, change_binding)
+    error, reason = {
+        "session": (coordinator.CoordinatorBindingError, "session identity changed"),
+        "account": (coordinator.CoordinatorBindingError, "binding changed"),
+        "revocation": (PermissionError, "current authority"),
+    }[drift]
+    with pytest.raises(error, match=reason):
         if stage == "run_setup":
             asyncio.run(instance.run("fixture-request"))
         else:
@@ -1277,8 +1289,9 @@ def test_explicit_session_is_passed_unchanged_to_run_and_recreated_resume(harnes
     assert harness.sdk.calls[1]["session"] is restored_session
     assert harness.authority.claims == ["fixture-snapshot"]
     assert harness.authority.effects == [
-        "coordinator_start", "coordinator_model", "execute", "executor_result", "executor_result",
-        "coordinator_resume", "coordinator_resume", "execute", "executor_result", "executor_result",
+        "coordinator_start", "coordinator_start", "coordinator_model", "execute", "executor_result", "executor_result",
+        "coordinator_resume", "coordinator_resume", "coordinator_resume", "coordinator_resume",
+        "execute", "executor_result", "executor_result",
     ]
 
 

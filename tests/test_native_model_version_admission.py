@@ -269,6 +269,11 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.assertEqual((checked.returncode, checked.stderr), (0, ""))
         self.assertEqual(checked.stdout, plain.stdout)
         self.assertNotIn("private-", checked.stdout)
+        # A matching invocation cannot override a retained resolver refusal.
+        refused(json.dumps(dict(route, stableId="E_ORDINARY_NATIVE_REQUIRED_SKILL_UNCONFIRMED")),
+                flag, selected)
+        refused(json.dumps(dict(route, configurationDiagnostic={"stage": "caller-scope",
+                                                                 "reason": "read-only-scope"})))
         for field, value in (("id", "other"), ("source", "other"), ("required", False), ("name", " ")):
             edited = copy.deepcopy(route)
             edited["invocation"]["taskSkill"][field] = value

@@ -429,7 +429,7 @@ def test_codex_chain_checks_selected_files_without_exposing_text(tmp_path: Path)
     assert not (project / "AGENTS.md").exists()
 
 
-def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch) -> None:
+def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, capsysbinary) -> None:
     import io
 
     binary = _dispatcher()
@@ -513,6 +513,23 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch) -
             reference.unlink()
         assert validator.main([*request, *options]) == 1
         assert sys.stdin.buffer.tell() == 0 and not calls
+
+    class RevokedInput(io.BytesIO):
+        def read(self, size):
+            reference.unlink()
+            return super().read(size)
+
+    # A successful preflight before a blocking read cannot qualify stale
+    # procedures for either transport.
+    for args, payload, code in (
+        ([*request, *options], task, 1),
+        ([*command, "claude", "publication", "--prompt-hook"], b'{"hook_event_name":"UserPromptSubmit"}', 2),
+    ):
+        reference.write_bytes(data)
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(RevokedInput(payload)))
+        capsysbinary.readouterr()
+        assert validator.main(args) == code
+        assert not reference.exists() and not calls and not capsysbinary.readouterr().out
     assert not (tmp_path / "unused.receipt").exists()
 
 

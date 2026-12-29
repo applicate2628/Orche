@@ -446,6 +446,30 @@ revocation or cancellation during runner completion. It does not repeat
 execution. The GPUI test covers a new failure reason above unchanged
 older evidence. A timestamp alone leaves the scroll position intact.
 
+**December 29 follow-up to Table B.3.** Both automatic paths repeat
+validation after input. Removing the reference during the read stopped
+both before handoff. The six managed outcomes and the separate 14
+request observations in Table B.3 repeated on the changed source.
+An isolated Claude Code 2.1.310 submit hook delivered the publication
+procedure at root and in a child directory. A missing or changed
+reference and both unsupported actions (review and resume) blocked
+before any model request. All four blocked CLI runs returned zero.
+Use the observed refusal and request count to verify this boundary.
+
+**Private review recovery.** A synthetic 188-occurrence mixed range
+survived interruption at the first witness check. Reusing the same
+in-memory material reached the existing receiver in preview with 135
+approvals and 53 rejections. No policy changed. A later binary finding,
+an omitted decision and source movement prevented a successful preview.
+See [private review custody](target-local-publication.md#previewing-a-private-review-without-applying-it).
+This test establishes no live fork disposition or recovery after process loss.
+
+**Related transitions.** SDK setup and snapshot claim now recheck current
+authority before the next action. A conflicting success and error stops
+route preview. Desktop keeps confirmed evidence on contradictory input.
+The live overview check switched between two project roots and ignored
+the first reply after switching.
+
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder, including interruption during a live request and
 a hard stop during receipt commit. Verify trusted hook registration, missing handlers,
