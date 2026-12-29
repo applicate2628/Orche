@@ -122,6 +122,19 @@ product version is supplied by release metadata, not guessed from a
 development label. The authoring API emits XML and its exact candidate/profile
 identity only. It has no public command, tool installation or package build.
 
+The source-only release artifact owner in `scripts/distribution/release_manifest.py`
+can create a canonical record from the independently verified recipe, selected Git
+tag, complete detached seal bytes and independently observed MSI metadata. It binds
+the exact source, candidate and target, fixed target-specific asset names, sizes
+and SHA-256 values, MSI product and package codes, version and architecture.
+The receiver checks the independently authenticated manifest digest and exact
+source/tag/target, and checks the detached seal digest and size before decoding
+its existing ordinary member inventory. The actual MSI observations must match.
+Authentication of the manifest and its release provenance, actual MSI table and
+payload qualification, and complete retained-tree verification remain with their
+existing owners. This data record cannot authenticate itself, acquire a release,
+grant deployment authority or start the installer.
+
 The recipe uses the standard 64-bit Program Files directory and a single
 fixed `Orche/releases/<candidate-id>` leaf, per-machine scope, independent
 product/component identities per candidate, no major-upgrade strategy, and

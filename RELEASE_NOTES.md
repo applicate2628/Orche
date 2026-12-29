@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- The Windows distribution source tooling now binds exact release artifact
+  metadata to the verified candidate, complete detached seal and independently
+  observed MSI identifiers and digests. The receiver checks independent pins
+  before parsing seal data. This adds no runtime installation or activation route.
+
 - Knowledge consolidation keeps the cases that change a decision with the
   evidence behind it. Scientific exposition carries those cases into a
   worked check and looks for errors that a correct total can hide. New
