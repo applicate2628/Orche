@@ -7,6 +7,27 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Generated work-item boards now link to the exact archived evidence file even
+  when its name contains spaces, parentheses, a hash, or a literal percent.
+  Only the displayed Markdown destination is encoded; owner and input-digest
+  paths remain unchanged.
+
+- Escape bracket delimiters and literal backslashes in generated board link
+  labels. Archive filenames and work-item titles retain their visible text
+  and navigate to the intended entry without changing source ownership.
+
+- The MiMo ACP receiver now preserves already received partial text when an
+  ordinary correlated prompt error arrives before its notification callback
+  settles. The error remains incomplete, with no false terminal acceptance
+  or new live route.
+
+- Canonical current bug records can now be created through the existing
+  lifecycle owner with native no-replace publication. The result identifies
+  the new declared Context and byte revision without reading unrelated bug
+  bodies. Existing records are not edited or rebound by this producer; the
+  direct-write, status-transition and close paths and existing board checks
+  remain unchanged.
+
 - The distribution source owner can now describe one sealed Windows candidate
   in a declarative MSI data recipe with a fixed per-candidate Program Files
   leaf and explicit payload members. This is source authoring only, with no

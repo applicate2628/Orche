@@ -13,6 +13,9 @@ def request(**changes):
     return replace(ExecutionRequest('work', 'mimo', 'dispatch', 'evidence', 'artifact', 'reviewer', MODEL,
         'low', '/fixture', 'subscription-fixture', 'review fixture', 'coordinator', ('fixture.py',)), **changes)
 
+class RequestError(Exception):
+    pass
+
 class Connection:
     def __init__(self, handler, writer, reader, *, observers):
         self.handler, self.observers, self.calls = handler, observers, []
@@ -61,6 +64,7 @@ def router(client, *, use_unstable_protocol):
 def sdk(monkeypatch):
     core, module = ModuleType('acp.core'), ModuleType('acp.client.router')
     core.Connection, module.build_client_router = Connection, router
+    core.RequestError = RequestError
     monkeypatch.setitem(sys.modules, 'acp.core', core)
     monkeypatch.setitem(sys.modules, 'acp.client.router', module)
 
@@ -82,6 +86,52 @@ def test_public_low_level_model_selection_and_notification_drain():
     assert [m for m,p in conn.calls] == ['initialize','session/new','session/set_model','session/prompt','close']
     assert conn.calls[2][1] == {'sessionId': 's', 'modelId': MODEL+'/low'}
     assert conn.calls[1][1]['mcpServers'] == []
+
+def test_correlated_prompt_error_preserves_observed_partial_text_and_original_error():
+    class ErrorAfterUpdate(Connection):
+        async def send_request(self, method, params):
+            response = await super().send_request(method, params)
+            if method == 'session/prompt':
+                raise RequestError('benign prompt error fixture')
+            return response
+
+    result, conn, _ = run(ErrorAfterUpdate)
+    assert result.execution_error == 'mimo_protocol_failed'
+    assert result.native_result_text == 'answer' and result.native_thread_id == 's'
+    assert result.provider_status is None and result.status == 'incomplete'
+    assert result.cleanup_error == 'mimo_process_settlement_unavailable'
+    assert result.review is None and not result.protocol_closed
+    assert [method for method, _ in conn.calls] == [
+        'initialize', 'session/new', 'session/set_model', 'session/prompt', 'close'
+    ]
+
+
+def test_transport_failure_does_not_wait_for_undispatched_notifications():
+    class Disconnected(Connection):
+        async def send_request(self, method, params):
+            if method != 'session/prompt':
+                return await super().send_request(method, params)
+            self.calls.append((method, params))
+            unavailable = {'method': 'session/update', 'params': {'sessionId': 's'}}
+            for observer in self.observers:
+                observer(SimpleNamespace(direction='incoming', message=unavailable))
+            raise ConnectionError('fixture transport disconnected before scheduling')
+
+    async def scenario():
+        sys.modules['acp.core'].Connection = Disconnected
+        ex = MimoAcpExchange(assert_current=lambda req, effect: None)
+        conn = ex.connect(object(), object())
+        result = await asyncio.wait_for(ex.run(request(), conn), 2)
+        return result, conn
+
+    result, conn = asyncio.run(scenario())
+    assert result.execution_error == 'mimo_protocol_failed'
+    assert result.native_result_text is None and result.native_thread_id == 's'
+    assert result.provider_status is None and result.status == 'incomplete'
+    assert [method for method, _ in conn.calls] == [
+        'initialize', 'session/new', 'session/set_model', 'session/prompt', 'close'
+    ]
+
 
 @pytest.mark.parametrize('reason', [[], {}, 'unknown'], ids=['array', 'object', 'unknown-string'])
 def test_invalid_stop_reason_preserves_output_and_closes_once(reason):

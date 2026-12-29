@@ -843,6 +843,86 @@ def test_observe_readme_is_byte_no_write_without_scratch_and_with_epic_relation(
     assert before == after and not (root / ".scratch").exists()
 
 
+
+def test_board_evidence_navigation_keeps_physical_paths_and_digest(tmp_path: Path, monkeypatch):
+    """Every admitted archive row links to its exact ordinary filesystem name."""
+    from urllib.parse import unquote, urlsplit
+
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    from installer_markdown import markdown_it
+
+    module = load_module()
+    root = tmp_path / "repo"
+    work = root / "work-items"
+    paths = (
+        "archive/2026-07/ordinary-collection/plain.any",
+        "archive/2026-07/ordinary-collection/record copy.any",
+        "archive/2026-07/ordinary-collection/report (copy).any",
+        "archive/2026-07/ordinary-collection/report #2.any",
+        "archive/2026-07/ordinary-collection/percent%20.any",
+        "archive/2026-07/ordinary-collection/report ] copy.any",
+        "archive/2026-07/ordinary-collection/report [copy.any",
+        "archive/2026-07/monthly summary.md",
+    )
+    inputs = {}
+    for relative in paths:
+        path = work / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = ("Synthetic evidence: " + relative).encode("utf-8")
+        path.write_bytes(data)
+        inputs[relative] = data
+    task_path = "backlog/literal-label.md"
+    task_label = r"Literal \[brackets\] in the task label"
+    task_data = ("Task: " + task_label + "\n").encode("utf-8")
+    (work / task_path).parent.mkdir()
+    (work / task_path).write_bytes(task_data)
+    inputs[task_path] = task_data
+    before = tree_file_bytes(work)
+    inventory = []
+    actual = []
+    board = module._render_readme_bytes(
+        root, allow_marker_bootstrap=True, input_digest_out=actual,
+        archive_inventory_out=inventory,
+    ).decode("utf-8")
+
+    # Parse the actual rendered page using the project's existing CommonMark parser.
+    # All destinations must be links, resolve after URI decoding, and not treat
+    # a literal percent or hash in the physical filename as URL syntax.
+    resolved = {}
+    for token in markdown_it.MarkdownIt("commonmark").parse(board):
+        href = None
+        label_text = []
+        for child in token.children or []:
+            if child.type == "link_open":
+                href = urlsplit(child.attrGet("href"))
+                label_text = []
+            elif child.type == "link_close" and href is not None:
+                if not href.fragment and not href.query:
+                    resolved[unquote(href.path)] = "".join(label_text)
+                href = None
+            elif child.type == "text" and href is not None:
+                label_text.append(child.content)
+    for relative in paths:
+        assert resolved.get(relative) == relative
+    assert resolved.get("archive/2026-07/ordinary-collection") == "archive/2026-07/ordinary-collection"
+    assert resolved.get(task_path) == task_label
+    assert "[archive/2026-07/ordinary-collection/plain.any](archive/2026-07/ordinary-collection/plain.any)" in board
+    assert b"WI-ARCHIVE-ENTITY-UNBOUND" in board.encode("utf-8")
+    assert inventory[0]["classificationComplete"] is False
+    assert set(row["path"] for row in inventory[0]["unbound"]) == set(paths[:-1]) | {
+        "archive/2026-07/ordinary-collection"
+    }
+    digest = hashlib.sha256()
+    for relative, data in sorted(inputs.items()):
+        encoded = relative.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+    assert actual == [digest.hexdigest()]
+    assert tree_file_bytes(work) == before
+
+
 def test_observe_readme_detects_injected_input_drift_without_writer_lock(tmp_path: Path):
     module = load_module()
     root = tmp_path / "repo"

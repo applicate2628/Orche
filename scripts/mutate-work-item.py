@@ -36,6 +36,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType, ModuleType
 from typing import Iterable, Literal, Mapping
+from urllib.parse import quote
 
 
 _LIFECYCLE_MODULE_ORIGIN = sys.modules.get(__name__)
@@ -10916,7 +10917,8 @@ transition_resource_budget=None) -> bytes:
         lines.extend((f"## {section}", ""))
         for entry in sorted(by_section[section], key=lambda row: row.logical_reference):
             marker = "x" if entry.checked else " "
-            link = _relative_link(work_items, entry.link)
+            # Encode only the visible destination, not the source path used by identity and digest.
+            link = quote(_relative_link(work_items, entry.link), safe="/")
             if entry.section == "Recently completed" and entry.link.name == "closure.md":
                 label = entry.logical_reference.removeprefix("work-item:")
                 detail_parts = [entry.classification] if entry.classification else []
@@ -10926,6 +10928,8 @@ transition_resource_budget=None) -> bytes:
                     part for part in (entry.detail, entry.classification) if part
                 ]
             detail = f" — {' — '.join(detail_parts)}" if detail_parts else ""
+            # Keep the label text literal when delimiters or backslashes are part of it.
+            label = label.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
             if section in README_OPTIONAL_SECTIONS:
                 lines.append(f"- [{label}]({link}){detail}")
             else:
@@ -14080,6 +14084,73 @@ def _prepare_evidence_retention(
             )
         )
     return tuple(plans)
+
+
+def _new_current_bug_context(data: bytes, slug: str) -> str:
+    """Read one authoritative association for a newly filed open bug."""
+    if type(data) is not bytes:
+        raise LifecycleError("WI-BUG-SOURCE-INVALID", "bug source must be bytes")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise LifecycleError("WI-BUG-SOURCE-INVALID", "bug source must be UTF-8") from exc
+    values = {field: [] for field in ("id", "context", "status")}
+    for _, field, value, _ in _authoritative_field_occurrences(text):
+        if field in values:
+            values[field].append(value)
+    if values["id"] != [slug] or len(values["context"]) != 1 or values["status"] != ["open"]:
+        raise LifecycleError("WI-BUG-SOURCE-INVALID", "a new bug requires its exact identity, one Context and open status")
+    context = values["context"][0]
+    if not is_valid_slug(context):
+        raise LifecycleError("WI-BUG-SOURCE-INVALID", "bug Context is invalid")
+    return context
+
+
+@functools.partial(_lifecycle_participant, subject_parameters=("category-slug", "bug", "slug"))
+def create_current_bug_record(
+    root: Path, slug: str, record_data: bytes, *, ledger_resource_budget=None,
+) -> dict:
+    """Create one declared bug source through the existing physical lifecycle owner.
+
+    Native no-replace creation is valid even with independently authorized direct
+    writers. This does not authorize replacement or prove a complete inventory.
+    """
+    after_context = _new_current_bug_context(record_data, slug)
+    owner = _CURRENT_LIFECYCLE_TRANSACTION.get()
+    work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget)
+    source = work_items / CATEGORIES["bug"].current_root / f"{slug}.md"
+    evidence = []
+    locations = _category_locations(root, CATEGORIES["bug"], slug,
+        binding_evidence=evidence, ledger_resource_budget=ledger_resource_budget)
+    # The selected-reference participant holds source/location facts in its
+    # effect-projectable binding, not immutable consumer absence evidence.
+    _verify_project_binding_evidence(owner.current_binding_evidence, "WI-BUG-SOURCE-DRIFT")
+    if locations:
+        raise LifecycleError("WI-BUG-SOURCE-DRIFT", "bug identity is already occupied; creation cannot replace it")
+    owner.verify()
+    with _admit_lifecycle_write_target(source, failure_id="WI-BUG-SOURCE-DRIFT",
+            _operation_owner=owner) as target:
+        image = target.stage_create(record_data)
+        # No-replace is a native effect, not simply a prior absence check. On
+        # an uncertain promotion preserve the actual source and any stage.
+        try:
+            target.promote_create(image)
+        except BaseException as exc:
+            BaseException.add_note(exc, "create-only stage locator for reconciliation; promotion outcome unconfirmed: "
+                + Path(image["stagePath"]).name)
+            raise
+    owner.verify()
+    return {
+        "schemaVersion": 1,
+        "state": "created",
+        "bug": slug,
+        "beforeContext": None,
+        "beforeSha256": None,
+        "afterContext": after_context,
+        "afterSha256": _sha256_bytes(record_data),
+        "boardProjection": "not-refreshed",
+        "completeContextInventory": False,
+    }
 
 
 def _context_bug_files(root: Path, slug: str, *, selected_placeholders: frozenset[str],
@@ -32992,6 +33063,11 @@ def build_parser() -> argparse.ArgumentParser:
     archive_successor.add_argument(
         "--inject-failure-at", choices=tuple(f"T{i}" for i in range(10)), help=argparse.SUPPRESS
     )
+    bug_source = sub.add_parser("create-current-bug-record")
+    _add_root(bug_source)
+    bug_source.add_argument("--slug", required=True)
+    bug_source.add_argument("--record-file", required=True)
+    bug_source.add_argument("--apply", action="store_true", required=True)
     supersede_bug = sub.add_parser("supersede-current-bug")
     _add_root(supersede_bug)
     supersede_bug.add_argument("--slug", required=True)
@@ -33532,6 +33608,14 @@ def main(argv: list[str]) -> int:
                 "WI-LIFECYCLE-TRANSITION-COMMITTED "
                 f"operation={result['operationId']} readme={result['readmeSha256']}"
             )
+        elif args.command == "create-current-bug-record":
+            result = create_current_bug_record(
+                root, args.slug, _read_arg_file(args.record_file),
+                ledger_resource_budget=ledger_resource_budget,
+                transition_resource_budget=transition_resource_budget, transition_output_ceiling=transition_output_ceiling,
+                transition_read_admission=transition_read_admission,
+            )
+            print(json.dumps(result, sort_keys=True))
         elif args.command == "supersede-current-bug":
             result = supersede_current_bug(
                 root,
