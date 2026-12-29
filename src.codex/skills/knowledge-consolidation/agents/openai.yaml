@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Consolidation"
+  short_description: "Reconcile corrections across conversations and drafts"
+  default_prompt: "Use $knowledge-consolidation to turn these records into one current account. Keep the reasoning that still holds, trace corrections to their consequences and state unresolved limits. Preserve the requested depth."

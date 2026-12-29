@@ -48,6 +48,27 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   records which interfaces work today, how independent teams can exchange
   evidence and where distributed execution needs separate qualification.
   The offline examples do not start a service or enable any provider.
+- Generated work-item boards now link to the exact archived evidence file even
+  when its name contains spaces, parentheses, a hash, or a literal percent.
+  Only the displayed Markdown destination is encoded; owner and input-digest
+  paths remain unchanged.
+
+- Escape bracket delimiters and literal backslashes in generated board link
+  labels. Archive filenames and work-item titles retain their visible text
+  and navigate to the intended entry without changing source ownership.
+
+- The MiMo ACP receiver now preserves already received partial text when an
+  ordinary correlated prompt error arrives before its notification callback
+  settles. The error remains incomplete, with no false terminal acceptance
+  or new live route.
+
+- Canonical current bug records can now be created through the existing
+  lifecycle owner with native no-replace publication. The result identifies
+  the new declared Context and byte revision without reading unrelated bug
+  bodies. Existing records are not edited or rebound by this producer; the
+  direct-write, status-transition and close paths and existing board checks
+  remain unchanged.
+
 - The distribution source owner can now describe one sealed Windows candidate
   in a declarative MSI data recipe with a fixed per-candidate Program Files
   leaf and explicit payload members. This is source authoring only, with no
@@ -191,6 +212,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   The scientific exposition exercises show how an omitted premise changes
   the answer and when a shorter presentation still works. Both pack checks
   now recognize the revised shared text.
+
+- The new `knowledge-consolidation` skill turns revised conversations and
+  drafts into one current account. It follows a correction through calculations,
+  captions and decisions while preserving the explanations that still work.
+  Readers can distinguish a revised assessment from what someone actually
+  decided. Use it alone or before scientific exposition. Russian searches
+  for an article audit now find scientific exposition again. A shorter
+  vcpkg builder description keeps the catalog within its limit. The installer
+  recognizes the previous stock copies of both edited skills while still
+  protecting local changes.
 
 - For a full derivation, the scientific exposition guide now leads from the
   problem to the requirements that determine each method. Authors can test

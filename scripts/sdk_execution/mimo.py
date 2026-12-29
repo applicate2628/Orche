@@ -112,10 +112,22 @@ class MimoAcpExchange:
         self._bytes += size
 
     async def _call(self, method, params):
+        from acp.core import RequestError
         self._authority(method)
         self._phase = method
         try:
-            response = _object(await self._connection.send_request(method, params))
+            try:
+                response = _object(await self._connection.send_request(method, params))
+            except RequestError:
+                # A correlated prompt error can overtake a received callback.
+                # Keep the prompt phase until those callbacks settle as on
+                # success; a transport disconnect is not this response.
+                if method == 'session/prompt':
+                    try:
+                        await self._drain_callbacks()
+                    except MimoAcpError as exc:
+                        self._event_error = self._event_error or str(exc)
+                raise  # Preserve the original protocol error classification.
             if method == 'session/new':
                 identity = response.get('sessionId')
                 if not isinstance(identity, str) or not identity.strip() or len(identity.encode()) > 4096:

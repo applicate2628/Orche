@@ -637,6 +637,40 @@ python scripts/mutate-work-item.py --root . revoke-legacy-ledger-obligation --sl
 `WI-LEDGER-MIGRATION-REVOKED` restores the original invalid diagnostic in the
 effective view; it never deletes the apply anchor or the source line.
 
+### Create one current bug source through the lifecycle owner
+
+The existing physical lifecycle owner provides an opt-in, create-only producer
+for the canonical `work-items/bugs/<slug>.md` registry. It creates a new
+open bug under the same owner used by close and archive operations, without
+scanning other bug bodies. Provide the complete proposed UTF-8 record:
+
+```shell
+python scripts/mutate-work-item.py create-current-bug-record --root . --slug <bug-slug> --record-file <proposed-markdown> --apply
+```
+
+The initial publication requires an unoccupied current and archived identity and
+one authoritative identity, Context and open status. Native create-only
+publication does not replace a destination, including one that appeared outside
+the lifecycle lock. The physical record is the sole source of the declared
+association; the result describes the absence before creation and the actual
+Context and SHA-256 after creation. An occupied identity, including an exact
+matching record, does not represent a new creation or grant replacement. On
+interruption or a lost result, inspect the actual source revision; a temporary
+locator (which may have moved) is not evidence of a completed effect.
+
+This is a producer slice, not the complete declared-source model. It does not
+disable independently authorized direct writers, edit or rebind an existing
+record, rename or remove a record, perform status transitions, grant close
+authority, or claim a complete Context inventory. A cooperative lifecycle lock
+does not exclude separate direct writers of the same current record. An observed
+byte revision is not an atomic compare-and-replace authorization; updates and
+Context reassignment need an actual unified selected-record writer contract
+before they can be admitted here. The existing board projection still requires
+its normal refresh and verification; the result reports
+`boardProjection=not-refreshed`. The current complete-input digest requires a
+separate board-owner contract before an incremental projection is possible.
+Ordinary close retains its existing association and freshness checks.
+
 ### Close with current-bug dispositions
 
 The existing close command consumes the active item's `bug-dispositions.json`:
