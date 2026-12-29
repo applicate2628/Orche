@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Scientific explanations now introduce and answer the question at each
+  level. A reader can interpret a subsection before reading ahead and see
+  how its findings support the larger conclusion. Short explanations can
+  do this without extra headings or repeated summaries.
+
 - The distribution source tooling can read the exact independently pinned
   MSI product, package, version and target metadata from a held ordinary file
   without launching the installer. This is metadata observation only, not CAB
