@@ -535,6 +535,50 @@ this candidate. A larger diagnostic budget previously admitted the
 now reject any increase above 32,768 bytes before reading the task.
 Keep the independent registration and effective delivery checks open.
 
+**Launch and delivery checks after #229 and #230.** The reviewed
+reference grew by 28 UTF-8 bytes in the deferred role index. Both entry
+documents and all action routes stayed identical. Only the index and
+the corresponding byte offsets changed. Keep the complete rules installed.
+
+- Claude Code 2.1.310, isolated publication profile. Missing startup,
+  duplicate submission and a changed timeout stopped before launch
+  at both working directories. For the exact settings snapshot, the
+  root and nested sessions each sent 1, 0, 1, 0 requests. A missing
+  reference stopped turn two. Restoring it recovered turn three.
+  Equal-length entry drift stopped turn four. Each accepted turn
+  contained both managed blocks and one new procedure.
+- Codex CLI 0.180.0, isolated publication input. A local observer
+  received the complete project entry, selected procedure and task
+  once each at root and below it. The initial missing-entry probe returned 9,225 bytes of procedures.
+  A missing reference, absent entry or changed project entry now
+  returns no procedure and no request. This probe
+  passed verified output to the client explicitly. It does not qualify
+  automatic registration, the installed wrapper or provider inference.
+
+For REF3 and REF4, verify the effective merged configuration, trusted
+installation and delivery on every required action, including recovery
+and oversized cases. The isolated settings check alone cannot authorize
+a task. Keep assistant clients, rollback and interrupted calls open.
+
+**Private Windows capture.** Two live local ranges reached witness
+creation. In both, the outer workspace belonged to the user but the new
+inner directory belonged to a group. Both writes failed closed. The
+directories were empty and were left untouched. On the same host the
+installed code failed a synthetic write and considered both empty slots
+available. The candidate rejected both slots before scanning. In a fresh
+synthetic directory it wrote one record, read the exact bytes back and
+refused replacement. A separate read-only provenance comparison cannot
+stand in for either witness or for independent review. Never use that
+comparison to approve an exception. Require a qualified local session,
+an independent receiver and separate live evidence before disposition.
+
+**Boundaries shared by the other tracks.** The installer retains all
+19 admitted relations and refreshes only the successor tree hashes.
+Route preview checks the resolver's assignment, stage, task class,
+role and formulation kind together. Desktop requires named records
+at the top level, scope and item. A malformed response leaves the
+last confirmed selection visible as stale and preserves a queued retry.
+
 **Private review recovery.** A synthetic 188-occurrence mixed range
 survived interruption at the first witness check. Reusing the same
 in-memory material reached the existing receiver in preview with 135

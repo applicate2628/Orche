@@ -185,7 +185,8 @@ class WindowsPrivateObjectOwnerV1:
                 kernel32.LocalFree(sid_text)
             kernel32.CloseHandle(token)
         descriptor = ctypes.c_void_p()
-        sddl = f"D:P(A;;FA;;;{sid})"
+        # The token's default owner can be a group even for a user-only DACL.
+        sddl = f"O:{sid}D:P(A;;FA;;;{sid})"
         if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl, 1, ctypes.byref(descriptor), None
         ):
@@ -1411,7 +1412,7 @@ def private_capture_slot_available(workspace, repo):
         if not os.path.lexists(directory):
             return True
         with publication_private_namespace(directory, existing_only=True):
-            return not any(directory.iterdir())
+            return _history_receipt_workspace(directory, repo) and not any(directory.iterdir())
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
         return False
 

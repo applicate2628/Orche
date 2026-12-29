@@ -7,6 +7,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Operators can check both Claude publication hooks against a reviewed
+  settings snapshot before launching an isolated session. Route preview
+  rejects inconsistent reviewer and author assignments. Project delivery refuses missing or
+  blank client entries. Desktop retains
+  confirmed evidence when a response substitutes arrays for named records.
+- On Windows, new private review files and directories explicitly name
+  the current user as owner. This prevents a group default from breaking
+  receipt creation. Existing empty slots with another owner fail before
+  capture. The installer recognizes the refreshed Lead content for the
+  same admitted source and destination pairs.
+
 - The [Claude project trial](native/operations/README.md#automatic-delivery-for-one-admitted-action)
   now checks the session at startup and on submission. Repairing a
   missing file no longer qualifies a session that started without it.

@@ -559,6 +559,38 @@ def _hook_binding(args, event: dict, encoded: bytes) -> tuple[Path, str]:
     return directory / "orche-start.sha256", fingerprint
 
 
+def _check_hook_settings(args) -> str:
+    """Recognize the isolated probe's exact pair, without running either command."""
+    from production_installer import _contains_reparse
+    from sdk_execution.contracts import json_text, strict_json
+
+    run = _hook_directory(args)
+    path = args.check_hook_settings
+    if (not path.is_absolute() or ".." in path.parts or path.is_relative_to(args.project)
+            or _contains_reparse(path) or not path.is_file() or any(run.iterdir())):
+        raise ValueError("expected private settings and a fresh hook directory")
+    with path.open("rb") as stream:
+        raw = stream.read(65537)
+    settings = strict_json(raw.decode("utf-8"), max_bytes=65536)
+    # Match a single launcher spelling. Do not tokenize or evaluate shell input.
+    paths = [Path(sys.executable), Path(__file__).resolve(), args.native_projection,
+             args.project, args.check_projection, run]
+    if any(not p.is_absolute() or ".." in p.parts or not re.fullmatch(r"[\w .:/()+-]+", p.as_posix())
+           for p in paths):
+        raise ValueError("unsupported probe path")
+    python, script, binary, project, reference, directory = [p.as_posix() for p in paths]
+    argv = [python, "-B", script, "--native-projection", binary, "--project", project,
+            "--check-projection", reference, "--for-action", *args.for_action, "--hook-run-dir", directory]
+    expected = {}
+    for event, flag in (("SessionStart", "--session-start-hook"), ("UserPromptSubmit", "--prompt-hook")):
+        command = " ".join(f'"{arg}"' for arg in [*argv, flag])
+        expected[event] = [{"hooks": [{"type": "command", "command": command, "timeout": 25}]}]
+    # Python dict equality would accept a float for the integer timeout.
+    if json_text(settings) != json_text({"hooks": expected}):
+        raise ValueError("missing or mismatched paired hooks")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def _prompt_hook(args, selected: bytes, encoded: bytes, recheck: Callable[[], None]) -> None:
     from sdk_execution.contracts import strict_json
 
@@ -567,6 +599,10 @@ def _prompt_hook(args, selected: bytes, encoded: bytes, recheck: Callable[[], No
     # This is the tested publication payload size, not a vendor limit.
     if args.for_action != ["claude", "publication"] or not 0 < len(selected) <= 3144:
         raise ValueError("unqualified hook delivery")
+    if args.check_hook_settings:
+        recheck()
+        print(_check_hook_settings(args))
+        return
     # The trusted command fixes the action and client. No routing from prompt
     # text, working directory, tool input or any other event field.
     limit = 1024 * 1024
@@ -663,7 +699,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             }, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
             for index, key in enumerate(delivery, 1)
         )
-    elif args.deliver_action or args.hook or args.launch_action is not None:
+    elif args.deliver_action or args.hook or args.check_hook_settings or args.launch_action is not None:
         # The dispatcher owns membership and order. Preserve each complete
         # source span, including its own trailing whitespace.
         selected = b"\n\n".join(procedures[key].encode() for key in delivery)
@@ -689,7 +725,12 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         # The clean Claude projection has already expanded the import.
         # It is not an installer template with a second editable shared file.
         expanded = claude_entry == docs[".claude/CLAUDE.md"] and shared_entry is None
-        if args.stage_action or args.hook or args.launch_action is not None:
+        # Proposed sizes may include a file the client cannot actually load.
+        if args.deliver_action:
+            entry = codex_entry if args.for_action[0] == "codex" else claude_entry
+            if not entry or not entry.strip():
+                raise ValueError("missing project entry for action delivery")
+        if args.stage_action or args.hook or args.check_hook_settings or args.launch_action is not None:
             cwd = Path.cwd()
             if not cwd.is_relative_to(args.project.absolute()) or _contains_reparse(cwd):
                 raise ValueError("unbound project directory")
@@ -762,7 +803,7 @@ def _validate_projection(args, root: Path) -> int:
         except KeyboardInterrupt:
             print("Interrupted: incomplete stage readback", file=sys.stderr)
             return 130
-    elif args.hook:
+    elif args.hook or args.check_hook_settings:
         _prompt_hook(args, selected, encoded, recheck)
     elif args.launch_action is not None:
         return _launch_action(args.for_action[0], args.launch_action, selected, recheck)
@@ -817,6 +858,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Serve UserPromptSubmit on stdin. Block on any projection failure.")
     output.add_argument("--session-start-hook", action="store_const", dest="hook", const="SessionStart",
                         help="Bind a fresh Claude startup to its verified project and projection.")
+    output.add_argument("--check-hook-settings", type=Path, metavar="FILE",
+                        help="Check the isolated Claude publication hook pair and emit the file SHA-256.")
     parser.add_argument("--hook-run-dir", type=Path, metavar="DIR",
                         help="Private directory supplied by the caller for this process only.")
     output.add_argument("--launch-action", nargs=argparse.REMAINDER, metavar="WRAPPER_OPTION",
@@ -829,9 +872,15 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("staged retrieval requires --for-action codex review or resume")
         if args.codex_budget is not None and args.codex_budget > 32768:
             parser.error("staged retrieval cannot raise the Codex budget")
-    if args.hook_run_dir is not None and not (args.hook and args.project):
+    # The two registered commands run with default budgets and instruction layers.
+    if args.check_hook_settings and any(value is not None for value in (
+        args.size_cap, args.codex_budget, args.claude_budget, args.codex_home, args.codex_cwd,
+    )):
+        parser.error("--check-hook-settings requires default budgets and instruction layers")
+    hook_mode = args.hook or args.check_hook_settings
+    if args.hook_run_dir is not None and not (hook_mode and args.project):
         parser.error("--hook-run-dir requires a project and a hook")
-    if (args.deliver_action or args.hook or args.launch_action is not None) and not args.for_action:
+    if (args.deliver_action or hook_mode or args.launch_action is not None) and not args.for_action:
         parser.error("action delivery requires --for-action and --check-projection")
     if args.procedure is not None and (args.emit_projection or (args.check_projection and not args.for_action)):
         parser.error("use --procedure alone or with --check-projection and --for-action")
@@ -844,7 +893,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.native_projection and (args.rendered or args.spine != repo_root / "shared/AGENTS.shared.md"):
         parser.error("use current sources and separate full rendering from candidate projections")
 
-    if args.hook:
+    if hook_mode:
         # Clients can treat a generic exit 1 as advisory. Include preflight,
         # imports and protocol errors in the blocking boundary.
         try:

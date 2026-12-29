@@ -675,8 +675,10 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         route = call([*flags, "--host-model-list-json", "-"], json.dumps(catalog))
         checkpoint = route["criticalCheckpoint"]
 
-        def preview(*options, record=route, **changes):
-            return subprocess.run([binary, "preview-route", "inspection", route["taskClass"], route["role"], *options],
+        def preview(*options, record=None, **changes):
+            if record is None:
+                record = route
+            return subprocess.run([binary, "preview-route", "inspection", record["taskClass"], record["role"], *options],
                                   input=json.dumps({**record, **changes}), capture_output=True, text=True, timeout=10)
 
         run = preview()
@@ -710,6 +712,16 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         skill = ("--worker-skill-selection-json", '{"id":"id","source":"source","required":true}')
         refused("required-skill-mismatch", flag, original, *skill)
         refused("required-skill-mismatch", *skill, flag, original)
+        # A matching profile and digest cannot turn an independent check into authorship.
+        self.assertEqual(checkpoint["assignment"], "independent-review")
+        for changed in (dict(checkpoint, assignment="producer"), dict(checkpoint, formulationKind="algorithm"),
+                        dict(checkpoint, formulationKind=None),
+                        {k: v for k, v in checkpoint.items() if k != "assignment"}):
+            refused("invalid-resolution", flag, original, criticalCheckpoint=changed)
+        # Matching the outer selection is insufficient if the stage forbids that binding.
+        for binding in ({"role": "analyst"}, {"taskClass": "review"}):
+            rebound = dict(route, **binding, criticalCheckpoint=dict(checkpoint, **binding))
+            refused("invalid-resolution", flag, original, record=rebound)
         for changes, reason in (
             ({"criticalCheckpoint": dict(checkpoint, artifactSha256="b" * 64)}, "invalid-resolution"),
             ({"criticalCheckpoint": dict(checkpoint, checkpoint="delivery")}, "invalid-resolution"),
@@ -725,6 +737,27 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 run = preview(**changes)
                 self.assertEqual((run.returncode, run.stdout, run.stderr), (2, "", reason + "\n"))
+
+        index = flags.index("--critical-checkpoint-json") + 1
+        facts = json.loads(flags[index])
+        for stage in ("diagnosis", "delivery", "audit"):
+            flags[index] = json.dumps(dict(facts, checkpoint=stage))
+            review = call([*flags, "--host-model-list-json", "-"], json.dumps(catalog))
+            self.assertEqual(preview(flag, json.dumps(dict(expected, checkpoint=stage)), record=review).returncode, 0)
+
+        # Both producer roles are legitimate, but swapping their formulation kinds is not.
+        original = json.dumps(dict(expected, checkpoint="formulation"))
+        for kind, role, other in (("algorithm", "algorithm-scientist", "mathematical-physical-model"),
+                                  ("mathematical-physical-model", "computational-scientist", "algorithm")):
+            flags[index] = json.dumps(dict(facts, checkpoint="formulation", formulationKind=kind))
+            producer = call([*flags, "--host-model-list-json", "-"], json.dumps(catalog))
+            checkpoint = producer["criticalCheckpoint"]
+            self.assertEqual((producer["role"], checkpoint["assignment"]), (role, "producer"))
+            self.assertEqual(preview(flag, original, record=producer).returncode, 0)
+            for changed in (dict(checkpoint, assignment="independent-review"), dict(checkpoint, formulationKind="other"),
+                            dict(checkpoint, formulationKind=other),
+                            {k: v for k, v in checkpoint.items() if k != "formulationKind"}):
+                refused("invalid-resolution", flag, original, record=producer, criticalCheckpoint=changed)
 
     def test_unobserved_preference_blocks_implicit_critical_selection_in_cli(self):
         self._unobserved_legacy_fixture({"astra-high": CURRENT})

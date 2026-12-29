@@ -206,6 +206,16 @@ installer templates separately.
   directory outside the project. The launcher owns this directory for
   exactly one process. Pass `--session-start-hook` for SessionStart and
   `--prompt-hook` for UserPromptSubmit. Register both before startup.
+  Before launch, append `--check-hook-settings FILE` to that common
+  command from the intended working directory. Use absolute paths,
+  default budgets and a fresh run directory. The UTF-8 file must be
+  outside the project and no larger than 65,536 bytes. Its only key
+  is `hooks`. Each event has one unconditional command hook, timeout
+  25 seconds, with the same prefix and its own final flag. Double quote
+  each argument and use forward slashes in paths. No handler runs here.
+  Require exit zero and match stdout to the SHA-256 digest of the exact
+  settings bytes supplied to Claude. Pass the verified snapshot inline.
+  Reject extra settings sources and check actual delivery separately.
   The first handler accepts only a fresh startup. It writes one digest
   of the session, project, working directory, route and reviewed bundle.
   The second rechecks them before releasing any procedure. A repeated

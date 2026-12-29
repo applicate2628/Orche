@@ -3,7 +3,10 @@
 
 pub mod live;
 
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{MapAccess, Visitor, value::MapAccessDeserializer},
+};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -45,6 +48,23 @@ impl State {
     }
 }
 
+// Serde also accepts a struct's fields as a positional array. Only named
+// records from the ledger can confirm an absence or replace older evidence.
+// Read the map directly so duplicate field names still fail.
+fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    struct Fields<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Fields<T> {
+        type Value = T;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a JSON object")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<T, M::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+    d.deserialize_map(Fields(std::marker::PhantomData))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Scope {
@@ -79,6 +99,7 @@ pub struct Item {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     schema_version: u32,
+    #[serde(deserialize_with = "object")]
     scope: Scope,
     pub source: String,
     pub observed_at: String,
@@ -91,7 +112,15 @@ pub struct Snapshot {
     pub total_runs: Option<u64>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub with_evidence: Option<u64>,
+    #[serde(deserialize_with = "rows")]
     pub items: Vec<Item>,
+}
+
+fn rows<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Item>, D::Error> {
+    #[derive(Deserialize)]
+    struct Row(#[serde(deserialize_with = "object")] Item);
+    let rows = Vec::<Row>::deserialize(d)?;
+    Ok(rows.into_iter().map(|row| row.0).collect())
 }
 
 // The local CLI emits item.name and repository-relative paths with '/' separators.
@@ -194,7 +223,9 @@ impl Read {
     /// Consume the request once, decoding successful output off the UI thread.
     pub fn finish(self, result: Result<&[u8], Failure>) -> Reply {
         let decoded = result.and_then(|bytes| {
-            let data: Snapshot =
+            #[derive(Deserialize)]
+            struct Record(#[serde(deserialize_with = "object")] Snapshot);
+            let Record(data) =
                 serde_json::from_slice(bytes).map_err(|_| Failure::InvalidResponse)?;
             if data.schema_version != 1 {
                 return Err(Failure::InvalidResponse);

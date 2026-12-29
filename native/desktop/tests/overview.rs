@@ -163,6 +163,39 @@ fn distinguishes_unknown_totals_from_zero_and_removes_only_confirmed_absences() 
 }
 
 #[test]
+fn positional_records_cannot_confirm_absence_or_displace_a_queued_retry() {
+    let mut view = Overview::new(project());
+    observe(&mut view, SAMPLE);
+    assert!(view.select("ledger-helper"));
+
+    let data: Value = serde_json::from_slice(SAMPLE).unwrap();
+    let positional = json!([
+        1, data["scope"], data["source"], data["observedAt"], "empty", null, 0, 0, 0, []
+    ]);
+    let mut scope = data.clone();
+    scope["scope"] = json!(["fixture-host", "/fixture/project", "work-items/active", null]);
+    let mut items = data.clone();
+    let row = &data["items"][0];
+    items["items"][0] = json!([
+        row["workItem"], row["source"], row["observedAt"], "complete", null, 1, 1, []
+    ]);
+
+    for damaged in [positional, scope, items] {
+        let first = view.refresh().unwrap();
+        assert!(view.refresh().is_none());
+        let bytes = serde_json::to_vec(&damaged).unwrap();
+        let retry = view.receive(first.finish(Ok(&bytes))).unwrap();
+        assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+        assert_eq!(view.selected(), Some("ledger-helper"));
+        assert_eq!(view.selection().stale.unwrap().evidence_links.len(), 1);
+        assert!(view.receive(retry.finish(Ok(SAMPLE))).is_none());
+        assert_eq!(view.selection().current.unwrap().evidence_links.len(), 1);
+        assert!(view.stale().is_none());
+        assert!(!view.loading());
+    }
+}
+
+#[test]
 fn a_missing_project_cannot_present_rows_as_current_during_recovery() {
     let mut view = Overview::new(project());
     observe(&mut view, SAMPLE);

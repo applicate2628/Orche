@@ -44,7 +44,8 @@ struct Resolution {
     critical_checkpoint: Option<Checkpoint>,
     #[serde(default, deserialize_with = "optional_object")]
     task_skill_selection: Option<SkillSelection>,
-    #[serde(default, deserialize_with = "reported_status")]
+    // The resolver emits taskSkillStatus only on a failed catalog lookup.
+    #[serde(default, deserialize_with = "reported_string")]
     task_skill_status: Option<String>,
 }
 
@@ -53,11 +54,41 @@ struct Resolution {
 struct Checkpoint {
     #[serde(rename = "checkpoint")]
     stage: String,
+    assignment: String,
+    #[serde(default, deserialize_with = "reported_string")]
+    formulation_kind: Option<String>,
     artifact_sha256: String,
     key: String,
     task_class: String,
     role: String,
     requested_profile: String,
+}
+
+impl Checkpoint {
+    // In the resolver's v1 record only a formulation names an authoring task.
+    // Check the resolver's bindings without selecting a role or ranking profiles.
+    fn assignment_matches(&self) -> bool {
+        match (self.stage.as_str(), self.formulation_kind.as_deref()) {
+            ("formulation", Some(kind)) => {
+                self.assignment == "producer"
+                    && self.task_class == "critical-design"
+                    && matches!(
+                        (kind, self.role.as_str()),
+                        ("algorithm", "algorithm-scientist")
+                            | ("mathematical-physical-model", "computational-scientist")
+                    )
+            }
+            (stage, None) => {
+                self.assignment == "independent-review"
+                    && self.role == "architecture-reviewer"
+                    && matches!(
+                        (stage, self.task_class.as_str()),
+                        ("plan", "critical-design") | ("delivery" | "diagnosis" | "audit", "review")
+                    )
+            }
+            _ => false,
+        }
+    }
 }
 
 // Keep only facts retained by the caller before the resolver returned.
@@ -102,8 +133,8 @@ struct WorkerSkill {
     required: bool,
 }
 
-// The resolver emits taskSkillStatus only on a failed catalog lookup.
-fn reported_status<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+// Optional reported fields may be absent but never explicitly null.
+fn reported_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     String::deserialize(d).map(Some)
 }
 
@@ -322,10 +353,13 @@ pub fn preview_bound_route(
     // A resolved checkpoint always specifies the pair selected for its profile.
     // Compare the resolver's bindings without repeating model discovery here.
     if let Some(checkpoint) = &r.critical_checkpoint {
+        if checkpoint.task_class != task || checkpoint.role != role {
+            return Err("task-binding-changed");
+        }
         // The resolver binds the stage and artifact in one key. Check that
         // internal claim without opening the artifact or selecting a profile.
         let digest = &checkpoint.artifact_sha256;
-        if checkpoint.stage.trim().is_empty()
+        if !checkpoint.assignment_matches()
             || digest.len() != 64
             || !digest
                 .bytes()
@@ -333,9 +367,6 @@ pub fn preview_bound_route(
             || checkpoint.key != format!("{}:{digest}", checkpoint.stage)
         {
             return Err("invalid-resolution");
-        }
-        if checkpoint.task_class != task || checkpoint.role != role {
-            return Err("task-binding-changed");
         }
         if checkpoint.requested_profile != r.resolved_profile {
             return Err("profile-mismatch");

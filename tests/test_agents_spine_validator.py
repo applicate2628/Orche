@@ -376,6 +376,17 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
     adapter.unlink()
     layer.unlink()
 
+    # A successful proposal for a missing file is not a project delivery.
+    for client, name in (("claude", ".claude/CLAUDE.md"), ("codex", "AGENTS.md")):
+        path = tmp_path / name
+        assert not path.exists()
+        for entry in (None, b"  "):
+            if entry is not None:
+                path.write_bytes(entry)
+            result = deliver(client, "publication", "--deliver-action", "--project", tmp_path)
+            assert result.returncode == 1 and not result.stdout
+        path.unlink()
+
     local = tmp_path / "AGENTS.md"
     local.write_bytes(b"# Private user instruction\nprivate\r\n")
     retained = invoke("--project", tmp_path, "--emit-projection")
@@ -652,6 +663,68 @@ def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monke
     assert exchange("review") == (1, [])
     reference.write_bytes(data)
     assert exchange("review")[0] == 0
+
+
+def test_isolated_claude_settings_require_both_exact_hooks_before_launch(tmp_path: Path) -> None:
+    import hashlib
+
+    cmd = [sys.executable, "-B", VALIDATOR, "--native-projection", _dispatcher()]
+    reference = tmp_path / "candidate.json"
+    reference.write_bytes(subprocess.check_output([*cmd, "--emit-projection"]))
+    project = tmp_path / "private project"
+    work = project / "nested"
+    work.mkdir(parents=True)
+    entry = project / ".claude/CLAUDE.md"
+    entry.parent.mkdir()
+    entry.write_bytes(json.loads(reference.read_bytes())["documents"][".claude/CLAUDE.md"].encode())
+    run = tmp_path / "run"
+    run.mkdir()
+    args = [*cmd, "--project", project, "--check-projection", reference,
+            "--for-action", "claude", "publication", "--hook-run-dir", run]
+    settings = tmp_path / "settings.json"
+
+    def registration(flag):
+        command = " ".join('"' + str(arg).replace("\\", "/") + '"' for arg in [*args, flag])
+        return [{"hooks": [{"type": "command", "command": command, "timeout": 25}]}]
+
+    def check(*extra):
+        return subprocess.run([*args, "--check-hook-settings", settings, *extra], cwd=work, input=b"",
+                              capture_output=True, timeout=45)
+
+    start = registration("--session-start-hook")
+    submit = registration("--prompt-hook")
+    pair = {"SessionStart": start, "UserPromptSubmit": submit}
+    valid = json.dumps({"hooks": pair}).encode()
+    assert check().returncode == 2
+    for broken in (
+        b"{", b'{"hooks": {},' + valid[1:],
+        json.dumps({"hooks": pair, "disableAllHooks": True}).encode(),
+        *(json.dumps({"hooks": hooks}).encode() for hooks in (
+            {"SessionStart": start}, {"UserPromptSubmit": submit},
+            dict(pair, SessionStart=submit), dict(pair, UserPromptSubmit=submit * 2),
+            dict(pair, SessionStart=[dict(start[0], matcher="resume")]),
+        )),
+        valid.replace(b"publication", b"review"), valid.replace(b"candidate.json", b"other.json"),
+        valid.replace(b'"timeout": 25', b'"timeout": 25, "async": true'),
+        valid.replace(b'"timeout": 25', b'"timeout": 25.0', 1),
+    ):
+        settings.write_bytes(broken)
+        result = check()
+        assert result.returncode == 2 and not result.stdout and b"private project" not in result.stderr
+    settings.write_bytes(valid)
+    result = check()
+    assert result.returncode == 0 and result.stdout.splitlines() == [hashlib.sha256(valid).hexdigest().encode()]
+    for option, value in (("--codex-budget", "65536"), ("--claude-budget", "65536"),
+                          ("--size-cap", "65536"), ("--codex-home", tmp_path), ("--codex-cwd", work)):
+        refused = check(option, value)
+        assert refused.returncode == 2 and not refused.stdout
+    assert not list(run.iterdir()) and settings.read_bytes() == valid
+    (run / "orche-start.sha256").write_bytes(b"previous")
+    assert check().returncode == 2
+    assert (run / "orche-start.sha256").read_bytes() == b"previous"
+    (run / "orche-start.sha256").unlink()
+    entry.write_bytes(b"drift")
+    assert check().returncode == 2
 
 
 def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tmp_path: Path) -> None:
