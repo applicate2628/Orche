@@ -199,6 +199,27 @@ A matching seal does not establish publisher identity, runtime or client
 trust, permission to activate, recovery after interruption, or a successful
 native installation.
 
+The distribution owner also has an internal data-only receiving stage,
+`stage_received_candidate_data`. A separately trusted receiver must already
+hold an exclusively controlled, settled local candidate store. The routine
+uses only `STORE/<candidate-id>/prepared/{bundle,payload-seal.json}` and one
+receiver-issued attempt ID. It verifies the independently supplied candidate
+and seal pins, copies inert payload bytes into a fresh
+`receive-attempt-<id>/bundle`, then verifies the entire copied payload
+against the original seal. It does not load the candidate's Python, installer
+or native modules. Failed attempts and previous releases remain untouched.
+For the same known attempt, the owner's explicit read-only recovery verifies
+the existing staged bundle and detached seal; it does not rebuild the input
+or overwrite an occupied path. An incomplete attempt must remain separate
+from a new attempt.
+
+This is a staged data copy, not a protected acquisition or promotion
+primitive. It is not a public launch option or a new installation route.
+The existing ordinary installation is unchanged. A separately qualified
+trusted starting receiver and appropriately controlled local storage are
+prerequisites for future promotion and elevated receiving acceptance;
+neither is implied by a matching seal or a successful synthetic test.
+
 ### Optional Windows x64 publication matcher
 
 An independently built and qualified Windows x64 matcher can be selected with

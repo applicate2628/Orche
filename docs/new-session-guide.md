@@ -93,6 +93,36 @@ Run the smallest useful check first, then the affected pack checks.
 | Diff hygiene | `git diff --check` |
 | Publication safety before push/release | `python scripts/check-publication-gate.py` or `bash scripts/check-publication-gate.sh` |
 
+### Refreshing selected Lead source projections
+
+After composing managed Lead source changes, refresh the derived successor
+hashes once before final source review. Use an exact candidate source commit,
+the independently reviewed admission-base commit, and any previously reviewed
+stock companion-pair commit required for a retained cohort. Run from an
+approved isolated development checkout:
+
+```sh
+python -B -m scripts.maintenance.refresh_selected_lead_role_projection --candidate <exact-source-commit> --admitted-base <exact-reviewed-commit> --historical-pair <exact-reviewed-stock-commit> --target windows-x64 --retained-copy no --output selected-lead-supplier.json
+```
+
+Repeat `--historical-pair` only for additional admitted stock pairs. The
+command extracts the exact candidate source into private checkout `.scratch`,
+materializes the application members using that candidate's bundle selection,
+and runs its canonical Lead stage on those selected bytes. Supply the actual
+bundle target and `--retained-copy yes` only for a bundle containing the
+native retained-copy member (`no` for the ordinary bundle); neither is inferred
+from the authoring machine. It emits a create-only table artifact under
+`.scratch`. Omit `--output` for raw table bytes on standard output. Retain the
+printed candidate, admission-base, target, retained-copy profile and artifact digest
+with the result. The source owner verifies the bound candidate and explicitly
+incorporates the proposed table into the final reviewed change. The tool
+never overwrites the source table. It derives only destination tree hashes
+while preserving the reviewed origin and companion-pair decisions. If a previously accepted release adds a new origin, its exact
+source authorization is separately authored and reviewed before generation
+uses it as a base. A source commit hash identifies bytes, not authorization.
+Do not use a workstation's installed tree to admit an origin. Final review,
+bundle qualification and installer receipt checks remain unchanged.
+
 ### Combining development checks
 
 Use the [plan](orchestrarium-2.0-plan.md#december-27-implementation-and-remaining-effort)

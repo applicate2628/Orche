@@ -1258,6 +1258,42 @@ The public writer captures the unchanged payload and accepted report, validates 
 
 For an existing package at a legacy item-relative leaf under artifacts/, the same custody contract accepts purpose legacy-opaque-artifact. An actual new stewardship review must bind the exact package size and SHA-256 and its provenance report; never backdate a run or infer admission from a release log. ZIP and gzip-compressed tar representations are recognized without extracting or validating members. The package stays at its original path. Unreviewed siblings, text mislabeled as an archive, and changed files retain ordinary navigation checks.
 
+To prepare a local, read-only manifest before reviewing a set of retained attachments:
+
+```text
+python agent-run-ledger.py --work-item work-items/active/example inventory-retained-attachments --directory retained-fixtures
+```
+
+The directory is relative to that work item. All ordinary files below it are
+inventoried, including non-ZIP files. The report contains relative paths,
+byte counts and SHA-256 values; it neither opens archive members nor infers
+their role or permissions. The optional `--max-entries` and `--max-bytes`
+bound the captured members and the file bytes read for identity. An incomplete
+observation returns status 1, identifies unread paths or subtrees, and has no
+complete-manifest digest. A successful observation returns 0 but does not
+change a ledger, establish an assessment, or authorize an archive move.
+
+The same `append --retained-work-attachment-assessment` command can receive
+one genuine independent assessment covering multiple exact ZIP or Word Open
+XML members. Use one report, the actual steward run, and one scope naming
+the inventoried owner-relative directory. The report embeds the complete
+inventory above, the explicitly reviewed refs and observed representations,
+their shared role and reading evidence, the relationship target, the outcome
+and the accepted reviewer run ID. Use basis `independent-review` and
+relationship contract `incoming-consumer-body-v1`. A producer assertion, file
+extension or central directory is not an independent content reading.
+Registration checks each current member against the recorded path and size
+before reading its body, and checks its exact digest before the format reader.
+Group ZIP qualification uses the same local-header requirement as single
+attachment qualification. It uses the ordinary historical publication
+transaction to retain one immutable
+report and one journal event. It never registers a PASS for each file.
+The existing optional material-source receipt and its recovery command describe
+only this immutable report copy, not the inventoried members or their roles.
+Do not place the review inside the inventoried directory: that would change
+the inventory it describes. Registration by itself is not a receipt for
+closing or moving any task.
+
 An independently assessed ordinary retained work attachment can remain at its
 original ordinary item-relative leaf, whether direct or nested. Its positive
 qualification uses the same actual internal stewardship record and immutable

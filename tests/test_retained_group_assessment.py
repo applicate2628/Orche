@@ -1,0 +1,210 @@
+"""One independently reviewed, scoped group is one received custody record."""
+import hashlib
+import io
+import json
+from zipfile import ZipFile
+
+import pytest
+
+from test_mutate_work_item import LEDGER, load_module, retained_preimage_cli, seed_active
+
+
+def group_case(tmp_path):
+    m = load_module()
+    root = tmp_path / "repo"
+    seed_active(m, root, "custodian")
+    item = root / "work-items" / "active" / "custodian"
+    (item / "agent-runs.jsonl").touch(exist_ok=True)
+    fixtures = item / "fixtures"
+    fixtures.mkdir()
+    for name in ("a", "b", "other"):
+        stream = io.BytesIO()
+        with ZipFile(stream, "w") as z:
+            z.writestr("test-results.txt", name)
+        (fixtures / (name + ".zip")).write_bytes(stream.getvalue())
+    inv = m.retained_attachment_inventory(item, "fixtures")
+    group = {"schemaVersion": 2, "kind": "retained-work-attachment-group-assessment",
+        "workItem": "custodian", "basis": "independent-review", "runId": "synthetic-group-a",
+        "inventory": inv, "reviewedMembers": [{"ref": "fixtures/a.zip", "representation": "zip"},
+                                             {"ref": "fixtures/b.zip", "representation": "zip"}],
+        "memberDependency": "each-member", "role": "retained-work-attachment",
+        "relationshipContract": "incoming-consumer-body-v1", "relationshipScope": "incoming-consumer-body",
+        "roleEvidence": "Actual synthetic test-export format.",
+        "readingEvidence": "All content of both listed fixtures inspected, not a sample.",
+        "relationshipEvidence": "The measurement in each listed body contains no resolvable link to alpha.",
+        "relationshipTarget": {"source":"active/alpha","destination":"archive/2026-10/alpha"},
+        "relationshipApplicability": "non-applicable", "applicableReading": "complete"}
+
+    def receive(group, role="knowledge-archivist", *, emit=False):
+        report = item / "batch-assessment.json"
+        report.write_text(json.dumps(group), encoding="utf-8")
+        digest = hashlib.sha256(report.read_bytes()).hexdigest()
+        result = retained_preimage_cli(item, LEDGER, "--work-item", str(item), "append",
+            "--role", role, "--execution-role", "internal", "--status", "completed", "--gate",
+            "PASS", "--event-kind", "standalone", "--run-id", group["runId"], "--scope", "fixtures",
+            "--artifact", report.name, "--artifact-revision", digest, "--started-at", "2026-10-04T00:00:00Z",
+            "--updated-at", "2026-10-04T00:00:05Z", "--retained-work-attachment-assessment",
+            *(("--material-source-receipt",) if emit else ()))
+        return result, digest
+    return m, root, item, group, receive
+
+
+def test_one_real_group_run_uses_existing_historical_custody(tmp_path):
+    m, root, item, group, receive = group_case(tmp_path)
+    original = (item / "agent-runs.jsonl").read_bytes()
+    result, digest = receive(group)
+    assert result.returncode == 0, result.stderr
+    rows = (item / "agent-runs.jsonl").read_bytes()
+    assert rows.startswith(original)
+    added = rows[len(original):].splitlines()
+    assert len(added) == 1
+    event = json.loads(added[0])
+    assert event["artifactRevision"] == digest and event["scope"] == ["fixtures"]
+    descriptors = [json.loads(e["result"]) for e in event["evidence"] if "result" in e]
+    assert len(descriptors) == 1 and descriptors[0]["purpose"] == "retained-work-attachment-group"
+    assert descriptors[0]["sha256"] == group["inventory"]["manifestSha256"]
+    assert (item / "review-artifact-custody" / digest).read_bytes() == (item / "batch-assessment.json").read_bytes()
+    key = hashlib.sha256(added[0]).hexdigest() + ".json"
+    assert (item / "review-artifact-custody" / "historical-pass" / key).is_file()
+    # Historical admission is not a declared live relationship. Neither a
+    # reviewed member nor an omitted sibling can become a close authorization.
+    for name in ("a.zip", "other.zip"):
+        assert not m._retained_preimage_consumer(item / "fixtures" / name, root / "work-items",
+            retained_relocation=("active/alpha", "archive/2026-10/alpha"))
+
+
+@pytest.mark.parametrize("bad", ["scope", "unknown-member", "unqualified", "automatic", "format",
+                                "changed", "extra", "mixed-owner", "duplicate-member"])
+def test_group_cannot_admit_unreviewed_or_changed_inputs(tmp_path, bad):
+    _, _, item, group, receive = group_case(tmp_path)
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes()
+    if bad == "scope":
+        group["relationshipTarget"] = {"source": "active/alpha", "destination":"archive/2026-10/beta"}
+    if bad == "unknown-member":
+        group["reviewedMembers"][0]["ref"] = "fixtures/*.zip"
+    if bad == "automatic":
+        group["basis"] = "automatic"
+    if bad == "format":
+        group["reviewedMembers"][0]["representation"] = "word-ooxml"
+    if bad == "changed":
+        old = (item / "fixtures/a.zip").read_bytes()
+        (item / "fixtures/a.zip").write_bytes(bytes(len(old)))
+    if bad == "extra":
+        (item / "fixtures/new.zip").write_bytes(b"unknown")
+    if bad == "mixed-owner":
+        group["inventory"]["owner"] = "active/foreign"
+    if bad == "duplicate-member":
+        group["reviewedMembers"].append(dict(group["reviewedMembers"][0]))
+    result, digest = receive(group, "qa-engineer" if bad == "unqualified" else "knowledge-archivist")
+    reason = {"scope": "relationship target", "unknown-member": "reviewed member",
+              "unqualified": "actual standalone stewardship", "automatic": "independent group",
+              "format": "representation differs", "changed": "inventory incomplete or changed",
+              "extra": "inventory incomplete or changed", "mixed-owner": "complete owner inventory",
+              "duplicate-member": "reviewed member"}[bad]
+    assert result.returncode != 0 and reason.encode() in result.stderr, result.stderr
+    assert ledger.read_bytes() == before and not (item / "review-artifact-custody" / digest).exists()
+
+
+def test_group_report_recovery_uses_only_the_existing_immutable_copy(tmp_path):
+    from test_material_source_receipt import _read_copy
+
+    _, _, item, group, receive = group_case(tmp_path)
+    result, digest = receive(group, emit=True)
+    assert result.returncode == 0, result.stderr
+    facts = [json.loads(line.partition(b" ")[2]) for line in result.stdout.splitlines()
+             if line.startswith(b"MATERIAL_SOURCE ")]
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes()
+    rows = before.splitlines()
+    assert len(rows) == len(facts) == 1
+    fact = facts[0]
+    assert fact["source"] == f"review-artifact-custody/{digest}"
+    assert fact["role"] == "historical-evidence-copy"
+    assert "fixtures" not in str(fact)
+    key = hashlib.sha256(rows[0]).hexdigest()
+    association = item / fact["association"]
+    snapshot = item / fact["source"]
+    envelope = association.read_bytes()
+    copy = snapshot.read_bytes()
+    # Recover the immutable report receipt, not another review of its inputs.
+    (item / "batch-assessment.json").unlink()
+    (item / "fixtures").rename(item / "retired-fixtures")
+    recovered, refacts = _read_copy(item, key)
+    assert recovered.returncode == 0 and refacts == facts, recovered.stderr
+    assert ledger.read_bytes() == before and association.read_bytes() == envelope
+    assert snapshot.read_bytes() == copy
+    snapshot.write_bytes(b"changed immutable copy")
+    refused, refacts = _read_copy(item, key)
+    assert refused.returncode == 1 and not refacts
+    assert ledger.read_bytes() == before
+
+
+@pytest.mark.parametrize("kind", ["prefixed", "empty"])
+def test_group_registration_requires_same_zip_header_as_single(tmp_path, kind):
+    m, _, item, group, receive = group_case(tmp_path)
+    source = item / "fixtures/a.zip"
+    if kind == "prefixed":
+        source.write_bytes(b"synthetic prefix" + source.read_bytes())
+    else:
+        with ZipFile(source, "w"):
+            pass
+    # A ZIP reader accepts these containers, but the single retained
+    # assessment contract intentionally requires a local file header.
+    with ZipFile(source) as archive:
+        assert archive.testzip() is None
+    assert not source.read_bytes().startswith(b"PK\x03\x04")
+    group["inventory"] = m.retained_attachment_inventory(item, "fixtures")
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes()
+    result, digest = receive(group)
+    assert result.returncode != 0, result.stdout
+    assert b"unsupported retained attachment representation" in result.stderr
+    assert ledger.read_bytes() == before
+    assert not (item / "review-artifact-custody" / digest).exists()
+
+
+@pytest.mark.parametrize("change", ["new", "larger", "same-size"])
+def test_group_current_identity_precedes_payload_acquisition_or_format_read(tmp_path, monkeypatch, change):
+    m, _, item, group, _ = group_case(tmp_path)
+    validator = m._validator_module()
+    monkeypatch.setattr(validator, "load_lifecycle_owner", lambda: m)
+    a = item / "fixtures/a.zip"
+    if change == "new":
+        (item / "fixtures/new.zip").write_bytes(b"synthetic unexpected sibling")
+    elif change == "larger":
+        a.write_bytes(a.read_bytes() + b"larger")
+    else:
+        before = a.stat().st_size
+        with ZipFile(a, "w") as archive:
+            archive.writestr("test-results.txt", "z")
+        assert a.stat().st_size == before
+    opened, parsed = [], []
+    open_identity = m._capture_file_identity_prefix
+    parse_format = m._incoming_zip_stream_kind
+
+    def observe(path, **kwargs):
+        opened.append(path.name)
+        return open_identity(path, **kwargs)
+
+    def classify(stream, local_header):
+        parsed.append(opened[-1])
+        return parse_format(stream, local_header)
+
+    monkeypatch.setattr(m, "_capture_file_identity_prefix", observe)
+    monkeypatch.setattr(m, "_incoming_zip_stream_kind", classify)
+    report = json.dumps(group).encode()
+    inventory = group["inventory"]
+    profile = {"purpose": validator._RETAINED_GROUP,
+        "byteCount": inventory["identityBytesRead"], "sha256": inventory["manifestSha256"],
+        "provenance": {"sha256": hashlib.sha256(report).hexdigest()}}
+    with pytest.raises(ValueError, match="group inventory incomplete or changed"):
+        validator.capture_retained_preimage_payload(item, {"ref": "fixtures"}, profile, report_data=report)
+    if change == "new":
+        assert "new.zip" not in opened
+    elif change == "larger":
+        assert "a.zip" not in opened
+    else:
+        assert "a.zip" in opened and "a.zip" not in parsed
+    assert not (item / "review-artifact-custody").exists()
+    assert (item / "agent-runs.jsonl").read_bytes() == b""

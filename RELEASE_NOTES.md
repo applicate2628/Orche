@@ -7,6 +7,36 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- The distribution owner can now stage an exact received candidate as inert
+  data in its already controlled store, independently verifying the original
+  and copied payloads without starting candidate code. Exact attempt recovery
+  is read-only and partial attempts remain separate. This does not activate
+  a release or establish a protected receiver.
+
+- Before reviewing a group of retained attachments, owners can now obtain one
+  read-only inventory with the paths, byte sizes and hashes of every ordinary
+  file in their selected directory. Incomplete reads name the affected scope;
+  neither the inventory nor a shared directory constitutes a review verdict.
+
+- A steward who has independently examined an explicitly listed group can
+  now register that one assessment through the existing ledger append,
+  without creating a separate PASS for every ZIP. The complete inventory
+  and scoped review are bound to one immutable report; merely inventorying
+  the files or recognizing their format supplies no review authority. The same
+  immutable report receipt can be recovered after a lost response. Registration
+  rejects members with unexpected paths or sizes before reading their bodies,
+  and verifies each exact digest before ZIP classification. This adds registration
+  and receipt recovery, not ordinary close authority for the group.
+
+- Maintainers can refresh selected Lead successor tree hashes once from the
+  composed source before review. Previously reviewed origin and role-pair
+  decisions remain unchanged, so unrelated managed helper edits do not
+  require manual hash recalculation. The exact committed candidate and its
+  explicit bundle target/profile determine the selected application input;
+  the generator emits a separate review artifact and does not
+  overwrite source. Installation and release checks keep
+  their existing exact source, ownership and receipt requirements.
+
 - Private history review can now prepare text findings in a mixed range
   after checking binary content. A binary finding still blocks handoff
   even after the display fills. The receiving owner can retry a failed
