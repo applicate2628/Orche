@@ -1,7 +1,9 @@
 """Contract for a deliberately requested, non-sending range receipt. All Git data is inert."""
 from __future__ import annotations
 
+from asyncio import CancelledError
 import contextlib
+import copy
 import dataclasses
 import json
 import hashlib
@@ -248,6 +250,77 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                 self.assertEqual(err.getvalue(), "")
 
     def test_private_preview_binds_whole_mixed_range_and_never_replays(self):
+        self._exercise_mixed_history(local_windows=False)
+
+    @unittest.skipUnless(os.environ.get("ORCHE_TEST_DISPATCHER"), "requires the source-built native dispatcher")
+    def test_private_local_windows_qualify_only_an_independently_received_result(self):
+        self._exercise_mixed_history(local_windows=True)
+
+    def _check_local_windows(self, resume, material, expected, sample):
+        owner = load("_local_receiver", ROOT / "scripts" / "maintenance" / "private_review.py")
+        wire, run, artifact = sample(material)
+        full = json.loads(wire)
+        packet_id = full["packetId"]
+        dispatcher = Path(os.environ["ORCHE_TEST_DISPATCHER"])
+
+        def window(original, start, stop):
+            self.assertIs(original, material)
+            return json.dumps(dict(full, decisions=full["decisions"][start:stop]))
+
+        def accept(identity, assembled):
+            self.assertEqual(identity, packet_id)
+            self.assertEqual(json.loads(assembled), full)
+            return assembled, run, artifact
+
+        session = mock.Mock()
+        session.admitted_local.return_value = True
+        session.review_window.side_effect = window
+        receiver = mock.Mock(side_effect=accept)
+
+        def bind():
+            return owner.local_review_receiver(self.scanner, dispatcher=dispatcher,
+                                               session=session, receive_result=receiver)
+
+        callback = bind()
+        self.assertEqual(resume(callback), expected)
+        self.assertEqual(resume(callback), expected)
+        self.assertEqual(session.review_window.call_count, 16)
+        with self.assertRaisesRegex(ValueError, "private-review-drift"):
+            callback(copy.deepcopy(material))
+        receiver.assert_called_once()
+        session.review_window.reset_mock()
+        receiver.reset_mock()
+        session.admitted_local.return_value = False
+        self.assertEqual(resume(bind())["stage"], "review")
+        session.review_window.assert_not_called()
+        session.admitted_local.return_value = True
+        for failure in (TimeoutError(), KeyboardInterrupt(), CancelledError(), SystemExit("private"), "{}", "trailing"):
+            callback = bind()
+            session.review_window.side_effect = [failure]
+            self.assertEqual(resume(callback)["stage"], "review")
+            self.assertEqual(resume(callback)["stage"], "review")
+            session.review_window.assert_called_once()
+            session.review_window.reset_mock()
+        receiver.assert_not_called()
+        session.review_window.side_effect = window
+        session.admitted_local.side_effect = [True, False]
+        callback = bind()
+        self.assertEqual(resume(callback)["stage"], "review")
+        session.review_window.assert_called_once()
+        receiver.assert_not_called()
+        session.admitted_local.side_effect = None
+        self.assertEqual(resume(callback), expected)
+        self.assertEqual([call.args[1] for call in session.review_window.call_args_list],
+                         list(range(0, 188, 12)))
+        receiver.assert_called_once()
+        receiver.reset_mock()
+        receiver.side_effect = lambda identity, assembled: (assembled + b" ", run, artifact)
+        callback = bind()
+        self.assertEqual(resume(callback)["stage"], "review")
+        self.assertEqual(resume(callback)["stage"], "review")
+        receiver.assert_called_once()
+
+    def _exercise_mixed_history(self, *, local_windows):
         s = self.scanner
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -302,6 +375,12 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                                                   publicationAuthority=False, occurrences=188, rejected=53))
                     self.assertEqual(len(retained), 1)
                     self.assertEqual(len(retained[0]["content"]), 1)
+                    if local_windows:
+                        self._check_local_windows(resume, custody.material, result, receive)
+                        self.assertFalse(any(home.rglob("*.json")))
+                        self.assertEqual(out.getvalue(), "")
+                        self.assertEqual(err.getvalue(), "")
+                        return
                     self.assertFalse(any(home.rglob("*.json")))
                     def incomplete(material):
                         wire, run, reference = receive(material)

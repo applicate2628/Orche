@@ -7,6 +7,22 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Project-bound instruction delivery now rejects stale local layers,
+  mismatched directories and conflicting hook fields. A verified expanded
+  Claude entry can be checked without importing it twice. The Codex
+  instructions identify Grok as a policy name. Recheck the complete
+  reference before using it. Installed instructions remain unchanged.
+- Rust route preview checks the checkpoint key against its stage and
+  artifact digest. Desktop keeps prior evidence when a missing project
+  incorrectly returns tasks.
+- The optional private-review callback preserves verified windows in the
+  same process and stops on uncertain delivery. The synthetic preview
+  exercises native assembly without publishing or changing a policy.
+- The [integration review](docs/orchestrarium-2.0-plan.md#task-control-and-tool-access)
+  records which interfaces work today, how independent teams can exchange
+  evidence and where distributed execution needs separate qualification.
+  The offline examples do not start a service or enable any provider.
+
 - Legacy `agent-run-ledger init` now uses the same project transaction as task
   closure before creating an active item or changing its status and ledger.
   If that project is busy, initialization leaves those files untouched and can

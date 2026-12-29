@@ -157,6 +157,28 @@ fn distinguishes_unknown_totals_from_zero_and_removes_only_confirmed_absences() 
 }
 
 #[test]
+fn a_missing_project_cannot_present_rows_as_current_during_recovery() {
+    let mut view = Overview::new(project());
+    observe(&mut view, SAMPLE);
+    assert!(view.select("ledger-helper"));
+    let mut data: Value = serde_json::from_slice(SAMPLE).unwrap();
+    data["state"] = json!("missing");
+    data["cause"] = json!("active-directory-missing");
+    for field in ["itemCount", "totalRuns", "withEvidence"] {
+        data[field] = Value::Null;
+    }
+    observe(&mut view, data.to_string().as_bytes());
+    assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+    assert_eq!(view.navigate(Navigation::Next, None), None);
+    assert!(view.selection().current.is_none());
+    assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
+
+    observe(&mut view, SAMPLE);
+    assert_eq!(view.selection().current.unwrap().work_item, "ledger-helper");
+    assert!(view.selection().stale.is_none());
+}
+
+#[test]
 fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snapshot() {
     let mut view = Overview::new(project());
     observe(&mut view, SAMPLE);

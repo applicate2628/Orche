@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="737" viewBox="0 0 360 737" role="img" aria-labelledby="title desc">
+  <title id="title">Local execution</title>
+  <desc id="desc">Source flow. A Lead sends a scoped CLI request. Orche checks one route. A local agent calls the approved inference provider and may use a permitted tool. A receiver records evidence for independent review and acceptance by the Lead.</desc>
+  <rect width="360" height="737" fill="#fff"/>
+  <g font-family="DejaVu Sans, Arial, sans-serif" text-anchor="middle">
+    <!-- Status is carried by wording, shape and color. -->
+    <rect x="10" y="10" width="31" height="31" rx="8" fill="#008360" stroke="#008360" stroke-width="0"/>
+    <text x="25.5" y="32" font-size="19" font-weight="bold" fill="#fff">1</text>
+    <text x="52" y="33" text-anchor="start" font-size="21" font-weight="bold" fill="#122942">Local execution</text>
+    <circle cx="17" cy="60" r="5" fill="#008360"/>
+    <text x="30" y="65" text-anchor="start" font-size="14.25" font-weight="bold" fill="#005c43">In source</text>
+    <path d="M202 54 l6 6 -6 6 -6 -6Z" fill="#c66a00"/>
+    <text x="216" y="65" text-anchor="start" font-size="14.25" font-weight="bold" fill="#863e00">Held</text>
+    <!-- Caller and admission -->
+    <rect x="10" y="82" width="340" height="60" rx="11" fill="#e9faf4" stroke="#008360" stroke-width="1.75"/>
+    <text x="180" y="106" font-size="16" font-weight="bold" fill="#005c43">Lead · requester</text>
+    <text x="180" y="127" font-size="14.25" fill="#122942">Defines the task, scope and revision.</text>
+    <path d="M48 143 V172" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M43 169 h10 l-5 9Z" fill="#008360"/>
+    <text x="64" y="165" text-anchor="start" font-size="14.25" font-weight="bold" fill="#005c43">Explicit CLI request</text>
+    <rect x="10" y="179" width="340" height="60" rx="11" fill="#e9faf4" stroke="#008360" stroke-width="1.75"/>
+    <text x="180" y="203" font-size="16" font-weight="bold" fill="#005c43">Orche · one coordinator</text>
+    <text x="180" y="224" font-size="14.25" fill="#122942">Checks rights and budget for one route.</text>
+    <path d="M180 240 V250 M92 250 H268" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M92 250 V261" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M87 258 h10 l-5 9Z" fill="#008360"/>
+    <path d="M268 250 V261" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M263 258 h10 l-5 9Z" fill="#008360"/>
+    <!-- Alternative bindings for a single admitted operation -->
+    <rect x="10" y="269" width="164" height="114" rx="11" fill="#e9faf4" stroke="#008360" stroke-width="1.75"/>
+    <text x="92" y="291" font-size="14.25" fill="#364d65">Interface</text>
+    <text x="92" y="312" font-size="16" font-weight="bold" fill="#005c43">Agent SDK</text>
+    <path d="M24 325 h136" fill="none" stroke="#b1e8d8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="92" y="346" font-size="14.25" fill="#364d65">Transport</text>
+    <text x="92" y="367" font-size="14.25" font-weight="bold" fill="#005c43">Worker pipes</text>
+    <rect x="186" y="269" width="164" height="114" rx="11" fill="#e9faf4" stroke="#008360" stroke-width="1.75"/>
+    <text x="268" y="291" font-size="14.25" fill="#364d65">Interface</text>
+    <text x="268" y="312" font-size="16" font-weight="bold" fill="#005c43">ACP client</text>
+    <path d="M200 325 h136" fill="none" stroke="#b1e8d8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="268" y="346" font-size="14.25" fill="#364d65">Transport</text>
+    <text x="268" y="367" font-size="14.25" font-weight="bold" fill="#005c43">JSON-RPC on stdio</text>
+    <path d="M92 384 V394 H268 V384" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M180 394 V403" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M175 400 h10 l-5 9Z" fill="#008360"/>
+    <!-- A model call and a tool call have different owners. -->
+    <rect x="10" y="411" width="340" height="126" rx="11" fill="#e9faf4" stroke="#008360" stroke-width="1.75"/>
+    <text x="180" y="435" font-size="16" font-weight="bold" fill="#005c43">Agent · selected runtime</text>
+    <path d="M180 444 V454 M92 454 H268" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M92 454 V460" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M87 457 h10 l-5 9Z" fill="#008360"/>
+    <path d="M268 454 V460" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M263 457 h10 l-5 9Z" fill="#008360"/>
+    <rect x="22" y="468" width="152" height="56" rx="8" fill="#fff" stroke="#008360" stroke-width="1.25"/>
+    <text x="98" y="490" font-size="15.5" font-weight="bold" fill="#005c43">Inference</text>
+    <text x="98" y="511" font-size="14.25" fill="#122942">Bound endpoint</text>
+    <rect x="186" y="468" width="152" height="56" rx="8" fill="#fff" stroke="#008360" stroke-width="1.25"/>
+    <text x="262" y="490" font-size="15.5" font-weight="bold" fill="#005c43">MCP tool call</text>
+    <text x="262" y="511" font-size="14.25" fill="#122942">Only if allowed</text>
+    <path d="M48 538 V567" fill="none" stroke="#008360" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M43 564 h10 l-5 9Z" fill="#008360"/>
+    <text x="64" y="560" text-anchor="start" font-size="14.25" font-weight="bold" fill="#005c43">Return result and evidence</text>
+    <rect x="10" y="574" width="340" height="60" rx="11" fill="#e9faf4" stroke="#008360" stroke-width="1.75"/>
+    <text x="180" y="598" font-size="16" font-weight="bold" fill="#005c43">Orche · independent review</text>
+    <text x="180" y="619" font-size="14.25" fill="#122942">The Lead decides after peer review.</text>
+    <rect x="10" y="660" width="340" height="62" rx="10" fill="#fff7df" stroke="#c66a00" stroke-width="1.7" stroke-dasharray="5 4"/>
+    <text x="180" y="684" font-size="15" font-weight="bold" fill="#863e00">Held routes stop before launch</text>
+    <text x="180" y="706" font-size="14.25" fill="#122942">Protocol tests alone cannot grant access.</text>
+  </g>
+</svg>

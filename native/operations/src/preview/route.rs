@@ -51,6 +51,10 @@ struct Resolution {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Checkpoint {
+    #[serde(rename = "checkpoint")]
+    stage: String,
+    artifact_sha256: String,
+    key: String,
     task_class: String,
     role: String,
     requested_profile: String,
@@ -282,6 +286,18 @@ pub fn preview_route_with_skill(
     // A resolved checkpoint always specifies the pair selected for its profile.
     // Compare the resolver's bindings without repeating model discovery here.
     if let Some(checkpoint) = &r.critical_checkpoint {
+        // The resolver binds the stage and artifact in one key. Check that
+        // internal claim without opening the artifact or selecting a profile.
+        let digest = &checkpoint.artifact_sha256;
+        if checkpoint.stage.trim().is_empty()
+            || digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            || checkpoint.key != format!("{}:{digest}", checkpoint.stage)
+        {
+            return Err("invalid-resolution");
+        }
         if checkpoint.task_class != task || checkpoint.role != role {
             return Err("task-binding-changed");
         }

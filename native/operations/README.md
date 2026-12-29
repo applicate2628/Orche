@@ -152,6 +152,17 @@ from the one checked before the read. On a submit hook, inspect the
 observed request and block reason. The outer CLI may exit successfully
 after the handler blocks a prompt.
 
+Without `--project` this validates source only. For explicit project
+delivery the current clean entry must already be present. Run from inside
+that project. For Codex specify the actual `--codex-home` and the exact
+`--codex-cwd` when below the root. For Claude use the exact expanded
+entry without a second shared file. The submit event directory must match
+the process directory. Duplicate JSON fields invalidate the event.
+Changed project layers block handoff even at equal byte counts. These
+checks cannot establish what an existing session loaded or install
+or trust a hook. Previewing a proposed installation still uses the
+installer templates separately.
+
 - For a managed CLI invocation, append `--launch-action TOPIC --terminal-receipt PATH`
   to the first command above. Put the remaining wrapper options last and
   supply the plain UTF-8 task on standard input. This **starts a real

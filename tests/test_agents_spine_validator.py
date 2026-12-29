@@ -448,6 +448,9 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
     damage = None
 
     def intercept(argv, **kwargs):
+        if argv[1] == "check-codex-chain":
+            assert b"private-" not in kwargs["input"]
+            return native(argv, **kwargs)
         if argv[1] == "project-instructions":
             result = native(argv, **kwargs)
             if damage:
@@ -530,6 +533,45 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
         capsysbinary.readouterr()
         assert validator.main(args) == code
         assert not reference.exists() and not calls and not capsysbinary.readouterr().out
+
+    project = tmp_path / "project"
+    child = project / "nested"
+    child.mkdir(parents=True)
+    (project / ".claude").mkdir()
+    reference.write_bytes(data)
+    for path, document in json.loads(data)["documents"].items():
+        (project / path).write_bytes(document.encode())
+
+    home = tmp_path / "home"
+    home.mkdir()
+    scoped = ["--project", str(project), "--codex-cwd", str(child), "--codex-home", str(home)]
+    for cwd, actual in ((tmp_path, home), (project, home), (child, tmp_path)):
+        monkeypatch.chdir(cwd)
+        monkeypatch.setenv("CODEX_HOME", str(actual))
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
+        assert validator.main([*scoped, *request, *options]) == 1
+        assert sys.stdin.buffer.tell() == 0 and not calls
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.chdir(child)
+
+    class ReplacedLayer(io.BytesIO):
+        def read(self, size):
+            layer.write_bytes(b"X" + layer.read_bytes()[1:])
+            return super().read(size)
+
+    for layer, args, payload, code in (
+        (child / "AGENTS.override.md", [*scoped[2:], *request, *options], task, 1),
+        (project / ".claude/CLAUDE.md", [*command, "claude", "publication", "--prompt-hook"],
+         json.dumps(dict(hook_event_name="UserPromptSubmit", cwd=str(child))).encode(), 2),
+    ):
+        if not layer.exists():
+            layer.write_bytes(b"private-A")
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(ReplacedLayer(payload)))
+        capsysbinary.readouterr()
+        assert validator.main(["--project", str(project), *args]) == code
+        output = capsysbinary.readouterr()
+        assert layer.read_bytes().startswith(b"X") and not calls
+        assert not output.out and b"private-" not in output.err
     assert not (tmp_path / "unused.receipt").exists()
 
 
@@ -542,12 +584,29 @@ def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tm
     event = b'{"hook_event_name":"UserPromptSubmit","prompt":"private","action":"resume","client":"codex"}'
 
     def hook(payload):
-        return subprocess.run([*args, "--prompt-hook"], input=payload, capture_output=True, timeout=45)
+        return subprocess.run([*args, "--prompt-hook"], input=payload, capture_output=True, timeout=45, cwd=tmp_path)
 
     result = hook(event)
     assert result.returncode == 0 and b"private" not in result.stderr
     assert json.loads(result.stdout) == {"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit", "additionalContext": expected.decode()}}
+    args.extend(["--project", str(tmp_path)])
+    directory = tmp_path / ".claude"
+    directory.mkdir()
+    scoped = json.dumps(dict(json.loads(event), cwd=str(tmp_path))).encode()
+    assert hook(scoped).returncode == 2
+    entry = directory / "CLAUDE.md"
+    entry.write_bytes(json.loads(reference.read_bytes())["documents"][".claude/CLAUDE.md"].encode())
+    assert hook(scoped).stdout == result.stdout
+    assert hook(event).returncode == 2
+    assert hook(json.dumps(dict(json.loads(event), cwd=str(tmp_path.parent))).encode()).returncode == 2
+    for duplicate in (b'"cwd":"other"', b'"hook_event_name":"SessionStart"'):
+        assert hook(b"{" + duplicate + b"," + scoped[1:]).returncode == 2
+    extra = directory / "AGENTS.md"
+    extra.write_bytes(b"private")
+    assert hook(scoped).returncode == 2
+    extra.unlink()
+    del args[-2:]
     # A complete source projection can still be cut by the receiving
     # client. A hook must refuse unqualified routes even with a valid file.
     for client, action in (("claude", "review"), ("claude", "resume"), ("codex", "publication")):

@@ -1201,7 +1201,13 @@ checkpoints below retain their original scope; they are not fresh acceptance.
 | Antigravity | Native Lead startup skill/rule/SessionStart, advisory write and command hooks, and its own installed shared Codex SDK runtime. Reviewer, read-only Consultant and scoped Worker reuse existing dispatch/custody/receiving; no separate AGY SDK adapter. | Complete remaining supported native lifecycle/subagent handoff and live qualification. Synthetic installed-path checks are not AGY session or OS sandbox acceptance. |
 | Copilot | Explicit public Consultant (fresh and received-predecessor continuation), fresh Reviewer and scoped Worker; scoped child decision sessions through the existing Host lifecycle and canonical Windows receiving. Source/offline qualification only. | Qualify the current installed runtime and native session lifecycle; remaining native Lead/subagent integration must use verified vendor capabilities. |
 | Kimi | Current Kimi Code ACP owner, configuration-currentness handling and canonical receiving; private global tool policy is independent of agent-profile discovery. | Qualify the installed native runtime and remaining supported integrations. Do not substitute archived kimi-cli/kimi-sdk, an unqualified kimi-agent-sdk, or a model API. |
-| Grok | Candidate protocol support is not live-qualified execution. | Integrate the official Grok Build Agent Client Protocol (ACP) route, including account/tool enforcement and result receiving; do not invent a separate vendor SDK or substitute the xAI model API. |
+| Grok Build | [ACP exchange and process composition](#dormant-grok-acp-slice) are implemented offline. This is not live-qualified execution. | Keep launch unavailable. Qualify actual identity, effective internal tools, native compatibility and durable receiving before any admission. |
+| MiniMax Code | [ACP exchange](#minimax-code-acp-addition) via a borrowed Python client. Live acquisition is closed. | Verify the exact entry point, inherited tools, runtime permissions, account, owned streams and durable receiving. Keep the separate profile and receiving work with its existing owner. |
+| MiMoCode | [ACP exchange](#mimocode-acp-addition) with explicit model and variant checks and a callback drain. Live acquisition is closed. | Verify native process and local HTTP ownership, effective permissions, account, cancellation and durable receiving. |
+
+See the [agent and interface inventory](orchestrarium-2.0-plan.md#agent-and-interface-inventory)
+for role-specific evidence, alternatives and phase dependencies. These rows
+do not add providers to the [approved role matrix](#approved-roleaccess-acceptance-scope).
 
 ### Copilot provisioning boundary
 

@@ -93,6 +93,10 @@ impl Snapshot {
     // A partial collection can still have complete rows. Only complete
     // observations may supply totals or invalidate a previous selection.
     fn consistent(&self) -> bool {
+        // In a project read, missing means the active directory itself was absent.
+        if self.state == State::Missing && !self.items.is_empty() {
+            return false;
+        }
         let size_ok = match self.item_count {
             Some(n) => n == self.items.len() && (n > 0 || self.state == State::Empty),
             None => !self.state.known(),

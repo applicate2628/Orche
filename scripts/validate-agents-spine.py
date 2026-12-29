@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import re
 import stat
@@ -469,9 +470,10 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     return {"version": 3, "routes": routes, "inventory": inventory, "documents": targets}, delivery
 
 
-def _check_codex_chain(args, proposal_size: int, *, report: bool) -> None:
+def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, str | None]:
     """Observe explicit layers only. Client-specific framing is not a file."""
     from production_installer import _contains_reparse
+    observed = {}
 
     def layer(directory: Path, *, proposal=None):
         if _contains_reparse(directory):
@@ -481,6 +483,7 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> None:
             paths.append("AGENTS.md")
         try:
             inputs = _project_preimages(directory, {name: name for name in paths})
+            observed.update(inputs)
         except (ValueError, OSError):
             print("FAIL: Codex layer requires readable regular UTF-8 files without links", file=sys.stderr)
             raise
@@ -524,9 +527,12 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> None:
         raise ValueError("Codex chain refused")
     if report:
         print(f"Selected Codex files: {int(result.stdout)} bytes, excluding client framing", file=sys.stderr)
+    return observed
 
 
-def _prompt_hook(route: list[str], selected: bytes, recheck: Callable[[], None]) -> None:
+def _prompt_hook(route: list[str], selected: bytes, recheck: Callable[[], None], *, project: Path | None) -> None:
+    from sdk_execution.contracts import strict_json
+
     # Qualify the transport separately from source/entry budgets. Claude
     # 2.1.310 forwarded only part of the larger review and resume sets.
     # This is the tested publication payload size, not a vendor limit.
@@ -536,9 +542,12 @@ def _prompt_hook(route: list[str], selected: bytes, recheck: Callable[[], None])
     # text, working directory, tool input or any other event field.
     limit = 1024 * 1024
     payload = sys.stdin.buffer.read(limit + 1)
-    event = json.loads(payload.decode("utf-8")) if len(payload) <= limit else None
+    event = strict_json(payload.decode("utf-8")) if len(payload) <= limit else None
     if not isinstance(event, dict) or event.get("hook_event_name") != "UserPromptSubmit":
         raise ValueError("expected UserPromptSubmit")
+    # An event can invalidate the trusted scope, never select another one.
+    if project is not None and (not isinstance(event.get("cwd"), str) or Path(event["cwd"]) != Path.cwd()):
+        raise ValueError("unbound hook directory")
     recheck()
     context = {"hookEventName": "UserPromptSubmit", "additionalContext": selected.decode()}
     sys.stdout.buffer.write(json.dumps({"hookSpecificOutput": context}).encode())
@@ -567,7 +576,9 @@ def _launch_action(client: str, options: list[str], selected: bytes, recheck: Ca
                   stdin_snapshot=prefix + task)
 
 
-def _checked_projection(args, root: Path, *, report: bool) -> tuple[bytes, list[str] | None, bytes]:
+def _checked_projection(args, root: Path, *, report: bool) -> tuple[
+    bytes, list[str] | None, bytes, dict[Path, str | None]
+]:
     from production_installer import _render_codex_document
 
     bundle, delivery = _project_instructions(root, args.native_projection, args.for_action)
@@ -589,6 +600,7 @@ def _checked_projection(args, root: Path, *, report: bool) -> tuple[bytes, list[
     sizes = {name: len(body.encode()) for name, body in docs.items()}
     if max(sizes["AGENTS.md"], sizes[".claude/CLAUDE.md"]) > 16 * 1024:
         raise ValueError("clean projection exceeds the 16 KiB design budget")
+    existing = {}
     if args.project is not None:
         from production_installer import _contains_reparse
 
@@ -596,9 +608,25 @@ def _checked_projection(args, root: Path, *, report: bool) -> tuple[bytes, list[
             raise ValueError("ambiguous project path")
         # Measure both original layers locally. Never emit retained project text.
         existing = _project_preimages(args.project, {**docs, ".claude/AGENTS.md": ""})
-        codex = _render_codex_document(existing[args.project / "AGENTS.md"], docs["AGENTS.md"])
-        claude = _claude_candidate(bundle["inventory"], existing[args.project / ".claude/CLAUDE.md"],
-                                    existing[args.project / ".claude/AGENTS.md"])
+        codex_entry = existing[args.project / "AGENTS.md"]
+        claude_entry = existing[args.project / ".claude/CLAUDE.md"]
+        shared_entry = existing[args.project / ".claude/AGENTS.md"]
+        # The clean Claude projection has already expanded the import.
+        # It is not an installer template with a second editable shared file.
+        expanded = claude_entry == docs[".claude/CLAUDE.md"] and shared_entry is None
+        if args.prompt_hook or args.launch_action is not None:
+            cwd = Path.cwd()
+            if not cwd.is_relative_to(args.project.absolute()) or _contains_reparse(cwd):
+                raise ValueError("unbound project directory")
+            if args.for_action[0] == "codex":
+                home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+                if (cwd != (args.codex_cwd or args.project).absolute() or args.codex_home is None
+                        or args.codex_home.absolute() != home.absolute() or codex_entry != docs["AGENTS.md"]):
+                    raise ValueError("unbound Codex instruction chain")
+            elif not expanded:
+                raise ValueError("missing or changed project entry")
+        codex = _render_codex_document(codex_entry, docs["AGENTS.md"])
+        claude = claude_entry if expanded else _claude_candidate(bundle["inventory"], claude_entry, shared_entry)
         sizes = {"AGENTS.md": len(codex.encode()), ".claude/CLAUDE.md": len(claude.encode())}
     # Count the exact bytes to be released, including any separators.
     # A list of keys alone never counts as having read the procedures.
@@ -615,7 +643,7 @@ def _checked_projection(args, root: Path, *, report: bool) -> tuple[bytes, list[
             print(f"FAIL: {client} proposal exceeds budget by {total - budget} bytes", file=sys.stderr)
             raise ValueError("over budget")
     if args.project is not None:
-        _check_codex_chain(args, sizes["AGENTS.md"], report=report)
+        existing.update(_check_codex_chain(args, sizes["AGENTS.md"], report=report))
     # Canonical bytes, including all deferred text, import, fences and source map.
     encoded = (json.dumps(bundle, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
     if args.check_projection:
@@ -634,12 +662,14 @@ def _checked_projection(args, root: Path, *, report: bool) -> tuple[bytes, list[
             except (KeyError, TypeError, json.JSONDecodeError, UnicodeError):
                 pass
             raise ValueError("noncanonical projection or unknown inventory")
-    return encoded, delivery, selected
+    # Include local inputs only in the in-memory comparison across the
+    # blocking read. Equal budgets do not imply equal instructions.
+    return encoded, delivery, selected, existing
 
 
 def _validate_projection(args, root: Path) -> int:
     checked = _checked_projection(args, root, report=True)
-    encoded, delivery, selected = checked
+    encoded, delivery, selected, _ = checked
 
     def recheck() -> None:
         # Standard input can block across a policy update. Repeat the same
@@ -650,7 +680,7 @@ def _validate_projection(args, root: Path) -> int:
             raise ValueError("instruction projection changed during input")
 
     if args.prompt_hook:
-        _prompt_hook(args.for_action, selected, recheck)
+        _prompt_hook(args.for_action, selected, recheck, project=args.project)
     elif args.launch_action is not None:
         return _launch_action(args.for_action[0], args.launch_action, selected, recheck)
     elif args.deliver_action or args.procedure is not None:

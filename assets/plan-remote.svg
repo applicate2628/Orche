@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="956" viewBox="0 0 360 956" role="img" aria-labelledby="title desc">
+  <title id="title">Delegated review</title>
+  <desc id="desc">Planned flow. A local replay connects two independent Leads. A requests a result at a fixed revision. B controls execution and returns evidence. A retains acceptance. Network service is deferred.</desc>
+  <rect width="360" height="956" fill="#fff"/>
+  <g font-family="DejaVu Sans, Arial, sans-serif" text-anchor="middle">
+    <!-- Status is carried by wording, shape and color. -->
+    <rect x="10" y="10" width="31" height="31" rx="8" fill="#1d62ca" stroke="#1d62ca" stroke-width="0"/>
+    <text x="25.5" y="32" font-size="19" font-weight="bold" fill="#fff">2</text>
+    <text x="52" y="33" text-anchor="start" font-size="21" font-weight="bold" fill="#122942">Delegated review</text>
+    <circle cx="17" cy="60" r="5" fill="#1d62ca"/>
+    <text x="30" y="65" text-anchor="start" font-size="14.25" font-weight="bold" fill="#12438d">Planned test</text>
+    <path d="M202 54 l6 6 -6 6 -6 -6Z" fill="#c66a00"/>
+    <text x="216" y="65" text-anchor="start" font-size="14.25" font-weight="bold" fill="#863e00">Deferred</text>
+    <!-- Two input interfaces, one set of task owners -->
+    <rect x="10" y="82" width="164" height="112" rx="11" fill="#eef5ff" stroke="#1d62ca" stroke-width="1.75"/>
+    <text x="92" y="105" font-size="15.25" font-weight="bold" fill="#12438d">Desktop or CLI</text>
+    <path d="M24 117 h136" fill="none" stroke="#bdd5fa" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="92" y="139" font-size="14.25" font-weight="bold" fill="#12438d">Operation API</text>
+    <text x="92" y="160" font-size="14.25" fill="#364d65">Transport</text>
+    <text x="92" y="181" font-size="14.25" fill="#122942">Local call</text>
+    <rect x="186" y="82" width="164" height="112" rx="11" fill="#eef5ff" stroke="#1d62ca" stroke-width="1.75"/>
+    <text x="268" y="105" font-size="15.25" font-weight="bold" fill="#12438d">Editor</text>
+    <path d="M200 117 h136" fill="none" stroke="#bdd5fa" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="268" y="139" font-size="14.25" font-weight="bold" fill="#12438d">Orche ACP agent</text>
+    <text x="268" y="160" font-size="14.25" fill="#364d65">Transport</text>
+    <text x="268" y="181" font-size="14.25" fill="#122942">Standard I/O</text>
+    <path d="M92 195 V205 H268 V195" fill="none" stroke="#1d62ca" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M180 205 V214" fill="none" stroke="#1d62ca" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M175 211 h10 l-5 9Z" fill="#1d62ca"/>
+    <rect x="10" y="222" width="340" height="60" rx="11" fill="#eef5ff" stroke="#1d62ca" stroke-width="1.75"/>
+    <text x="180" y="246" font-size="16" font-weight="bold" fill="#12438d">Lead A · requester</text>
+    <text x="180" y="267" font-size="14.25" fill="#122942">Binds a scope, revision and recipient.</text>
+    <path d="M48 283 V312" fill="none" stroke="#1d62ca" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M43 309 h10 l-5 9Z" fill="#1d62ca"/>
+    <text x="64" y="305" text-anchor="start" font-size="14.25" font-weight="bold" fill="#12438d">Request an independent review</text>
+    <!-- Exchange under test, without opening a listener -->
+    <rect x="10" y="319" width="340" height="115" rx="11" fill="#eef5ff" stroke="#1d62ca" stroke-width="1.75"/>
+    <text x="180" y="343" font-size="16" font-weight="bold" fill="#12438d">SRV1 · local simulation</text>
+    <rect x="21" y="355" width="130" height="34" rx="7" fill="#fff" stroke="#1d62ca" stroke-width="1.3"/>
+    <rect x="209" y="355" width="130" height="34" rx="7" fill="#fff" stroke="#1d62ca" stroke-width="1.3"/>
+    <text x="86" y="377" font-size="14.5" font-weight="bold" fill="#12438d">A2A client</text>
+    <text x="274" y="377" font-size="14.5" font-weight="bold" fill="#12438d">A2A server</text>
+    <path d="M151 372 H199" fill="none" stroke="#1d62ca" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M197 367 l10 5 -10 5Z" fill="#1d62ca"/>
+    <text x="180" y="416" font-size="14.25" fill="#122942">Replay only. No network listener.</text>
+    <path d="M180 435 V451" fill="none" stroke="#1d62ca" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M175 448 h10 l-5 9Z" fill="#1d62ca"/>
+    <rect x="10" y="459" width="340" height="60" rx="11" fill="#eef5ff" stroke="#1d62ca" stroke-width="1.75"/>
+    <text x="180" y="483" font-size="16" font-weight="bold" fill="#12438d">Lead B · independent peer</text>
+    <text x="180" y="504" font-size="14.25" fill="#122942">Chooses its team, budget and review.</text>
+    <path d="M48 520 V549" fill="none" stroke="#1d62ca" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M43 546 h10 l-5 9Z" fill="#1d62ca"/>
+    <text x="64" y="542" text-anchor="start" font-size="14.25" font-weight="bold" fill="#12438d">Message or task with evidence</text>
+    <rect x="10" y="556" width="340" height="60" rx="11" fill="#eef5ff" stroke="#1d62ca" stroke-width="1.75"/>
+    <text x="180" y="580" font-size="16" font-weight="bold" fill="#12438d">Lead A · acceptance</text>
+    <text x="180" y="601" font-size="14.25" fill="#122942">Checks the revision and evidence.</text>
+    <text x="180" y="641" font-size="14.25" font-weight="bold" fill="#12438d">A lost reply requires reconciliation.</text>
+    <rect x="10" y="660" width="340" height="62" rx="10" fill="#fff7df" stroke="#c66a00" stroke-width="1.7" stroke-dasharray="5 4"/>
+    <text x="180" y="684" font-size="15" font-weight="bold" fill="#863e00">Deferred · network service</text>
+    <text x="180" y="706" font-size="14.25" fill="#122942">Requires separate approval and checks.</text>
+    <rect x="10" y="738" width="340" height="204" rx="11" fill="#eaf3ff" stroke="#2164c9" stroke-width="1.8"/>
+    <text x="180" y="762" font-size="16" font-weight="bold" fill="#12438d">Rights and data by placement</text>
+    <g font-size="14.25" fill="#122942">
+      <text x="180" y="788">Local · Orche admits each attempt.</text>
+      <text x="180" y="807">Project and credentials stay local.</text>
+      <text x="180" y="837">Hybrid · One issuer grants capacity.</text>
+      <text x="180" y="856">Workers return approved evidence.</text>
+      <text x="180" y="886">Cloud · Authorize the node and spend.</text>
+      <text x="180" y="905">Share only the approved revision.</text>
+      <text x="180" y="928" font-weight="bold">The receiver checks the result.</text>
+    </g>
+  </g>
+</svg>

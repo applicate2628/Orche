@@ -677,7 +677,13 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.assertEqual((run.returncode, run.stderr), (0, ""))
         self.assertEqual(json.loads(run.stdout)["model"], NEXT)
         self.assertNotIn("artifactSha256", run.stdout)
+        self.assertNotIn(checkpoint["artifactSha256"], run.stdout)
         for changes, reason in (
+            ({"criticalCheckpoint": dict(checkpoint, artifactSha256="b" * 64)}, "invalid-resolution"),
+            ({"criticalCheckpoint": dict(checkpoint, checkpoint="delivery")}, "invalid-resolution"),
+            ({"criticalCheckpoint": dict(checkpoint, artifactSha256="A" * 64, key="plan:" + "A" * 64)},
+             "invalid-resolution"),
+            ({"criticalCheckpoint": {k: v for k, v in checkpoint.items() if k != "key"}}, "invalid-resolution"),
             ({"criticalCheckpoint": dict(checkpoint, taskClass="review")}, "task-binding-changed"),
             ({"criticalCheckpoint": dict(checkpoint, role="analyst")}, "task-binding-changed"),
             ({"criticalCheckpoint": dict(checkpoint, requestedProfile="astra-xhigh")}, "profile-mismatch"),
