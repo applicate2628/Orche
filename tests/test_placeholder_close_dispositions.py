@@ -452,3 +452,38 @@ def test_placeholder_schema_is_not_admitted_by_shared_archive_preflight(
         module._prepare_bug_dispositions(root, item, slug, instant)
 
     assert caught.value.failure_id == "WI-BUG-DISPOSITIONS-INVALID"
+
+
+@pytest.mark.parametrize("version", (1, 2))
+def test_bug_cannot_be_taken_from_new_context_between_selection_and_plan(tmp_path, monkeypatch, version):
+    module = load_module(f"close_context_transfer_{version}_{id(tmp_path)}")
+    root = tmp_path / "repo"
+    slug, other = "closing-task", "new-owner"
+    item = root / "work-items" / "active" / slug
+    item.mkdir(parents=True)
+    bug = seed_bug(root, bug_id="2026-12-29-live-context", context=slug)
+    before = bug.read_bytes()
+    after = before.replace(slug.encode(), other.encode())
+    instant = "2026-12-29T03:15:00Z"
+    row = terminalize_row(bug, context_before=other, context_after=slug)
+    # A matching digest for a different owner cannot authorize taking its bug.
+    row["inputSha256"] = hashlib.sha256(after).hexdigest()
+    if version == 1:
+        del row["contextBefore"], row["contextAfter"]
+    write_manifest(item, instant=instant, rows=[row], version=version)
+    parse = module._parse_fields
+    changed = False
+
+    def change_after_selection(text, **kwargs):
+        nonlocal changed
+        fields = parse(text, **kwargs)
+        if not changed and fields.get("id") == bug.stem and fields.get("context") == slug:
+            changed = True
+            bug.write_bytes(after)
+        return fields
+
+    monkeypatch.setattr(module, "_parse_fields", change_after_selection)
+    with pytest.raises(module.LifecycleError) as caught:
+        module._prepare_bug_dispositions(root, item, slug, instant, allow_placeholder_context=True)
+    assert caught.value.failure_id == "WI-BUG-DISPOSITIONS-DRIFT"
+    assert changed and bug.read_bytes() == after

@@ -2056,7 +2056,7 @@ def _resolve_historical_pass_custody_from_inputs(
     raw_metadata: Sequence[Mapping[str, object]], *,
     candidate_blobs: Mapping[str, bytes] | None = None,
     selected_association: str | None = None, ledger_resource_budget=None,
-    _inputs=None,
+    _inputs=None, native_snapshot_max_bytes=None,
 ) -> tuple[Mapping[tuple[int, str, str, str], str], tuple[str, ...]]:
     """Bind immutable artifact locators to captured raw PASS identities, not authority."""
     errors: list[str] = []
@@ -2166,7 +2166,14 @@ def _resolve_historical_pass_custody_from_inputs(
                     or review.get("reviewedSha256") != digest
                 ):
                     raise ValueError(f"{stale}: existing review custody conflicts")
-                if _inputs is not None:
+                snapshot_proof = None
+                if native_snapshot_max_bytes is not None:
+                    # A real producer may explicitly bound its supported material format.
+                    # Capture, digest and receive this native snapshot; never use a candidate.
+                    data = _inputs.read_bytes(item / snapshot, maximum_bytes=native_snapshot_max_bytes)
+                    snapshot_valid = hashlib.sha256(data).hexdigest() == digest
+                    snapshot_proof = _inputs.predicates[("selected-bytes", item / snapshot)]
+                elif _inputs is not None:
                     snapshot_valid = _inputs.custody(item, snapshot, digest, candidate_blobs).accepted
                 elif candidate_blobs is not None and snapshot in candidate_blobs:
                     snapshot_valid = hashlib.sha256(candidate_blobs[snapshot]).hexdigest() == digest
@@ -2185,7 +2192,7 @@ def _resolve_historical_pass_custody_from_inputs(
                     association = _inputs.predicates.get(("selected-bytes", item / path))
                     if association is not None and association not in predicates:
                         predicates.append(association)
-                    proof = _inputs.custody(item, snapshot, digest, candidate_blobs)
+                    proof = snapshot_proof or _inputs.custody(item, snapshot, digest, candidate_blobs)
                     if proof not in predicates:
                         predicates.append(proof)
             except ValueError as exc:
@@ -2202,13 +2209,18 @@ def resolve_historical_pass_custody(
     item: Path, selected_ledger_bytes: bytes, events: Sequence[Mapping[str, object]],
     raw_metadata: Sequence[Mapping[str, object]], *,
     candidate_blobs: Mapping[str, bytes] | None = None,
-    selected_association: str | None = None, ledger_resource_budget=None,
+    selected_association: str | None = None, ledger_resource_budget=None, native_snapshot_max_bytes=None,
 ) -> tuple[Mapping[tuple[int, str, str, str], str], tuple[str, ...]]:
+    if native_snapshot_max_bytes is not None and (
+        type(native_snapshot_max_bytes) is not int or native_snapshot_max_bytes < 1
+        or candidate_blobs is not None or selected_association is None
+    ):
+        raise ValueError("bounded native custody requires a positive byte limit and one actual association")
     inputs = _CurrentEvidenceV1()
     locators, diagnostics = _resolve_historical_pass_custody_from_inputs(
         item, selected_ledger_bytes, events, raw_metadata, candidate_blobs=candidate_blobs,
         selected_association=selected_association, ledger_resource_budget=ledger_resource_budget,
-        _inputs=inputs)
+        _inputs=inputs, native_snapshot_max_bytes=native_snapshot_max_bytes)
     inputs.receive()
     failures = tuple(snapshot for snapshot, predicates in inputs.historical_associations.items()
                      if not all(predicate.accepted for predicate in predicates))

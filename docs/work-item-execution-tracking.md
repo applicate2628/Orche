@@ -68,6 +68,11 @@ Use the helper only when migrating a legacy work item that already has `status.m
 or when a manual recovery requires compatibility initialization before the first ledger event.
 Canonical staged starts already have their admission event; the undelegated
 quick-fix path remains ledger-free until real delegated work needs a ledger.
+Compatibility initialization shares the selected project's lifecycle transaction.
+If a close or other lifecycle operation holds it, `init` reports
+`WI-LIFECYCLE-LOCK-HELD` without creating an item or changing its status or
+ledger. Retry when that project is free; another project's work is independent.
+This coordinates Orche writers, not editors writing directly to the filesystem.
 
 ```bash
 python scripts/agent-run-ledger.py --work-item work-items/active/<slug> init --primary-task "Implement accepted plan" --stage "Plan"
@@ -1352,6 +1357,23 @@ agent-run-ledger.py --work-item work-items/active/<attachment-owner> append \
   --scope <owner-relative-attachment> --artifact <received-report-ref> \
   --artifact-revision <accepted-report-sha256> --retained-work-attachment-assessment
 ```
+
+A writer integrating its material catalogue can add `--material-source-receipt`
+to the retained-assessment append. Only after the ledger and custody commit
+succeeds, the writer emits one `MATERIAL_SOURCE` JSON line for the immutable
+copy it placed in `review-artifact-custody/<sha256>`, tied to its physical
+ledger record. For this producer the copy preserves historical evidence, not
+live navigation. The original report and reviewed files belong to their own
+writers. The receipt does not describe their roles, the present state of a
+whole item, or a decision to close another item. If the command output was
+lost, `describe-retained-copy --raw-line-sha256 <digest>` on that same
+`--work-item` reconstructs this receipt from its complete current ledger,
+existing association and exact immutable copy. It does not reopen the
+original artifacts. Missing or inconsistent custody returns no receipt.
+This is an owner-side read for importing or repairing a material catalogue,
+not a prerequisite on each ordinary close or a signature on foreign files.
+Owner and source names are local to the independently selected repository;
+never accept pasted receipt JSON as proof for a different owner or root.
 
 The report must already have been received and accepted as the actual
 stewardship output, at its existing ordinary item-relative or repository-relative
