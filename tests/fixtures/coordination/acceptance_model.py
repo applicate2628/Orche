@@ -135,6 +135,45 @@ def alias_pressure():
     assert registry['independent'].grant(7) and second.begin(7)
     assert (first.peak, second.peak) == (6, 1)
 
+def exclusive_shares():
+    """Each central right here represents one unit of an exclusive node share."""
+    shared = SyntheticPool()
+    # All placements must retain this ledger. Mode changes are not simulated.
+    slots = ('A1', 'A2', 'A3', 'B1', 'C1', 'D1')
+    for slot in slots:
+        assert shared.grant(slot) and shared.begin(slot)
+    # A right can be idle locally and still charged in full at the issuer.
+    workers = {}
+    starts = set()
+
+    def start(node, slot, attempt):
+        if (slot[0] != node or slot not in shared.actual or slot in workers
+                or attempt in starts):
+            return False
+        workers[slot] = attempt
+        starts.add(attempt)
+        assert workers.keys() <= shared.actual and len(workers) <= 6
+        return True
+
+    for i, slot in enumerate(slots[:-1]):
+        assert start(slot[0], slot, i)
+    shared.lose('D1')
+    shared.authority = None
+    independent = SyntheticPool()
+    assert independent.grant('local') and independent.begin('local')
+    assert not shared.grant('extra')
+    assert not start('B', 'D1', 5) and not start('D', 'D1', 0)
+    assert start('D', 'D1', 5) and len(workers) == 6
+    shared.authority = 2
+    assert not shared.grant('E1', 2)
+    del workers['D1']  # Stop without surrendering the right.
+    assert not shared.grant('E1', 2) and not shared.finish('D1', 1)
+    # Inject proof of revocation. A timeout alone cannot produce this event.
+    assert shared.finish('D1', 2) and shared.grant('E1', 2)
+    assert shared.begin('E1', 2) and not shared.grant('extra', 2)
+    assert not start('D', 'D1', 6) and not start('E', 'E1', 5)
+    assert start('E', 'E1', 6) and len(workers) == 6 and len(starts) == 7
+
 def compatible_order(blocked):
     impact = {'A': 4, 'B': 2, 'C': 0}
     pending = set(impact) - blocked
@@ -346,6 +385,8 @@ if __name__ == '__main__':
     for order in permutations(['hostA', 'hostB']):
         print('capacity checks, peak', fault(order))
     alias_pressure()
+    exclusive_shares()
+    print('disconnected shares with one ledger, 1 scenario')
     assert compatible_order(set()) == 'ABC' and compatible_order({'A'}) == 'BC'
     print('alias cases 1, compatible orders 2')
     for any_mode in (True, False):

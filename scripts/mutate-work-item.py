@@ -22283,7 +22283,7 @@ class _RetainedConsumerScanPreparation:
                             transaction.observe_retained_inputs((current,))
             except (OSError, LifecycleError) as exc:
                 ledger = path.relative_to(work_items).as_posix()
-                raise LifecycleError("WI-LEDGER-RESOURCE-DRIFT", f"owner journal selection changed: {ledger}",
+                raise LifecycleError("WI-LEDGER-RESOURCE-DRIFT", f"cannot classify live incoming-link consumer: owner journal selection changed: {ledger}",
                     detail=LifecycleDiagnosticDetail("incoming-owner-ledger", (("phase", "ledger-read"),
                         ("ledger", ledger), ("cause", getattr(exc, "failure_id", type(exc).__name__)),
                         ("scanComplete", False)))) from exc
@@ -22755,7 +22755,13 @@ def _incoming_link_result(
                     if strict_consumer_reads and observed.identity == "zip" and observed.cause is None:
                         relationship_pending = True
             if not relationship_pending:
-                text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
+                # The live status is authoritative metadata even when it has no
+                # links. Preserve reversible decoding for ordinary Markdown prose.
+                if (strict_consumer_reads and leaf_location is not None
+                        and leaf_location[1] == "status.md" and consumer_rel.startswith("active/")):
+                    text = consumer_bytes.decode("utf-8")
+                else:
+                    text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
         except LifecycleError as exc:
             if exc.detail is not None and exc.detail.kind == "incoming-owner-ledger":
                 raise

@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Strict work-item transitions stop before moving a task if another
+  active status cannot be decoded as UTF-8. Ordinary Markdown still
+  retains its original bytes. The plan also distinguishes live
+  deployment checks from the offline exercise of disconnected shares.
+
 - Operators can check both Claude publication hooks against a reviewed
   settings snapshot before launching an isolated session. Route preview
   rejects inconsistent reviewer and author assignments. Project delivery refuses missing or

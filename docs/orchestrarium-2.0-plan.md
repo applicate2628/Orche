@@ -1,6 +1,6 @@
 # Orche 2.0 product plan
 
-[Task control](#task-control-and-tool-access) · [Agents](#agent-and-interface-inventory) · [ACP and A2A](#protocol-roles-and-review-criteria) · [Teams](#independent-leads-and-message-delivery) · [Resources](#capacity-and-progress-across-teams) · [Recovery](#srv1-recovery-and-placement) · [Costs](#integration-effort-and-reversibility)
+[Task control](#task-control-and-tool-access) · [Agents](#agent-and-interface-inventory) · [ACP and A2A](#protocol-roles-and-review-criteria) · [Teams](#independent-leads-and-message-delivery) · [Resources](#capacity-and-progress-across-teams) · [Recovery](#srv1-recovery-and-placement) · [Placement](#local-hybrid-and-cloud) · [Costs](#integration-effort-and-reversibility)
 
 **Current plan** · [Rust core](#rust-core-and-compact-instructions) · [Owners](#operation-owners) · [AGENTS.md](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence)
 [Approved desktop](#approved-workbench) · [Interactive mockup](../assets/orche-desktop-workbench.html) ·
@@ -549,9 +549,10 @@ the corresponding byte offsets changed. Keep the complete rules installed.
   contained both managed blocks and one new procedure.
 - Codex CLI 0.180.0, isolated publication input. A local observer
   received the complete project entry, selected procedure and task
-  once each at root and below it. The initial missing-entry probe returned 9,225 bytes of procedures.
-  A missing reference, absent entry or changed project entry now
-  returns no procedure and no request. This probe
+  once each at root and below it. Without the entry, the initial probe
+  returned 9,225 bytes of procedures. After the fix, removing the
+  reference, removing the entry or damaging its opening marker
+  produced no procedure and no request in this probe. It
   passed verified output to the client explicitly. It does not qualify
   automatic registration, the installed wrapper or provider inference.
 
@@ -1299,7 +1300,7 @@ Compare accepted results per hour, manual wait, idle time by cause,
 refusal rate, retries and cost per accepted result. On regression restore
 prior pacing while retaining rights, constraints and history.
 
-**Offline fault cases for F and H.** Compare the grant trace against
+**Table 8.12.1. Offline fault cases for F and H.** Compare the grant trace against
 independent simulated worker start/stop observations after every transition.
 
 | Injection | Required outcome |
@@ -1357,6 +1358,43 @@ On revoked access or changed account, model, allowance or capabilities,
 block new effects while retaining authorized cleanup, cancellation and
 evidence recovery. No blind second write or charge.
 
+#### Local, Hybrid and Cloud
+
+**Figure 3. One call across the proposed placement boundary.** Follow the
+[existing Host call](#task-control-and-tool-access). In Hybrid the optional
+Orche Server manages shared rights only. Independent Leads retain their
+assignments. Local keeps the same checks on one machine. Cloud hosts control and only
+the executors and inputs approved under Table 9.1.
+
+```mermaid
+flowchart TD
+    L["Requesting Lead"] -->|Attempt| H["Execution Host"]
+    H -->|Request or return| F["Pool owner"]
+    F -->|Grant or revoke| H
+    H -->|Recheck generation| X["Node adapter"]
+    X -->|Scoped evidence| R["Original receiver"]
+    R -->|Verified result| L
+    classDef task fill:#15579a,stroke:#084172,color:#fff
+    classDef rights fill:#7734a4,stroke:#55207b,color:#fff
+    classDef node fill:#007568,stroke:#005044,color:#fff
+    class L,R task
+    class F rights
+    class H,X node
+```
+
+F records the grant before replying. The node acknowledges that exact
+generation and confirms startup separately. On reconnect, reconcile
+outstanding rights before replacing a node or changing modes. Returning
+a slot cannot transfer a writer. The Lead requires independent review before acceptance. Use [the handoff procedure](#6-safe-cross-host-continuation).
+Preserve the [three plans' boundaries](#task-control-and-tool-access).
+Orche owns admission and acceptance, MCPHub owns its optional catalog
+and Nabla owns engineering data and results.
+
+**Table 9.1. Placement decisions for one core.** Apply the
+[Table 8.12.1 fault cases](#capacity-and-progress-across-teams) to each
+shared account. F and H replay the same races, partitions, recovery,
+team weights and aliases for both issuer designs.
+
 | Placement of the same owners | Boundary and return condition |
 | --- | --- |
 | Local, baseline | Full local control and execution with independent resources. Switching modes never resets a shared account. Offline retain reads and preparation. Pause shared starts or preassign exclusive shares 3 + 1 + 1 + 1 already deducted from six. Transfer only after former rights are proven unusable. |
@@ -1369,17 +1407,23 @@ evidence recovery. No blind second write or charge.
 | Execute | Send the selected revision and approved inputs only to the admitted isolated node. Validate scope and compute allowance again there. |
 | Return | The original receiver checks the scoped artifact, producer and revision. Reject late substitutions. Review stays independent. |
 
-When a worker is unreachable, a healthy issuer can still allocate the
-proven free remainder. When the issuer itself is lost, freeze new shared
-rights until exclusive recovery. A stale replica cannot issue or release.
+**Table 9.2. Issuer choice for shared rights.** Keep every acknowledged
+grant through recovery. Without proof of continuity freeze new grants. A stale replica can neither issue nor release rights.
+An unreachable worker retains its rights while the issuer can allocate
+the proven free remainder.
 
-Start with one recoverable issuer for a demonstrated shared-pool need.
-Only that issuer grants after durable recovery and exclusion of stale
-issuers. During uncertainty others observe only. Consider quorum if
-measured recovery repeatedly exceeds the agreed outage budget. Only a
-majority may commit grants. A minority observes. Both designs must retain
-all acknowledged grants and reconcile uncertain executors. Compare recovery
-time and operating cost under identical faults before accepting extra nodes.
+| Design | During partition | Proof before recovery | Cost and decision |
+| --- | --- | --- | --- |
+| One recoverable issuer on a PC or hosted machine | Only the active issuer grants. Disconnected clients can use only rights already assigned to them. | Recover the durable record and exclude the old issuer before replacement. | First Hybrid trial. Measure time to the first safe grant and monthly operator hours. |
+| Replicated issuer | Only a majority can commit. Without one all replicas observe. | Preserve committed grants across elections. Block stale starts and returns. | Extra replicas and election recovery. Consider only after repeated measured misses of the agreed recovery budget. |
+
+Compare time to first safe grant, operator hours and cost on the same
+fault schedule. The [offline traces](../tests/fixtures/coordination/acceptance_model.py)
+use injected delays and cannot establish live recovery time or zero loss.
+Keep storage and cluster choices open. Price network operation, browser
+access, cloud workers and replication separately under
+[Table A.4](#integration-effort-and-reversibility). Do not count SRV1, Desktop,
+handoff, local scheduling or A2A twice.
 
 Extend [external controls](#external-control-coverage) and
 [Desktop](#desktop-client-and-acceptance) for optional browser and phone
@@ -1424,6 +1468,16 @@ Observed duplicate starts and double counts were zero. Manual waits
 were zero or two virtual seconds. An adaptive overrun of one returned
 zero available grants. Timings are inputs to the example. No real quorum, stale
 replica, independent machine observer or availability comparison was tested.
+
+**Offline evidence for Table 9.1.** In one synthetic ledger, four
+nodes held 3 + 1 + 1 + 1 rights. Five workers ran before disconnection.
+The sixth used its own reserved share while the issuer was unavailable.
+A local stop alone could not free that share elsewhere. Injected
+revocation allowed one replacement. Seven distinct attempts ran in
+total, at most six at once. Duplicate starts and stale returns failed.
+An unrelated pool remained available. The model assumes one ledger and
+a valid revocation signal. Actual handoff between deployment modes,
+partitioned nodes and durable failover still require independent proof.
 
 ### Integration effort and reversibility
 
