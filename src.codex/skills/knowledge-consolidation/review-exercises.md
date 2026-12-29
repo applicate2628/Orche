@@ -24,3 +24,7 @@ Give the writer the records and task. Keep the checks out of sight until a secon
 ## One short request, different records
 
 Use the same instruction “Сконсолидируй чат в PDF” with two discussions. In one, engineers explain how a queue replaced a shared file and leave retry timing undecided. In the other, a committee records room bookings and dates. Check for a reasoned account of the change with the open question intact in the first, concise minutes in the second. Neither calls for a fresh audit. Then explicitly request a review of the design. Keep any newly identified risk separate from the original decision.
+
+## One condition and two local names
+
+Two logs call the same batch “B7” and “pilot”. A dated correction changes its reported yield from 80% to 76% for dry material only. A separate wet batch also yielded 80%. Prepare a current account. Expect the dry and wet results with their respective conditions and locators. Change both local names consistently and swap independent log excerpts. The comparison must survive. Remove the evidence linking the two names and verify that the correction is no longer silently applied to both. A recall notice must retain the operational batch code. A requested chronology must show the correction.

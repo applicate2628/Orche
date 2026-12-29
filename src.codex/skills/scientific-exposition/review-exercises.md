@@ -132,3 +132,9 @@ A field guide has a cover photograph of two nesting sites. The legend for number
 ### A familiar name with a new meaning
 
 A lab reports 90 successful runs out of 100. A training table then lists 8 of 10 as “success”. Can a newcomer tell whether those ten were selected from the hundred, measured separately or invented for practice? An unchanged column name and a correct percentage do not settle this. For invented values, label the example and keep the observed result at 90%. For a disjoint second batch with the same protocol, the pooled rate is 98/110. For an unspecified overlap, leave the pooled rate open. If the task requires selecting the batch with least downtime, neither rate supplies the missing durations.
+
+### A sequence of correct answers without an argument
+
+A report on keeping a reading room comfortable follows a discussion under “Why glass?”, “What about trial R4?” and “Which device wins?”. Each section explains its calculation. Hide the titles. A reader should be able to get from afternoon overheating to the contribution of west windows, then to a comparison of shading and cooling under the same weather and occupancy, and finally to a choice constrained by daylight. Repair the missing causal step even if the headings have already been changed to nouns. Keep the observed reduction and the occupied hours beside the choice. Put the run code with its source.
+
+Try an interpretation of two conflicting accounts of the same event. Their independent perspectives may trade places. Both must lead to the disputed point and the limits of the conclusion. In a requested question bank keep questions as headings. Each must still supply its own context.

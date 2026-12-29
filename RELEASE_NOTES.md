@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Consolidation now distinguishes conditions that affect a result from
+  labels used to look it up. Scientific reports follow the reader's task
+  across sections. Checking transitions with headings hidden catches
+  missing reasoning even when each answer reads well on its own.
+
 - Scientific document reviews now check the first chapter with the cover
   hidden and keep working diagrams beside the setup. Follow a term into
   later examples to catch changed assumptions and missing selection
