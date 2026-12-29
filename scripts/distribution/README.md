@@ -213,13 +213,50 @@ the existing staged bundle and detached seal; it does not rebuild the input
 or overwrite an occupied path. An incomplete attempt must remain separate
 from a new attempt.
 
-This is a staged data copy, not a protected acquisition or promotion
-primitive. It is not a public launch option or a new installation route.
-The existing ordinary installation is unchanged. A separately qualified
-trusted starting receiver and appropriately controlled local storage are
-prerequisites for future promotion and elevated receiving acceptance;
-neither is implied by a matching seal or a successful synthetic test.
+This stage is not protected acquisition. The internal Windows receiving
+operation `retain_staged_candidate_data` accepts the same known attempt and
+independent pins from the trusted distribution owner. The owner must also
+have selected and qualified its existing ordinary `Orche/releases` root
+outside the candidate store. The candidate ID names the fixed release leaf,
+as for ordinary automatic candidate placement. The trusted receiver uses its
+own stock assembler, not the transferred builder, on the staged application
+and runtime data. It verifies the original complete payload seal before a
+same-parent, no-replace directory move and again at the resulting release.
+An incompatible builder or changed payload is not retained under that seal.
+The preparation record binds the exact independently verified directory
+generation to that attempt before the move, using the existing native Windows
+volume serial, file index and creation-time witness. Read-only recovery checks
+that same available generation and complete seal, not merely an occupied
+directory that has equal bytes. Preserve an incomplete attempt rather than
+overwriting another release.
 
+The trusted receiving owner can compose these operations using the internal
+`receive_candidate_data` entry. Its typed handoff has only the candidate ID,
+independent seal pin, owner-issued attempt ID and fresh/recover intent; the
+qualified actor supplies the fixed store and releases roots separately.
+Fresh receiving stages and retains inert bytes. Explicit recovery with a
+promotion record performs exact readback only; without a record, the
+retention owner must verify its fixed destination, pending path and record
+are absent and bind the independently verified existing staged bytes before
+any new effect. Only definite missing-path observations count as absence;
+unavailable observations preserve the attempt and do not authorize another
+effect or confirm a final receipt. A partial or uncertain attempt is preserved.
+The returned data receipt is not activation authority, and the typed handoff
+cannot authenticate or authorize itself.
+
+These internal operations are not public launch options or privileged
+acquisition mechanisms, and neither starts package code or activation. The
+existing ordinary installation is unchanged. A separately qualified trusted
+starting receiver and appropriately controlled local storage are prerequisites
+for deployment and elevated receiving acceptance. Neither is implied by a
+matching seal, a conventional directory name or a successful synthetic test.
+The current machine-scope placement option is not an authenticated deployment
+actor. A separately authorized standard managed Windows deployment must
+qualify the resident receiver and its complete startup inputs, the controlled
+store, and the intended retained root before the entry can be used on a real
+PC. The ordinary and elevated caller modes then share the same data-only
+contract; keep existing registrations unchanged until normal activation
+checks pass.
 ### Optional Windows x64 publication matcher
 
 An independently built and qualified Windows x64 matcher can be selected with

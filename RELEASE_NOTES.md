@@ -7,6 +7,36 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- The distribution source owner can now describe one sealed Windows candidate
+  in a declarative MSI data recipe with a fixed per-candidate Program Files
+  leaf and explicit payload members. This is source authoring only, with no
+  package build, deployment authorization, installation or activation.
+- The MSI display label now fits Windows Installer's ProductName limit while
+  retaining the complete candidate identity. A future deployment must establish
+  a fresh product registration as well as a fresh retained directory.
+
+- Data-only receiving now distinguishes definite absence from an unavailable
+  filesystem observation at its fixed attempt, destination and receipt paths.
+  Unknown effects are preserved rather than repeated or reported as complete.
+
+- The trusted distribution owner now has one typed internal receiving entry
+  for fresh data-only staging and retention, or exact recovery after a lost
+  response. It reuses the existing fixed destination and custody checks,
+  preserves uncertain attempts, and does not authenticate a handoff or
+  activate a release.
+
+- Windows receiving promotion and read-only recovery now bind the existing
+  native volume, file index and creation-time generation of the directory.
+  An unavailable witness cannot confirm the attempt, even when its bytes
+  match the payload seal.
+
+- A trusted distribution owner can assemble an exact staged candidate without
+  executing the received builder. The Windows receiving operation verifies
+  its original payload seal, moves a fresh same-parent generation without
+  replacement, and verifies the retained copy again. Its exact promotion
+  receipt supports read-only recovery; no activation or receiver trust is
+  implied.
+
 - The distribution owner can now stage an exact received candidate as inert
   data in its already controlled store, independently verifying the original
   and copied payloads without starting candidate code. Exact attempt recovery
