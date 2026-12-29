@@ -794,6 +794,48 @@ def _require_sealed_candidate(seal: bytes, identity: str) -> None:
         raise ValueError('Bundle does not match the expected candidate identity')
 
 
+def stage_received_candidate_data(store: Path, identity: str, expected_sha256: str, *,
+                                  attempt_id: str, resume: bool = False) -> Path:
+    """Prepare one inert retained copy in an already controlled receiver store.
+
+    This internal operation requires a separately trusted caller and settled,
+    exclusively owner-controlled local storage. It does not establish that
+    precondition, select a privileged receiver, promote or activate a release.
+    Both pins must come from the independent release handoff.
+    """
+    _require_payload_pin(identity)
+    _require_payload_pin(expected_sha256)
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', attempt_id):
+        raise ValueError('Expected an exact receiver-owned attempt identifier')
+    root = store.absolute() / identity
+    _ordinary_directory_path(root)
+    prepared = root / 'prepared'
+    detached = prepared / 'payload-seal.json'
+    attempt = root / ('receive-attempt-' + attempt_id)
+    staged = attempt / 'bundle'
+    if resume:
+        # Only the existing receiver owner may request this exact attempt.
+        # Partial, foreign or changed attempts are preserved, never completed
+        # or claimed by this read-only recovery path.
+        _ordinary_directory_path(attempt)
+        if {path.name for path in attempt.iterdir()} != {'bundle'}:
+            raise ValueError('Receiver-owned attempt does not contain exactly one bundle')
+        selected = staged
+    else:
+        if os.path.lexists(attempt):
+            raise FileExistsError('Receiver attempt is occupied')
+        selected = prepared / 'bundle'
+    seal = verify_payload_seal_file(selected, detached, expected_sha256)
+    _require_sealed_candidate(seal, identity)
+    if not resume:
+        # No input code is loaded; reuse the ordinary package copy and exact
+        # whole-tree verifier. Keep a failed attempt separate from prior output.
+        attempt.mkdir(exist_ok=False)
+        shutil.copytree(selected, staged, symlinks=True, copy_function=_copy_leaf)
+        verify_payload_seal(staged, seal, expected_sha256)
+    return staged
+
+
 def candidate_status(output: Path, identity: str) -> dict:
     """Read back local preparation only; never grant independent qualification."""
     _require_payload_pin(identity)

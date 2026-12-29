@@ -2025,14 +2025,19 @@ def _receive_retained_attachment_assessment(item: Path, validator: Any, event: d
     assessment = validator.decode_json_object(
         report.data, source="received retained attachment assessment",
         maximum_bytes=len(report.data))
-    if (assessment.get("kind") != "retained-work-attachment-assessment"
-            or assessment.get("workItem") != item.name
-            or event.get("scope") != [assessment.get("ref")]):
+    grouped = assessment.get("kind") == validator._RETAINED_GROUP + "-assessment"
+    if grouped:
+        inventory, _members = validator.retained_attachment_group_assessment(item, assessment, run_id=event["runId"])
+        ref, byte_count, content_sha = inventory["directory"], inventory["identityBytesRead"], inventory["manifestSha256"]
+    else:
+        ref, byte_count, content_sha = assessment.get("ref"), assessment.get("byteCount"), assessment.get("sha256")
+    if ((not grouped and assessment.get("kind") != "retained-work-attachment-assessment")
+            or assessment.get("workItem") != item.name or event.get("scope") != [ref]):
         raise ValueError("WI-RETAINED-PREIMAGE: assessment owner or exact attachment scope differs")
     descriptor = {
         "schemaVersion": 1, "kind": "retained-preimage", "workItem": item.name,
-        "purpose": "retained-work-attachment",
-        "byteCount": assessment.get("byteCount"), "sha256": assessment.get("sha256"),
+        "purpose": validator._RETAINED_GROUP if grouped else "retained-work-attachment",
+        "byteCount": byte_count, "sha256": content_sha,
         "provenance": {"ref": event["artifact"], "sha256": digest,
                        "snapshot": f"review-artifact-custody/{digest}"},
     }
@@ -2040,7 +2045,7 @@ def _receive_retained_attachment_assessment(item: Path, validator: Any, event: d
     report_evidence = {"kind": "artifact", "ref": event["artifact"]}
     if report_evidence not in evidence:
         evidence.append(report_evidence)
-    evidence.append({"kind": "artifact", "ref": assessment.get("ref"),
+    evidence.append({"kind": "artifact", "ref": ref,
                      "result": json.dumps(descriptor)})
 
 
@@ -2930,7 +2935,7 @@ def command_describe_retained_copy(args, *, ledger_resource_budget=None, transit
     event, meta = match[0]
     profiles = validator.retained_preimage_profiles(event, item, errors)
     if (event.get("workItem") != item.name or errors or len(profiles) != 1
-            or profiles[0][1]["purpose"] != "retained-work-attachment"):
+            or profiles[0][1]["purpose"] not in ("retained-work-attachment", validator._RETAINED_GROUP)):
         raise ValueError("material source unresolved: not a qualified retained attachment receipt")
     digest = profiles[0][1]["provenance"]["sha256"]
     fact = _retained_copy_fact(item, event, digest, raw_sha)
@@ -2947,6 +2952,17 @@ def command_describe_retained_copy(args, *, ledger_resource_budget=None, transit
     return 0
 
 
+def command_inventory_retained_attachments(args, *, ledger_resource_budget=None, transition_resource_budget=None):
+    """Print an observation only; no journal reads, registrations or lifecycle effects."""
+    if args.work_item is None:
+        raise ValueError("inventory-retained-attachments requires --work-item")
+    lifecycle = load_validator().load_lifecycle_owner()
+    result = lifecycle.retained_attachment_inventory(
+        args.work_item, args.directory, max_entries=args.max_entries, max_bytes=args.max_bytes)
+    print(json.dumps(result, separators=(",", ":")))
+    return 0 if result["complete"] else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Initialize, append, observe, and roll up Orchestrarium agent-run ledger events.")
     parser.add_argument(
@@ -2960,6 +2976,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Recover one historical-copy producer receipt without reacquiring the original inputs.")
     describe_copy.add_argument("--raw-line-sha256", required=True, help="Digest of the exact physical producer row.")
     describe_copy.set_defaults(func=command_describe_retained_copy)
+
+    inventory = subparsers.add_parser("inventory-retained-attachments",
+        help="Observe exact owner-relative files; do not assess, register or authorize them.")
+    inventory.add_argument("--directory", required=True, help="One ordinary owner-relative directory, recursively.")
+    inventory.add_argument("--max-entries", type=int, help="Optional ceiling on enumerated file and directory members.")
+    inventory.add_argument("--max-bytes", type=int, help="Optional ceiling on total file bytes read for identity.")
+    inventory.set_defaults(func=command_inventory_retained_attachments)
 
     init = subparsers.add_parser("init", help="Create missing status sections and an empty agent-runs.jsonl")
     init.add_argument("--primary-task", default="Unspecified.", help="Primary task text for a new or migrated status.md")
