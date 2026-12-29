@@ -675,15 +675,41 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         route = call([*flags, "--host-model-list-json", "-"], json.dumps(catalog))
         checkpoint = route["criticalCheckpoint"]
 
-        def preview(**changes):
-            return subprocess.run([binary, "preview-route", "inspection", route["taskClass"], route["role"]],
-                                  input=json.dumps({**route, **changes}), capture_output=True, text=True, timeout=10)
+        def preview(*options, record=route, **changes):
+            return subprocess.run([binary, "preview-route", "inspection", route["taskClass"], route["role"], *options],
+                                  input=json.dumps({**record, **changes}), capture_output=True, text=True, timeout=10)
 
         run = preview()
         self.assertEqual((run.returncode, run.stderr), (0, ""))
         self.assertEqual(json.loads(run.stdout)["model"], NEXT)
         self.assertNotIn("artifactSha256", run.stdout)
         self.assertNotIn(checkpoint["artifactSha256"], run.stdout)
+        flag = "--expected-checkpoint-json"
+        expected = {"checkpoint": "plan", "artifactSha256": "a" * 64, "requestedProfile": "astra-high"}
+        original = json.dumps(expected)
+        checked = preview(flag, original)
+        self.assertEqual((checked.returncode, checked.stdout, checked.stderr), (0, run.stdout, ""))
+
+        def refused(reason, *options, **changes):
+            result = preview(*options, **changes)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (2, "", reason + "\n"))
+
+        # A replacement can be internally consistent or remove the checkpoint altogether.
+        replaced = dict(checkpoint, artifactSha256="b" * 64, key="plan:" + "b" * 64)
+        self.assertEqual(preview(criticalCheckpoint=replaced).returncode, 0)
+        refused("checkpoint-mismatch", flag, original, criticalCheckpoint=replaced)
+        refused("checkpoint-mismatch", flag, original,
+                record={k: v for k, v in route.items() if k != "criticalCheckpoint"})
+        for changed in (dict(expected, checkpoint="audit"), dict(expected, requestedProfile="astra-xhigh")):
+            refused("checkpoint-mismatch", flag, json.dumps(changed))
+        for invalid in (json.dumps(list(expected.values())), json.dumps(dict(expected, extra=True)),
+                        '{"checkpoint":"audit",' + original[1:]):
+            refused("invalid-checkpoint-selection", flag, invalid)
+        refused("invalid-checkpoint-selection", flag, original, flag, original)
+        refused("invalid-checkpoint-selection", flag)
+        skill = ("--worker-skill-selection-json", '{"id":"id","source":"source","required":true}')
+        refused("required-skill-mismatch", flag, original, *skill)
+        refused("required-skill-mismatch", *skill, flag, original)
         for changes, reason in (
             ({"criticalCheckpoint": dict(checkpoint, artifactSha256="b" * 64)}, "invalid-resolution"),
             ({"criticalCheckpoint": dict(checkpoint, checkpoint="delivery")}, "invalid-resolution"),

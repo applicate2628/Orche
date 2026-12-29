@@ -146,6 +146,12 @@ fn distinguishes_unknown_totals_from_zero_and_removes_only_confirmed_absences() 
     assert_eq!(view.selected(), Some("ledger-helper"));
     assert_eq!(view.selection().stale.unwrap().total_runs, Some(1));
     data["cause"] = Value::Null;
+    // Missing diagnostic data cannot confirm that the selected task disappeared.
+    let mut partial = data.clone();
+    partial.as_object_mut().unwrap().remove("cause");
+    observe(&mut view, partial.to_string().as_bytes());
+    assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+    assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
     for field in ["itemCount", "totalRuns", "withEvidence"] {
         data[field] = json!(0);
     }
@@ -198,6 +204,13 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
     assert_eq!((rows[0].total_runs, rows[1].total_runs), (Some(1), None));
     assert!(view.select("ledger-helper"));
     assert!(view.selection().stale.is_none());
+    for field in ["totalRuns", "withEvidence"] {
+        let mut partial = data.clone();
+        partial["items"][1].as_object_mut().unwrap().remove(field);
+        observe(&mut view, partial.to_string().as_bytes());
+        assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+        assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
+    }
     // A supposedly complete row with a read failure cannot mask old evidence.
     let mut conflicting = data.clone();
     conflicting["items"][0]["cause"] = json!("source-read-failed");

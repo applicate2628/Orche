@@ -335,6 +335,26 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                          list(range(0, 188, 12)))
         receiver.assert_called_once()
         receiver.reset_mock()
+
+        # Drift while the independent owner is returning a matching result
+        # must leave an uncertain receipt, even if the input is later restored.
+        def change_during_receipt(identity, assembled):
+            material["unsupported"].append("changed")
+            return accept(identity, assembled)
+
+        receiver.side_effect = change_during_receipt
+        callback = bind()
+        try:
+            first = resume(callback)
+        finally:
+            material["unsupported"].clear()
+        with self.assertRaisesRegex(ValueError, "private-review-reconciliation-required"):
+            callback(material)
+        retry = resume(callback)
+        self.assertEqual((first["stage"], retry["stage"]), ("review", "review"))
+        receiver.assert_called_once()
+        receiver.reset_mock()
+
         receiver.side_effect = lambda identity, assembled: (assembled + b" ", run, artifact)
         callback = bind()
         self.assertEqual(resume(callback)["stage"], "review")

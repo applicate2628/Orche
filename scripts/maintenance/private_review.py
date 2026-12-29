@@ -71,13 +71,16 @@ def local_review_receiver(scanner, *, dispatcher: Path, session, receive_result,
         finally:
             lock.release()
 
+    def require_original_capture():
+        if scanner._private_capture_material(bound, policy) != original:
+            raise ValueError("private-review-drift")
+
     def require_admission(packet_id, start, stop):
         if session.admitted_local(packet_id, start, stop) is not True:
             raise ValueError("private-review-unavailable")
         # Admission can yield control to a session that retained the capture.
         # Check again before sending any window or commissioning receipt.
-        if scanner._private_capture_material(bound, policy) != original:
-            raise ValueError("private-review-drift")
+        require_original_capture()
 
     def review_once(material):
         nonlocal bound, original, result, pending, received
@@ -107,8 +110,7 @@ def local_review_receiver(scanner, *, dispatcher: Path, session, receive_result,
                 raise ValueError("original-review-text-required")
             request = _request(packet_id, body, window_size, [*windows, reply])
             result = _assemble(dispatcher, request, stop, total)
-            if scanner._private_capture_material(material, policy) != original:
-                raise ValueError("private-review-drift")
+            require_original_capture()
             windows.append(reply)
             pending = False
         if result is None:
@@ -118,6 +120,9 @@ def local_review_receiver(scanner, *, dispatcher: Path, session, receive_result,
         review, receiving, artifact = receive_result(packet_id, result)
         if type(review) is not bytes or review != result:
             raise ValueError("private-review-receipt-mismatch")
+        # Do not cache a receipt if custody changed while the owner was
+        # receiving it. Restoring the bytes cannot settle an uncertain call.
+        require_original_capture()
         received = review, receiving, artifact
         pending = False
         return received

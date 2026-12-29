@@ -196,16 +196,30 @@ installer templates separately.
   launch function as the thin client commands. The process reserving
   the terminal receipt owns cancellation and settlement. Explicit Claude
   profiles must include `-p` and use plain text. An empty profile uses
-  the standard noninteractive defaults. Keep the wrapper's governance
+  the standard noninteractive defaults. Managed Codex launch refuses
+  budgets over 32,768 bytes even if a larger diagnostic measurement
+  is possible. Keep the wrapper's governance
   frame intact and include it in the transport size check.
-- For an isolated Claude publication hook only, replace `codex` in the
-  first command with `claude` and append `--prompt-hook`. UserPromptSubmit
-  receives the procedures as additional context. An invoked handler
-  rejects any other route, payloads above the tested 3,144 UTF-8 bytes
-  or validation failures with exit 2 and empty stdout. This is an
-  Orche qualification boundary, not a general client limit. Clients can
-  ignore missing or untrusted hooks. Verify actual registration and receipt.
-  Never rely on the hook alone to authorize work. Do not combine both modes.
+- For an isolated Claude publication trial use `--for-action claude publication`
+  with `--project DIR`. Give the two handlers the same reviewed inputs
+  and `--hook-run-dir PATH`, an absolute path to a new empty private
+  directory outside the project. The launcher owns this directory for
+  exactly one process. Pass `--session-start-hook` for SessionStart and
+  `--prompt-hook` for UserPromptSubmit. Register both before startup.
+  The first handler accepts only a fresh startup. It writes one digest
+  of the session, project, working directory, route and reviewed bundle.
+  The second rechecks them before releasing any procedure. A repeated
+  startup marks the directory unusable. Never reuse it after failure.
+  Restore the reviewed inputs and restart with a fresh directory if
+  startup failed. The launcher retires the directory after the client exits.
+- The submit handler adds the publication procedure as additional
+  context. Other routes, payloads over the tested 3,144 UTF-8 bytes or
+  failed checks return 2 with empty stdout. Without a project only a
+  synthetic event without session or directory can test the source.
+  A missing submit handler can let an unguarded request through.
+  Check registration independently and require observed delivery before
+  any effect. A startup digest cannot prove what the client loaded.
+  Do not combine the hook with managed launch.
 
 These source commands do not install or register handlers. They check the
 specified layers and procedures, not a running session's effective context.
@@ -305,6 +319,16 @@ conflicting local and catalog selections invalidate the resolution.
 A missing optional skill remains eligible. If the selection disappeared
 entirely, only the caller's independent selector can detect the omission.
 This checks declared metadata only. Verify actual skill loading separately.
+
+For a critical checkpoint, retain the original stage, artifact digest and
+expected profile independently. Pass them after the role with
+`--expected-checkpoint-json JSON`. This accepts one object with exactly
+`checkpoint`, `artifactSha256` and `requestedProfile`. A missing checkpoint
+or a changed value stops the preview even if the resolver's key agrees with
+its changed digest. The worker skill check still applies when requested.
+Without the original values a consistent replacement cannot be detected.
+The preview never reads the artifact. Its owner must check the current
+bytes and permissions again at dispatch.
 
 The caller supplies the output kind. A recorded choice cannot prove current
 permission, access to material, host availability or actual execution.

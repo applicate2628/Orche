@@ -60,6 +60,15 @@ struct Checkpoint {
     requested_profile: String,
 }
 
+// Keep only facts retained by the caller before the resolver returned.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExpectedCheckpoint {
+    checkpoint: String,
+    artifact_sha256: String,
+    requested_profile: String,
+}
+
 // Absence is allowed. Explicit null and positional arrays are not objects.
 fn optional_object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
@@ -273,6 +282,18 @@ pub fn preview_route_with_skill(
     role: &str,
     required_skill: Option<&str>,
 ) -> Result<Value, &'static str> {
+    preview_bound_route(input, output, task, role, required_skill, None)
+}
+
+/// Check independent caller selections without opening an artifact or issuing a grant.
+pub fn preview_bound_route(
+    input: &[u8],
+    output: &str,
+    task: &str,
+    role: &str,
+    required_skill: Option<&str>,
+    expected_checkpoint: Option<&str>,
+) -> Result<Value, &'static str> {
     let needs = read_only_requirements(output)?;
     if input.len() > 65536 {
         return Err("resolution-too-large");
@@ -285,6 +306,19 @@ pub fn preview_route_with_skill(
         return Err("task-binding-changed");
     }
     check_worker_skill(&r, required_skill)?;
+    if let Some(raw) = expected_checkpoint {
+        let expected: ExpectedCheckpoint =
+            parse_object(raw.as_bytes()).map_err(|_| "invalid-checkpoint-selection")?;
+        let Some(actual) = &r.critical_checkpoint else {
+            return Err("checkpoint-mismatch");
+        };
+        if actual.stage != expected.checkpoint
+            || actual.artifact_sha256 != expected.artifact_sha256
+            || actual.requested_profile != expected.requested_profile
+        {
+            return Err("checkpoint-mismatch");
+        }
+    }
     // A resolved checkpoint always specifies the pair selected for its profile.
     // Compare the resolver's bindings without repeating model discovery here.
     if let Some(checkpoint) = &r.critical_checkpoint {

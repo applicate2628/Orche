@@ -507,6 +507,34 @@ client framing, task and history. Whole review and resume still exceed
   successfully. A current hook check cannot certify retained history.
   Reconcile changed instructions before continuing a dependent action.
 
+**Startup and recovery, December 29.** Restoring a file on disk does
+not update an existing Claude Code 2.1.310 session. In two nested
+Windows trials the entry was absent or stale at startup. The submit
+handler blocked turn one. After repair, turn two reached a loopback
+responder with the procedure but neither managed block. In the stale
+case the original test text was still visible.
+
+The [paired handlers](../native/operations/README.md#automatic-delivery-for-one-admitted-action)
+now bind an isolated session to the original projection. The same two
+scenarios and a missing startup handler all stopped on both turns,
+with six refusals and zero requests. Fresh root and nested sessions
+each repeated the four-turn sequence above. Each sent one request on
+turns one and three only, with both blocks and a single new procedure.
+A missing or unregistered **submit** handler remains a separate failure.
+Both negative controls sent a task without the procedure. No hook
+can enforce its own presence. Require an independent launch check.
+The responder returned fixed text and performed no model inference.
+
+In the Codex test home, the missing installed inventory stopped the
+check before the client could report trust. Two existing installations
+passed the inventory-scoped trust check with the registered bundle and
+its own interpreter. The separate source and selected Lead checks did
+not match that registration. The installed handlers do not include
+this candidate. A larger diagnostic budget previously admitted the
+37,467-byte review to an intercepted launcher. Managed Codex requests
+now reject any increase above 32,768 bytes before reading the task.
+Keep the independent registration and effective delivery checks open.
+
 **Private review recovery.** A synthetic 188-occurrence mixed range
 survived interruption at the first witness check. Reusing the same
 in-memory material reached the existing receiver in preview with 135
@@ -519,7 +547,10 @@ The [source receiver](../scripts/maintenance/private_review.py) connects
 the existing scanner, native window assembler and independent receiving
 boundary. The Windows test used a synthetic session and receiving references,
 188 occurrences and 16 windows. Only the exact original in-memory case
-can reuse a verified prefix. The receiver rechecks the capture after admission, before each window and before independent review. Both drift cases stopped before the affected call. An uncertain send requires reconciliation.
+can reuse a verified prefix. The receiver rechecks the capture after admission, before each window and before independent review. Both drift cases stopped before the affected call.
+A changed capture on return from independent review now leaves the
+call unsettled. Restoring the original bytes did not reuse a cached
+result or repeat the call. An uncertain send requires reconciliation.
 Real local model admission, actual independent receiving references and a
 live affected operation remain open. Do not infer a disposition from
 these synthetic counts.
@@ -598,9 +629,9 @@ leave their delivery steps open. The December 27 estimates are unchanged.
 | --- | --- | --- |
 | F/A | The [optional dispatcher](../native/operations/README.md#read-only-route-preview) checks a bounded resolver result in Rust. Missing request fields fail without a report or launch command. | Qualify the packaged path and rollback before switching any owner. |
 | G/A | Table B.1 compares installer output and Rust proposals. One review owner feeds both entries. | Prove effective loading, mandatory procedure recovery, refusal and rollback across clients. |
-| B/C | Read-only preview checks the requested model and effort against the resolution and invocation. Defaults and compatible predecessors remain valid. Unknown invocation fields or changed launch mode, type, context inheritance or fallback fail. | Carry the effect and evidence into selection, revalidate at dispatch and compare actual execution on return. |
+| B/C | Read-only preview checks the requested model and effort against the resolution and invocation. Defaults and compatible predecessors remain valid. Unknown invocation fields or changed launch mode, type, context inheritance or fallback fail. A caller can bind the original stage, digest and profile independently of the returned key. | Carry the effect and evidence into selection, revalidate at dispatch and compare actual execution on return. |
 | E/A | The SDK worker preserves cancellation or the first protocol error across a lost cancellation reply or terminal write. Neither operation is retried. | Exercise process loss and provider disconnect across real restarts. |
-| B/H | The [desktop](../native/desktop/README.md) keeps the task name on uncertain reads and explains known journal failures in Russian. Unknown details are withheld. A malformed task name or evidence path cannot displace the last confirmed selection. Keyboard focus requests horizontal reveal without switching projects. | Verify visible focus and manual scrolling in an isolated graphical session with long lists. |
+| B/H | The [desktop](../native/desktop/README.md) keeps the task name on uncertain reads and explains known journal failures in Russian. Unknown details are withheld. Missing fields, invalid task names or invalid evidence paths cannot displace the last confirmed selection. Explicit null values remain distinct from missing fields. Keyboard focus requests horizontal reveal without switching projects. | Verify visible focus and manual scrolling in an isolated graphical session with long lists. |
 
 #### Gaps and ownership
 

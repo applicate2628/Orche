@@ -7,6 +7,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- The [Claude project trial](native/operations/README.md#automatic-delivery-for-one-admitted-action)
+  now checks the session at startup and on submission. Repairing a
+  missing file no longer qualifies a session that started without it.
+  A larger diagnostic budget cannot raise the managed Codex limit.
+- Rust route preview can compare the original stage, artifact digest and
+  profile with the returned checkpoint. Desktop keeps the last confirmed
+  selection when the ledger omits a required field.
+- Private review rechecks material when the independent receiver returns.
+  If the input changed, restoring the old bytes cannot reuse the result.
 - Codex users can [check each review or resume procedure separately](native/operations/README.md#staged-codex-retrieval)
   against a reviewed source without raising the instruction limit.
   An incomplete reply or a changed rule stops the exchange.

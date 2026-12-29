@@ -506,6 +506,9 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
     for action in ("review", "resume"):
         assert validator.main([*command, "codex", action, *options]) == 1
         assert sys.stdin.buffer.tell() == 0 and not calls
+        # A diagnostic size override cannot qualify a real managed launch.
+        assert validator.main([*command, "codex", action, "--codex-budget", "65536", *options]) == 1
+        assert sys.stdin.buffer.tell() == 0 and not calls
     stale = json.loads(data)
     stale["routes"]["codex"]["publication"].pop()
     changed = (json.dumps(stale, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
@@ -559,10 +562,17 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
             layer.write_bytes(b"X" + layer.read_bytes()[1:])
             return super().read(size)
 
+    # Start a real binding before replacing a layer during the submit read.
+    hook_scope = ["--project", str(project), "--hook-run-dir", str(home),
+                  *command, "claude", "publication"]
+    session = dict(session_id="test-run", cwd=str(child))
+    startup = json.dumps(dict(session, hook_event_name="SessionStart", source="startup")).encode()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(startup)))
+    assert validator.main([*hook_scope, "--session-start-hook"]) == 0
     for layer, args, payload, code in (
         (child / "AGENTS.override.md", [*scoped[2:], *request, *options], task, 1),
-        (project / ".claude/CLAUDE.md", [*command, "claude", "publication", "--prompt-hook"],
-         json.dumps(dict(hook_event_name="UserPromptSubmit", cwd=str(child))).encode(), 2),
+        (project / ".claude/CLAUDE.md", [*hook_scope[2:], "--prompt-hook"],
+         json.dumps(dict(session, hook_event_name="UserPromptSubmit")).encode(), 2),
     ):
         if not layer.exists():
             layer.write_bytes(b"private-A")
@@ -652,30 +662,54 @@ def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tm
     expected = subprocess.check_output([*args, "--deliver-action"])
     event = b'{"hook_event_name":"UserPromptSubmit","prompt":"private","action":"resume","client":"codex"}'
 
-    def hook(payload):
-        return subprocess.run([*args, "--prompt-hook"], input=payload, capture_output=True, timeout=45, cwd=tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+
+    def hook(payload, mode="--prompt-hook"):
+        return subprocess.run([*args, mode], input=payload, capture_output=True, timeout=45, cwd=project)
 
     result = hook(event)
     assert result.returncode == 0 and b"private" not in result.stderr
     assert json.loads(result.stdout) == {"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit", "additionalContext": expected.decode()}}
-    args.extend(["--project", str(tmp_path)])
-    directory = tmp_path / ".claude"
+    session = dict(cwd=str(project), session_id="first")
+    scoped = json.dumps(dict(json.loads(event), **session)).encode()
+    assert hook(scoped).returncode == 2
+    startup = dict(session, hook_event_name="SessionStart", source="startup")
+    start = json.dumps(startup).encode()
+    run = tmp_path / "run"
+    run.mkdir()
+    args.extend(["--project", str(project), "--hook-run-dir", str(run)])
+    directory = project / ".claude"
     directory.mkdir()
-    scoped = json.dumps(dict(json.loads(event), cwd=str(tmp_path))).encode()
+    assert hook(start, "--session-start-hook").returncode == 2
     assert hook(scoped).returncode == 2
     entry = directory / "CLAUDE.md"
     entry.write_bytes(json.loads(reference.read_bytes())["documents"][".claude/CLAUDE.md"].encode())
+    # The client could still have no entry cached after restoration.
+    assert hook(scoped).returncode == 2
+    assert hook(json.dumps(dict(startup, source="resume")).encode(), "--session-start-hook").returncode == 2
+    assert not list(run.iterdir())
+    bound = hook(start, "--session-start-hook")
+    assert bound.returncode == 0 and not bound.stdout
+    assert hook(json.dumps(dict(json.loads(scoped), session_id="second")).encode()).returncode == 2
     assert hook(scoped).stdout == result.stdout
     assert hook(event).returncode == 2
-    assert hook(json.dumps(dict(json.loads(event), cwd=str(tmp_path.parent))).encode()).returncode == 2
+    assert hook(json.dumps(dict(json.loads(scoped), cwd=str(tmp_path))).encode()).returncode == 2
     for duplicate in (b'"cwd":"other"', b'"hook_event_name":"SessionStart"'):
         assert hook(b"{" + duplicate + b"," + scoped[1:]).returncode == 2
     extra = directory / "AGENTS.md"
     extra.write_bytes(b"private")
     assert hook(scoped).returncode == 2
     extra.unlink()
-    del args[-2:]
+    marker, = run.iterdir()
+    initial = marker.read_bytes()
+    marker.write_bytes(b"0" * 64)
+    assert hook(scoped).returncode == 2
+    marker.write_bytes(initial)
+    assert hook(start, "--session-start-hook").returncode == 2
+    assert hook(scoped).returncode == 2
+    del args[-4:]
     # A complete source projection can still be cut by the receiving
     # client. A hook must refuse unqualified routes even with a valid file.
     for client, action in (("claude", "review"), ("claude", "resume"), ("codex", "publication")):

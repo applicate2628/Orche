@@ -32,13 +32,14 @@ governance file currently contains. If a future edit legitimately rewords a
 pinned phrase, update the manifest in the SAME change and say why -- the failure
 is the signal that an enforceable rule's wording moved.
 
-Exit 0 = PASS, 1 = FAIL. A blocked UserPromptSubmit returns 2. An admitted
+Exit 0 = PASS, 1 = FAIL. A blocked client hook returns 2. An admitted
 --launch-action preserves the managed wrapper's exit status.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -532,25 +533,66 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
     return observed
 
 
-def _prompt_hook(route: list[str], selected: bytes, recheck: Callable[[], None], *, project: Path | None) -> None:
+def _hook_directory(args) -> Path:
+    """The launching owner supplies an isolated directory outside the project."""
+    from production_installer import _contains_reparse
+
+    directory = args.hook_run_dir
+    if (args.project is None or directory is None or not directory.is_absolute()
+            or ".." in directory.parts or directory.is_relative_to(args.project.absolute())
+            or _contains_reparse(directory) or not directory.is_dir()):
+        raise ValueError("unbound hook directory")
+    return directory
+
+
+def _hook_binding(args, event: dict, encoded: bytes) -> tuple[Path, str]:
+    """Bind one fresh Claude process to its startup projection."""
+    directory = _hook_directory(args)
+    cwd = Path.cwd()
+    session = event.get("session_id")
+    if (not isinstance(event.get("cwd"), str) or Path(event["cwd"]) != cwd
+            or not isinstance(session, str) or not session.strip()):
+        raise ValueError("unbound hook session")
+    # Neither paths nor session identifiers come from a previous run's record.
+    scope = json.dumps([str(args.project.absolute()), str(cwd), session, args.for_action]).encode()
+    fingerprint = hashlib.sha256(scope + b"\n" + encoded).hexdigest()
+    return directory / "orche-start.sha256", fingerprint
+
+
+def _prompt_hook(args, selected: bytes, encoded: bytes, recheck: Callable[[], None]) -> None:
     from sdk_execution.contracts import strict_json
 
     # Qualify the transport separately from source/entry budgets. Claude
     # 2.1.310 forwarded only part of the larger review and resume sets.
     # This is the tested publication payload size, not a vendor limit.
-    if route != ["claude", "publication"] or not 0 < len(selected) <= 3144:
+    if args.for_action != ["claude", "publication"] or not 0 < len(selected) <= 3144:
         raise ValueError("unqualified hook delivery")
     # The trusted command fixes the action and client. No routing from prompt
     # text, working directory, tool input or any other event field.
     limit = 1024 * 1024
     payload = sys.stdin.buffer.read(limit + 1)
     event = strict_json(payload.decode("utf-8")) if len(payload) <= limit else None
-    if not isinstance(event, dict) or event.get("hook_event_name") != "UserPromptSubmit":
-        raise ValueError("expected UserPromptSubmit")
-    # An event can invalidate the trusted scope, never select another one.
-    if project is not None and (not isinstance(event.get("cwd"), str) or Path(event["cwd"]) != Path.cwd()):
-        raise ValueError("unbound hook directory")
+    if not isinstance(event, dict) or event.get("hook_event_name") != args.hook:
+        raise ValueError("wrong hook event")
+    # Rebuilding the projection may block. Check the run record afterwards.
     recheck()
+    if args.project is None:
+        # Preserve the context-free source diagnostic only.
+        if args.hook != "UserPromptSubmit" or "session_id" in event or "cwd" in event:
+            raise ValueError("client event requires an explicit project")
+    else:
+        marker, fingerprint = _hook_binding(args, event, encoded)
+        if args.hook == "SessionStart":
+            if event.get("source") != "startup":
+                raise ValueError("fresh session required")
+            with marker.open("xb") as stream:
+                stream.write(fingerprint.encode("ascii"))
+            return
+        # Restoring a file does not repair instructions cached at startup.
+        inputs = _project_preimages(marker.parent, {marker.name: "", "orche-restarted": ""})
+        if (inputs[marker] != fingerprint
+                or inputs[marker.with_name("orche-restarted")] is not None):
+            raise ValueError("missing or changed startup binding")
     context = {"hookEventName": "UserPromptSubmit", "additionalContext": selected.decode()}
     sys.stdout.buffer.write(json.dumps({"hookSpecificOutput": context}).encode())
 
@@ -597,6 +639,12 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
 ]:
     from production_installer import _render_codex_document
 
+    # A caller may measure larger documents offline, never raise the
+    # instruction limit for a managed Codex handoff.
+    if (args.launch_action is not None and args.for_action[0] == "codex"
+            and args.codex_budget is not None and args.codex_budget > 32768):
+        raise ValueError("managed launch cannot raise the Codex budget")
+
     bundle, delivery = _project_instructions(root, args.native_projection, args.for_action)
     procedures = {key + ":" + span["trigger"]: span["procedure"]
                   for key, part in bundle["inventory"].items()
@@ -615,7 +663,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             }, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
             for index, key in enumerate(delivery, 1)
         )
-    elif args.deliver_action or args.prompt_hook or args.launch_action is not None:
+    elif args.deliver_action or args.hook or args.launch_action is not None:
         # The dispatcher owns membership and order. Preserve each complete
         # source span, including its own trailing whitespace.
         selected = b"\n\n".join(procedures[key].encode() for key in delivery)
@@ -641,7 +689,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         # The clean Claude projection has already expanded the import.
         # It is not an installer template with a second editable shared file.
         expanded = claude_entry == docs[".claude/CLAUDE.md"] and shared_entry is None
-        if args.stage_action or args.prompt_hook or args.launch_action is not None:
+        if args.stage_action or args.hook or args.launch_action is not None:
             cwd = Path.cwd()
             if not cwd.is_relative_to(args.project.absolute()) or _contains_reparse(cwd):
                 raise ValueError("unbound project directory")
@@ -714,8 +762,8 @@ def _validate_projection(args, root: Path) -> int:
         except KeyboardInterrupt:
             print("Interrupted: incomplete stage readback", file=sys.stderr)
             return 130
-    elif args.prompt_hook:
-        _prompt_hook(args.for_action, selected, recheck, project=args.project)
+    elif args.hook:
+        _prompt_hook(args, selected, encoded, recheck)
     elif args.launch_action is not None:
         return _launch_action(args.for_action[0], args.launch_action, selected, recheck)
     elif args.deliver_action or args.procedure is not None:
@@ -765,8 +813,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="Emit all verified --for-action procedures in order, separated by two LF bytes.")
     output.add_argument("--stage-action", action="store_true",
                         help="Check complete Codex review/resume retrieval. Echo each JSON line on stdin, then EOF.")
-    output.add_argument("--prompt-hook", action="store_true",
+    output.add_argument("--prompt-hook", action="store_const", dest="hook", const="UserPromptSubmit",
                         help="Serve UserPromptSubmit on stdin. Block on any projection failure.")
+    output.add_argument("--session-start-hook", action="store_const", dest="hook", const="SessionStart",
+                        help="Bind a fresh Claude startup to its verified project and projection.")
+    parser.add_argument("--hook-run-dir", type=Path, metavar="DIR",
+                        help="Private directory supplied by the caller for this process only.")
     output.add_argument("--launch-action", nargs=argparse.REMAINDER, metavar="WRAPPER_OPTION",
                         help="Run the managed CLI with verified procedures and a task from stdin. Must be last.")
     parser.add_argument("--for-action", nargs=2, metavar=("CLIENT", "ACTION"),
@@ -777,7 +829,9 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("staged retrieval requires --for-action codex review or resume")
         if args.codex_budget is not None and args.codex_budget > 32768:
             parser.error("staged retrieval cannot raise the Codex budget")
-    if (args.deliver_action or args.prompt_hook or args.launch_action is not None) and not args.for_action:
+    if args.hook_run_dir is not None and not (args.hook and args.project):
+        parser.error("--hook-run-dir requires a project and a hook")
+    if (args.deliver_action or args.hook or args.launch_action is not None) and not args.for_action:
         parser.error("action delivery requires --for-action and --check-projection")
     if args.procedure is not None and (args.emit_projection or (args.check_projection and not args.for_action)):
         parser.error("use --procedure alone or with --check-projection and --for-action")
@@ -790,10 +844,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.native_projection and (args.rendered or args.spine != repo_root / "shared/AGENTS.shared.md"):
         parser.error("use current sources and separate full rendering from candidate projections")
 
-    if args.prompt_hook:
+    if args.hook:
         # Clients can treat a generic exit 1 as advisory. Include preflight,
         # imports and protocol errors in the blocking boundary.
         try:
+            if args.hook == "SessionStart":
+                directory = _hook_directory(args)
+                # A client can ignore a failed restart. Invalidate a prior
+                # binding before checking the new inputs, even on a resume.
+                if (directory / "orche-start.sha256").exists():
+                    with (directory / "orche-restarted").open("xb"):
+                        pass
+                    raise ValueError("reused hook directory")
             ok, _ = validate(args.spine, args.size_cap)
             if ok:
                 return _validate_projection(args, repo_root)

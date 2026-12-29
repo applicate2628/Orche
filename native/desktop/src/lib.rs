@@ -63,8 +63,13 @@ pub struct Item {
     pub source: String,
     pub observed_at: String,
     pub state: State,
+    // The ledger always writes these fields, including explicit JSON nulls.
+    // A missing field means the transfer is incomplete.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub cause: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub total_runs: Option<u64>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub with_evidence: Option<u64>,
     /// Display only. Opening a path requires a fresh check by the artifact owner.
     pub evidence_links: Vec<String>,
@@ -78,9 +83,13 @@ pub struct Snapshot {
     pub source: String,
     pub observed_at: String,
     pub state: State,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub cause: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub item_count: Option<usize>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub total_runs: Option<u64>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub with_evidence: Option<u64>,
     pub items: Vec<Item>,
 }
