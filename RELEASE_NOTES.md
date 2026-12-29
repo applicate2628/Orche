@@ -13,6 +13,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   the answer and when a shorter presentation still works. Both pack checks
   now recognize the revised shared text.
 
+- Goal observation now distinguishes admitted work from other active records
+  in the same root and reports whether their declared epic actually resolves
+  to the selected Goal. This lets operators tell a linked follow-up from work
+  on another epic without changing admission, closure or completion checks.
+
 - Newly installed managed Python hooks run without writing bytecode beside their
   package, so launching a hook need not change the directory being verified.
   The installer recognizes the exact earlier stock command when migrating;
