@@ -1261,10 +1261,13 @@ role; current documents linking to an attachment, all other applicable
 relationships, and the ordinary lifecycle requirements retain their checks.
 A completed stewardship assessment may truthfully report applicable or unresolved
 navigation, or incomplete applicable reading, without itself being a positive
-qualification. For the addressed attachment body, use the latest assessment in
-the selected current owner ledger and verify its actual authority, exact
-identity and outcome. An unavailable or incompatible latest assessment never
-inherits an earlier qualification. Historical reports and bytes remain intact.
+qualification. For the addressed attachment body, start with the latest assessment in
+the selected current owner ledger and verify its complete readable record, actual authority, exact
+identity and outcome. Only a fully verified assessment confined to a different
+relocation can be skipped when selecting the latest decision that covers this
+one. An unreadable, unverified or unscoped latest assessment never inherits
+an earlier qualification; a negative decision for this move remains negative.
+Historical reports and bytes remain intact.
 A later substantiated current assessment can restore the ordinary supported
 path; this does not settle any other obligation. When tolerant incoming-link
 inventory encounters an addressed current assessment whose relationship
@@ -1277,15 +1280,45 @@ codec does not replace that assessment. An unverified consumer is not a claimed
 physical link and cannot qualify a legacy transition or physical relocation;
 the prior tolerance of unrelated ordinary materials is unchanged.
 
-The accepted JSON assessment has schemaVersion 1, kind
+The JSON assessment has kind
 `retained-work-attachment-assessment`, workItem, ref, byteCount and sha256
 matching the exact retained descriptor, the observed supported representation,
 role `retained-work-attachment`, and relationshipScope
 `incoming-consumer-body`. The relationshipApplicability values distinguish
 `non-applicable`, `applicable` and `unresolved`; applicableReading distinguishes
 `complete` and `incomplete`. Only current confirmed non-applicability with
-complete applicable reading qualifies the retained body. The roleEvidence,
-relationshipEvidence and readingEvidence are the steward's
+complete applicable reading qualifies the retained body **within the assessed
+relationship target**. In schemaVersion 2 the steward names that target in
+`relationshipTarget`: `"whole-body"` only when the complete body was assessed
+independently of any move, or an exact pair such as
+`{"source":"active/example","destination":"archive/2026-10/example"}` when
+the conclusion is limited to that move. Both paths refer to the local work-items
+directory; neither names the owner of the reviewed attachment. Another task,
+month or operation does not acquire that move's qualification.
+
+The archiver reads each attachment owner's ledger using that owner's observed
+size and event count, subject to any explicit operator limits. A refused read
+identifies that ledger and the applicable bounds; the number of events is
+unknown if the bytes could not be read. It is not a missing assessment.
+When the strict scan finds several obstacles it lists them by owner, counting
+an unavailable ledger once rather than treating every attachment as missing a
+review. A truncated or interrupted scan reports no total. These are read-only
+findings, not a receipt for moving or closing either task.
+
+SchemaVersion 1 remains a valid historical assessment with its original
+receipt and exact bytes. Its scope field identifies the attachment body, not
+whether the conclusion covered one move or every move. A reviewer naming
+another task in prose is not a machine-readable grant. When that distinction
+is missing, keep the existing receipt and resolve only the missing scope:
+reuse the pinned prior run, report digest and content-reading evidence for a
+genuine scoped clarification through the same owner and writer. Record the
+actual new clarification, not a second copy of the prior run or fictitious
+timestamps. Do not reopen unchanged ZIP members merely to label an existing
+decision, and do not broaden a conclusion the prior evidence does not support.
+A proven mismatch against the current registered byte count or digest is
+reported separately from missing custody, a missing assessment, or a different
+relationship target. An unavailable input is not proof that its bytes changed.
+The roleEvidence, relationshipEvidence and readingEvidence are the steward's
 actual inspected evidence and findings, not standalone claims or proof from
 the file name. The single addressed assessment does not cover other members
 of the same directory. The existing owner recognizes the supported archive

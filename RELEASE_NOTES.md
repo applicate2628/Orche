@@ -7,6 +7,26 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Closing a task reads each neighboring attachment owner's journal against its
+  own captured size and row count. Explicit limits still apply; an incomplete
+  read names the journal and its budget rather than asking the owner to register
+  an existing assessment again. Unaddressed attachments no longer cause a full
+  repeat search through all records of a completely read journal.
+
+- A ZIP review for one task's archive move no longer excuses another task's
+  move. The archiver distinguishes an exact move from a review of the full
+  attachment body, keeps earlier review evidence intact, and reports when an
+  existing review does not establish the requested scope. It can identify a
+  changed recorded size without reopening unrelated evidence. One strict pass
+  lists observed obstacles and their owners, marks incomplete lists, and never
+  treats an unresolved relationship as permission to move the task.
+
+- A current retained attachment decision must come from a complete owner
+  journal. Ordinary Word admission also receives a current owner claim check;
+  an unread journal or a newly appeared claim cannot become permission to
+  archive. Earlier reviews with broken custody no longer erase the confirmed
+  scope of a later, valid review.
+
 - Authors adapting a clear explanation into a report can now check whether a
   reader can follow the same example and reach the key inference unaided.
   The scientific exposition exercises show how an omitted premise changes

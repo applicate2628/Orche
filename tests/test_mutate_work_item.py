@@ -1822,8 +1822,9 @@ def test_retained_work_attachment_keeps_live_neighbor(tmp_path: Path, applicabil
         report = root / "stewardship-root.json"
         descriptor["provenance"]["ref"] = report.relative_to(root).as_posix()
     assessment = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "kind": "retained-work-attachment-assessment",
+        "relationshipTarget": "whole-body",
         "workItem": item.name,
         "ref": profile["ref"],
         "byteCount": descriptor["byteCount"],
