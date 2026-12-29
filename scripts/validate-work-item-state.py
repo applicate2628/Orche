@@ -1867,6 +1867,23 @@ def verify_retained_payload(snapshot, *, acquired_input=None):
         )
 
 
+def _attachment_assessment_relocation(target: object) -> tuple[str, str] | None:
+    """Recognize one directed item relocation in work-items-relative coordinates."""
+    if not isinstance(target, dict) or set(target) != {"source", "destination"}:
+        return None
+    source, destination = target["source"], target["destination"]
+    if not isinstance(source, str) or not isinstance(destination, str):
+        return None
+    parts = source.split("/")
+    if len(parts) != 2 or parts[0] != "active" or not load_lifecycle_owner().is_valid_slug(parts[1]):
+        return None
+    result = destination.split("/")
+    if (len(result) != 3 or result[0] != "archive" or result[2] != parts[1]
+            or not re.fullmatch(r"(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])", result[1])):
+        return None
+    return source, destination
+
+
 def _verify_retained_work_attachment(item, entry, profile, payload, report_data):
     """Verify the existing steward's exact assessment, not an attachment claim."""
     provenance = profile["provenance"]
@@ -1893,15 +1910,21 @@ def _verify_retained_work_attachment(item, entry, profile, payload, report_data)
     else:
         raise ValueError("WI-RETAINED-PREIMAGE: unsupported retained attachment representation")
     expected = {
-        "schemaVersion": 1, "kind": "retained-work-attachment-assessment",
+        "kind": "retained-work-attachment-assessment",
         "workItem": item.name, "ref": entry["ref"], "byteCount": profile["byteCount"],
         "sha256": profile["sha256"], "representation": representation,
         "role": "retained-work-attachment", "relationshipScope": "incoming-consumer-body",
     }
     evidence_keys = {"roleEvidence", "relationshipEvidence", "readingEvidence"}
-    outcome_keys = {"relationshipApplicability", "applicableReading"}
+    version = assessment.get("schemaVersion")
+    outcome_keys = {"schemaVersion", "relationshipApplicability", "applicableReading"}
+    if version == 2:
+        outcome_keys.add("relationshipTarget")
+        target = assessment.get("relationshipTarget")
+        if target != "whole-body" and _attachment_assessment_relocation(target) is None:
+            raise ValueError("WI-RETAINED-PREIMAGE: attachment relationship target must bind a body or an exact relocation")
     if (set(assessment) != set(expected) | evidence_keys | outcome_keys
-        or type(assessment.get("schemaVersion")) is not int
+        or type(version) is not int or version not in (1, 2)
         or type(assessment.get("byteCount")) is not int
         or any(assessment.get(key) != value for key, value in expected.items())
         or assessment.get("relationshipApplicability") not in ("non-applicable", "applicable", "unresolved")
@@ -1911,12 +1934,46 @@ def _verify_retained_work_attachment(item, entry, profile, payload, report_data)
         raise ValueError("WI-RETAINED-PREIMAGE: attachment role or relationship assessment incomplete")
 
 
-def retained_work_attachment_body_non_applicable(qualified_report: bytes) -> bool:
-    """Interpret only an already verified, exact, current stewardship report."""
+def retained_attachment_relationship(qualified_report: bytes, relocation: tuple[str, str] | None) -> str:
+    """Apply an already verified assessment only inside its declared coverage."""
     assessment = decode_json_object(qualified_report, source="reviewed attachment assessment",
                                     maximum_bytes=len(qualified_report))
-    return (assessment["relationshipApplicability"] == "non-applicable"
-            and assessment["applicableReading"] == "complete")
+    if assessment["schemaVersion"] == 1:
+        # Owner/ref certify the input, not the operation the reviewer considered.
+        return "scope-unbound"
+    target = assessment["relationshipTarget"]
+    if target != "whole-body" and (relocation is None or _attachment_assessment_relocation(target) != relocation):
+        return "scope-mismatch"
+    if assessment["relationshipApplicability"] == "non-applicable" and assessment["applicableReading"] == "complete":
+        return "non-applicable"
+    return "verified-nonpositive"
+
+
+class RetainedAttachmentContentMismatch(ValueError):
+    """Current bytes or observed ordinary-file size differ from the exact descriptor."""
+
+
+def _oversized_retained_attachment(selected, byte_count, owner, error):
+    # Captured selections already know their bound file size. Never re-read
+    # their other files or the live path to explain a frozen-input failure.
+    if isinstance(selected, _CapturedHistoryPath):
+        detail = getattr(error, "detail", None)
+        if detail is None or detail.kind != "captured-file-over-bound":
+            return False
+        fields = dict(detail.fields)
+        observed = fields.get("observedBytes")
+        return fields.get("permittedBytes") == byte_count and type(observed) is int and observed > byte_count
+    # A live bounded read may have failed for another reason: prove the
+    # selected ordinary file's current size without reading its body again.
+    try:
+        info = selected.lstat()
+        if info.st_size <= byte_count or not stat_module.S_ISREG(info.st_mode) or _is_link_or_reparse(selected):
+            return False
+        node = owner._capture_structural_node(selected, "WI-RETAINED-PREIMAGE")
+        path_key, _descriptor_key = node[2]
+        return path_key == owner._lifecycle_file_snapshot_key(info)
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def capture_retained_preimage_payload(item: Path, entry: Mapping[str, object], profile: Mapping[str, object], *, report_data=None):
@@ -1925,11 +1982,18 @@ def capture_retained_preimage_payload(item: Path, entry: Mapping[str, object], p
         return _capture_retained_package_tree(item, entry, profile, report_data)
     owner = load_lifecycle_owner()
     selected = item / entry["ref"]
-    snapshot = owner._capture_file_snapshot(selected.path if isinstance(selected, _CapturedHistoryPath) else selected,
-        failure_id="WI-RETAINED-PREIMAGE", maximum_bytes=profile["byteCount"],
-        **({"acquired_input": selected} if isinstance(selected, _CapturedHistoryPath) else {}))
+    attachment = profile["purpose"] == "retained-work-attachment"
+    try:
+        snapshot = owner._capture_file_snapshot(selected.path if isinstance(selected, _CapturedHistoryPath) else selected,
+            failure_id="WI-RETAINED-PREIMAGE", maximum_bytes=profile["byteCount"],
+            **({"acquired_input": selected} if isinstance(selected, _CapturedHistoryPath) else {}))
+    except (OSError, RuntimeError) as exc:
+        if attachment and _oversized_retained_attachment(selected, profile["byteCount"], owner, exc):
+            raise RetainedAttachmentContentMismatch("WI-RETAINED-PREIMAGE: payload byte count exceeds retained size")
+        raise
     if snapshot.length != profile["byteCount"] or hashlib.sha256(snapshot.data).hexdigest() != profile["sha256"]:
-        raise ValueError("WI-RETAINED-PREIMAGE: payload byte count/hash differs")
+        error = RetainedAttachmentContentMismatch if attachment else ValueError
+        raise error("WI-RETAINED-PREIMAGE: payload byte count/hash differs")
     if profile["purpose"] == "legacy-opaque-artifact" and not _legacy_archive_representation(snapshot.data):
         raise ValueError("WI-RETAINED-PREIMAGE: legacy artifact is not an opaque archive")
     if profile["purpose"] == "retained-work-attachment":
@@ -1992,7 +2056,7 @@ def _resolve_historical_pass_custody_from_inputs(
     raw_metadata: Sequence[Mapping[str, object]], *,
     candidate_blobs: Mapping[str, bytes] | None = None,
     selected_association: str | None = None, ledger_resource_budget=None,
-    _inputs=None,
+    _inputs=None, native_snapshot_max_bytes=None,
 ) -> tuple[Mapping[tuple[int, str, str, str], str], tuple[str, ...]]:
     """Bind immutable artifact locators to captured raw PASS identities, not authority."""
     errors: list[str] = []
@@ -2102,7 +2166,14 @@ def _resolve_historical_pass_custody_from_inputs(
                     or review.get("reviewedSha256") != digest
                 ):
                     raise ValueError(f"{stale}: existing review custody conflicts")
-                if _inputs is not None:
+                snapshot_proof = None
+                if native_snapshot_max_bytes is not None:
+                    # A real producer may explicitly bound its supported material format.
+                    # Capture, digest and receive this native snapshot; never use a candidate.
+                    data = _inputs.read_bytes(item / snapshot, maximum_bytes=native_snapshot_max_bytes)
+                    snapshot_valid = hashlib.sha256(data).hexdigest() == digest
+                    snapshot_proof = _inputs.predicates[("selected-bytes", item / snapshot)]
+                elif _inputs is not None:
                     snapshot_valid = _inputs.custody(item, snapshot, digest, candidate_blobs).accepted
                 elif candidate_blobs is not None and snapshot in candidate_blobs:
                     snapshot_valid = hashlib.sha256(candidate_blobs[snapshot]).hexdigest() == digest
@@ -2121,7 +2192,7 @@ def _resolve_historical_pass_custody_from_inputs(
                     association = _inputs.predicates.get(("selected-bytes", item / path))
                     if association is not None and association not in predicates:
                         predicates.append(association)
-                    proof = _inputs.custody(item, snapshot, digest, candidate_blobs)
+                    proof = snapshot_proof or _inputs.custody(item, snapshot, digest, candidate_blobs)
                     if proof not in predicates:
                         predicates.append(proof)
             except ValueError as exc:
@@ -2138,13 +2209,18 @@ def resolve_historical_pass_custody(
     item: Path, selected_ledger_bytes: bytes, events: Sequence[Mapping[str, object]],
     raw_metadata: Sequence[Mapping[str, object]], *,
     candidate_blobs: Mapping[str, bytes] | None = None,
-    selected_association: str | None = None, ledger_resource_budget=None,
+    selected_association: str | None = None, ledger_resource_budget=None, native_snapshot_max_bytes=None,
 ) -> tuple[Mapping[tuple[int, str, str, str], str], tuple[str, ...]]:
+    if native_snapshot_max_bytes is not None and (
+        type(native_snapshot_max_bytes) is not int or native_snapshot_max_bytes < 1
+        or candidate_blobs is not None or selected_association is None
+    ):
+        raise ValueError("bounded native custody requires a positive byte limit and one actual association")
     inputs = _CurrentEvidenceV1()
     locators, diagnostics = _resolve_historical_pass_custody_from_inputs(
         item, selected_ledger_bytes, events, raw_metadata, candidate_blobs=candidate_blobs,
         selected_association=selected_association, ledger_resource_budget=ledger_resource_budget,
-        _inputs=inputs)
+        _inputs=inputs, native_snapshot_max_bytes=native_snapshot_max_bytes)
     inputs.receive()
     failures = tuple(snapshot for snapshot, predicates in inputs.historical_associations.items()
                      if not all(predicate.accepted for predicate in predicates))

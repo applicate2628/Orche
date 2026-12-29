@@ -2,7 +2,10 @@
 
 import hashlib
 import io
+import json
 import struct
+import subprocess
+import sys
 import zipfile
 import zlib
 from pathlib import Path
@@ -535,6 +538,50 @@ def test_attachment_looking_names_do_not_hide_utf8_records(module, tmp_path, nam
         ],
     }
     assert consumer.read_bytes() == payload
+
+
+def test_mutable_navigation_prunes_only_lifecycle_archive_roots_before_discovery(tmp_path):
+    """Observe actual directory/body access, independently of the candidate iterator."""
+    source, _ = seed(tmp_path, "active/other/status.md", b"[owned](../../bugs/owned-record.md?q=1#proof)")
+    work_items = tmp_path / "work-items"
+    for archive in (work_items / "archive", work_items / "bugs" / "archive"):
+        leaf = archive / "month" / "old" / "history.log"
+        leaf.parent.mkdir(parents=True)
+        leaf.write_bytes(REFERENCE.encode())
+    named_like_evidence = work_items / "active" / "other" / "retained" / "sample.txt"
+    named_like_evidence.parent.mkdir()
+    named_like_evidence.write_bytes(REFERENCE.encode())
+
+    # A Python audit hook cannot be removed; keep it in this one child process.
+    probe = """
+import json, os, sys
+from pathlib import Path
+from test_mutate_work_item import load_module
+root, source = map(Path, sys.argv[1:])
+work_items = root / "work-items"
+archives = (work_items / "archive", work_items / "bugs" / "archive")
+module = load_module()
+visits = []
+def observe(event, args):
+    if event in {"open", "os.scandir"} and isinstance(args[0], (str, bytes, os.PathLike)):
+        path = Path(os.fsdecode(args[0]))
+        if any(path == archive or archive in path.parents for archive in archives):
+            visits.append((event, str(path.relative_to(work_items))))
+sys.addaudithook(observe)
+result = module._incoming_link_result(root, {source}, "bug:owned-record",
+    mutable_consumers_only=True, strict_consumer_reads=True)
+print(json.dumps((visits, result)))
+"""
+    output = subprocess.run(
+        [sys.executable, "-B", "-c", probe, str(tmp_path), str(source)],
+        cwd=Path(__file__).parent, capture_output=True, text=True, check=True, timeout=90,
+    )
+    visits, result = json.loads(output.stdout)
+    assert not visits, f"mutable navigation accessed immutable archives: {visits}"
+    assert {(row["consumer"], row["kind"], row["value"]) for row in result["references"]} == {
+        ("active/other/status.md", "physical", "../../bugs/owned-record.md?q=1#proof"),
+        ("active/other/retained/sample.txt", "logical", REFERENCE),
+    }
 
 
 @pytest.mark.parametrize("name,options", ALL_CONFIGURATIONS)

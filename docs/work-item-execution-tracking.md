@@ -44,6 +44,8 @@ python -B scripts/check-work-items-state.py --root <explicit-coordinator> --goal
 
 Consume the completed metadata frame and actual structured version-1 result: admissionId, phase, decision, criteria, roots/members and quote contract/admission/evaluator hashes/references. Match the original scope and current observations. The quote binds observation-time inputs, not an atomic native transaction; quiesce/recheck admitted inputs and native identity before acting. A missing/malformed/pending result is unavailable, not empty/clean. Exit zero may mean ready-for-last-close or eligible; only final/eligible can qualify for native completion.
 
+For each observed managed root, `roots[].activeScope` distinguishes work actually listed in the pinned admission (`admitted`) from a later-discovered active item whose declared Epic resolves to this exact Goal (`linked-not-admitted`), a different epic (`other-epic`), or no declared epic (`no-declared-epic`). A missing or unreadable relation is `unavailable` unless the board positively observed no declaration. An absent declaration does not prove projects are unrelated. These labels use the same checked board inputs, not filenames or prose. They neither add items to the admission nor change obligations, close anything, or grant completion.
+
 At wider readiness, observe and act on continue/unverified with exact cause/owner/resume and ready work. After substantive semantic/review/custody/install/Git/resource proof is accepted, preclose ready-for-last-close allows the existing delivered coordinator close and actual archive/receipt/README/absence receiving, then epic terminal move/readback. Keep original roots/criteria intact and never archive unfinished work to reach covered-empty. Local Children remain same-root; the Goal block binds multi-root members. Independent item A may close while B remains active.
 
 Fresh final must find the unique archived epic eligible with the same originals and accepted full proof. Root separately accepts current native identity/objective and quote binding immediately before supported completion, then authoritative same-target readback. Refusal/mismatch stays pending; no retry/bypass or post-hoc undo claim. Persist finalization resume before close; after archive use fresh final/native/readback, never active-ledger append, closure tamper or reverse move. Native completion bookkeeping is a consequence of eligibility, not a pending other action creating a self-cycle. Required adapter proof, Git and resources stay substantive. This Root route is no host-wide interception, atomicity guarantee or publication grant. Real original-root/native/install and required commission gates need their own accepted receiving evidence; synthetic core PASS cannot satisfy them.
@@ -66,6 +68,11 @@ Use the helper only when migrating a legacy work item that already has `status.m
 or when a manual recovery requires compatibility initialization before the first ledger event.
 Canonical staged starts already have their admission event; the undelegated
 quick-fix path remains ledger-free until real delegated work needs a ledger.
+Compatibility initialization shares the selected project's lifecycle transaction.
+If a close or other lifecycle operation holds it, `init` reports
+`WI-LIFECYCLE-LOCK-HELD` without creating an item or changing its status or
+ledger. Retry when that project is free; another project's work is independent.
+This coordinates Orche writers, not editors writing directly to the filesystem.
 
 ```bash
 python scripts/agent-run-ledger.py --work-item work-items/active/<slug> init --primary-task "Implement accepted plan" --stage "Plan"
@@ -1259,10 +1266,13 @@ role; current documents linking to an attachment, all other applicable
 relationships, and the ordinary lifecycle requirements retain their checks.
 A completed stewardship assessment may truthfully report applicable or unresolved
 navigation, or incomplete applicable reading, without itself being a positive
-qualification. For the addressed attachment body, use the latest assessment in
-the selected current owner ledger and verify its actual authority, exact
-identity and outcome. An unavailable or incompatible latest assessment never
-inherits an earlier qualification. Historical reports and bytes remain intact.
+qualification. For the addressed attachment body, start with the latest assessment in
+the selected current owner ledger and verify its complete readable record, actual authority, exact
+identity and outcome. Only a fully verified assessment confined to a different
+relocation can be skipped when selecting the latest decision that covers this
+one. An unreadable, unverified or unscoped latest assessment never inherits
+an earlier qualification; a negative decision for this move remains negative.
+Historical reports and bytes remain intact.
 A later substantiated current assessment can restore the ordinary supported
 path; this does not settle any other obligation. When tolerant incoming-link
 inventory encounters an addressed current assessment whose relationship
@@ -1275,15 +1285,45 @@ codec does not replace that assessment. An unverified consumer is not a claimed
 physical link and cannot qualify a legacy transition or physical relocation;
 the prior tolerance of unrelated ordinary materials is unchanged.
 
-The accepted JSON assessment has schemaVersion 1, kind
+The JSON assessment has kind
 `retained-work-attachment-assessment`, workItem, ref, byteCount and sha256
 matching the exact retained descriptor, the observed supported representation,
 role `retained-work-attachment`, and relationshipScope
 `incoming-consumer-body`. The relationshipApplicability values distinguish
 `non-applicable`, `applicable` and `unresolved`; applicableReading distinguishes
 `complete` and `incomplete`. Only current confirmed non-applicability with
-complete applicable reading qualifies the retained body. The roleEvidence,
-relationshipEvidence and readingEvidence are the steward's
+complete applicable reading qualifies the retained body **within the assessed
+relationship target**. In schemaVersion 2 the steward names that target in
+`relationshipTarget`: `"whole-body"` only when the complete body was assessed
+independently of any move, or an exact pair such as
+`{"source":"active/example","destination":"archive/2026-10/example"}` when
+the conclusion is limited to that move. Both paths refer to the local work-items
+directory; neither names the owner of the reviewed attachment. Another task,
+month or operation does not acquire that move's qualification.
+
+The archiver reads each attachment owner's ledger using that owner's observed
+size and event count, subject to any explicit operator limits. A refused read
+identifies that ledger and the applicable bounds; the number of events is
+unknown if the bytes could not be read. It is not a missing assessment.
+When the strict scan finds several obstacles it lists them by owner, counting
+an unavailable ledger once rather than treating every attachment as missing a
+review. A truncated or interrupted scan reports no total. These are read-only
+findings, not a receipt for moving or closing either task.
+
+SchemaVersion 1 remains a valid historical assessment with its original
+receipt and exact bytes. Its scope field identifies the attachment body, not
+whether the conclusion covered one move or every move. A reviewer naming
+another task in prose is not a machine-readable grant. When that distinction
+is missing, keep the existing receipt and resolve only the missing scope:
+reuse the pinned prior run, report digest and content-reading evidence for a
+genuine scoped clarification through the same owner and writer. Record the
+actual new clarification, not a second copy of the prior run or fictitious
+timestamps. Do not reopen unchanged ZIP members merely to label an existing
+decision, and do not broaden a conclusion the prior evidence does not support.
+A proven mismatch against the current registered byte count or digest is
+reported separately from missing custody, a missing assessment, or a different
+relationship target. An unavailable input is not proof that its bytes changed.
+The roleEvidence, relationshipEvidence and readingEvidence are the steward's
 actual inspected evidence and findings, not standalone claims or proof from
 the file name. The single addressed assessment does not cover other members
 of the same directory. The existing owner recognizes the supported archive
@@ -1317,6 +1357,23 @@ agent-run-ledger.py --work-item work-items/active/<attachment-owner> append \
   --scope <owner-relative-attachment> --artifact <received-report-ref> \
   --artifact-revision <accepted-report-sha256> --retained-work-attachment-assessment
 ```
+
+A writer integrating its material catalogue can add `--material-source-receipt`
+to the retained-assessment append. Only after the ledger and custody commit
+succeeds, the writer emits one `MATERIAL_SOURCE` JSON line for the immutable
+copy it placed in `review-artifact-custody/<sha256>`, tied to its physical
+ledger record. For this producer the copy preserves historical evidence, not
+live navigation. The original report and reviewed files belong to their own
+writers. The receipt does not describe their roles, the present state of a
+whole item, or a decision to close another item. If the command output was
+lost, `describe-retained-copy --raw-line-sha256 <digest>` on that same
+`--work-item` reconstructs this receipt from its complete current ledger,
+existing association and exact immutable copy. It does not reopen the
+original artifacts. Missing or inconsistent custody returns no receipt.
+This is an owner-side read for importing or repairing a material catalogue,
+not a prerequisite on each ordinary close or a signature on foreign files.
+Owner and source names are local to the independently selected repository;
+never accept pasted receipt JSON as proof for a different owner or root.
 
 The report must already have been received and accepted as the actual
 stewardship output, at its existing ordinary item-relative or repository-relative

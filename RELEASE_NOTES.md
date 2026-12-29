@@ -7,6 +7,70 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Legacy `agent-run-ledger init` now uses the same project transaction as task
+  closure before creating an active item or changing its status and ledger.
+  If that project is busy, initialization leaves those files untouched and can
+  be retried after the operation finishes. Other projects remain independent.
+
+- The retained-assessment writer can now emit or recover a material-source
+  receipt for the exact immutable historical evidence copy it created.
+  Recovery verifies the selected producer row and custody association,
+  without reopening the original evidence, report or a neighboring owner.
+  This receipt does not establish roles for other material or authorize closing
+  a work item.
+
+- When closing a task, incoming-link discovery now skips the registered
+  immutable archive directories before traversal. Live documents and unknown
+  active attachments still receive the same checks; full-history scans do not
+  use this shortcut.
+
+- Looking up one work item's location now checks the names and kinds of possible
+  archive matches instead of opening unrelated archived payloads. An unresolved
+  name collision or mixed collection is still reported. Full archive audits and
+  board verification remain separate and retain their content checks.
+
+- Closing a work item no longer takes a bug whose declared Context changes
+  between selection and preparation, even if a disposition names the new file
+  hash. Explicitly selected placeholder bugs use the same discovery pass.
+  Board timestamps read a shared epic or roadmap once per timestamp calculation.
+
+- Closing a task reads each neighboring attachment owner's journal against its
+  own captured size and row count. Explicit limits still apply; an incomplete
+  read names the journal and its budget rather than asking the owner to register
+  an existing assessment again. Unaddressed attachments no longer cause a full
+  repeat search through all records of a completely read journal.
+
+- A ZIP review for one task's archive move no longer excuses another task's
+  move. The archiver distinguishes an exact move from a review of the full
+  attachment body, keeps earlier review evidence intact, and reports when an
+  existing review does not establish the requested scope. It can identify a
+  changed recorded size without reopening unrelated evidence. One strict pass
+  lists observed obstacles and their owners, marks incomplete lists, and never
+  treats an unresolved relationship as permission to move the task.
+
+- A current retained attachment decision must come from a complete owner
+  journal. Ordinary Word admission also receives a current owner claim check;
+  an unread journal or a newly appeared claim cannot become permission to
+  archive. Earlier reviews with broken custody no longer erase the confirmed
+  scope of a later, valid review.
+
+- Authors adapting a clear explanation into a report can now check whether a
+  reader can follow the same example and reach the key inference unaided.
+  The scientific exposition exercises show how an omitted premise changes
+  the answer and when a shorter presentation still works. Both pack checks
+  now recognize the revised shared text.
+
+- For a full derivation, the scientific exposition guide now leads from the
+  problem to the requirements that determine each method. Authors can test
+  each route with the answers and supplements hidden, then change an input
+  to expose missing decisions. A worked example shows how an explanation
+  can fail this check even when both final answers are correct.
+
+- Goal observation now distinguishes admitted work from other active records
+  in the same root and reports whether their declared epic actually resolves
+  to the selected Goal. This lets operators tell a linked follow-up from work
+  on another epic without changing admission, closure or completion checks.
+
 - The Orche 2.0 plan distinguishes external control of a task from a worker's
   use of an SDK or tool. Reviewers can now identify missing client operations
   without inferring support from a successful worker run. No runtime change.
