@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Scientific documents connect each question to its solution and conclusion.
+  Readers see why a concept enters, which related cases change the answer,
+  and how the options compare in diagrams, tables and supported estimates.
+  Consolidation preserves standalone alternatives and their dependencies.
+  Review now checks each promised output even when methods share a step.
+
 - The Windows distribution source tooling now binds exact release artifact
   metadata to the verified candidate, complete detached seal and independently
   observed MSI identifiers and digests. The receiver checks independent pins

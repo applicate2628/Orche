@@ -32,6 +32,10 @@ At each transition identify what the operation acts on. Separate a part from the
 
 Keep examples by the job they do. One may teach the idea, another expose a plausible error and a third reverse the choice when the task changes. Before merging two, try the failure or change of task on the survivor. Retain the smallest set that still makes each decisive distinction. Explain what each approach leaves to find and how a combination supplies it.
 
+When feedback uses examples to expose a recurring gap, check the whole affected class. Carry forward the general requirement and the cases that distinguish its limits. Keep a correction explicitly confined to one example local.
+
+Before shortening a comparison, list the requested alternatives, combinations and promised outputs in the working map. For each, preserve the need, inputs, reasoning, results, dependencies, trade-offs and supporting estimates at the requested depth. Pass those distinctions and any gaps to the writer. Check the final output against this list. A mention inside a combination cannot stand in for a requested independent explanation. Recover any lost comparison on the original common criteria.
+
 For a scientific PDF or a detailed scientific explanation, use the current `$scientific-exposition` instructions when available. Pass the question, reader, assumptions, surviving derivations, examples, source locations, corrections and gaps. Pair the decision with the evidence that could change it. Pass any requested visual reference or house rules. Preserve an existing publication's approved design unless asked to change it. For a new scientific PDF without such direction, use the default print profile in that skill, including when working directly from repository files. Read the profile before choosing a template. If unavailable, keep the work standalone and report any unverified style match. Do not infer a house style from incidental colors in draft material.
 
 ## Verify both directions
