@@ -1,6 +1,6 @@
 ---
 name: vcpkg-builder
-description: "Use when a repository with prepared vcpkg automation needs one admitted targeted port/triplet run, aggregate lane, or receiving-side runtime proof after a fix."
+description: "Run approved vcpkg automation. Port/triplet, aggregate lane, receiving-side runtime proof."
 ---
 
 # vcpkg Builder
