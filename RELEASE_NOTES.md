@@ -7,6 +7,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Distribution now qualifies the exact compiled MSI byte payload against the
+  authored detached seal. The fixed read-only database owner derives cabinet
+  member identity, order and size from qualified file/media rows, then uses
+  the Windows Cabinet decoder to stream each embedded cabinet into an
+  incremental digest receiver. No decoded member is written to disk, and
+  external or continuation cabinet input is not accepted. A successful
+  qualification verifies decoded file content and complete layout, not
+  payload version metadata, publisher identity or installation authority.
+
 - Scientific revisions now check whether readers can explain the decisive
   step with the rule and answer hidden. Worked examples show how to replace
   repetition with the missing reasoning within the same space and how to
