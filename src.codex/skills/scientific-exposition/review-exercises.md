@@ -118,3 +118,9 @@ For five queries the combined route takes 33 seconds, one less than indexing bot
 
 - **Conservation.** A transfer moves three units from a store holding ten to one holding five. The report checks only that the total remains fifteen. Reverse the direction by mistake. The total still passes, but the two balances are thirteen and two instead of seven and eight. Reverse the display order together with the labels as a valid variation. The same named balances must survive in prose and tables.
 - **Cross-session rendering.** Request a new scientific PDF from plain notes in a fresh session. Start with a renderer that defaults to green headings and links. Check a subsection, a linked reference, an equation with a negative exponent, a table heading with a sample size and an imported figure against the default print profile after export. Repeat with an explicit publisher requirement for green headings only. Preserve those headings and the remaining roles. Reject both loss of the exponent and a missing sample size even if all colors match.
+
+### A result the reader already holds
+
+A school sends a finished enrolment spreadsheet. A new coordinator asks how a change in attendance affects the staffing estimate. The draft opens with (N + ΔN) / c. The count convention and the meaning of c first appear in a note at the end.
+
+Check that the explanation first identifies who counts, the date of the original count, how arrivals and departures change it, and how many pupils one teacher can supervise. A ratio alone still leaves the whole number of teachers unresolved. With 30 pupils, one arrival and capacity 15, the answer changes from two to three if each group needs a teacher and groups may be rearranged. Hide the note. Can the reader reconstruct both counts? In a one-line reference for a scheduler who supplies these definitions, allow the calculation first. In a map, make the equivalent check on the first unexplained arrow.

@@ -1,4 +1,4 @@
 interface:
   display_name: "Knowledge Consolidation"
   short_description: "Reconcile corrections across conversations and drafts"
-  default_prompt: "Use $knowledge-consolidation to reconcile these records at the requested depth. Retain the explanation, the scope of the evidence and cases that change the decision. For new scientific PDFs use $scientific-exposition with its default print profile unless a style is specified."
+  default_prompt: "Use $knowledge-consolidation to reconcile these records at the requested depth. Retain the explanation, the scope of the evidence and cases that change the decision. Infer the genre from the discussion. Use $scientific-exposition for explanatory scientific and engineering PDFs. Separate recorded decisions from any requested new analysis."
