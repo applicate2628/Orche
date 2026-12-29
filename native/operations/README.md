@@ -91,7 +91,8 @@ The Rust check selects the global nonblank override or its base, followed
 by one file per directory through the working directory. A project override,
 even empty, hides its sibling. At the root this hides the proposed entry and
 fails validation. Use `--codex-budget BYTES` for a different combined limit.
-Only sizes and override presence go to Rust. This file budget excludes
+Rust sees sizes, the budget, override presence and, for nested delivery,
+one marker flag per directory. This file budget excludes
 client framing, custom fallback names and dynamically injected context.
 Check actual loading independently with `codex debug prompt-input` in an
 isolated fixture. Keep private prompts out of logs and review artifacts.
@@ -141,7 +142,12 @@ the block still count. In project delivery, staged retrieval and managed
 launch, the validator takes the smallest of the selected budget, 32,768
 bytes and each observed top-level `project_doc_max_bytes` setting. It
 checks `config.toml` under the supplied home and `.codex/config.toml`
-from project root through the selected directory. This conservative
+from project root through the selected directory. Below the project
+directory, delivery currently supports the default `.git` marker only.
+Rust requires the nearest marker at the supplied project, including a
+worktree marker file. A missing root, intervening repository or unverified
+marker setting stops delivery. Source previews can still measure files
+without a checkout. This conservative
 estimate includes the procedure. It does not resolve client profiles,
 system policy or command-line overrides. Verify actual input separately.
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from contextvars import copy_context
 from dataclasses import InitVar, asdict, dataclass, field, replace
 import hashlib
 import json
@@ -1192,6 +1193,7 @@ def run_admitted_review(
     authorize_tool: Callable[[ExecutionRequest, str, dict[str, Any]], None] | None = None,
     verify_account: Callable[[ExecutionRequest, dict[str, Any]], str] | None = None,
     previous_run=None, previous_terminal=None,
+    _on_launch: Callable[[str], None] | None = None,
 ) -> RuntimeRun:
     """Complete explicit parent launch through the fixed worker, without activation.
 
@@ -1249,6 +1251,8 @@ def run_admitted_review(
     require_live_request()
     admitted = claim_launch(effective, selection, authority=authority, started_at=started_at, previous_run=previous_run, previous_terminal=previous_terminal)
     try:
+        if _on_launch is not None:
+            _on_launch(admitted.expected_launch_sha256)
         # The trust probe is itself a native runtime operation. Claim first so
         # replayed launches cannot trigger even this provider startup effect.
         if request.provider == "codex":
@@ -1364,6 +1368,7 @@ class SdkReviewExecutor:
         self.runtime_run: RuntimeRun | None = None
         self.terminal: dict[str, object] | None = None
         self.execution_result: ExecutionResult | None = None
+        self._claimed_launch_sha256: str | None = None
         self._received_task_terminal_sha256: str | None = None
 
     def validate_request(self) -> ExecutionRequest:
@@ -1474,8 +1479,14 @@ class SdkReviewExecutor:
         environment = self._environment if self._copilot_profile is None else (
             self._copilot_profile._source_environment_for(request, self._selection)
         )
+
+        def retain_launch(digest: str) -> None:
+            # The worker can fail or be interrupted without returning a RuntimeRun.
+            self._claimed_launch_sha256 = digest
+
         run = run_admitted_review(
             request, self._selection, owner=self._process_owner,
+            _on_launch=retain_launch,
             source_environment=environment, authority=self._current,
             deadline_monotonic=self._deadline, cancellation_probe=self._cancelled,
             started_at=self._started_at, authorize_tool=self._authorize_tool,
@@ -1541,10 +1552,15 @@ class SdkReviewExecutor:
         # A live executor already knows its launch even if receiving was interrupted.
         # A replacement Host can only use the launch pin it was explicitly given.
         run = retained if retained is not None else self.runtime_run
-        expected_launch = (run.selection if run is not None else selection).expected_launch_sha256
+        claimed = self._claimed_launch_sha256
+        if run is not None and claimed is not None and run.selection.expected_launch_sha256 != claimed:
+            raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+        expected_launch = run.selection.expected_launch_sha256 if run is not None else claimed
+        if expected_launch is None:
+            expected_launch = selection.expected_launch_sha256
         received_terminal = self._received_task_terminal_sha256
         if not os.path.lexists(Path(selection.work_item) / "agent-runs.jsonl"):
-            if run is not None:
+            if run is not None or claimed is not None:
                 raise RuntimeBindingError("admitted_task_receipt_binding_changed")
             return None
 
@@ -1552,7 +1568,7 @@ class SdkReviewExecutor:
             launches = [row for row in events if row.get("runId") == request.external_dispatch_id]
             terminals = [row for row in events if row.get("runId") == request.external_evidence_run_id
                          or row.get("launchRunId") == request.external_dispatch_id]
-            if not launches and not terminals and run is None:
+            if not launches and not terminals and run is None and claimed is None:
                 return None
             expected = _sdk_event_binding(request, selection)
             if (len(launches) != 1 or launches[0].get("eventKind") != "launch"
@@ -1678,7 +1694,9 @@ class SdkReviewExecutor:
             if self._request is not None:
                 raise RuntimeBindingError("operation_already_consumed")
             self._request = request
-        task = asyncio.create_task(asyncio.to_thread(self._execute, request))
+        # A child Task rethrows KeyboardInterrupt directly into the loop, before
+        # the caller can drain it. Keep the executor Future and thread context.
+        task = asyncio.get_running_loop().run_in_executor(None, copy_context().run, self._execute, request)
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError as cancellation:
@@ -1687,7 +1705,7 @@ class SdkReviewExecutor:
                 raise
             try:
                 return await drain_owned(task)
-            except (Exception, asyncio.CancelledError) as settlement:
+            except (Exception, asyncio.CancelledError, InterruptedRuntime) as settlement:
                 # A receiver can lose its reply after committing the ledger.
                 # Keep the original cancellation and avoid exposing raw output.
                 BaseException.add_note(cancellation, f"SDK operation settlement also failed: {type(settlement).__name__[:80]}")

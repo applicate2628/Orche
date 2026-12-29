@@ -43,9 +43,10 @@ subprocess.run([viewer, "--live", sys.executable, source, host, *roots], check=T
 
 The first project loads at startup. Selecting another project reads its
 journal. **Обновить** reads the selected project again and keeps the
-selected task if it still exists. Repeated clicks during a read schedule
-one follow-up for the last project selected. A reply from a previous
-visit cannot populate the new view, even after switching back.
+selected task if it still exists. Refreshing during a read schedules one
+follow-up. Switching projects asks the viewer to cancel the previous read.
+Once that read finishes, only the last project selected is read. A reply
+from a previous visit cannot populate the new view, even after switching back.
 
 If the read fails or is incomplete, the last complete observation for
 that visit is labeled separately with its timestamp and event count.

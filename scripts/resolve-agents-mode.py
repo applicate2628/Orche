@@ -1240,7 +1240,8 @@ class _NativeRoleSelection(dict):
     def __init__(self, values, snapshots=(), authority=None, carrier=None, launch_package=None, *,
                  launch_snapshot=None, eligible_pairs=(), unobserved_preference=None,
                  profession_current=None, routing_policy=None):
-        super().__init__(values)
+        super().__init__(copy.deepcopy(values))
+        self._discovered = values
         self.snapshots, self.authority, self.carrier = tuple(snapshots), authority, carrier
         self.profession_current = profession_current
         self.launch_package = launch_package
@@ -1248,7 +1249,13 @@ class _NativeRoleSelection(dict):
         self.eligible_pairs = frozenset(eligible_pairs)
         self.unobserved_preference = unobserved_preference
         self._routing_policy = routing_policy
-        self._task_identity = (values.get("taskClass"), values.get("role"))
+
+    def _dispatch_values(self):
+        """Reject edits to the public description and resolve from the original discovery."""
+        self.assert_current()
+        if self != self._discovered:
+            raise NativeRoleContractError("caller-scope", "task-binding-changed")
+        return self._discovered
 
     def caller_constraint_error(self, scope, selected):
         """Explicit caller limits can only narrow an already admitted choice."""
@@ -1257,11 +1264,11 @@ class _NativeRoleSelection(dict):
         if scope.get("readOnly") and scope.get("write"):
             return "contradictory-mutation-limits"
         policy = self._routing_policy
-        if policy is None or (self.get("taskClass"), self.get("role")) != self._task_identity:
+        if policy is None:
             return "task-binding-changed"
-        mutation = policy["taskClasses"][self["taskClass"]]["mutationClass"]
+        mutation = policy["taskClasses"][self._discovered["taskClass"]]["mutationClass"]
         profile = policy["profiles"][selected["profile"]]
-        if mutation != self.get("mutationClass") or profile["modelTier"] != selected["modelTier"]:
+        if mutation != self._discovered["mutationClass"] or profile["modelTier"] != selected["modelTier"]:
             return "task-binding-changed"
         if (scope.get("readOnly") or scope.get("write") is False) and mutation != "read-only":
             return "read-only-scope"
@@ -1511,7 +1518,7 @@ def _ordinary_native_denied(task_class: Any, role: Any, stable_id: str, *, diagn
         "fallback": "none",
     }
     if diagnostic is not None:
-        result["configurationDiagnostic"] = diagnostic
+        result["configurationDiagnostic"] = copy.deepcopy(diagnostic)
     return result
 
 
@@ -2325,41 +2332,45 @@ def resolve_ordinary_native_dispatch(
     ):
         return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
             "E_ORDINARY_NATIVE_SELECTION_INVALID")
-    if isinstance(description, _NativeRoleSelection):
+    selection = description if isinstance(description, _NativeRoleSelection) else None
+    if selection is not None:
         try:
-            description.assert_current()
+            description = selection._dispatch_values()
         except NativeRoleContractError as error:
             return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
                 "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic={"stage": error.stage, "reason": error.reason})
     if description.get("defaultConfigurationError"):
         return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
             "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic=description["defaultConfigurationError"])
-    if not (
-        description["hostObservation"].get("explicitModelControl")
-        and description["hostObservation"].get("explicitReasoningEffortControl")
-    ):
+    host = description.get("hostObservation")
+    if not (isinstance(host, dict) and host.get("explicitModelControl")
+            and host.get("explicitReasoningEffortControl")):
         return _ordinary_native_denied(
             description.get("taskClass"),
             description.get("role"),
             "E_ORDINARY_NATIVE_CONTROLS_UNAVAILABLE",
         )
-    if isinstance(description, _NativeRoleSelection) and description.unobserved_preference is not None:
-        if requested_model is None or (requested_model, requested_effort) == description.unobserved_preference:
+    if selection is None:
+        # Serialized reports are useful for display only. Never dereference their options.
+        scoped = approved_execution_scope.keys() & {"readOnly", "write", "routingConstraints"}
+        diagnostic = ({"stage": "caller-scope", "reason": "task-binding-unavailable"} if scoped else
+                      {"stage": "configured-carrier-conflict", "reason": "carrier-unacquired"})
+        return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
+            "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic=diagnostic)
+    if selection.unobserved_preference is not None:
+        if requested_model is None or (requested_model, requested_effort) == selection.unobserved_preference:
             return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
                 "E_ORDINARY_NATIVE_SELECTION_INVALID",
                 diagnostic={"stage": "host-profile-discovery", "reason": "unobserved-preference-only"})
     if requested_model is None and description.get("defaultSelectionDiagnostic"):
         return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
             "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic=description["defaultSelectionDiagnostic"])
-    bound_pairs = description.eligible_pairs if isinstance(description, _NativeRoleSelection) else None
+    bound_pairs = selection.eligible_pairs
 
     def matches(option):
         if requested_model is None:
             return option.get("profile") == description.get("defaultProfile")
-        if bound_pairs is not None:
-            return (option.get("profile"), requested_model, requested_effort) in bound_pairs
-        return (requested_model in (option.get("model"), option.get("explicitCompatibilityModel"))
-                and option.get("effort") == requested_effort)
+        return (option.get("profile"), requested_model, requested_effort) in bound_pairs
 
     selected = next((option for option in description.get("options", ()) if matches(option)), None)
     if selected is None:
@@ -2373,16 +2384,13 @@ def resolve_ordinary_native_dispatch(
     resolved_model = selected["model"] if requested_model is None else requested_model
     resolved_effort = selected["effort"]
     host_capability = selected["hostCapability"]
-    native_models = None
-    if bound_pairs is not None:
-        if (resolved_profile, resolved_model, resolved_effort) not in bound_pairs:
-            return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
-                "E_ORDINARY_NATIVE_SELECTION_INVALID")
-        native_models = frozenset({resolved_model})
+    if (resolved_profile, resolved_model, resolved_effort) not in bound_pairs:
+        return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
+            "E_ORDINARY_NATIVE_SELECTION_INVALID")
+    native_models = frozenset({resolved_model})
     approved_execution_scope = copy.deepcopy(approved_execution_scope)
     if approved_execution_scope.keys() & {"readOnly", "write", "routingConstraints"}:
-        reason = (description.caller_constraint_error(approved_execution_scope, selected)
-                  if bound_pairs is not None else "task-binding-unavailable")
+        reason = selection.caller_constraint_error(approved_execution_scope, selected)
         if reason is not None:
             return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
                 "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic={"stage": "caller-scope", "reason": reason})
@@ -2392,6 +2400,10 @@ def resolve_ordinary_native_dispatch(
     ):
         return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
             "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic={"stage": "configured-profile-policy", "reason": "requested-tuple-overridden"})
+    if selection.carrier is None:
+        return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
+            "E_ORDINARY_NATIVE_SELECTION_INVALID",
+            diagnostic={"stage": "configured-carrier-conflict", "reason": "carrier-unacquired"})
     invocation = {
         "mode": "generic-explicit-profile",
         "omitAgentType": True,
@@ -2401,21 +2413,18 @@ def resolve_ordinary_native_dispatch(
         "professionSkill": description["profession"]["skill"],
         "promptPreamble": description["profession"]["instructions"],
     }
-    carrier = getattr(description, "carrier", None)
     conflict = description.get("carrierConfigurationError")
-    if carrier is None:
-        conflict = {"stage": "configured-carrier-conflict", "reason": "carrier-unacquired"}
     if not conflict and description.get("configurationProvenance", {}).get("genericProfileCompatibility", {}).get(resolved_profile) == "conflict":
         conflict = {"stage": "configured-carrier-conflict", "reason": "requested-tuple-overridden"}
-    if not conflict and carrier is not None and any(pin is not None and pin != value for pin, value in zip(carrier, (resolved_model, resolved_effort))):
+    if not conflict and any(pin is not None and pin != value for pin, value in zip(selection.carrier, (resolved_model, resolved_effort))):
         conflict = {"stage": "configured-carrier-conflict", "reason": "requested-tuple-overridden"}
     if conflict:
         return _ordinary_native_denied(description.get("taskClass"), description.get("role"),
             "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic=conflict)
     try:
         launch_policy = _load_model_launch_policy(
-            getattr(description, "launch_package", None),
-            expected_snapshot=getattr(description, "launch_snapshot", None),
+            selection.launch_package,
+            expected_snapshot=selection.launch_snapshot,
         )
         reason = launch_policy.qualify_launch(
             "codex", resolved_model, resolved_effort,
@@ -2468,7 +2477,7 @@ def resolve_ordinary_native_dispatch(
         "fallback": "none",
         "configurationProvenance": copy.deepcopy(description.get("configurationProvenance", {})),
         "runtimeIdentity": "unspecified by runtime",
-        "selectionCurrentness": "verified" if isinstance(description, _NativeRoleSelection) else "unacquired",
+        "selectionCurrentness": "verified",
     }
 
 

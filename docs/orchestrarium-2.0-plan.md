@@ -653,6 +653,21 @@ two explicit deliveries and six refusals. These were local synthetic
 exchanges. Installed trust, automatic Codex delivery and recovery
 across client restarts remain open.
 
+**Root selection in REF3 and REF4.** From a child directory, Codex
+0.180.0 sent the procedure and task without the managed entry when
+the project marker was missing, a nested repository intervened, or
+custom or empty root markers were configured. The size check alone
+passed all four. The [delivery check](../native/operations/README.md)
+now requires the nearest default marker at the selected project for
+nested delivery and repeats the check after blocking input. Each fault
+stopped both the full publication set and single-key retrieval with
+empty output. With a directory marker, a file pointing to a Git directory,
+and the restored original marker, the loopback receiver saw one full
+entry, one procedure set and one task per request. The entry was
+14,906 bytes and the set was 9,225 bytes, together 24,131 of the
+32,768-byte conservative budget before client framing. This is explicit
+delivery. Keep automatic enforcement and other marker configurations open.
+
 The SDK receiver rejects a replacement launch even if only its timestamps
 changed, including recovery with an existing artifact. A task without a
 retained binding cannot settle. Old reviews keep their matching rules.
@@ -670,6 +685,18 @@ authority before the next action. A conflicting success and error stops
 route preview. Desktop keeps confirmed evidence on contradictory input.
 The live overview check switched between two project roots and ignored
 the first reply after switching.
+
+**Loss before or after launch.** The offline ADM1 model returns an
+unused reservation once under the current issuer only for the original
+grant with confirmed non-delivery. Missing or conflicting reports,
+external occupation and a started attempt keep the hold. RUN3 retains
+the launch digest even if an interrupted worker returns no result.
+Cancellation waits for settlement and preserves the caller's cancellation
+when the worker reports interruption. ROU1 rejects edits to the discovered
+role or procedure before dispatch. GUI1 asks the previous read to stop
+on a project change and keeps the latest queued visit. Headless checks
+cover a blocked child and return to the first project. Verify visible
+focus and recovery separately in an isolated window.
 
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder, including interruption during a live request and

@@ -483,6 +483,19 @@ def _delivers_action_text(args) -> bool:
     return bool(args.for_action and (args.deliver_action or args.procedure is not None))
 
 
+def _git_marker(directory: Path) -> bool:
+    """Observe only the marker type, including a worktree's regular file."""
+    from production_installer import _is_reparse_metadata
+
+    try:
+        info = (directory / ".git").lstat()
+    except FileNotFoundError:
+        return False
+    if _is_reparse_metadata(info) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+        raise ValueError("ambiguous project marker")
+    return True
+
+
 def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, str | None]:
     """Observe explicit layers only. Client-specific framing is not a file."""
     from production_installer import _contains_reparse
@@ -544,10 +557,15 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
             raw = config[directory / name]
             if raw is None:
                 continue
-            limit = tomllib.loads(raw).get("project_doc_max_bytes", 32768)
+            settings = tomllib.loads(raw)
+            if folders and settings.get("project_root_markers", [".git"]) != [".git"]:
+                raise ValueError("unverified Codex project root markers")
+            limit = settings.get("project_doc_max_bytes", 32768)
             if type(limit) is not int or limit <= 0:
                 raise ValueError("invalid Codex instruction limit")
             budget = min(budget, limit)
+        if folders:
+            request["delivery_roots"] = [_git_marker(path) for path in [project, *folders]]
     request["budget"] = budget
     result = subprocess.run(
         [str(args.native_projection.resolve(strict=True)), "check-codex-chain"],
@@ -555,7 +573,8 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
     )
     if result.returncode or result.stderr or not result.stdout.strip().isdigit():
         reason = result.stderr.strip()
-        if reason in (b"project-override-hides-proposal", b"combined-instructions-over-budget"):
+        if reason in (b"project-override-hides-proposal", b"combined-instructions-over-budget",
+                      b"project-root-mismatch"):
             print(f"FAIL: {reason.decode()}", file=sys.stderr)
         raise ValueError("Codex chain refused")
     if report:

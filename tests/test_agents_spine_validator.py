@@ -496,6 +496,8 @@ def test_codex_delivery_checks_actual_managed_bytes_and_local_limits(tmp_path: P
             assert result.returncode == (0 if accepted else 1)
             assert bool(result.stdout) == accepted
 
+    marker = project / ".git"
+    marker.mkdir()
     check()
 
     changed = entry.replace(b"Shared Governance", b"Shared GovernancX", 1)
@@ -505,15 +507,26 @@ def test_codex_delivery_checks_actual_managed_bytes_and_local_limits(tmp_path: P
         check()
         assert target.read_bytes() == content
     target.write_bytes(entry + b"\nprivate fixture\n")
+    marker.rmdir()
+    check()  # Without a marker, Codex starts at the nested working directory.
+    marker.mkdir()
     check(True)
+    nested = child / ".git"
+    nested.write_bytes(b"gitdir: private fixture")
+    check()
+    nested.unlink()
     check(False, "--codex-budget", "65536")
     cfg = home / "config.toml"
+    cfg.write_bytes(b"project_root_markers = []\n")
+    check()
     for value in ("1024", "false", '"private fixture"', "["):
         cfg.write_text(f"project_doc_max_bytes = {value}\n", encoding="utf-8")
         check()
-    cfg.write_bytes(b"project_doc_max_bytes = 65536\n")
+    cfg.write_bytes(b'project_root_markers = [".git"]\nproject_doc_max_bytes = 65536\n')
     local = child / ".codex/config.toml"
     local.parent.mkdir()
+    local.write_bytes(b'project_root_markers = ["private fixture"]\n')
+    check()
     local.write_bytes(b"project_doc_max_bytes = 1024\n")
     check()
     local.unlink()
@@ -657,6 +670,7 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
     child = project / "nested"
     child.mkdir(parents=True)
     (project / ".claude").mkdir()
+    (project / ".git").mkdir()
     reference.write_bytes(data)
     for path, document in json.loads(data)["documents"].items():
         (project / path).write_bytes(document.encode())
@@ -672,6 +686,17 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
         assert sys.stdin.buffer.tell() == 0 and not calls
     monkeypatch.setenv("CODEX_HOME", str(home))
     monkeypatch.chdir(child)
+
+    class NewRoot(io.BytesIO):
+        def read(self, size):
+            (child / ".git").mkdir()
+            return super().read(size)
+
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(NewRoot(task)))
+    capsysbinary.readouterr()
+    assert validator.main([*scoped, *request, *options]) == 1
+    assert not calls and not capsysbinary.readouterr().out
+    (child / ".git").rmdir()  # Created during the blocking read above.
 
     class ReplacedLayer(io.BytesIO):
         def read(self, size):

@@ -7,7 +7,7 @@ from typing import TypeVar
 _Result = TypeVar("_Result")
 
 
-async def drain_owned(task: asyncio.Task[_Result]) -> _Result:
+async def drain_owned(task: asyncio.Future[_Result]) -> _Result:
     """Retain an owned outcome despite repeated cancellation of its caller.
 
     The existing process owner enforces resource/deadline bounds. This helper

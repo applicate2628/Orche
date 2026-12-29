@@ -366,6 +366,12 @@ The typed result distinguishes an exact selection absent from a complete catalog
 
 ## Ordinary native caller limits
 
+For the Python interface, keep the original result of role discovery
+unchanged until resolution. Editing the task, profession instructions,
+options or default profile invalidates the selection even without an
+explicit caller limit. Run discovery again to select a different task.
+A saved JSON report can explain a choice but cannot authorize a launch.
+
 When resolving an ordinary Codex role, pass the approved scope through
 `--approved-scope-json` or the Python argument `approved_execution_scope`.
 For example, a caller can restrict one review to read-only work at a

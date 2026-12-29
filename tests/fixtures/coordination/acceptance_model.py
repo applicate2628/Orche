@@ -74,7 +74,7 @@ class SyntheticPool:
         self.events = []
 
     def held(self):
-        return {i for i, x in self.rights.items() if x != 'settled'}
+        return {i for i, x in self.rights.items() if x not in ('settled', 'unused')}
 
     def verify(self):
         held = self.held()
@@ -128,6 +128,17 @@ class SyntheticPool:
         assert key in self.held()
         self.rights[key] = 'unknown'
         self.verify()
+
+    def return_unused(self, key, generation, disposition, issuer=1):
+        """Reconcile non-delivery for the original grant under the current issuer."""
+        if (self.authority is None or issuer != self.authority
+                or self.rights.get(key) not in ('reserved', 'unknown')
+                or self.issued[key] != generation or disposition != 'proven-unused'
+                or key in self.started or key in self.external):
+            return False
+        self.rights[key] = 'unused'  # Fence delayed starts without recording a completion.
+        self.verify()
+        return True
 
     def finish(self, key, issuer=1):
         if self.authority is None or issuer != self.authority or key not in self.actual:
@@ -363,9 +374,9 @@ def preferred(candidates, eligible=lambda key: True):
 def route(active, bounded, transferred, reported):
     if not active or not bounded:
         return ('hold', 0)
-    if not transferred:
+    if transferred == 0 and reported == 0:
         return ('proven-unused', 1)
-    if not reported:
+    if transferred != 1 or reported != 1:
         return ('unknown-reconcile', 1)
     return ('ack-only', 1)
 
@@ -441,6 +452,34 @@ def admission_replay():
     assert pool.rights['manual'] == 'unknown' and not pool.grant('extra', 2)
     assert pool.finish('manual', 2) and not pool.finish('manual', 2)
     assert pool.grant_next(queue, 2) is None
+
+    # Lose a reservation before launch. Neither silence nor a new issuer
+    # frees it. Only proof for the original grant lets the next ticket run.
+    pool = SyntheticPool(target=2, hard_limit=1)
+    assert pool.grant_next(queue) == 'manual'
+    pool.lose('manual')
+    pool = deepcopy(pool)
+    unused, _ = route(True, True, False, False)
+    pool.authority = None
+    assert not pool.return_unused('manual', 1, unused, None)
+    pool.authority = 2
+    assert not pool.return_unused('manual', 1, unused, 1)
+    assert not pool.return_unused('manual', 2, unused, 2)
+    for transfer, reported in ((None, False), (True, False), (False, None), (False, True)):
+        uncertain, _ = route(True, True, transfer, reported)
+        assert uncertain == 'unknown-reconcile'
+        assert not pool.return_unused('manual', 1, uncertain, 2)
+    assert pool.grant_next(queue, 2) is None
+    pool.external.add('manual')
+    assert not pool.return_unused('manual', 1, unused, 2)
+    pool.external.remove('manual')
+    assert pool.return_unused('manual', 1, unused, 2)
+    assert not pool.return_unused('manual', 1, unused, 2)
+    assert pool.grant('manual', 2) and not pool.begin('manual', 2)
+    assert pool.grant_next(queue, 2) == 'auto' and pool.begin('auto', 2)
+    pool.lose('auto')
+    assert not pool.return_unused('auto', 2, unused, 2)
+    assert pool.held() == {'auto'} and pool.finish('auto', 2)
 
     pool = SyntheticPool(target=2)
     pool.external.add('manual')
@@ -600,7 +639,7 @@ def timed_fault(winner, replicated):
     trace = []
 
     def sample(t, event):
-        held = {k for k, v in pool.rights.items() if v != 'settled'}
+        held = pool.held()
         unknown = {k for k, v in pool.rights.items() if v == 'unknown'}
         assert workers <= held and len(held) <= 6
         trace.append((t, event, len(workers), len(held), len(unknown), len(unknown - workers)))

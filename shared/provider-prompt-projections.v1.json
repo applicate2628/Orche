@@ -64,7 +64,7 @@
     },
     "sdk_execution/_async.py": {
       "source": "scripts/sdk_execution/_async.py",
-      "sha256": "32a9b033c7267ae99359892cf2c955a5f27d6eca383c45ee9d177ac3dcfa754a",
+      "sha256": "2d4cb3a0600f8d1a3c5745530fbdc133fe157525d68c513ff141a55dc91be01a",
       "destination": "scripts/sdk_execution/_async.py"
     },
     "sdk_execution/acp_streams.py": {
@@ -155,7 +155,7 @@
     "sdk_execution/runtime.py": {
       "source": "scripts/sdk_execution/runtime.py",
       "destination": "scripts/sdk_execution/runtime.py",
-      "sha256": "fa35a0668218d79adf1af7582c5adb05af0c96b82a2b2b293cea13e7d8aa4277"
+      "sha256": "af431358dcaf5281b822f3582e9a57c5719ee5caf737fdfd1e32e2ba3f88244e"
     },
     "sdk_execution/worker.py": {
       "source": "scripts/sdk_execution/worker.py",

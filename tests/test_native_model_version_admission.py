@@ -90,6 +90,31 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.assertEqual(denied["configurationDiagnostic"]["reason"], "task-binding-changed")
         self.assertNotIn("invocation", denied)
 
+    def test_dispatch_rejects_changed_discovery_even_without_caller_limits(self):
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        desc = self.describe({CURRENT: ["high", "xhigh"]})
+        default = next(option for option in desc["options"] if option["profile"] == desc["defaultProfile"])
+        self.assertEqual(self.resolve(desc)["status"], "resolved")
+        for target, field, value in (
+            (desc, "role", "analyst"),
+            (desc, "taskClass", "review"),
+            (desc, "mutationClass", "bounded-write"),
+            (desc, "defaultProfile", "astra-xhigh"),
+            (desc["profession"], "instructions", "Changed instructions."),
+            (desc["profession"], "skill", "$analyst"),
+            (default, "modelTier", "frontier"),
+        ):
+            with self.subTest(field=field), mock.patch.dict(target, {field: value}):
+                denied = self.resolve(desc, preference_deviation_reason="Choose another effort.")
+                self.assertEqual(denied["stableId"], "E_ORDINARY_NATIVE_SELECTION_INVALID")
+                self.assertNotIn("invocation", denied)
+        del default["modelTier"]
+        self.assertEqual(self.resolve(desc, scope={"readOnly": True})["status"], "denied")
+        for report in (dict(desc), {"status": "available"}):
+            denied = self.resolve(report)
+            self.assertEqual(denied["status"], "denied")
+            self.assertNotIn("invocation", denied)
+
     @unittest.skipUnless(os.environ.get("ORCHE_TEST_DISPATCHER"), "requires the source-built native dispatcher")
     def test_read_only_preview_agrees_with_bound_profiles(self):
         binary = Path(os.environ["ORCHE_TEST_DISPATCHER"])

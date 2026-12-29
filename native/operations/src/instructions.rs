@@ -373,10 +373,19 @@ struct Chain {
     project: Layer,
     descendants: Vec<Layer>,
     budget: u64,
+    // Only delivery below the entry directory requires nearest-root evidence.
+    delivery_roots: Option<Vec<bool>>,
 }
 
 impl Chain {
     fn check(&self) -> Result<u64, &'static str> {
+        if let Some(roots) = &self.delivery_roots {
+            if roots.len() != self.descendants.len() + 1
+                || roots.iter().rposition(|present| *present) != Some(0)
+            {
+                return Err("project-root-mismatch");
+            }
+        }
         if self.project.replacement.is_some() {
             return Err("project-override-hides-proposal");
         }

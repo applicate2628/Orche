@@ -227,6 +227,10 @@ impl WindowView {
         let Some(live) = &self.live else { return };
         let root = live.roots[index].clone();
         if root != self.view.project().root {
+            // Let the existing observer settle the old visit before starting the next.
+            if let Some(read) = live.pending.borrow().as_ref() {
+                read.request_cancel();
+            }
             self.tasks.clear();
             self.task_scroll = ScrollHandle::new();
             self.task_anchors = ListAnchors::default();

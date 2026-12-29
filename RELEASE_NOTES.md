@@ -455,6 +455,19 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   including their identities and contents, so an unrelated file still fails
   the comparison.
 
+- Codex users working below a project now get a refusal before procedure
+  delivery when the client could skip the project's rules. The check
+  requires the default Git marker at the selected root and rejects an
+  intervening repository, including during a pending launch.
+- Native role selection rejects changes to the discovered task, instructions
+  or profile before dispatch. An incomplete saved report cannot start work.
+- SDK recovery retains the original launch even when a worker stops without
+  returning a result. Cancellation survives a later worker interruption.
+- The offline admission model frees a lost reservation once on confirmed
+  non-delivery. Missing or conflicting reports keep capacity reserved.
+- Switching projects in Desktop asks the previous overview read to stop
+  so the latest requested project can load without waiting for its timeout.
+
 ## 2026-12-28
 
 - Pure native-role receipt planning now retains uncertainty for both the
