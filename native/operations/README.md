@@ -140,6 +140,27 @@ empty sections or source drift stop delivery. Restore the selected original
 and run the same check again. Regenerating the reference from damaged inputs
 does not establish recovery. This source check does not install a client hook.
 
+### Staged Codex retrieval
+
+For a source-only transport check, use the same dispatcher and reviewed
+file with `--for-action codex review --stage-action` or
+`--for-action codex resume --stage-action`. Supply the explicit project,
+home and working directory described below when testing local layers.
+Keep the complete installed instructions and managed launch limits.
+
+Use a local receiver with a deadline. Read one UTF-8 JSON line at a
+time. Check the client, action, one-based index, count, ordered key and
+complete procedure against the reviewed inventory. Return the exact
+line including its fresh nonce and final LF. Close standard input after
+the last reply. The validator checks the source and layers again after
+each reply. It charges the largest complete line plus the entry and
+applicable layers against at most 32,768 bytes.
+
+Buffer until successful exit. On interruption, timeout, extra input or
+drift discard the exchange. Never stream it to a client or concatenate
+the lines into a single request. This proves a local readback only.
+It issues no receipt, selects no provider and authorizes no action.
+
 ### Automatic delivery for one admitted action
 
 Use the same trusted source, dispatcher and reviewed version 3 reference.

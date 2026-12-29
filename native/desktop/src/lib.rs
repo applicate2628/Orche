@@ -85,6 +85,14 @@ pub struct Snapshot {
     pub items: Vec<Item>,
 }
 
+// The local CLI emits item.name and repository-relative paths with '/' separators.
+// Check their shape only. The ledger still owns file resolution and existence.
+fn valid_component(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && !name.contains(['/', '\0'])
+        && !(cfg!(windows) && name.contains(['\\', ':']))
+}
+
 impl Snapshot {
     fn item(&self, name: &str) -> Option<&Item> {
         self.items.iter().find(|row| row.work_item == name)
@@ -111,7 +119,7 @@ impl Snapshot {
         let mut names = HashSet::with_capacity(self.items.len());
         let mut links = HashSet::new();
         for row in &self.items {
-            if row.work_item.is_empty()
+            if !valid_component(&row.work_item)
                 || !names.insert(&row.work_item)
                 || row.source
                     != format!(
@@ -133,7 +141,7 @@ impl Snapshot {
                 || row
                     .evidence_links
                     .iter()
-                    .any(|link| link.is_empty() || !links.insert(link))
+                    .any(|link| !link.split('/').all(valid_component) || !links.insert(link))
             {
                 return false;
             }

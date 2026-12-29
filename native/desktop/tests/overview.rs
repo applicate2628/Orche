@@ -256,6 +256,25 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
 }
 
 #[test]
+fn a_project_row_must_name_one_direct_child_even_when_its_source_matches() {
+    let mut view = Overview::new(project());
+    observe(&mut view, SAMPLE);
+    assert!(view.select("ledger-helper"));
+    let mut data: Value = serde_json::from_slice(SAMPLE).unwrap();
+    for name in [".", "..", "../other", "nested/task", "task\0alias"] {
+        let row = &mut data["items"][0];
+        row["workItem"] = json!(name);
+        row["source"] = json!(format!("work-items/active/{name}/agent-runs.jsonl"));
+        observe(&mut view, data.to_string().as_bytes());
+        assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+        assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
+    }
+    observe(&mut view, SAMPLE);
+    assert_eq!(view.selection().current.unwrap().work_item, "ledger-helper");
+    assert!(view.selection().stale.is_none());
+}
+
+#[test]
 fn invalid_artifact_lists_cannot_replace_selected_evidence() {
     let mut view = Overview::new(project());
     let mut data: Value = serde_json::from_slice(SAMPLE).unwrap();
@@ -270,6 +289,13 @@ fn invalid_artifact_lists_cannot_replace_selected_evidence() {
         (1, json!(["one.md", "two.md"])),
         (2, json!(["one.md", "one.md"])),
         (1, json!([""])),
+        (1, json!(["/outside.md"])),
+        (1, json!(["reports/../other.md"])),
+        (1, json!(["reports//alias.md"])),
+        #[cfg(windows)]
+        (1, json!(["C:/outside.md"])),
+        #[cfg(windows)]
+        (1, json!([r"reports\..\other.md"])),
     ] {
         let mut invalid = data.clone();
         invalid["totalRuns"] = json!(runs);
@@ -285,6 +311,13 @@ fn invalid_artifact_lists_cannot_replace_selected_evidence() {
         assert!(selection.current.is_none());
         assert_eq!(selection.stale.unwrap().evidence_links[0], original);
     }
+    // A legitimate artifact may live elsewhere in the same repository.
+    data["items"][0]["evidenceLinks"] = json!(["docs/отчёт.md"]);
+    observe(&mut view, data.to_string().as_bytes());
+    assert_eq!(
+        view.selection().current.unwrap().evidence_links[0],
+        "docs/отчёт.md"
+    );
 }
 
 #[test]

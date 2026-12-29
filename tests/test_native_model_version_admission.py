@@ -198,6 +198,12 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         incomplete = dict(default)
         del incomplete["requestedModel"]
         rejected(json.dumps(incomplete), "invalid-resolution")
+        # The resolver accepts caller metadata, but only the checked launch fields
+        # belong inside the invocation. A second selector must not pass unnoticed.
+        for field, value in (("agentType", "analyst"), ("agent_type", "analyst"), ("fallback", "automatic")):
+            with self.subTest(extra_invocation_field=field):
+                changed = dict(result, invocation={**result["invocation"], field: value})
+                rejected(json.dumps(changed), "invalid-resolution")
         for field, value in (("reasoningEffort", "medium"), ("mode", "named-agent"),
                              ("omitAgentType", False), ("forkTurns", "all"),
                              ("promptPreamble", ""), ("promptPreamble", "Other instructions")):

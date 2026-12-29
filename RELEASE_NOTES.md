@@ -7,6 +7,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Codex users can [check each review or resume procedure separately](native/operations/README.md#staged-codex-retrieval)
+  against a reviewed source without raising the instruction limit.
+  An incomplete reply or a changed rule stops the exchange.
+- Route preview rejects undeclared invocation fields that could change
+  how an agent starts. Desktop preserves the last confirmed selection
+  when a task name or evidence path contradicts the local CLI format.
+- Private history preview checks the original material after admission
+  before another window or independent review. A changed capture stops
+  the transfer. No decision is applied.
+- The [integration plan](docs/orchestrarium-2.0-plan.md#active-turns-and-external-visibility)
+  separates limits for trees, accounts and request rates, including
+  the evidence needed to resume work on several machines.
 - The [external client matrix](docs/orchestrarium-2.0-plan.md#active-turns-and-external-visibility)
   identifies which versions were observed locally and which start and
   stop signals still need to be verified before claiming a shared limit.
@@ -27,6 +39,65 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   records which interfaces work today, how independent teams can exchange
   evidence and where distributed execution needs separate qualification.
   The offline examples do not start a service or enable any provider.
+- The distribution source owner can now describe one sealed Windows candidate
+  in a declarative MSI data recipe with a fixed per-candidate Program Files
+  leaf and explicit payload members. This is source authoring only, with no
+  package build, deployment authorization, installation or activation.
+- The MSI display label now fits Windows Installer's ProductName limit while
+  retaining the complete candidate identity. A future deployment must establish
+  a fresh product registration as well as a fresh retained directory.
+
+- Data-only receiving now distinguishes definite absence from an unavailable
+  filesystem observation at its fixed attempt, destination and receipt paths.
+  Unknown effects are preserved rather than repeated or reported as complete.
+
+- The trusted distribution owner now has one typed internal receiving entry
+  for fresh data-only staging and retention, or exact recovery after a lost
+  response. It reuses the existing fixed destination and custody checks,
+  preserves uncertain attempts, and does not authenticate a handoff or
+  activate a release.
+
+- Windows receiving promotion and read-only recovery now bind the existing
+  native volume, file index and creation-time generation of the directory.
+  An unavailable witness cannot confirm the attempt, even when its bytes
+  match the payload seal.
+
+- A trusted distribution owner can assemble an exact staged candidate without
+  executing the received builder. The Windows receiving operation verifies
+  its original payload seal, moves a fresh same-parent generation without
+  replacement, and verifies the retained copy again. Its exact promotion
+  receipt supports read-only recovery; no activation or receiver trust is
+  implied.
+
+- The distribution owner can now stage an exact received candidate as inert
+  data in its already controlled store, independently verifying the original
+  and copied payloads without starting candidate code. Exact attempt recovery
+  is read-only and partial attempts remain separate. This does not activate
+  a release or establish a protected receiver.
+
+- Before reviewing a group of retained attachments, owners can now obtain one
+  read-only inventory with the paths, byte sizes and hashes of every ordinary
+  file in their selected directory. Incomplete reads name the affected scope;
+  neither the inventory nor a shared directory constitutes a review verdict.
+
+- A steward who has independently examined an explicitly listed group can
+  now register that one assessment through the existing ledger append,
+  without creating a separate PASS for every ZIP. The complete inventory
+  and scoped review are bound to one immutable report; merely inventorying
+  the files or recognizing their format supplies no review authority. The same
+  immutable report receipt can be recovered after a lost response. Registration
+  rejects members with unexpected paths or sizes before reading their bodies,
+  and verifies each exact digest before ZIP classification. This adds registration
+  and receipt recovery, not ordinary close authority for the group.
+
+- Maintainers can refresh selected Lead successor tree hashes once from the
+  composed source before review. Previously reviewed origin and role-pair
+  decisions remain unchanged, so unrelated managed helper edits do not
+  require manual hash recalculation. The exact committed candidate and its
+  explicit bundle target/profile determine the selected application input;
+  the generator emits a separate review artifact and does not
+  overwrite source. Installation and release checks keep
+  their existing exact source, ownership and receipt requirements.
 
 - Private history review can now prepare text findings in a mixed range
   after checking binary content. A binary finding still blocks handoff

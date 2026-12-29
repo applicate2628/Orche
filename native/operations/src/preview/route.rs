@@ -225,8 +225,10 @@ fn instructions_match(r: &Resolution) -> bool {
     }
 }
 
+// Unlike the surrounding resolver metadata, every invocation field can
+// affect execution. An explicit agent type must not hide behind omitAgentType.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Invocation {
     mode: String,
     omit_agent_type: bool,

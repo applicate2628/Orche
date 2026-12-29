@@ -577,7 +577,7 @@ def _windows_create_shared_runtime_root(common: Path, shared: Path) -> None:
         free(descriptor)
 
 
-def retain_bundle(root: Path, destination: Path) -> tuple[Path, Path]:
+def retain_bundle(root: Path, destination: Path, *, builder=None) -> tuple[Path, Path]:
     """Copy into an explicitly selected permanent location before pack effects.
 
     Existing locations are never adopted or replaced. Old releases are retained;
@@ -587,7 +587,11 @@ def retain_bundle(root: Path, destination: Path) -> tuple[Path, Path]:
         raise ValueError('Retention requires an absolute destination')
     root = root.resolve(strict=True)
     data = _manifest(root, retain_only=True)
-    destination = _assemble_retained_bundle(root, destination, data).resolve(strict=True)
+    # The ordinary launcher continues using its own bundled assembler.
+    # A separately trusted receiver may explicitly supply its own builder.
+    assembled = (_assemble_retained_bundle(root, destination, data) if builder is None
+                 else _assemble_retained_bundle(root, destination, data, builder=builder))
+    destination = assembled.resolve(strict=True)
     # Re-read the retained manifest and selected native member before handing
     # the output to either a retain-only caller or the retained launch.
     retained = _manifest(destination, retain_only=data['schemaVersion'] == 9)
@@ -833,8 +837,8 @@ def _windows_known_folder(scope: str) -> Path:
         free(ctypes.cast(result, ctypes.c_void_p))
 
 
-def _default_retained_destination(root: Path, scope: str) -> Path:
-    """Name a retained release by its prepared candidate, not a release label."""
+def _prepared_candidate_identity(root: Path, *, retain_only: bool = False) -> str:
+    """Read the existing prepared-candidate identity and manifest binding only."""
     candidate = _member(root, 'candidate-inputs.json')
     if not _direct_regular_file(candidate.lstat()):
         raise ValueError('Candidate inputs are not an ordinary file')
@@ -843,7 +847,7 @@ def _default_retained_destination(root: Path, scope: str) -> Path:
     if len(raw) > 16384:
         raise ValueError('Candidate inputs exceed their size limit')
     data = json.loads(raw)
-    manifest = _manifest(root)
+    manifest = _manifest(root, retain_only=True) if retain_only else _manifest(root)
     if (type(data) is not dict
             or set(data) != {'schema', 'sourceCommit', 'builder', 'target', 'release',
                              'runtimeEvidenceSha256', 'nativePins'}
@@ -861,14 +865,20 @@ def _default_retained_destination(root: Path, scope: str) -> Path:
                    ('target', 'release', 'runtimeEvidenceSha256'))
             or (json.dumps(data, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii') != raw):
         raise ValueError('Candidate inputs do not identify the selected bundle')
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _default_retained_destination(root: Path, scope: str) -> Path:
+    """Name a retained release by its prepared candidate, not a release label."""
     # This content identity only names the destination. It does not establish
     # publisher authentication or independently qualify a transferred payload.
+    identity = _prepared_candidate_identity(root)
     base = _windows_known_folder(scope)
     if not base.is_absolute():
         raise ValueError('Windows runtime folder is not absolute')
     if scope == 'user':
         base = base / 'Programs'
-    return base / 'Orche' / 'releases' / hashlib.sha256(raw).hexdigest()
+    return base / 'Orche' / 'releases' / identity
 
 
 def _ordinary_pack_install(args: list[str]) -> bool:

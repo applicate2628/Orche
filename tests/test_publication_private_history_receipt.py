@@ -281,6 +281,27 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
             return owner.local_review_receiver(self.scanner, dispatcher=dispatcher,
                                                session=session, receive_result=receiver)
 
+        # The session may still hold the object passed to its first window.
+        # A changed capture during a later admission must not cross that boundary.
+        for interval, sent in (((12, 24), 1), ((0, 188), 16)):
+            with self.subTest(drift_at=interval):
+                def admit(identity, start, stop):
+                    if (start, stop) == interval:
+                        material["unsupported"].append("changed")
+                    return True
+
+                session.admitted_local.side_effect = admit
+                callback = bind()
+                try:
+                    self.assertEqual(resume(callback)["stage"], "review")
+                    self.assertEqual(session.review_window.call_count, sent)
+                    receiver.assert_not_called()
+                finally:
+                    material["unsupported"].clear()
+                    session.admitted_local.side_effect = None
+                    session.review_window.reset_mock()
+                    receiver.reset_mock()
+
         callback = bind()
         self.assertEqual(resume(callback), expected)
         self.assertEqual(resume(callback), expected)

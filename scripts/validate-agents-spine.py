@@ -43,8 +43,10 @@ import json
 import os
 import subprocess
 import re
+import secrets
 import stat
 import sys
+from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
 
@@ -576,8 +578,22 @@ def _launch_action(client: str, options: list[str], selected: bytes, recheck: Ca
                   stdin_snapshot=prefix + task)
 
 
-def _checked_projection(args, root: Path, *, report: bool) -> tuple[
-    bytes, list[str] | None, bytes, dict[Path, str | None]
+def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None]) -> None:
+    """Check exact readback on a local pipe. No inference, receipt or action authority."""
+    if sys.stdin.isatty() or sys.stdout.isatty():
+        raise ValueError("staged delivery requires a receiver")
+    for index, frame in enumerate(frames, 1):
+        sys.stdout.buffer.write(frame)
+        sys.stdout.buffer.flush()
+        if sys.stdin.buffer.readline(len(frame) + 1) != frame:
+            raise ValueError("missing or changed stage readback")
+        if index == len(frames) and sys.stdin.buffer.read(1):
+            raise ValueError("unexpected trailing stage readback")
+        recheck()
+
+
+def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str]) -> tuple[
+    bytes, list[str] | None, bytes | tuple[bytes, ...], dict[Path, str | None]
 ]:
     from production_installer import _render_codex_document
 
@@ -587,8 +603,19 @@ def _checked_projection(args, root: Path, *, report: bool) -> tuple[
                   for span in part["spans"] if span["trigger"]}
     if delivery is not None and any(not procedures.get(key, "").strip() for key in delivery):
         raise ValueError("unknown or empty delivery procedure")
-    selected = b""
-    if args.deliver_action or args.prompt_hook or args.launch_action is not None:
+    selected: bytes | tuple[bytes, ...] = b""
+    if args.stage_action:
+        # Keep challenges private until their turn, and stable only across
+        # rechecks of this run. Never take selectors from the receiving pipe.
+        selected = tuple(
+            (json.dumps({
+                "client": args.for_action[0], "action": args.for_action[1],
+                "index": index, "count": len(delivery), "key": key, "procedure": procedures[key],
+                "nonce": nonces[key],
+            }, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+            for index, key in enumerate(delivery, 1)
+        )
+    elif args.deliver_action or args.prompt_hook or args.launch_action is not None:
         # The dispatcher owns membership and order. Preserve each complete
         # source span, including its own trailing whitespace.
         selected = b"\n\n".join(procedures[key].encode() for key in delivery)
@@ -614,7 +641,7 @@ def _checked_projection(args, root: Path, *, report: bool) -> tuple[
         # The clean Claude projection has already expanded the import.
         # It is not an installer template with a second editable shared file.
         expanded = claude_entry == docs[".claude/CLAUDE.md"] and shared_entry is None
-        if args.prompt_hook or args.launch_action is not None:
+        if args.stage_action or args.prompt_hook or args.launch_action is not None:
             cwd = Path.cwd()
             if not cwd.is_relative_to(args.project.absolute()) or _contains_reparse(cwd):
                 raise ValueError("unbound project directory")
@@ -632,7 +659,8 @@ def _checked_projection(args, root: Path, *, report: bool) -> tuple[
     # A list of keys alone never counts as having read the procedures.
     if delivery is not None and selected:
         entry = "AGENTS.md" if args.for_action[0] == "codex" else ".claude/CLAUDE.md"
-        sizes[entry] += len(selected)
+        # Separate retrievals must each fit, including the entire wire frame.
+        sizes[entry] += max(map(len, selected)) if isinstance(selected, tuple) else len(selected)
     for client, total, budget in (
         ("codex", sizes["AGENTS.md"], 32768 if args.codex_budget is None else args.codex_budget),
         ("claude", sizes[".claude/CLAUDE.md"], args.claude_budget),
@@ -668,7 +696,8 @@ def _checked_projection(args, root: Path, *, report: bool) -> tuple[
 
 
 def _validate_projection(args, root: Path) -> int:
-    checked = _checked_projection(args, root, report=True)
+    nonces = defaultdict(lambda: secrets.token_hex(16))
+    checked = _checked_projection(args, root, report=True, nonces=nonces)
     encoded, delivery, selected, _ = checked
 
     def recheck() -> None:
@@ -676,10 +705,16 @@ def _validate_projection(args, root: Path) -> int:
         # checks after reading it, including when both source and reference
         # have been replaced with a newer, internally consistent pair.
         ok, _ = validate(args.spine, args.size_cap)
-        if not ok or _checked_projection(args, root, report=False) != checked:
+        if not ok or _checked_projection(args, root, report=False, nonces=nonces) != checked:
             raise ValueError("instruction projection changed during input")
 
-    if args.prompt_hook:
+    if isinstance(selected, tuple):
+        try:
+            _stage_action(selected, recheck)
+        except KeyboardInterrupt:
+            print("Interrupted: incomplete stage readback", file=sys.stderr)
+            return 130
+    elif args.prompt_hook:
         _prompt_hook(args.for_action, selected, recheck, project=args.project)
     elif args.launch_action is not None:
         return _launch_action(args.for_action[0], args.launch_action, selected, recheck)
@@ -728,6 +763,8 @@ def main(argv: list[str] | None = None) -> int:
     output.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
     output.add_argument("--deliver-action", action="store_true",
                         help="Emit all verified --for-action procedures in order, separated by two LF bytes.")
+    output.add_argument("--stage-action", action="store_true",
+                        help="Check complete Codex review/resume retrieval. Echo each JSON line on stdin, then EOF.")
     output.add_argument("--prompt-hook", action="store_true",
                         help="Serve UserPromptSubmit on stdin. Block on any projection failure.")
     output.add_argument("--launch-action", nargs=argparse.REMAINDER, metavar="WRAPPER_OPTION",
@@ -735,6 +772,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--for-action", nargs=2, metavar=("CLIENT", "ACTION"),
                         help="List required procedure keys only after verifying --check-projection.")
     args = parser.parse_args(argv)
+    if args.stage_action:
+        if args.for_action not in (["codex", "review"], ["codex", "resume"]):
+            parser.error("staged retrieval requires --for-action codex review or resume")
+        if args.codex_budget is not None and args.codex_budget > 32768:
+            parser.error("staged retrieval cannot raise the Codex budget")
     if (args.deliver_action or args.prompt_hook or args.launch_action is not None) and not args.for_action:
         parser.error("action delivery requires --for-action and --check-projection")
     if args.procedure is not None and (args.emit_projection or (args.check_projection and not args.for_action)):

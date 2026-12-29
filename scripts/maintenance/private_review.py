@@ -71,6 +71,14 @@ def local_review_receiver(scanner, *, dispatcher: Path, session, receive_result,
         finally:
             lock.release()
 
+    def require_admission(packet_id, start, stop):
+        if session.admitted_local(packet_id, start, stop) is not True:
+            raise ValueError("private-review-unavailable")
+        # Admission can yield control to a session that retained the capture.
+        # Check again before sending any window or commissioning receipt.
+        if scanner._private_capture_material(bound, policy) != original:
+            raise ValueError("private-review-drift")
+
     def review_once(material):
         nonlocal bound, original, result, pending, received
         identity = scanner._private_capture_material(material, policy)
@@ -90,8 +98,7 @@ def local_review_receiver(scanner, *, dispatcher: Path, session, receive_result,
         _request(packet_id, body, window_size, windows)
         for start in range(len(windows) * window_size, total, window_size):
             stop = min(start + window_size, total)
-            if session.admitted_local(packet_id, start, stop) is not True:
-                raise ValueError("private-review-unavailable")
+            require_admission(packet_id, start, stop)
             # Once a request may have left, do not infer that a timeout,
             # cancellation or unverified response is safe to repeat.
             pending = True
@@ -104,8 +111,9 @@ def local_review_receiver(scanner, *, dispatcher: Path, session, receive_result,
                 raise ValueError("private-review-drift")
             windows.append(reply)
             pending = False
-        if result is None or session.admitted_local(packet_id, 0, total) is not True:
+        if result is None:
             raise ValueError("private-review-unavailable")
+        require_admission(packet_id, 0, total)
         pending = True
         review, receiving, artifact = receive_result(packet_id, result)
         if type(review) is not bytes or review != result:

@@ -480,6 +480,33 @@ checks the process directory. See [automatic delivery](../native/operations/READ
   what an already-running assistant loaded, hook trust or end-to-end
   acceptance. No client settings or production defaults changed.
 
+**Staged retrieval and consecutive turns, December 29.** On Windows the
+[staged check](../native/operations/README.md#staged-codex-retrieval)
+compared every procedure with the reviewed inventory. It included the
+14,906-byte entry and the entire largest encoded line in the 27,898-byte
+peak. This is an instruction budget per isolated retrieval. It excludes
+client framing, task and history. Whole review and resume still exceed
+32,768 bytes and remain blocked.
+
+- After a successful readback and final exit, a separate probe supplied
+  each verified procedure with a synthetic task to a fresh Codex CLI
+  0.180.0 process. A loopback receiver rejected inference. It observed
+  the entry, procedure and task once per request at root and in a child
+  directory. Review accounted for eight requests and resume for ten.
+  Closing the pipe at stage two or changing a child instruction after
+  stage one stopped each route before any client request. Neither the
+  echo nor these isolated requests prove use across a single session.
+  Both managed publication attempts still refused hook trust.
+- Claude Code 2.1.310 ran four turns in each of two isolated sessions,
+  one at root and one nested. A local responder returned a fixed reply.
+  The publication hook admitted turns one and three. Missing reference
+  on turn two and changed entry on turn four produced zero requests.
+  After restoring the original reference, splitting messages at the
+  last assistant reply found one earlier copy of the procedure and one
+  new copy with the current task, in both sessions. Both processes exited
+  successfully. A current hook check cannot certify retained history.
+  Reconcile changed instructions before continuing a dependent action.
+
 **Private review recovery.** A synthetic 188-occurrence mixed range
 survived interruption at the first witness check. Reusing the same
 in-memory material reached the existing receiver in preview with 135
@@ -492,7 +519,7 @@ The [source receiver](../scripts/maintenance/private_review.py) connects
 the existing scanner, native window assembler and independent receiving
 boundary. The Windows test used a synthetic session and receiving references,
 188 occurrences and 16 windows. Only the exact original in-memory case
-can reuse a verified prefix. An uncertain send requires reconciliation.
+can reuse a verified prefix. The receiver rechecks the capture after admission, before each window and before independent review. Both drift cases stopped before the affected call. An uncertain send requires reconciliation.
 Real local model admission, actual independent receiving references and a
 live affected operation remain open. Do not infer a disposition from
 these synthetic counts.
@@ -571,9 +598,9 @@ leave their delivery steps open. The December 27 estimates are unchanged.
 | --- | --- | --- |
 | F/A | The [optional dispatcher](../native/operations/README.md#read-only-route-preview) checks a bounded resolver result in Rust. Missing request fields fail without a report or launch command. | Qualify the packaged path and rollback before switching any owner. |
 | G/A | Table B.1 compares installer output and Rust proposals. One review owner feeds both entries. | Prove effective loading, mandatory procedure recovery, refusal and rollback across clients. |
-| B/C | Read-only preview checks the requested model and effort against the resolution and invocation. Defaults and compatible predecessors remain valid. Changed launch mode, type, context inheritance or fallback fails. | Carry the effect and evidence into selection, revalidate at dispatch and compare actual execution on return. |
+| B/C | Read-only preview checks the requested model and effort against the resolution and invocation. Defaults and compatible predecessors remain valid. Unknown invocation fields or changed launch mode, type, context inheritance or fallback fail. | Carry the effect and evidence into selection, revalidate at dispatch and compare actual execution on return. |
 | E/A | The SDK worker preserves cancellation or the first protocol error across a lost cancellation reply or terminal write. Neither operation is retried. | Exercise process loss and provider disconnect across real restarts. |
-| B/H | The [desktop](../native/desktop/README.md) keeps the task name on uncertain reads and explains known journal failures in Russian. Unknown details are withheld. Keyboard focus requests horizontal reveal without switching projects. | Verify visible focus and manual scrolling in an isolated graphical session with long lists. |
+| B/H | The [desktop](../native/desktop/README.md) keeps the task name on uncertain reads and explains known journal failures in Russian. Unknown details are withheld. A malformed task name or evidence path cannot displace the last confirmed selection. Keyboard focus requests horizontal reveal without switching projects. | Verify visible focus and manual scrolling in an isolated graphical session with long lists. |
 
 #### Gaps and ownership
 
@@ -903,22 +930,28 @@ terminal message alone cannot settle independent work.
 Windows host checked version and help for nine CLIs. It inspected local
 lists for four without starting jobs. It also traced the installed MiniMax
 and MiMo packages. The observer column distinguishes those findings from
-vendor interfaces. The right column lists unverified controls for slices
+vendor interfaces. The last two columns list unverified controls for slices
 6–10. These results establish neither an account-wide observer nor permission
 to run a held adapter. Retain the [existing role and access matrix](#agent-and-interface-inventory).
 
-| Client and scope | Observed locally or available for comparison | Admission or release still to prove |
-| --- | --- | --- |
-| Codex 0.180.0 | [App Server](https://learn.chatgpt.com/docs/app-server) sees its loaded threads. [PreModelRequest and PostModelRequest](https://learn.chatgpt.com/docs/hooks) observe attempts and retries. | Test trusted synchronous UserPromptSubmit with [blocking on failure](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/events/user_prompt_submit.rs#L263-L266). Require no send while full or after timeout. Contrast the untrusted handler. Neither observation nor SubagentStart gates parallel children or a separate server. [Thread limits](https://learn.chatgpt.com/docs/config-file/config-reference) do not cap an account across machines. |
-| Claude Code 2.1.319 | The [agent list](https://code.claude.com/docs/en/agent-view) was empty. Compare busy, waiting and idle transitions against actual sends. Background working status can span turns. | Retest the [command hook](https://code.claude.com/docs/en/hooks) with blocking on failure. Cover manual and automated input, confirmation, resumption, and a foreign terminal that must not release the slot. SubagentStart cannot block a child. The 2.1.310 refusal is separate evidence. |
-| Antigravity CLI 1.5.31 | Correlate [PreInvocation and PostInvocation](https://antigravity.google/docs/hooks/) by conversation and root conversation. | Require zero sends for `terminationBehavior=terminate`. Compare errors and timeouts before each request. A user hook can fail open. Keep the [1.6.1 local submit hook](https://antigravity.google/docs/changelog/?tab=cli) and remote behavior separate. |
-| Muse Code 1.5.5 | The [local session list](https://dev.meta.ai/docs/muse-code/changelog) was empty. Require turn and attempt events. | Compare [1.5 hooks](https://meta-models.github.io/muse-code-sdk/1.5/guides/extend/hooks/) to [preview behavior](https://meta-models.github.io/muse-code-sdk/next/guides/plugins/reference/hook-events/). Check UserPromptSubmit and PreLLMCall separately on retries and children. Primary timeout can allow execution. Check secondary handler refusal and failure. |
-| Grok Build 1.0.67 | Session history cannot establish occupancy. Compare the [documented denial](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md) to Stop, StopFailure and child events. | Documentation only. No launch or probe. For this unavailable route revisit [failClosed](https://docs.grok.com/build/features/hooks) for this version, explicit denial, crash and timeout only after route and access approval. |
-| Kimi Code 2.5.2 | One list entry showed history and last outcome. Compare [TurnStarted and Stop](https://moonshotai.github.io/kimi-code/en/customization/hooks) by agent and source. | Explicit selection only. Separate denied submission from handler failure allowing work. An in-turn clarification alone needs no extra slot. Check system continuation and parallel children. |
-| MiniMax Code 0.7.6 | Installed `@minimax-ai/code` checks the [local turn handler](https://github.com/MiniMax-AI/minimax-code/blob/main/packages/harness/src/agent-host/assembly/local-turn-plugin-hooks.ts). [Stop](https://github.com/MiniMax-AI/minimax-code/blob/main/docs/hooks.md) misses cancellation and error. | Match session and descendants. Rule loading failure can allow execution. Compare that failure with explicit block and reason, and cancellation without Stop. Keep profile and receipt corrections closed. |
-| GitHub Copilot CLI 1.0.129 | One local entry had no active-compute signal. [CLI events](https://docs.github.com/en/copilot/reference/hooks-reference) can correlate submission, stop and errors. | Estimate external use. The submitted hook result is discarded and tool denial is too late. Return exit 2 from the hook and observe whether the isolated receiver sees a request. Separately prove zero sends when Orche denies before the SDK. |
-| MiMo Code 0.3.0-alpha.0 | In installed `@xiaomi-mimo/cli`, `dist/agent/agent.js` lines 48–49 and 243–253 present the hook result. Line 80 calls completeStreaming without checking prompt cancellation. Line 146 checks tool cancellation. | Estimate external use. Check whether exit 2 and cancelled still permit a send. Require managed refusal before send. Do not generalize to a different package. |
-| OpenCode candidate | Absent from the host search path. [Server status](https://opencode.ai/docs/build/api/) is scoped to one instance. | Only on demonstrated demand, compare two instances, [prompt editing](https://opencode.ai/docs/build/plugins/server/), denial before the server, concurrent duplicate IDs and direct calls outside Orche. Editing a prompt offers no separate veto. Message deduplication does not prove one grant. |
+The limit checks use the December 29 audit. No common count of concurrent
+local sessions was established. Record source, version, time, unit, scope
+and reset condition for each setting, documented limit, estimate and
+observed value. Keep open threads, executing work and requests in flight
+separate. Require every applicable check at launch.
+
+| Client and scope | Observed locally or available for comparison | Admission or release still to prove | Limits to check in each scope |
+| --- | --- | --- | --- |
+| Codex 0.180.0 | [App Server](https://learn.chatgpt.com/docs/app-server) sees its loaded threads. [PreModelRequest and PostModelRequest](https://learn.chatgpt.com/docs/hooks) observe attempts and retries. | Test trusted synchronous UserPromptSubmit with [blocking on failure](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/events/user_prompt_submit.rs#L263-L266). Require no send while full or after timeout. Contrast the untrusted handler. Neither observation nor SubagentStart gates parallel children or a separate server. [Thread limits](https://learn.chatgpt.com/docs/config-file/config-reference) do not cap an account across machines. | Compare the reported 128 [child threads per session](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/config/mod.rs#L1943-L1956) in four profiles with effective settings. Reconcile [shared usage](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits) across hosts. |
+| Claude Code 2.1.319 | The [agent list](https://code.claude.com/docs/en/agent-view) was empty. Compare busy, waiting and idle transitions against actual sends. Background working status can span turns. | Retest the [command hook](https://code.claude.com/docs/en/hooks) with blocking on failure. Cover manual and automated input, confirmation, resumption, and a foreign terminal that must not release the slot. SubagentStart cannot block a child. The 2.1.310 refusal is separate evidence. | Verify active subagents by version and overrides. Separate [teams and workflows](https://code.claude.com/docs/en/sub-agents), subscription usage and organization cloud sessions. |
+| Antigravity CLI 1.5.31 | Correlate [PreInvocation and PostInvocation](https://antigravity.google/docs/hooks/) by conversation and root conversation. | Require zero sends for `terminationBehavior=terminate`. Compare errors and timeouts before each request. A user hook can fail open. Keep the [1.6.1 local submit hook](https://antigravity.google/docs/changelog/?tab=cli) and remote behavior separate. | Separate [nesting depth](https://antigravity.google/docs/subagents/), unknown simultaneous children and [credits](https://antigravity.google/docs/plans/). Charge delegated work to the executing account. |
+| Muse Code 1.5.5 | The [local session list](https://dev.meta.ai/docs/muse-code/changelog) was empty. Require turn and attempt events. | Compare [1.5 hooks](https://meta-models.github.io/muse-code-sdk/1.5/guides/extend/hooks/) to [preview behavior](https://meta-models.github.io/muse-code-sdk/next/guides/plugins/reference/hook-events/). Check UserPromptSubmit and PreLLMCall separately on retries and children. Primary timeout can allow execution. Check secondary handler refusal and failure. | Check whether [capacity includes the Lead](https://dev.meta.ai/docs/muse-code/agents). Separate subscription and [API billing](https://dev.meta.ai/docs/muse-code/subscriptions). |
+| Grok Build 1.0.67 | Session history cannot establish occupancy. Compare the [documented denial](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md) to Stop, StopFailure and child events. | Documentation only. No launch or probe. For this unavailable route revisit [failClosed](https://docs.grok.com/build/features/hooks) for this version, explicit denial, crash and timeout only after route and access approval. | Check [child queuing in source](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-tools/src/implementations/grok_build/task/admission.rs#L1-L48) separately from [user cloud slots](https://docs.grok.com/build/agents-window/api). A child can require a right without another cloud slot. Verify actual release after the turn. |
+| Kimi Code 2.5.2 | One list entry showed history and last outcome. Compare [TurnStarted and Stop](https://moonshotai.github.io/kimi-code/en/customization/hooks) by agent and source. | Explicit selection only. Separate denied submission from handler failure allowing work. An in-turn clarification alone needs no extra slot. Check system continuation and parallel children. | Distinguish [swarm size](https://moonshotai.github.io/kimi-code/en/reference/tools.html), active workers and [quota shared across keys](https://www.kimi.com/code/docs/en/kimi-code/membership.html). |
+| MiniMax Code 0.7.6 | Installed `@minimax-ai/code` checks the [local turn handler](https://github.com/MiniMax-AI/minimax-code/blob/main/packages/harness/src/agent-host/assembly/local-turn-plugin-hooks.ts). [Stop](https://github.com/MiniMax-AI/minimax-code/blob/main/docs/hooks.md) misses cancellation and error. | Match session and descendants. Rule loading failure can allow execution. Compare that failure with explicit block and reason, and cancellation without Stop. Keep profile and receipt corrections closed. | Check [active children per parent session](https://github.com/MiniMax-AI/minimax-code/blob/main/packages/config/src/subagent-config.ts#L1-L9). Keep [peak estimates](https://platform.minimax.io/subscribe/token-plan) advisory. |
+| GitHub Copilot CLI 1.0.129 | One local entry had no active-compute signal. [CLI events](https://docs.github.com/en/copilot/reference/hooks-reference) can correlate submission, stop and errors. | Estimate external use. The submitted hook result is discarded and tool denial is too late. Return exit 2 from the hook and observe whether the isolated receiver sees a request. Separately prove zero sends when Orche denies before the SDK. | Check the [plan limit per tree](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) separately from [credits and request rates](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/usage-limits) and the actual inference provider. |
+| MiMo Code 0.3.0-alpha.0 | In installed `@xiaomi-mimo/cli`, `dist/agent/agent.js` lines 48–49 and 243–253 present the hook result. Line 80 calls completeStreaming without checking prompt cancellation. Line 146 checks tool cancellation. | Estimate external use. Check whether exit 2 and cancelled still permit a send. Require managed refusal before send. Do not generalize to a different package. | Separate a sequential wait in this session from [concurrent model calls and per-minute quotas](https://mimo.mi.com/docs/en-US/api/guidance/rate-limit) across keys. |
+| OpenCode candidate | Absent from the host search path. [Server status](https://opencode.ai/docs/build/api/) is scoped to one instance. | Only on demonstrated demand, compare two instances, [prompt editing](https://opencode.ai/docs/build/plugins/server/), denial before the server, concurrent duplicate IDs and direct calls outside Orche. Editing a prompt offers no separate veto. Message deduplication does not prove one grant. | Check [nesting depth](https://github.com/anomalyco/opencode/blob/60a91937b26045a0e92259927d321f72e201271a/packages/core/src/session/subagent-depth.ts#L1-L17) separately from provider capacity and [shared user quota](https://opencode.ai/docs/console/go/). |
 
 F and H first check Codex and Claude manual input against already running
 sessions. Reuse [the isolated receiver](#instruction-budget-and-enforcement).
@@ -1124,8 +1157,11 @@ while waiting for a remote grant. Recheck both before launch.
 
 **One account across machines.** Resolve verified provider identity and
 limit scope to one opaque pool key across aliases. Refuse unknown identity.
-The selected account has a limit of six across all PCs and cloud workers,
-reduced by any stricter provider limit. Other accounts have their own limits.
+The Orche plan caps the selected account at six concurrent work units across all
+PCs and cloud workers. Enforce any lower provider bound. Provider concurrency
+is unknown. Fill all six with useful Astra Max work only when each attempt
+is approved. Never raise the ceiling automatically. Other accounts have
+their own limits.
 An open window is free only when proven idle. Each independently active
 unit including children needs prior admission or a proven upper bound
 reserved up front. At every transition, reserved + active + unresolved
@@ -1157,6 +1193,36 @@ Charge its user against that reservation once. Manual priority grants no spend.
 It trades utilization for lower wait and cannot cover unbounded bypass.
 Never preempt a confirmed turn. Refuse a client unable to wait before
 start, without a hidden retry.
+
+**Pacing new grants, proposed.** At [34cc68f9](https://github.com/applicate2628/Orche/commit/34cc68f937e11a08f5e3245974c60d37a727b302)
+the [offline model](../tests/fixtures/coordination/acceptance_model.py#L220-L222)
+counts occupancy. The [SDK coordinator](../scripts/sdk_execution/coordinator.py#L340-L350)
+limits concurrent tool calls within a run. Neither coordinates pauses across machines.
+F applies [current runtime availability](../shared/references/subagent-operating-model.md#L755-L758)
+at each launch and settlement. Without a numeric signal, admit one eligible
+job at a time and reassess. Never probe or infer hidden capacity. Pace
+each verified pool even under strict coverage without changing coverage.
+
+F and H reuse the traces below. Simulate four busy MiniMax child slots and
+deny the fifth until confirmed release. Keep another eligible tree moving. Then
+inject HTTP 429 with four causes. Honor Retry-After where supplied.
+
+| Cause | Condition for another grant |
+| --- | --- |
+| Concurrency | Both hosts pause the affected account, organization or model pool. An independent pool continues. After the delay require confirmed release or fresh availability. |
+| Rate | Respect request and token windows separately. |
+| Quota | Require verified replenishment. A free slot cannot restore spend. |
+| Unknown | As for timeout or rising latency, stop accelerating. Reconcile the original send and peer observations before retry. Never duplicate uncertain work. |
+
+Race both hosts on recovery. Allow just one initial grant if eligible,
+zero with six rights held even after quota reset. Increase by one grant per confirmed success
+with ready work. Pause on renewed overload. Refresh stale evidence first.
+Under [Table A.2](#integration-effort-and-reversibility), BIL3 and OBS1
+cover cost and observations. Table A.3 gains no tasks or person-days.
+On matched workloads record window, sample size and stability criterion.
+Compare accepted results per hour, manual wait, idle time by cause,
+refusal rate, retries and cost per accepted result. On regression restore
+prior pacing while retaining rights, constraints and history.
 
 **Offline fault cases for F and H.** Compare the grant trace against
 independent simulated worker start/stop observations after every transition.

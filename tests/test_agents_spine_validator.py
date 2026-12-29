@@ -575,6 +575,75 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
     assert not (tmp_path / "unused.receipt").exists()
 
 
+def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monkeypatch, capsysbinary):
+    import io
+
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    validator = load_module(VALIDATOR, "staged_spine")
+    source = ["--native-projection", _dispatcher()]
+    data = subprocess.check_output([sys.executable, "-B", VALIDATOR, *source, "--emit-projection"])
+    reference = tmp_path / "reference.json"
+    reference.write_bytes(data)
+    bundle = json.loads(data)
+    procedures = {key + ":" + span["trigger"]: span["procedure"]
+                  for key, part in bundle["inventory"].items()
+                  for span in part["spans"] if span["trigger"]}
+
+    def exchange(action, reply=lambda frames: frames[-1], *, tail=b"", budget=32768):
+        frames = []
+
+        class Receiver(io.BytesIO):
+            def readline(self, limit):
+                frame = capsysbinary.readouterr().out
+                assert frame.endswith(b"\n") and frame.count(b"\n") == 1
+                assert limit == len(frame) + 1
+                frames.append(frame)
+                return reply(frames)[:limit]
+
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(Receiver(tail)))
+        status = validator.main([*source, "--check-projection", str(reference), "--for-action",
+                                 "codex", action, "--stage-action", "--codex-budget", str(budget)])
+        assert not capsysbinary.readouterr().out
+        return status, frames
+
+    for action in ("resume", "review"):
+        status, frames = exchange(action)
+        keys = bundle["routes"]["codex"][action]
+        assert status == 0 and len(frames) == len(keys)
+        assert len({json.loads(frame)["nonce"] for frame in frames}) == len(keys)
+        for index, (key, frame) in enumerate(zip(keys, frames), 1):
+            item = json.loads(frame)
+            assert len(item.pop("nonce")) == 32
+            assert item == dict(client="codex", action=action, index=index, count=len(keys),
+                                key=key, procedure=procedures[key])
+        peak = len(bundle["documents"]["AGENTS.md"].encode()) + max(map(len, frames))
+        assert peak <= 32768 and exchange(action, budget=peak - 1) == (1, [])
+        assert exchange(action, tail=b"extra")[0] == 1
+
+    def interrupt(_):
+        raise KeyboardInterrupt
+
+    def revoke(received):
+        reference.unlink()
+        return received[-1]
+
+    for reply, code, count in (
+        (lambda rows: b"", 1, 1),
+        (lambda rows: rows[-1][:-1], 1, 1),
+        (lambda rows: rows[-1].replace(b"quick-fix", b"quick-xxx"), 1, 1),
+        (lambda rows: rows[-1][:-1] + b"x" * 100000, 1, 1),
+        (lambda rows: frames[0], 1, 1),  # earlier run, same action
+        (lambda rows: rows[0], 1, 2),  # replay of the previous stage
+        (interrupt, 130, 1),
+        (revoke, 1, 1),
+    ):
+        status, partial = exchange("review", reply)
+        assert status == code and len(partial) == count
+    assert exchange("review") == (1, [])
+    reference.write_bytes(data)
+    assert exchange("review")[0] == 0
+
+
 def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tmp_path: Path) -> None:
     cmd = [sys.executable, "-B", VALIDATOR, "--native-projection", _dispatcher()]
     reference = tmp_path / "candidate.json"

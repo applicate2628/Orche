@@ -21691,6 +21691,134 @@ def _payload_digest(
     return MIGRATION_DIGEST_ALGORITHMS["directory"], digest.hexdigest()
 
 
+def _retained_manifest_sha256(manifest):
+    return _sha256_bytes(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+
+
+def retained_attachment_inventory(
+    item: Path, directory: str, *, max_entries: int | None = None, max_bytes: int | None = None,
+    _inspect_member=None, _expected_members=None,
+) -> dict:
+    """Capture identity; only registration supplies previously reviewed member identities."""
+    failure_id = "WI-RETAINED-ATTACHMENT-INVENTORY"
+    parts = _legacy_projection_path_parts(directory, (), failure_id)
+    if os.name == "nt" and any(p.endswith((" ", ".")) for p in parts):
+        raise ValueError(f"{failure_id}: directory must name its exact ordinary Windows path")
+    if any(type(v) is not int or v < 0 for v in (max_entries, max_bytes) if v is not None):
+        raise ValueError(f"{failure_id}: limits must be nonnegative integers")
+    item = _lifecycle_unresolved_absolute(item)
+    if (item.parent.name != "active" or item.parent.parent.name != "work-items"
+            or not is_valid_slug(item.name)):
+        raise ValueError(f"{failure_id}: an active work item is required")
+    _lifecycle_reject_unreduced_reparse(item, failure_id=failure_id, message="owner crosses a link")
+    selected = item.joinpath(*parts)
+    captures = []
+    members = []
+    issues = []
+    pending = [selected]
+    entry_count = identity_bytes = 0
+    unknown_remainder = False
+
+    def observe_file(path, advertised, expected_sha=None):
+        nonlocal identity_bytes
+        chain, observed, fd, opened = _capture_file_identity_prefix(
+            path, failure_id=failure_id, maximum_bytes=advertised.st_size)
+        try:
+            key = _lifecycle_file_snapshot_key
+            if key(advertised) != key(observed):
+                raise LifecycleError(failure_id, "file changed since enumeration")
+            digest = hashlib.sha256()
+            remaining = advertised.st_size
+            while remaining:
+                block = os.read(fd, min(1024 * 1024, remaining))
+                if not block:
+                    raise LifecycleError(failure_id, "file shortened during read")
+                digest.update(block)
+                remaining -= len(block)
+                identity_bytes += len(block)
+            content_sha = digest.hexdigest()
+            if expected_sha is not None and content_sha != expected_sha:
+                raise LifecycleError(failure_id, "file digest differs from reviewed inventory")
+            if _inspect_member is not None:
+                _inspect_member(path.relative_to(item).as_posix(), fd)
+            if key(opened) != key(os.fstat(fd)) or key(observed) != key(path.lstat()):
+                raise LifecycleError(failure_id, "file changed during read")
+            _verify_captured_parent_chain(chain, failure_id)
+            return content_sha
+        finally:
+            os.close(fd)
+
+    def issue(ref, cause):
+        issues.append({"ref": ref, "cause": cause})
+
+    while pending:
+        path = pending.pop()
+        ref = path.relative_to(item).as_posix()
+        try:
+            snapshot = _capture_owned_directory_snapshot(path, failure_id=failure_id,
+                maximum_entries=None if max_entries is None else max_entries - entry_count)
+        except (OSError, LifecycleError) as exc:
+            limited = getattr(exc, "failure_id", None) == "WI-LIFECYCLE-RESOURCE-INCOMPLETE"
+            issue(ref, "entry-limit" if limited else "directory-unavailable")
+            unknown_remainder = True
+            continue
+        entry_count += len(snapshot.members)
+        captures.append(snapshot)
+        subdirs = []
+        for name, metadata in snapshot.members:
+            leaf = path / name
+            relative = leaf.relative_to(item).as_posix()
+            if (stat.S_ISLNK(metadata.st_mode) or getattr(metadata, "st_file_attributes", 0)
+                    & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)):
+                issue(relative, "nonordinary-entry")
+            elif stat.S_ISDIR(metadata.st_mode):
+                subdirs.append(leaf)
+            elif not stat.S_ISREG(metadata.st_mode):
+                issue(relative, "nonordinary-entry")
+            elif _expected_members is not None and relative not in _expected_members:
+                issue(relative, "unexpected-member")
+            elif (_expected_members is not None and
+                  metadata.st_size != _expected_members[relative][0]):
+                issue(relative, "member-size-changed")
+            elif max_bytes is not None and metadata.st_size > max_bytes - identity_bytes:
+                issue(relative, "byte-limit")
+            else:
+                expected_sha = None if _expected_members is None else _expected_members[relative][1]
+                try:
+                    digest = observe_file(leaf, metadata, expected_sha)
+                except (OSError, LifecycleError):
+                    issue(relative, "file-unavailable-or-changed")
+                else:
+                    members.append({"ref": relative, "byteCount": metadata.st_size, "sha256": digest})
+        pending.extend(reversed(subdirs))
+
+    # A complete traversal attests membership only through the end of this observation,
+    # never a later close. Retain unaffected rows when a directory becomes unstable.
+    changed = []
+    for snapshot in reversed(captures):
+        try:
+            _verify_owned_directory_snapshot(snapshot, failure_id)
+        except (OSError, LifecycleError):
+            ref = snapshot.path.relative_to(item).as_posix()
+            changed.append(ref + "/")
+            issue(ref, "directory-changed")
+            unknown_remainder = True
+    if changed:
+        prefixes = tuple(changed)
+        members = [row for row in members if not row["ref"].startswith(prefixes)]
+    manifest = {
+        "schemaVersion": 1, "kind": "retained-work-attachment-inventory",
+        "owner": item.relative_to(item.parent.parent).as_posix(), "directory": directory,
+        "selection": "all-ordinary-files-recursive",
+        "members": sorted(members, key=lambda row: row["ref"]),
+    }
+    return {**manifest, "complete": not issues,
+        "manifestSha256": None if issues else _retained_manifest_sha256(manifest),
+        "identityBytesRead": identity_bytes, "unknownRemainder": unknown_remainder,
+        "unresolved": sorted(issues, key=lambda row: (row["ref"], row["cause"])),
+        "relationshipAssessment": "not-performed"}
+
+
 def _selected_migration_records(root: Path, *, ledger_resource_budget=None) -> list[tuple[Category, str, Path]]:
     work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget)
     selected: list[tuple[Category, str, Path]] = []
@@ -21832,6 +21960,19 @@ class _IncomingFormat:
     cause: Exception | None = None
 
 
+def _incoming_zip_stream_kind(stream, local_header: bool) -> _IncomingFormat:
+    """Use the same directory classifier for in-memory navigation and streamed receipt."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(stream) as package:
+            names = set(package.namelist())
+    except (zipfile.BadZipFile, UnicodeError, NotImplementedError) as exc:
+        return _IncomingFormat("zip", cause=exc)
+    if local_header and {"[Content_Types].xml", "_rels/.rels", "word/document.xml"} <= names:
+        return _IncomingFormat("word-ooxml", "word-ooxml")
+    return _IncomingFormat("zip")
+
+
 def _incoming_attachment_kind(data: bytes) -> _IncomingFormat:
     """Observe format identity separately from the existing opaque admission."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -21855,14 +21996,7 @@ def _incoming_attachment_kind(data: bytes) -> _IncomingFormat:
     import zipfile
     local_header = data.startswith(b"PK\x03\x04")
     if local_header or zipfile.is_zipfile(io.BytesIO(data)):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as package:
-                names = set(package.namelist())
-        except (zipfile.BadZipFile, UnicodeError, NotImplementedError) as exc:
-            return _IncomingFormat("zip", cause=exc)
-        if local_header and {"[Content_Types].xml", "_rels/.rels", "word/document.xml"} <= names:
-            return _IncomingFormat("word-ooxml", "word-ooxml")
-        return _IncomingFormat("zip")
+        return _incoming_zip_stream_kind(io.BytesIO(data), local_header)
     return _IncomingFormat(None)
 
 
@@ -22209,6 +22343,9 @@ def _retained_preimage_consumer(
                 if len(profiles) != 1:
                     return False
             for entry, profile in profiles:
+                if profile["purpose"] == validator._RETAINED_GROUP:
+                    # One report does not exempt a directory, report or custody path.
+                    continue
                 tree = profile["purpose"] == "legacy-package-tree"
                 if (profile["purpose"] == "retained-work-attachment" and relative == entry["ref"]
                         and not addressed):
