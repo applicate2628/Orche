@@ -13,7 +13,17 @@ Make these three parts visible in every scientific document. Adapt headings and 
 
 1. **Problem statement.** What is known, what remains to be explained or decided, why does it matter, and what would count as an answer? State the questions, scope and constraints.
 2. **Solution.** Show how the evidence, argument, construction or analysis leads from those starting points to results. Explain choices and alternatives where they arise. Give the checks and their limits.
-3. **Conclusions.** Return to each opening objective. Give the answer, its basis, scope and consequence. State what remains open and what would resolve it. Read the opening and ending together and repair any unanswered question or unsupported conclusion.
+3. **Conclusions.** Return to each opening objective. Give the answer, its basis, scope and consequence. State what remains open and what would resolve it.
+
+### Carry the argument through every level
+
+Apply this structure to the whole work and to each part, chapter, section, subsection and smaller argument with its own question.
+
+- **Introduce the need before the operation.** Start in familiar terms with what the reader can already do, the difficulty that remains and why resolving it matters here. Give the reader a reason to follow the first definition, calculation or exhibit. A heading or a reference to an earlier equation cannot supply this explanation alone.
+- **Close the question where it arose.** Interpret the result before leaving the unit. Say what the reasoning establishes, under which conditions and what it lets the reader do. If the evidence falls short, identify exactly what remains undecided. A pointer to the next topic alone leaves the question open.
+- **Synthesize at the enclosing level.** Explain what the smaller answers establish together about the larger question. Preserve differences in scope. When a choice is requested, state what decides it and when no single choice follows.
+
+Scale the prose to the question. A short passage can open with a clause and close with an interpretation in the same sentence. A closing sentence can also motivate the next question. Keep the answer in the unit it concludes, including the last subsection before a new chapter. A caption can interpret a figure. Avoid repeated “Introduction” and “Conclusion” labels, stock previews, recap lists and extra boxes. Page breaks alone do not start new arguments.
 
 ## When adapting an explanation
 
@@ -31,7 +41,7 @@ Trace each decisive claim back to an observation, passage, calculation or proof 
 
 In a substantial work, sketch the whole task near the start in familiar words. As each concept, object or operation enters, connect it to that overview. What requires it, what does it contribute and where is it used? Distinguish steps that work together from alternative ways to do one job. Put the overview before the detailed routes. Motivate the shortlist there and reserve the verdict for the comparison. When similar objects are easy to confuse, contrast what each takes, returns and leaves unresolved.
 
-Order sections by what each needs from earlier ones. Read the headings and openings together. Can readers see why each question arises now and what its answer enables? For parallel routes, reopen the same problem at the fork. Combine fragments that answer one question.
+Order sections by what each needs from earlier ones. For parallel routes, reopen the same problem at the fork. Combine fragments that answer one question.
 
 For teaching from first principles, use these moves in dependency order where useful. Write in ordinary prose. Let the reader’s questions guide the sequence without scripting a dialogue.
 
@@ -142,7 +152,7 @@ When asked for a complete review, identify the edition and account for each page
 
 Read forwards at the audience’s level, including labels, captions and headings. Hide later pages, notes, source conversations and answers. Before each key construction, can readers explain the need, state what it must do and make the next move? Substitution into a supplied formula tests something different.
 
-Read across each boundary. What carries over, in what form and why? Orient independent sections. Locate the first gap, read through the next use and continue to the end. In a revision, fix the gap at its origin. Cut repetition before reasoning.
+Read each opening and ending together, from the smallest argument outward. Include the end of every enclosing section, even when its last subsection already has an answer. Hide the next section and the final summary. Can a reader state the local need and its supported answer or precise limit? Then read the smaller conclusions together. Do they warrant the enclosing conclusion and answer its original question? Recheck after cuts, reordering and export. Fix the first gap where it occurs, then follow its consequences. Cut repetition before reasoning.
 
 For a general explanation try a fresh case from the same family. Change a deciding condition so copying the example would fail. Can readers locate the applicable rule, explain the change using the exhibits and reach a conclusion or identify missing evidence? Repair the first gap and retest with another case.
 
