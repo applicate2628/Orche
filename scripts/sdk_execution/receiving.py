@@ -383,12 +383,17 @@ def _read_receiving_launch(owner, work_item, request, ledger_max_events, ledger_
 
 
 def _settlement_launch_sha256(observation, current_digest: str) -> str:
-    """Use the original sealed launch pin for an already validated refusal."""
-    if not observation.pre_effect_refusal:
+    """Bind settlement to the worker's original launch, even on receipt recovery."""
+    if observation.runtime_selection_json is None:
+        # Historical reviews predate the worker's retained launch selection.
+        if type(observation.request) is not ExecutionRequest or observation.request.result_kind != "review":
+            raise ValueError("SDK worker launch commitment missing")
         return current_digest
-    original_pin = strict_json(observation.runtime_selection_json)["expected_launch_sha256"]
+    original_pin = strict_json(observation.runtime_selection_json).get("expected_launch_sha256")
     if original_pin != current_digest:
-        raise ValueError("SDK pre-effect refusal admitted launch changed")
+        if observation.pre_effect_refusal:
+            raise ValueError("SDK pre-effect refusal admitted launch changed")
+        raise ValueError("SDK worker admitted launch changed")
     return original_pin
 
 
@@ -519,13 +524,12 @@ def receive_runtime_run(
     )
     content = (str(payload["resultText"]) + "\n").encode("utf-8")
     owner = _provider_owner()
-    if run.observation.pre_effect_refusal:
-        writer, validator, _, launch = _read_receiving_launch(
-            owner, item, run.request, run.selection.ledger_max_events, run.selection.ledger_max_bytes,
-        )
-        # A known mismatch must not create an artifact. Receiving and the
-        # atomic writer still recheck the same original pin after creation.
-        _settlement_launch_sha256(run.observation, writer.launch_event_sha256(launch, validator))
+    writer, validator, _, launch = _read_receiving_launch(
+        owner, item, run.request, run.selection.ledger_max_events, run.selection.ledger_max_bytes,
+    )
+    # A known mismatch must not create an artifact. Receiving and the
+    # atomic writer still recheck the same original pin after creation.
+    _settlement_launch_sha256(run.observation, writer.launch_event_sha256(launch, validator))
     with owner.TerminalReceiptV1.reserve(target) as receipt:
         receipt.commit(content)
     # Windows receipt handles deny sharing. Close the writer before independent

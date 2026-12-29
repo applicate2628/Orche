@@ -7,6 +7,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Project rule delivery checks the current client instructions before
+  returning even a single procedure. A preview can no longer stand in
+  for missing Claude rules. Both clients can retry after repair.
+- SDK task results stay bound to their original launch across receipt
+  recovery. Desktop preserves prior evidence when a partial summary
+  contradicts the counted journals.
+- The [delivery plan](docs/orchestrarium-2.0-plan.md#distribution-and-independent-operation)
+  separates the dedicated coordinator profile, recovery proof and
+  distribution checks from the baseline Windows requirements.
+
 - Scientific documents connect each question to its solution and conclusion.
   Readers see why a concept enters, which related cases change the answer,
   and how the options compare in diagrams, tables and supported estimates.

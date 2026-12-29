@@ -2464,6 +2464,12 @@ records actual version metadata separately; successful version-2 artifacts retai
 it alongside the structured review. Historical schema-version-1 records retain
 their original validation and matching rules. These objects contain no credentials.
 The existing launch, evidence, role and artifact identities remain authoritative.
+For worker results the receiver compares the launch digest retained at
+selection with the current launch before creating an artifact and again
+at settlement. A matching request or a receipt left by an interruption
+cannot substitute for that digest. Only historical review requests without
+a retained runtime selection use the original matching path. A task without
+that binding cannot settle.
 Successful receiving additionally requires the adapter's actual profile checks; a
 blocked early failure retains the selected launch configuration without inventing
 missing observed profile or runtime evidence.

@@ -213,7 +213,21 @@ impl Snapshot {
             }
         }
         if !self.state.known() {
-            return true;
+            // A failed directory scan can leave any subset of individually
+            // valid rows. With a confirmed count, the journals themselves
+            // must explain the partial state, in the ledger's priority order.
+            if self.item_count.is_none() {
+                return true;
+            }
+            if self
+                .items
+                .iter()
+                .any(|row| matches!(row.state, State::Missing | State::Incomplete))
+            {
+                return self.state == State::Incomplete;
+            }
+            return self.state == State::Stale
+                && self.items.iter().any(|row| row.state == State::Stale);
         }
         let any_complete = self.items.iter().any(|row| row.state == State::Complete);
         if (self.state == State::Complete) != any_complete {

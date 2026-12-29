@@ -126,6 +126,14 @@ procedures and separators. A short budget refuses the entire response.
 Do not truncate a procedure, raise a real client limit or persist the
 combined response as a permanent instruction file.
 
+These examples check the source. Bind delivery to the actual project with
+`--project DIR`. Both an action-bound single key and the whole set require
+the current managed entry. A Claude project can supply the exact expanded
+document or both current managed layers with retained local content.
+A preview that would insert or repair those layers cannot supply them.
+Only the exact expanded form qualifies for automatic Claude startup.
+For a multi-key action, retrieving one key never completes the action.
+
 For explicit Codex delivery, pass the actual project, home and working
 directory. The project file must already contain one unchanged managed
 block. A render can model a repair without making it. Local rules outside

@@ -418,13 +418,17 @@ def _project_sizes(spine: Path, client: str, project: Path | None) -> dict[str, 
     return {doc.path: len(doc.after) for doc in documents}
 
 
-def _claude_candidate(inventory: dict, client: str | None = None, shared: str | None = None) -> str:
+def _claude_candidate(inventory: dict, client: str | None = None, shared: str | None = None,
+                      *, require_current: bool = False) -> str:
     """Resolve the authored import once, even for sessions below the project root."""
     from production_installer import _claude_document_context, _render_claude_document
 
     entry = inventory["claude"]["entry"].removeprefix("@AGENTS.md\n")
     document = _render_claude_document(client, entry, claude=True)
     layer = _render_claude_document(shared, inventory["shared"]["entry"], claude=False)
+
+    if require_current and (document != client or layer != shared):
+        raise ValueError("missing or changed Claude instructions")
 
     def imports(text: str) -> list[int]:
         normalized = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -474,6 +478,11 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     return {"version": 3, "routes": routes, "inventory": inventory, "documents": targets}, delivery
 
 
+def _delivers_action_text(args) -> bool:
+    """A single action-bound lookup releases procedure text just like the full set."""
+    return bool(args.for_action and (args.deliver_action or args.procedure is not None))
+
+
 def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, str | None]:
     """Observe explicit layers only. Client-specific framing is not a file."""
     from production_installer import _contains_reparse
@@ -521,7 +530,7 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
     }
     budget = 32768 if args.codex_budget is None else args.codex_budget
     if (args.for_action and args.for_action[0] == "codex"
-            and (args.deliver_action or args.stage_action or args.launch_action is not None)):
+            and (_delivers_action_text(args) or args.stage_action or args.launch_action is not None)):
         # A file can tighten the conservative chain estimate, never raise it.
         # Recheck even absent inputs after a blocking task or frame read.
         if budget > 32768:
@@ -769,7 +778,8 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         # It is not an installer template with a second editable shared file.
         expanded = claude_entry == docs[".claude/CLAUDE.md"] and shared_entry is None
         # Proposed sizes may include a file the client cannot actually load.
-        if args.deliver_action:
+        delivering = _delivers_action_text(args)
+        if delivering:
             entry = codex_entry if args.for_action[0] == "codex" else claude_entry
             if not entry or not entry.strip():
                 raise ValueError("missing project entry for action delivery")
@@ -787,12 +797,14 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             elif args.hook or args.check_hook_settings:
                 _check_hook_sources(args.project.absolute(), cwd)
         codex = _render_codex_document(codex_entry, docs["AGENTS.md"])
-        if args.deliver_action and args.for_action[0] == "codex":
+        if delivering and args.for_action[0] == "codex":
             # Rendering can repair a damaged block for measurement. The client
             # still reads the original file, including any retained local rules.
             if codex != codex_entry or codex.count(CODEX_BEGIN) != 1 or codex.count(CODEX_END) != 1:
                 raise ValueError("missing, duplicate or changed Codex instructions")
-        claude = claude_entry if expanded else _claude_candidate(bundle["inventory"], claude_entry, shared_entry)
+        claude = claude_entry if expanded else _claude_candidate(
+            bundle["inventory"], claude_entry, shared_entry,
+            require_current=delivering and args.for_action[0] == "claude")
         sizes = {"AGENTS.md": len(codex.encode()), ".claude/CLAUDE.md": len(claude.encode())}
     # Count the exact bytes to be released, including any separators.
     # A list of keys alone never counts as having read the procedures.

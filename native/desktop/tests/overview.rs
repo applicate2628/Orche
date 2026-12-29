@@ -304,6 +304,34 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
         assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
         assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
     }
+    // A counted partial collection needs a failed journal. A changed
+    // directory with an unknown count may still contain good observations.
+    let mut inconsistent = data.clone();
+    inconsistent["items"].as_array_mut().unwrap().pop();
+    inconsistent["itemCount"] = json!(1);
+    for state in ["incomplete", "stale"] {
+        inconsistent["state"] = json!(state);
+        observe(&mut view, inconsistent.to_string().as_bytes());
+        assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+        assert!(view.selection().current.is_none());
+        assert_eq!(view.selection().stale.unwrap().total_runs, Some(1));
+    }
+    inconsistent["itemCount"] = Value::Null;
+    inconsistent["cause"] = json!("active-directory-changed");
+    observe(&mut view, inconsistent.to_string().as_bytes());
+    assert_eq!(view.selection().current.unwrap().total_runs, Some(1));
+    assert!(view.selection().stale.is_none());
+
+    let mut changed_only = data.clone();
+    changed_only["items"][1]["state"] = json!("stale");
+    changed_only["items"][1]["cause"] = json!("source-changed");
+    observe(&mut view, changed_only.to_string().as_bytes());
+    assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+    changed_only["state"] = json!("stale");
+    changed_only["cause"] = json!("one-or-more-items-changed");
+    observe(&mut view, changed_only.to_string().as_bytes());
+    assert_eq!(view.selection().current.unwrap().total_runs, Some(1));
+
     // A supposedly complete row with a read failure cannot mask old evidence.
     let mut conflicting = data.clone();
     conflicting["items"][0]["cause"] = json!("source-read-failed");
@@ -342,7 +370,7 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
     let mut changed = data.clone();
     let row = &mut changed["items"][0];
     row["state"] = json!("stale");
-    row["cause"] = json!("journal-changed");
+    row["cause"] = json!("source-changed");
     row["totalRuns"] = Value::Null;
     row["withEvidence"] = Value::Null;
     row["evidenceLinks"] = json!([]);

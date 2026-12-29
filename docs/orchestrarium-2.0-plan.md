@@ -4,7 +4,7 @@
 
 **Current plan** · [Rust core](#rust-core-and-compact-instructions) · [Owners](#operation-owners) · [AGENTS.md](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence) · [Windows and rules](#windows-delivery-and-review)
 [Approved desktop](#approved-workbench) · [Interactive mockup](../assets/orche-desktop-workbench.html) ·
-[Hub audit](#mcphub-source-audit) · [Workstreams](#active-delivery-queue)
+[Hub audit](#mcphub-source-audit) · [Workstreams](#active-delivery-queue) · [Distribution](#distribution-and-independent-operation)
 
 November 24 source and receiving checkpoints. The earlier audit used
 main `14a4e74a` and the peeled pre-SDK tag `3d8ac64b`. SDK checkpoint `e8edb957`
@@ -629,6 +629,25 @@ result or repeat the call. An uncertain send requires reconciliation.
 Real local model admission, actual independent receiving references and a
 live affected operation remain open. Do not infer a disposition from
 these synthetic counts.
+
+**Project delivery and recovery, 29 December.** In an isolated child directory
+Codex CLI 0.180.0 and Claude Code 2.1.310 each sent the publication
+procedure set once before a fault and once after repair to a loopback
+recorder. The Codex entry appeared once. Claude expanded each of the two
+managed blocks once. Each request carried the synthetic task once.
+The single shared key returned 3,144 bytes. The full set returned 9,225
+bytes for Codex and 3,144 for Claude. For both retrieval modes a missing
+or changed entry, a 1,024-byte Codex limit or unmanaged Claude text
+refused with status 1, empty output and no new client request (12 cases).
+The harness started the client only after complete explicit delivery.
+No provider inference, trusted installation or automatic enforcement
+is established. Keep the automatic and staged checks above separate.
+
+The SDK receiver rejects a replacement launch even if only its timestamps
+changed, including recovery with an existing artifact. A task without a
+retained binding cannot settle. Old reviews keep their matching rules.
+Desktop now checks partial summaries with a known item count against
+journal states. Unknown enumeration still permits individually valid rows.
 
 **Related transitions.** SDK setup and snapshot claim now recheck current
 authority before the next action. A conflicting success and error stops
@@ -1597,6 +1616,21 @@ independent simulated worker start/stop observations after every transition.
 | Managed and external work leave one right. Human and automation race | Human gets the last right unless already committed. Reject forged priority. Cancel before grant with no late start or lost right. |
 | Existing external turn seen twice, idle window, account switch, reconnect, hidden child or lost observer | Count one proven turn once. Reconcile both accounts. Mark uncertainty and withdraw strict coverage where necessary. |
 
+**Dedicated placement cases for Table 9.2.** Repeat on isolated executors
+after the offline checks. H records time from each fault to the first
+safe new grant, including recovery. Record a blocked interval when none
+occurs. A replay is not a new grant. Require zero lost acknowledged grants,
+zero duplicate starts and zero overlapping issuers for the same pool.
+Check the counters against independent observations, including after restart.
+
+| Fault | Additional acceptance for the selected placement |
+| --- | --- |
+| One PC off or only its coordinator route down | Hold unknown rights. The other PC gets only the free remainder. Even with provider access, no self-promotion, writer transfer or second pool via an alias, Local, a profile change or restart. |
+| All PCs disconnected from issuer | Finish an unrelated local task. Keep in-scope authorized work, queued requests and results. Wait on unverifiable turns. Never invent offline shares. |
+| Reconnect without transfer | Reconcile grants, live attempts and outside load automatically. Wake eligible work once on change. A lost response cannot repeat execution or trigger a model call. |
+| Standby off, then primary lost | Primary can serve alone. An incomplete or unproved copy blocks promotion. Test a missing tail as well as a gap. |
+| Two candidates, then old primary returns | Reject contested ownership. Exercise transfer and return under the same checks. Reject delayed starts and releases from the former generation. |
+
 Trace candidate exclusions, initial and inherited urgency, service shares,
 manual wait, concurrent peaks and rights per step, duplicate counts,
 stale denials, replays and seconds uncertain, idle and recovering.
@@ -1646,9 +1680,11 @@ evidence recovery. No blind second write or charge.
 
 #### Local, Hybrid and Cloud
 
-**Figure 3. Minimum Windows placement.** Follow the
+**Figure 3. Windows placement and dedicated profile.** Follow the
 [existing Host call](#task-control-and-tool-access). In Local both roles
 run on one PC. In Hybrid either machine can host the single issuer.
+A dedicated profile places only the issuer on a separate host. The dashed
+edge shows a passive copy for that profile. It confers no authority.
 Independent Leads keep their assignments. The optional Orche Server and
 Cloud placement do not own the minimum link.
 
@@ -1656,10 +1692,11 @@ Cloud placement do not own the minimum link.
 flowchart TD
     L["Lead on PC 1"] --> H["Host 1"]
     P["Lead on PC 2"] --> J["Host 2"]
-    H -->|Request| F["F · one issuer on PC 1"]
+    H -->|Request| F["F · one active issuer · PC or dedicated host"]
     J -->|Authenticated request| F
-    F -->|Grant| X["A · recheck on PC 1"]
-    F -->|Grant| Y["A · recheck on PC 2"]
+    F -.->|Journal| C["Passive copy on standby PC"]
+    F -->|Generation| X["A · recheck on PC 1"]
+    F -->|Generation| Y["A · recheck on PC 2"]
     X --> R["Local data and executor 1"]
     Y --> S["Local data and executor 2"]
     R -->|Evidence| L
@@ -1668,7 +1705,7 @@ flowchart TD
     classDef rights fill:#7734a4,stroke:#55207b,color:#fff
     classDef node fill:#007568,stroke:#005044,color:#fff
     class L,P task
-    class F rights
+    class F,C rights
     class H,J,X,Y,R,S node
 ```
 
@@ -1689,6 +1726,7 @@ team weights and aliases for both issuer designs.
 | --- | --- |
 | Local, required default | Full local execution without a service. Switching modes never resets a shared account. Offline, continue independent work and pause new shared starts. If exclusive shares are ever enabled, count each once at issue and target changes until former rights are provably unusable. A timeout cannot reclaim one. |
 | Hybrid, required capability activated on demand | ADM2 connects two authenticated PCs through one issuer on a participant. Register and revoke generations. At launch check project, revision, rights, process and receiver. Keep sources and credentials local. Send authorized metadata and evidence only. Reconcile before replacement. No automatic migration or global Root. |
+| Hybrid with a dedicated issuer, required only in the selected profile | Configure the endpoint in the profile. Send scoped identifiers, generations, state and approved aggregates only. Leads, teams, clients, data, provider keys and execution stay on PCs. No model proxy. Add further PCs by the same enrollment. |
 | Cloud, optional | Require explicit project and compute approval, isolated executor access to selected revision and inputs, and scoped return of artifacts and evidence. Verify revision and independent review even with the PC off. Charge infrastructure separately. No copied subscription, secret transfer or paid fallback. |
 
 | Cloud operation | Minimum data and authority |
@@ -1705,7 +1743,30 @@ the proven free remainder.
 | Design | During partition | Proof before recovery | Cost and decision |
 | --- | --- | --- | --- |
 | One recoverable issuer on a PC or hosted machine | Only the active issuer grants. Disconnected clients can use only rights already assigned to them. | Recover the durable record and exclude the old issuer before replacement. | Required two-PC baseline. Measure time to the first safe grant and monthly operator hours. |
+| Dedicated single issuer with a passive copy on one designated PC | Continue primary operation if standby is off. If both PCs stop, retain the journal for authorized clients. | Follow the transfer below. A returning primary starts passive. | Separate placement acceptance in ADM2 and QA1. No change to Local or two-PC Windows entry requirements. |
 | Replicated issuer | Only a majority can commit. Without one all replicas observe. | Preserve committed grants across elections. Block stale starts and returns. | Extra replicas and election recovery. Consider only after repeated measured misses of the agreed recovery budget. |
+
+**Transfer and return.** F durably records the pool, target revision,
+operation, attempt, grant, generation, outcome and sequence before replying.
+Copy the ordered journal to a designated standby outside the primary.
+Verify a continuous prefix against an independently established final
+commit position and contents, including grants whose replies were lost.
+A continuous old prefix alone proves nothing about the tail. If the primary
+served while isolated, require evidence covering that interval or wait.
+
+A must prevent the former issuer from granting and prove one successor.
+Only then can F establish the final journal boundary. F checks the copy, reconciles attempts and outside load, retains unknown
+occupancy and records the exclusive successor and higher generation before
+resuming. A rejects old generations again at execution. Fail closed on any
+missing proof. Neither elapsed time nor a changed address transfers the
+role. Synchronize the returning host and repeat the same procedure in
+reverse. B shows issuer, generation, pause reason and last reconciliation
+time in the existing view, with missing observations marked unknown.
+
+With three voting members a current majority must commit. One surviving
+server with both PCs off cannot form that majority. An independent single
+issuer can still serve other eligible clients under its existing limits.
+Choose replication only on the measured trigger in Table A.4.
 
 Compare time to first safe grant, operator hours and cost on the same
 fault schedule. The [offline traces](../tests/fixtures/coordination/acceptance_model.py)
@@ -1836,8 +1897,8 @@ outside the increment.
 
 **Table A.4. Optional choices outside the totals.** Revisit only on the
 stated trigger. Assume one selected binding per side and no fleet
-migration. Reuse the minimum issuer. Price dedicated hosting or additional
-nodes only after measured demand or a recovery target warrants them.
+migration. Reuse the minimum issuer. The selected dedicated placement
+has its own estimate below. Charge additional nodes only on demand.
 
 | Trigger and owner | Increment, risk and acceptance before enabling | Build + verify | Operate per month |
 | --- | --- | ---: | ---: |
@@ -1852,6 +1913,58 @@ nodes only after measured demand or a recovery target warrants them.
 
 Hosting, storage, traffic and inference charges need measured load and
 an approved tariff. Keep those unknowns separate from operator time.
+
+**Dedicated profile increment to ADM2 and QA1.** Engineering estimates in
+person-days for one existing host and two PCs, one designated as standby.
+A/F configure placement and B exposes issuer state (1–2 build, 1 check).
+F/A preserve and verify the off-host copy (2–4 build, 1–2 check).
+F/A and H exercise exclusive transfer and return on isolated nodes
+(1–2 build, 2–3 check). Increment 4–8 build plus 4–6 check = **8–14**.
+Allow 0.5–1.5 operator days per month for copy monitoring and recovery drills.
+Reuse the two-PC transport, grant protocol, fault fixtures and QA1 evidence.
+Do not add quorum, new hosts or a second acceptance run. The Windows
+selection stays 40 tasks and 179–330 days, 42 and 190–351 with REF3 and
+REF4. For this profile only those ranges become 187–344 and 198–365.
+Operation rises from 2.5–6 to 3–7.5 days per month. No deployment is implied.
+
+#### Distribution and independent operation
+
+**Table A.5. Delivery boundaries.** Compare the [main source](https://github.com/applicate2628/Orche/tree/f591d8ef69d0475e070df6b7e48d5f90d226636c)
+and [draft source](https://github.com/applicate2628/Orche/tree/db95e94b4e1314e38756a8b3b6d7f48752e0a88f).
+Both carry the same [license](../LICENSE). Published designs and source
+do not establish operational acceptance or exclusivity.
+
+| Published basis | Remaining outcome and owner | Delivery and rights check | Acceptance |
+| --- | --- | --- | --- |
+| CLI, SDK, MCP and existing role contracts | E binds attempts in RUN3. D verifies peer messages and wakeups in RUN5. F owns the adapters. | Local adapters and interoperable formats with licensed source | Two independent Leads, retry without duplicate work. No paid account required for core coordination. |
+| Routing policy, role costs and local rights | F retains admission and accounting under ADM1/ADM2 | Self-hosted client and two-PC issuer, same source terms | Local works offline without registration, remote checks or activation. Teams, diagnostics and reference examples work without a hosted service. |
+| Existing selection and usage observations | F/E validate optional advice at the existing decision point | Versioned interface. Check provenance of any separate implementation before distribution. | Send only authorized aggregates. Verify scope, version and expiry. Advice cannot issue rights, override policy, reset usage or spend. |
+| Deployment options and EVA2 evidence | A/G inventory delivered files. H verifies composition in QA1. | Separate server operation from delivered clients, browser code and container contents. Check each included file and dependency. | With no adviser, stale or incompatible advice, failure during issue or overlapping identifiers across organizations, preserve isolation and queued work. Replaying the same grant request must never allocate a second right. Reconcile first. No new grant without proven authority. |
+
+Use the [existing publication checks](target-local-publication.md) on
+outgoing history, source, docs, examples and artifacts. Extend coverage only
+for demonstrated gaps. Exclude private inputs. A/G check authors, file
+history, incorporated code, dependency notices and data rights. Exclude
+customer data from training and comparison by default. Any exception
+requires explicit permission, a purpose, retention period, deletion rules
+and a dated, versioned record of rights for each dataset. Preserve
+notices and provide access to covered source including modifications when
+distributing under [MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/).
+A separate file can have different terms only with an adequate rights
+basis. Moving covered code does not remove obligations. Check name, logo
+and third-party data separately. See [Mozilla FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
+and [confidentiality criteria](https://www.wipo.int/en/web/trade-secrets).
+
+Compare optional operation with self-hosting on the same workload in
+EVA2. Hold accepted quality constant. Measure cost per accepted result,
+accepted results per hour, manual wait, setup effort, operator time and
+recovery. Count retries and infrastructure. Require zero extra model calls
+for coordination. Pay only for measured gains over self-hosting after
+all costs and the agreed recovery objective are accounted for.
+No service, tariff or license change is assumed.
+Budget a separate **2–4 person-days** for one delivery inventory and
+uncovered synthetic checks (1–2 each), only if selected. Exclude builds
+of optional services and ongoing operations. Reuse QA1 and ADM2 results.
 
 ### December 22 delivery reconciliation
 

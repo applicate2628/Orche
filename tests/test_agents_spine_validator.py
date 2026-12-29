@@ -248,7 +248,10 @@ def test_native_instructions_keep_one_review_owner_and_reject_damaged_sources() 
         assert result.returncode == 2 and not result.stdout
 
 
-def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> None:
+def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    from production_installer import _render_claude_document
+
     command = [sys.executable, "-B", str(VALIDATOR), "--native-projection", _dispatcher()]
 
     def invoke(*args, **environment):
@@ -359,6 +362,33 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
 
     total = measured_bytes()
     assert total > clean
+    # Preview can add both managed blocks. Delivery must observe them on disk,
+    # even when requesting the only procedure by its individual key.
+    def check_claude(accepted):
+        for mode in (("--deliver-action",), selected):
+            result = deliver("claude", "publication", *mode, "--project", tmp_path)
+            assert result.returncode == (0 if accepted else 1)
+            assert result.stdout == (lookup.stdout if accepted else b"")
+            assert b"private" not in result.stderr
+
+    check_claude(False)
+    assert all(f.read_bytes() == old for f, old in prior.items())
+    inventory = bundle["inventory"]
+    adapter.write_bytes(_render_claude_document(
+        prior[adapter].decode(), inventory["claude"]["entry"].removeprefix("@AGENTS.md\n"), claude=True).encode())
+    check_claude(False)
+    layer.write_bytes(_render_claude_document(
+        prior[layer].decode(), inventory["shared"]["entry"], claude=False).encode())
+    prior = {f: f.read_bytes() for f in (adapter, layer)}
+    assert measured_bytes() == total
+    check_claude(True)
+    for path in (adapter, layer):
+        changed = prior[path].replace(b"MANAGED -->\n", b"MANAGED -->\nX", 1)
+        assert changed != prior[path]
+        path.write_bytes(changed)
+        check_claude(False)
+        assert path.read_bytes() == changed
+        path.write_bytes(prior[path])
     included = deliver("claude", "publication", "--deliver-action", "--project", tmp_path,
                        "--claude-budget", str(total + len(lookup.stdout)))
     assert included.returncode == 0 and included.stdout == lookup.stdout
@@ -373,8 +403,12 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
     adapter.write_bytes(prior[adapter] + b"@AGENTS.md\n")
     refused = invoke("--project", tmp_path, "--emit-projection")
     assert refused.returncode and not refused.stdout and b"private" not in refused.stderr
-    adapter.unlink()
+    adapter.write_bytes(prior[adapter])
     layer.unlink()
+    check_claude(False)
+    adapter.write_bytes(docs[".claude/CLAUDE.md"].encode())
+    check_claude(True)
+    adapter.unlink()
 
     # A successful proposal for a missing file is not a project delivery.
     for client, name in (("claude", ".claude/CLAUDE.md"), ("codex", "AGENTS.md")):
@@ -448,16 +482,21 @@ def test_codex_delivery_checks_actual_managed_bytes_and_local_limits(tmp_path: P
     command = [sys.executable, "-B", VALIDATOR, "--native-projection", _dispatcher()]
     reference = tmp_path / "reference.json"
     reference.write_bytes(subprocess.check_output([*command, "--emit-projection"]))
-    entry = json.loads(reference.read_bytes())["documents"]["AGENTS.md"].encode()
+    bundle = json.loads(reference.read_bytes())
+    entry = bundle["documents"]["AGENTS.md"].encode()
     target = project / "AGENTS.md"
     command.extend(["--project", project, "--codex-home", home, "--codex-cwd", child,
-                    "--check-projection", reference, "--for-action", "codex", "publication", "--deliver-action"])
+                    "--check-projection", reference, "--for-action", "codex", "publication"])
 
     def check(accepted=False, *extra):
-        result = subprocess.run([*command, *extra], capture_output=True, timeout=45)
-        assert b"private fixture" not in result.stdout + result.stderr
-        assert result.returncode == (0 if accepted else 1)
-        assert bool(result.stdout) == accepted
+        key = bundle["routes"]["codex"]["publication"][0]
+        for mode in (("--deliver-action",), ("--procedure", key)):
+            result = subprocess.run([*command, *mode, *extra], capture_output=True, timeout=45)
+            assert b"private fixture" not in result.stdout + result.stderr
+            assert result.returncode == (0 if accepted else 1)
+            assert bool(result.stdout) == accepted
+
+    check()
 
     changed = entry.replace(b"Shared Governance", b"Shared GovernancX", 1)
     assert changed != entry and len(changed) == len(entry)
