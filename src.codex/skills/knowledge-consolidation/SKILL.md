@@ -1,6 +1,6 @@
 ---
 name: knowledge-consolidation
-description: "Consolidate chat notes, drafts, edits. Актуальный итог чата и переписки."
+description: "Consolidate chat, drafts. Актуальный итог чата. Консолидация. Сконсолидируй."
 ---
 
 # Knowledge consolidation
@@ -15,7 +15,7 @@ Read the relevant history in order, including replies, corrections and attachmen
 
 ## Resolve one claim at a time
 
-Keep a working map only as detailed as needed. For each consequential claim track its subject and scope, source and location, time of effect, basis, status and what depends on it. Split mixed statements. Check distinct mechanisms, examples and objections even in otherwise repetitive passages.
+Keep a working map only as detailed as needed. For each consequential claim track its subject and scope, source and location, time of effect, basis, status and what depends on it. Split mixed statements. For a decisive number keep together the operation, input set and coverage, measure and denominator, reference, conditions, cost and source location where applicable. Distinguish new calculations from recovered measurements. Do not promote a sample maximum to a guarantee when the protocol is missing. Check distinct mechanisms, examples and objections even in otherwise repetitive passages.
 
 - **Intent.** A clear later instruction from the responsible person changes the overlapping requirement. Retain the rest, including temporary limits and future work. A question, hypothetical, suggestion or silence alone changes nothing.
 - **Evidence.** Check facts and calculations against the relevant original. Match definitions, units, inputs, population, version and conditions. A later assertion or many copies of one source add no independent support. Separate planned, authorized, attempted, observed and verified outcomes.
@@ -28,11 +28,15 @@ Answer the reader's actual question. Present the reasoning in the order needed t
 
 Give the reader enough source locations to check decisive statements. Keep private evidence and unrelated details out of shared text. Distinguish a new reconstruction from a recovered passage. Leave the working map out of the deliverable unless requested.
 
-For a detailed scientific explanation, pass the agreed question, starting assumptions, surviving derivations and examples, checked corrections, source locations, scope limits and open issues to `$scientific-exposition` when available. It can write the connected explanation. This skill also works on its own. At each transition identify which object is being acted on. Distinguish a part from the whole, a special case from the general rule, and a quantity from its representation. Explain what each approach still leaves to find and how the chosen combination supplies it. Keep each result together with the conditions needed to use it. Preserve both a comparison and the evidence that changes the choice when the task changes. Recheck these links after shortening, translation or layout.
+At each transition identify what the operation acts on. Separate a part from the whole, a special case from the general rule and a quantity from its representation. Keep each result with its conditions. Recheck these distinctions after shortening, translation and layout, even when working alone.
+
+Keep examples by the job they do. One may teach the idea, another expose a plausible error and a third reverse the choice when the task changes. Before merging two, try the failure or change of task on the survivor. Retain the smallest set that still makes each decisive distinction. Explain what each approach leaves to find and how a combination supplies it.
+
+For a scientific PDF or a detailed scientific explanation, use the current `$scientific-exposition` instructions when available. Pass the question, reader, assumptions, surviving derivations, examples, source locations, corrections and gaps. Pair the decision with the evidence that could change it. Pass any requested visual reference or house rules. Preserve an existing publication's approved design unless asked to change it. For a new scientific PDF without such direction, use the default print profile in that skill, including when working directly from repository files. Read the profile before choosing a template. If unavailable, keep the work standalone and report any unverified style match. Do not infer a house style from incidental colors in draft material.
 
 ## Verify both directions
 
-Read from the output back to the evidence. Can every important result, decision and qualification be justified at that scope? Read from the records forward. Where did each unique requirement, useful explanation and objection end up? Identify what replaced or excluded a missing item. Search for obsolete values and meanings, including in captions and summaries.
+Read from the output back to the evidence. Can every important result, decision and qualification be justified at that scope? Read from the records forward. Where did each unique requirement, useful explanation and objection end up? For consequential items record a destination, an equivalent replacement or a reason for exclusion in the working map. Separate unseen material from deliberate cuts. An unexplained omission calls for repair. In a blind comparison, freeze the first pass before consulting the reference, then locate differences without attributing every gap to summarization. Search for obsolete values and meanings, including in captions and summaries.
 
 Have a reader use the result without the chat when feasible. Ask them to explain why the choice follows and what would change it. Repair the earliest gap and reread downstream. On new material, update the affected claims and their dependents, then recheck the whole conclusion. Try a repeated stale summary and a narrow correction. The first should add no support. The second should update all and only the affected conclusions.
 
