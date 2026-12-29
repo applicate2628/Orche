@@ -12,3 +12,34 @@ Use a relevant pair during a revision. Give the reader the specimen without the 
 | A lesson asks why a trip at 30 and 60 km/h can average 40 km/h. A handout keeps the formula and the result but drops the equal distances that made the example work. | The two speeds alone also allow 45 km/h. The time spent at each speed determines its weight. | For two 60 km legs, travel takes 2 h and 1 h with no stops. Divide 120 km by 3 h. Generalize to total distance over elapsed time. Equal durations instead give 45 km/h. |
 | A curator dates a portrait using a receipt for delivery of that work. A shorter caption opens with the latest possible date. | Leading with the bound works if the caption identifies the delivery and explains that the portrait already existed by then. | Retain the concise order for this audience. A receipt for a future commission would remove that inference. |
 | A beginner translates “Ana bought a book. She opened it.” A reviewer wants an additional explanation of “it”. | Readers familiar with English pronouns can already identify the book. | Keep the short version. Try “Ana put a key in a box. It was rusty.” If the translation forces a choice, seek a cue in context or flag the ambiguity. |
+
+## Try writing before looking at a solution
+
+Give a writer one request alone. Ask another reader to work from the result with the answers below hidden. Record any decision they had to guess. Accept other sound approaches.
+
+**A full derivation.** A pump ran for five minutes. At minutes 0, 2 and 5 a gauge read 2, 4 and 1 litres per minute. The reader liked the question “If the pump had stayed at its initial rate, how much would it have delivered in the first two minutes, and what are we missing?” Keep that explanation, including the rise and the fall. Assuming the rate varies linearly between readings, derive both a sum by intervals and a sum by readings. Give enough detail to implement each.
+
+**A short interpretation.** A dated letter promises to send a score. A later, independently dated entry in a concert programme names the same work. Write two sentences for a catalogue explaining what the programme establishes about the performance. Keep the distinction between a plan and an event.
+
+## Reader checks
+
+### Finding the calculation
+
+Cover the final expression. Can the reader tell why time occurs in each contribution and why the middle reading enters twice? A possible explanation follows.
+
+At two litres per minute the pump would supply four litres in two minutes. It actually sped up. By minute two the extra rate reached two litres per minute. Since the increase was steady, halfway through it was one. Pair moments equally far before and after halfway. Their extra rates add to two, so the average extra rate is one. That adds two litres. The first interval contributed six.
+
+Over the next three minutes the rate fell from four to one. The same pairing gives an average of two and a half litres per minute. That adds seven and a half litres. Together we obtain 13.5 litres.
+
+Write `r[i]` for the rate in litres per minute at time `t[i]` in minutes. Use equal-length lists with at least two entries and strictly increasing times. For each consecutive pair from `i` to `i+1`, let `h = t[i+1] - t[i]`. Reject a nonpositive step. Multiply average rate by elapsed time. Sum `h*(r[i] + r[i+1])/2` litres over the intervals.
+
+Suppose we must reuse the times for several sets of readings. How much time should multiply each reading? Split the last expression into `(h/2)*r[i] + (h/2)*r[i+1]`. Start with zero weights, one per reading. Add half the interval length to each endpoint. The weights are 1, 2.5 and 1.5 minutes. Multiply each by its rate and sum. We recover `2 + 10 + 1.5 = 13.5` litres. The middle reading receives half the duration of each adjacent interval. Adding the two complete answers would count all the water twice.
+
+- **Try a change.** Moving the middle time to minute one gives weights 0.5, 2.5 and 2 minutes, hence 13 litres. Equal rates could hide a mistake in distributing those five minutes. Agreement of the two sums cannot verify linear change between readings.
+- **Hide the supplement.** Leave only the three final weights in the main text and move their construction elsewhere. For a requested derivation of both methods, flag the missing split at the first weight. Moving only a second worked example is harmless if the rule remains clear.
+- **Read the diagram.** If arrows connect intervals to readings, can you tell which interval contributes what time to which reading? Restore directions, units and a local key if the answer depends on another page.
+- **Check the transfer.** If only the sums survive, restore the four litres, the missing amount and the reason for pairing moments before the formula. A correct final number cannot repair their omission. A brief answer to a request for the total alone can omit both derivations.
+
+### Limiting an inference
+
+A possible label reads, “The letter records an intention to send the score. The programme lists the work for performance, but neither record tells us whether it was played.” A reliable eyewitness account identifying the work as performed would change the conclusion. Adding arithmetic or a catalogue of possible failures would distract from the evidence.

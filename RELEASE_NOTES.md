@@ -60,6 +60,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   the answer and when a shorter presentation still works. Both pack checks
   now recognize the revised shared text.
 
+- For a full derivation, the scientific exposition guide now leads from the
+  problem to the requirements that determine each method. Authors can test
+  each route with the answers and supplements hidden, then change an input
+  to expose missing decisions. A worked example shows how an explanation
+  can fail this check even when both final answers are correct.
+
 - Goal observation now distinguishes admitted work from other active records
   in the same root and reports whether their declared epic actually resolves
   to the selected Goal. This lets operators tell a linked follow-up from work
