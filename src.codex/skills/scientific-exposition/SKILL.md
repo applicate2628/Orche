@@ -9,7 +9,9 @@ Write for what readers need to understand, do or decide. Assume only their prior
 
 ## Problem, solution and conclusions
 
-Make these three parts visible in every scientific document. Adapt headings and scale to the discipline and medium. Before drafting, match each objective to the result the reader needs, the steps that establish it, the evidence or exhibit that makes it checkable and the conclusion it supports. Use this working outline to order the text. Recheck it against the finished document after cuts or reordering.
+Organize the work around its subject and the reader's task. Start with the situation and the result sought. Work back to what must be found, established or decided to obtain it. Give each necessary step one primary place in the argument. Put shared foundations before alternatives, compare them at the same point of use and bring the result back to the opening situation. A theme can have parallel lines of evidence. Explain what each contributes to the common conclusion.
+
+Use the following three functions to plan and check the argument. Express them in the conventions of the genre.
 
 1. **Problem statement.** What is known, what remains to be explained or decided, why does it matter, and what would count as an answer? State the questions, scope and constraints.
 2. **Solution.** Show how the evidence, argument, construction or analysis leads from those starting points to results. Explain choices and alternatives where they arise. Give the checks and their limits.
@@ -17,7 +19,9 @@ Make these three parts visible in every scientific document. Adapt headings and 
 
 ### Carry the argument through every level
 
-Apply this structure to the whole work and to each part, chapter, section, subsection and smaller argument with its own question.
+At every scale let readers see the need, the reasoning and its consequence. Use these as checks on continuity. Turning every prompt, example or local question into a section can leave a collection of individually correct answers with no overall argument.
+
+Name sections for the subject, relation, operation or finding that readers will look for. Use a question when preceding facts have made it the reader's own or the genre calls for it. Before a change of topic show which earlier result creates the need, which new condition matters or why this is another route to the same end. Put each example where it first explains, tests or limits a claim. Describe it by the condition that matters. Keep retrieval details in references and supporting material unless the reader needs them to act.
 
 - **Introduce the need before the operation.** Start in familiar terms with what the reader can already do, the difficulty that remains and why resolving it matters here. Give the reader a reason to follow the first definition, calculation or exhibit. A heading or a reference to an earlier equation cannot supply this explanation alone.
 - **Close the question where it arose.** Interpret the result before leaving the unit. Say what the reasoning establishes, under which conditions and what it lets the reader do. If the evidence falls short, identify exactly what remains undecided. A pointer to the next topic alone leaves the question open.
@@ -163,6 +167,8 @@ When asked for a complete review, identify the edition and account for each page
 ## Read once as a newcomer
 
 Read forwards with only the audience’s prerequisites and the material reached so far. Include headings, figures and captions. Before a difficult step, explain in ordinary words what is available now, what remains unknown and what determines it. After the step, say what the result lets the reader do. If the same symbol, object or direction changes role, make the change visible there. A reader who can repeat a formula may still apply it to the wrong object.
+
+Read the contents alone, then cover the headings and read across the joins. Can a reader reconstruct the purpose, the dependencies, the alternatives and their common destination without the source conversation? Try removing a section. If no explanation, decision, requested output or check loses support, merge it, relocate it or omit it. If a section has a purpose but its opening could follow any other section, restore the missing premise in the prose. Renaming the heading alone cannot repair a broken argument. Repeat after moving material and check that no decisive condition moved out of view.
 
 Read each opening and ending together, from the smallest argument outward. Include the end of every enclosing section, even when its last subsection already has an answer. Hide the next section and the final summary. Can a reader state the local need and its supported answer or precise limit? Then read the smaller conclusions together. Do they warrant the enclosing conclusion and answer its original question? Recheck after cuts, reordering and export. Fix the first gap where it occurs, then follow its consequences. Cut repetition before reasoning.
 
