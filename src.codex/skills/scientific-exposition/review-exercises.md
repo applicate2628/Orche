@@ -50,6 +50,12 @@ For the pump exercise, keep all three readings but drop the assumption about cha
 
 **A later use in a second branch.** Two catalogues each list a book under its translated title. The first catalogue identifies the original by its edition number. The second has the same title, so a draft counts one edition across both. Even granting the first identification, the title alone cannot establish the second. Keep the title fixed and supply a different verified edition of the same work in the second catalogue. The count of works stays one, the count of editions becomes two. Without that evidence the edition count remains open. If the question concerns only distinct title strings, the concise original comparison suffices.
 
+### Starting at the point of use
+
+**An existing calculation.** A shop already bills by weight. Explain how to add a fixed packing fee per parcel. A draft computes the fee subtotal correctly and then quotes the new invoice without showing which charge changed. Start with the existing weight charge. For two parcels weighing 3 kg in total, 4 per kg gives 12. Add 2 per parcel once to the invoice, giving 16. Repack the same goods into one parcel with the same billed weight. The first charge stays 12 and the total falls to 14. A one-kilogram parcel alone would hide a fee applied per kilogram.
+
+**A supplied answer.** A guide promises to identify a manuscript from a catalogue and place it on a timeline. The example starts with a dated record and correctly orders two events. Hide the record identifier. A title shared by two manuscripts no longer tells the reader which date to use. Match the shelf mark to the record first, then place its date. With no distinguishing evidence leave the position open. If the request starts with an identified record and asks only for chronology, the short example already works.
+
 ### Finding the calculation
 
 Cover the final expression. Can the reader tell why time occurs in each contribution and why the middle reading enters twice? A possible explanation follows.

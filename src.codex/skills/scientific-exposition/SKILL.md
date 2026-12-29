@@ -41,7 +41,9 @@ Trace each decisive claim back to an observation, passage, calculation or proof 
 
 In a substantial work, sketch the whole task near the start in familiar words. As each concept, object or operation enters, connect it to that overview. What requires it, what does it contribute and where is it used? Distinguish steps that work together from alternative ways to do one job. Put the overview before the detailed routes. Motivate the shortlist there and reserve the verdict for the comparison. When similar objects are easy to confuse, contrast what each takes, returns and leaves unresolved.
 
-Order sections by what each needs from earlier ones. For parallel routes, reopen the same problem at the fork. Combine fragments that answer one question.
+Order sections by what the reader already has and what they must do next. At a fork, reopen the same problem. When extending an existing procedure, start at its point of use. Show the familiar step, the missing contribution, where it belongs and which parts stay intact. Explain how to obtain it, then return to that step and use it. A short preview can name the required result before the notation is justified.
+
+Distinguish the general construction from a convenient illustration. Identify what changes when the convenience disappears and which steps still work. If the illustration comes first, explicitly release its extra assumptions before making a broader claim.
 
 For teaching from first principles, use these moves in dependency order where useful. Write in ordinary prose. Let the reader’s questions guide the sequence without scripting a dialogue.
 
@@ -159,15 +161,17 @@ When asked for a complete review, identify the edition and account for each page
 
 ## Read once as a newcomer
 
-Read forwards at the audience’s level, including labels, captions and headings. Hide later pages, notes, source conversations and answers. Before each key construction, can readers explain the need, state what it must do and make the next move? Substitution into a supplied formula tests something different.
+Read forwards with only the audience’s prerequisites and the material reached so far. Include headings, figures and captions. Before a difficult step, explain in ordinary words what is available now, what remains unknown and what determines it. After the step, say what the result lets the reader do. If the same symbol, object or direction changes role, make the change visible there. A reader who can repeat a formula may still apply it to the wrong object.
 
 Read each opening and ending together, from the smallest argument outward. Include the end of every enclosing section, even when its last subsection already has an answer. Hide the next section and the final summary. Can a reader state the local need and its supported answer or precise limit? Then read the smaller conclusions together. Do they warrant the enclosing conclusion and answer its original question? Recheck after cuts, reordering and export. Fix the first gap where it occurs, then follow its consequences. Cut repetition before reasoning.
 
 For a general explanation try a fresh case from the same family. Change a deciding condition so copying the example would fail. Can readers locate the applicable rule, explain the change using the exhibits and reach a conclusion or identify missing evidence? Repair the first gap and retest with another case.
 
-For a full explanation, hide appendices, tooltips and outside sources. Keep the common foundations visible and temporarily hide the other routes. Reconstruct **every promised output of each requested method** from its section, shared steps and declared inputs. If a route borrows an operation or result, show where it comes from, include its cost and state how it affects independence. Follow internal references. Check each change of value, sign, choice or condition as above, including the return to the shared result. The main text must carry the decisive operation and any condition that changes the answer, even when code or extended proofs live elsewhere.
+For a full explanation, keep the common foundations and hide other routes, appendices, tooltips and outside answers. Reconstruct each promised output from the declared starting point. If a route borrows a step, name its source, cost and effect on independence. A decisive operation and any condition that changes the answer belong in the main account.
 
-Where practical give a fresh reader only the task, prerequisites and standalone output. Withhold reference answers and external implementations. Which steps and outputs could they reconstruct by each method without guessing? Record prior exposure, guesses and unchecked steps. After any repair, retry on changed data. Test short works only on what they promise.
+Check the handoff in both directions. Start where the result is used. Which exact value, interpretation or decision belongs there? Trace it to the step that produced it. Then carry a changed input through that step to its use. A supplied intermediate or a shortcut can illustrate a later stage without checking the claimed method. Either work through the missing stage on a small case or label the narrower demonstration and what remains open. If the reader already has that intermediate, start there.
+
+Where practical give a fresh reader only the task, prerequisites and standalone output. Withhold reference answers and external implementations. Record prior exposure, guesses and unchecked steps. Retry repairs on changed data. Test short works only on what they promise.
 
 ## Review and repair
 
