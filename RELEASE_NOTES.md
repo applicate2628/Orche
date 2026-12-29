@@ -5,6 +5,13 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-30
+
+- Scientific explanations of changes to an existing procedure now start
+  where readers need the result. Reviewers check whether each route
+  actually produces the input used there and distinguish the general
+  procedure from assumptions made for an example.
+
 ## 2026-12-29
 
 - Distribution now qualifies the exact compiled MSI byte payload against the
