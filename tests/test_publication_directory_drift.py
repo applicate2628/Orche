@@ -98,7 +98,7 @@ def test_native_source_capture_distinguishes_parent_identity_fields(gate, tmp_pa
         capture.assert_called_once()
         close.assert_called_once()
         assert gate._format_scanner_refusal(denied.value) == (
-            " Capture step: scanner-source."
+            " Capture step: scanner-source. The scanner child for this scan was not launched."
             " Source detail: operation=path-components kind=directory-identity changed=size cleanup=closed."
         )
     assert denied.value.failure_id == "PGG-SCAN-PROVENANCE"
@@ -119,7 +119,7 @@ def test_native_capture_substage_never_prints_error_text(gate, owner, operation)
         child.assert_not_called()
     assert denied.value.failure_id == "PGG-SCAN-PROVENANCE"
     assert gate._format_scanner_refusal(denied.value) == (
-        " Capture step: scanner-source."
+        " Capture step: scanner-source. The scanner child for this scan was not launched."
         f" Source detail: operation={operation} kind=os-error errno=13 cleanup=closed."
     )
 
@@ -143,7 +143,7 @@ def test_native_source_capture_keeps_bootstrap_digest_before_interpreter(gate):
         capture.assert_not_called()
         child.assert_not_called()
     assert gate._format_scanner_refusal(denied.value) == (
-        " Capture step: scanner-source."
+        " Capture step: scanner-source. The scanner child for this scan was not launched."
         " Source detail: operation=source-closure kind=invalid cleanup=closed."
     )
 
@@ -159,7 +159,7 @@ def test_native_source_diagnostic_checks_optional_field_type_before_formatting(g
     detail = gate._SourceCaptureDiagnostic("path-components", None, "directory-identity",
                                            None, None, cleanup, changed)
     refusal = gate._NativeScanProvenanceDenied("scanner-source", detail)
-    assert gate._format_scanner_refusal(refusal) == " Capture step: scanner-source."
+    assert gate._format_scanner_refusal(refusal) == " Capture step: scanner-source. The scanner child for this scan was not launched."
 
 
 
@@ -186,7 +186,7 @@ def test_native_capture_reports_directory_ordinal_without_path(gate, monkeypatch
         child.assert_not_called()
     assert denied.value.failure_id == "PGG-SCAN-PROVENANCE"
     assert gate._format_scanner_refusal(denied.value) == (
-        " Capture step: scanner-source."
+        " Capture step: scanner-source. The scanner child for this scan was not launched."
         f" Source detail: operation=path-components component={ordinal} kind=os-error errno=13 cleanup=closed."
     )
 
@@ -198,7 +198,7 @@ def test_native_capture_drops_unsupported_directory_ordinal(gate, ordinal):
                                                None, None, False, component_ordinal=ordinal)
     denied = gate._NativeScanProvenanceDenied("scanner-source", diagnostic)
     assert gate._format_scanner_refusal(denied) == (
-        " Capture step: scanner-source."
+        " Capture step: scanner-source. The scanner child for this scan was not launched."
         " Source detail: operation=path-components kind=invalid cleanup=closed."
     )
 

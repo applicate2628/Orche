@@ -1584,6 +1584,12 @@ def command_init(args: argparse.Namespace, *, validator=None) -> int:
     with lifecycle.LifecycleTransaction(item.parent.parent, input_role="work-items-root"):
         if active_work_item(args, "init") != item:
             raise lifecycle.LifecycleError("WI-LIFECYCLE-LOCK-IDENTITY", "selected active item changed")
+        # init may repair a legacy directory. It must not re-create a logical
+        # item already placed elsewhere by the lifecycle owner (including on retry).
+        slug = os.path.normcase(item.name)
+        if not item.exists() and lifecycle.has_existing_work_item_placement(item.parent.parent, slug):
+            raise lifecycle.LifecycleError("WI-CATEGORY-DUAL-LOCATION",
+                f"cannot create active work-item:{slug}: this identity already has a lifecycle placement")
         item.mkdir(parents=True, exist_ok=True)
         errors = ensure_status_sections(item, args, validator)
         if errors:

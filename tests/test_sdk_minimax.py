@@ -1,4 +1,4 @@
-"""MiniMax source-shaped typed ACP fixtures; no CLI, account or SDK package calls."""
+"""Offline MiniMax ACP fixtures, with optional official SDK; no provider or account."""
 import asyncio
 from dataclasses import replace
 from pathlib import Path
@@ -131,6 +131,54 @@ def test_bad_catalog_or_readback_never_reaches_prompt(change):
     assert result.status == 'incomplete' and result.execution_error.startswith('minimax_')
     assert not any(call[0] == 'prompt' for call in connection.calls)
     assert connection.closed
+
+
+
+@pytest.mark.parametrize('phase,change,failed_reply', [
+    ('effort', 'stable', False), ('effort', 'replaced', False), ('effort', 'missing', False),
+    ('effort', 'replaced', True), ('prompt', 'replaced', False), ('prompt', 'replaced', True),
+])
+def test_confirmed_model_cannot_drift_and_return(phase, change, failed_reply):
+    class Updates(Connection):
+        deliveries = 0
+
+        async def notify(self, session_id):
+            for first in (True, False):
+                # Effort is not established while its setter is in flight.
+                snapshot = options(effort='low' if phase == 'effort' else 'high')
+                model = snapshot['configOptions'][1]
+                model['options'].append({'value': 'alternate', 'name': 'Alternate'})
+                if first and change == 'replaced':
+                    model['currentValue'] = 'alternate'
+                elif first and change == 'missing':
+                    snapshot['configOptions'].remove(model)
+                await self.client.session_update(session_id, {'sessionUpdate': 'config_option_update', **snapshot})
+                self.deliveries += 1
+            if failed_reply:
+                raise OSError('fixture transport closed after notifications')
+
+        async def set_config_option(self, config_id, session_id, value):
+            if phase == 'effort' and config_id == 'thinkingEffort':
+                await self.notify(session_id)
+            return await super().set_config_option(config_id, session_id, value)
+
+        async def prompt(self, session_id, prompt):
+            reply = await super().prompt(session_id, prompt)
+            if phase == 'prompt':
+                await self.notify(session_id)
+            return reply
+
+    result, conn, _ = run(Updates, effort='high')
+    sent = change == 'stable' or phase == 'prompt'
+    assert conn.deliveries == 2
+    assert result.execution_error == ('minimax_account_readback_unavailable' if change == 'stable'
+                                      else 'minimax_config_mismatch')
+    assert sum(call[0] == 'prompt' for call in conn.calls) == int(sent)
+    assert result.native_result_text == ('fixture answer' if sent else None)
+    assert result.provider_status == ('completed' if change == 'stable' else None)
+    assert result.status == 'incomplete' and result.review is None and result.protocol_closed
+    assert result.native_thread_id == 'session-1'
+    assert conn.calls.count(('close_session', 'session-1')) == conn.calls.count(('close',)) == 1
 
 
 @pytest.mark.parametrize('bad', ['session', 'configuration', 'unknown_update'])
@@ -310,3 +358,74 @@ def test_permission_requests_consume_bounded_evidence_budget():
     assert result.capture_error == 'minimax_event_limit'
     assert len(result.observations) <= 10
     assert any(x.kind == 'session/request_permission' for x in result.observations)
+
+
+@pytest.mark.parametrize(('reply', 'drift', 'error', 'provider_status'), [
+    ({'stopReason': ['private-fixture-value']}, False, 'minimax_invalid_stop_reason', None),
+    ('private-fixture-value', False, 'minimax_protocol_failed', None),
+    ({}, False, 'minimax_protocol_failed', None),
+    ({'stopReason': 'end_turn'}, False, 'minimax_account_readback_unavailable', 'completed'),
+    ({'stopReason': ['private-fixture-value']}, True, 'minimax_config_mismatch', None),
+], ids=['invalid-stop', 'wrong-response-shape', 'missing-stop', 'valid-stop', 'profile-error-before-invalid-stop'])
+def test_official_typed_prompt_preserves_partial_result_and_reason(reply, drift, error, provider_status):
+    acp = pytest.importorskip('acp', reason='optional official ACP SDK is not installed')
+    import socket
+    from acp.core import Connection as PeerConnection
+
+    async def exercise():
+        calls = []
+        config = options()
+        for field in config['configOptions']:
+            field['name'] = field['id']
+        model = next(field for field in config['configOptions'] if field['id'] == 'model')
+        model['options'].append({'value': 'alternate', 'name': 'Alternate'})
+        received = asyncio.Event()
+
+        async def deliver(update):
+            received.clear()
+            await peer.send_notification('session/update', {'sessionId': 'session-1', 'update': update})
+            await received.wait()
+
+        class Observed(MiniMaxAcpExchange):
+            async def session_update(self, session_id, update, **kwargs):
+                await super().session_update(session_id, update, **kwargs)
+                received.set()
+
+        async def handler(method, params, notification):
+            calls.append(method)
+            if method == 'initialize':
+                return {'protocolVersion': 1, 'agentInfo': {'name': 'minimax-code', 'version': 'fixture'},
+                        'agentCapabilities': {'sessionCapabilities': {'close': {}}}}
+            if method == 'session/new':
+                return {'sessionId': 'session-1', **config}
+            if method == 'session/set_config_option':
+                return config
+            if method == 'session/prompt':
+                await deliver({'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'ok'}})
+                if drift:
+                    for observed in ('alternate', MODEL):
+                        model['currentValue'] = observed
+                        await deliver({'sessionUpdate': 'config_option_update', **config})
+                return reply
+            if method == 'session/close':
+                return {}
+            raise AssertionError(method)
+
+        a, b = socket.socketpair()
+        reader, writer = await asyncio.open_connection(sock=a)
+        peer_reader, peer_writer = await asyncio.open_connection(sock=b)
+        peer = PeerConnection(handler, peer_writer, peer_reader)
+        exchange = Observed(assert_current=lambda *_: None)
+        connection = acp.connect_to_agent(exchange, writer, reader, use_unstable_protocol=True)
+        try:
+            result = await asyncio.wait_for(exchange.run(request(), connection), 5)
+        finally:
+            await peer.close()
+        return result, calls
+
+    result, calls = asyncio.run(exercise())
+    assert result.execution_error == error
+    assert result.status == 'incomplete' and result.provider_status == provider_status
+    assert result.review is None and result.native_result_text == 'ok' and result.native_thread_id == 'session-1'
+    assert calls.count('session/prompt') == calls.count('session/close') == 1 and result.protocol_closed
+    assert 'private-fixture-value' not in repr(result)
