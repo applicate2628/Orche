@@ -17,6 +17,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   how its findings support the larger conclusion. Short explanations can
   do this without extra headings or repeated summaries.
 
+- The source distribution tooling now checks the authored compiled MSI data
+  table layout on the held artifact using its previously observed metadata and
+  independent recipe/seal pins. It checks the standard destination roots,
+  the retained feature's local-install settings and the relative order of
+  standard actions, regardless of row order or gaps in sequence numbers.
+  The effective compressed-source type is checked against the package default
+  and file flags. File names and key-path version declarations cannot substitute
+  directory source-name syntax or companion-file references.
+  This verifies structural declarations, not actual payload versions, CAB
+  content, other summary flags, release authenticity or installation.
+
 - The distribution source tooling can read the exact independently pinned
   MSI product, package, version and target metadata from a held ordinary file
   without launching the installer. This is metadata observation only, not CAB
