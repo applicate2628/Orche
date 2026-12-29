@@ -1,4 +1,4 @@
 interface:
   display_name: "Scientific Exposition"
   short_description: "Write, typeset and audit scientific arguments"
-  default_prompt: "Use $scientific-exposition to build a connected account and explain methods before comparing them. Trace conclusions to evidence and conditions. Explain the quantities, origin and conditions of every formula. Check notation, links, layout, tables, figures and color in each current publication."
+  default_prompt: "Use $scientific-exposition to explain the problem in the reader’s terms. Preserve the reasoning and examples of any requested source. For a full derivation build each method from what it must accomplish. Show how to use and check the result on the same case before comparing. Explain formula inputs, origins and limits at first use. Check evidence, notation, links, layout, tables, figures and color in each current publication."
