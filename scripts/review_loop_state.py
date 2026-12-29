@@ -1371,6 +1371,25 @@ def _freeze_git(revision_arg: str, root: Path) -> dict[str, Any]:
     return {"kind": "git-commit", "revision": f"git:{object_id}"}
 
 
+def _same_git_artifact_tree(prior_revision: str, revision: str, root: Path) -> bool:
+    # Review content, not commit metadata. Resolve both immutable commit IDs
+    # using the actual object trees; no new state fields or worktree snapshot.
+    commits = (prior_revision.removeprefix("git:"), revision.removeprefix("git:"))
+    if any(not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid) for oid in commits):
+        raise StateError("RLSTATE_INVALID", "Git artifact commit identity is invalid")
+    result = subprocess.run(
+        ["git", "--no-replace-objects", "-C", str(root), "rev-parse",
+         *(f"{oid}^{{tree}}" for oid in commits)],
+        text=True, capture_output=True, check=False,
+    )
+    trees = result.stdout.splitlines()
+    if (result.returncode != 0 or len(trees) != 2
+            or any(len(tree) != len(oid) or not re.fullmatch(r"[0-9a-f]+", tree)
+                   for tree, oid in zip(trees, commits))):
+        raise StateError("RLSTATE_REVISION_MISMATCH", "Git artifact tree comparison unavailable")
+    return trees[0] == trees[1]
+
+
 def _new_round(number: int, diff: str, artifact: dict[str, Any], *, prior: dict[str, Any] | None = None, affected_lanes: tuple[str, ...] | None = None) -> dict[str, Any]:
     revision = artifact["revision"]
     rnd = {
@@ -1664,6 +1683,9 @@ def command_next_round(args: argparse.Namespace) -> dict[str, Any]:
             revision = artifact["revision"]
         if revision == prior["artifact"]["revision"]:
             raise StateError("RLSTATE_INVALID", "next round requires a changed artifact revision")
+        if (not args.artifact_file and prior["artifact"]["kind"] == "git-commit"
+                and _same_git_artifact_tree(prior["artifact"]["revision"], revision, root)):
+            raise StateError("RLSTATE_INVALID", "next round requires a changed artifact revision; identical Git tree")
         if requested:
             _verify_current_verdict_closures(data, root, prior["round"] - 1,
                                              tuple(lane for lane in VERDICT_LANES if lane not in requested))
