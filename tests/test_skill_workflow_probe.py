@@ -266,6 +266,17 @@ class SkillWorkflowProbeTests(unittest.TestCase):
         worker = probe.resolve(probe.RESOLVE_ARGS + ["--worker-skill-id", target], rows)
         self.assertEqual(worker["invocation"]["taskSkill"]["id"], target)
 
+    def test_scientific_pdf_from_conversation_offers_both_skills(self):
+        rows, _ = probe.pack_catalog()
+        for query, required in (
+            ("сконсолидируй всё в научный PDF", {"knowledge-consolidation", "scientific-exposition"}),
+            ("примени консолидацию чата", {"knowledge-consolidation"}),
+            ("консолидация", {"knowledge-consolidation"}),
+        ):
+            with self.subTest(query=query):
+                offered = probe.resolve(["--skill-query", query], rows)["skills"]
+                self.assertLessEqual({"pack:" + name for name in required}, {row["id"] for row in offered})
+
     def test_scientific_cases_are_offered_by_the_live_catalog(self):
         cases = probe.load_cases()
         rows, _ = probe.pack_catalog()

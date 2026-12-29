@@ -7,6 +7,23 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Scientific documents connect each question to its solution and conclusion.
+  Readers see why a concept enters, which related cases change the answer,
+  and how the options compare in diagrams, tables and supported estimates.
+  Consolidation preserves standalone alternatives and their dependencies.
+  Review now checks each promised output even when methods share a step.
+
+- The Windows distribution source tooling now binds exact release artifact
+  metadata to the verified candidate, complete detached seal and independently
+  observed MSI identifiers and digests. The receiver checks independent pins
+  before parsing seal data. This adds no runtime installation or activation route.
+
+- Knowledge consolidation keeps the cases that change a decision with the
+  evidence behind it. Scientific exposition carries those cases into a
+  worked check and looks for errors that a correct total can hide. New
+  scientific PDFs use consistent typography and blue and terracotta accents
+  by default, with explicit publication styles taking precedence.
+
 - [Windows acceptance](docs/orchestrarium-2.0-plan.md#windows-delivery-and-review)
   now requires independent teams, adaptive account admission and a
   shared pool on two PCs. Local work stays available on one machine.

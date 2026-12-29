@@ -1,11 +1,19 @@
 ---
 name: scientific-exposition
-description: "Write/adapt/typeset/audit derivations, reports, slides, tables. Аудит, статья, отчёт, вёрстка, вывод формул."
+description: "Write/typeset/audit reports, derivations, slides, tables. Научный PDF, аудит, статья, вёрстка, формулы."
 ---
 
 # Scientific exposition
 
-Write for what readers need to understand, do or decide. Assume only their prior knowledge. Use their language and disciplinary conventions. Preserve the claim, evidence, reasoning, conditions and means of checking across formats. Reassess claims when their grounds change. Respect requests limited to layout, summaries or expert answers. No fixed structure, length or software is required.
+Write for what readers need to understand, do or decide. Assume only their prior knowledge. Use their language and disciplinary conventions. Preserve the claim, evidence, reasoning, conditions and means of checking across formats. Reassess claims when their grounds change. Respect requests limited to layout, summaries or expert answers.
+
+## Problem, solution and conclusions
+
+Make these three parts visible in every scientific document. Adapt headings and scale to the discipline and medium. Before drafting, match each objective to the result the reader needs, the steps that establish it, the evidence or exhibit that makes it checkable and the conclusion it supports. Use this working outline to order the text. Recheck it against the finished document after cuts or reordering.
+
+1. **Problem statement.** What is known, what remains to be explained or decided, why does it matter, and what would count as an answer? State the questions, scope and constraints.
+2. **Solution.** Show how the evidence, argument, construction or analysis leads from those starting points to results. Explain choices and alternatives where they arise. Give the checks and their limits.
+3. **Conclusions.** Return to each opening objective. Give the answer, its basis, scope and consequence. State what remains open and what would resolve it. Read the opening and ending together and repair any unanswered question or unsupported conclusion.
 
 ## When adapting an explanation
 
@@ -17,16 +25,22 @@ If a source is specified, read that version. Distinguish **content to transfer**
 
 ## Build a connected account
 
+When examples illustrate a broader difficulty, identify the recurring question. Vary what decides the answer. Cover the distinct outcomes within scope, including boundaries, exceptions and missing evidence where relevant. Explain what stays true, where the reasoning changes and what to do there. Justify the rule and label added illustrations. Respect a request confined to one case.
+
 Trace each decisive claim back to an observation, passage, calculation or proof and the premise permitting the inference. Keep locators, versions and conditions. Distinguish reported, derived, inferred, disputed and unknown results. Narrow unsupported claims. Never present an invented result or attribution as evidence. For theory drawn from code, first establish what the implementation does.
+
+In a substantial work, sketch the whole task near the start in familiar words. As each concept, object or operation enters, connect it to that overview. What requires it, what does it contribute and where is it used? Distinguish steps that work together from alternative ways to do one job. Put the overview before the detailed routes. Motivate the shortlist there and reserve the verdict for the comparison. When similar objects are easy to confuse, contrast what each takes, returns and leaves unresolved.
+
+Order sections by what each needs from earlier ones. Read the headings and openings together. Can readers see why each question arises now and what its answer enables? For parallel routes, reopen the same problem at the fork. Combine fragments that answer one question.
 
 For teaching from first principles, use these moves in dependency order where useful. Write in ordinary prose. Let the reader’s questions guide the sequence without scripting a dialogue.
 
-1. **Start with the whole situation.** Show what the reader wants to find out, what can already be done and where the difficulty arises. Orient with a diagram if helpful. Distinguish illustrations from actual cases.
+1. **Start with the whole situation.** Show what the reader wants to find out, what can already be done and where the difficulty arises.
 2. **Expose what is missing.** Try a natural shortcut on a small case. Can two answers fit the same observation? Show what extra fact or assumption distinguishes them, where it comes from and what remains unknown.
 3. **Construct the missing step.** Say what the new operation must do. Turn those requirements into conditions. Explain why the next move helps, apply the law or evidence and only then name what was built. Where several answers remain, show what selects one. Distinguish a choice from a necessary consequence.
 4. **Return to the example.** Work it by hand and interpret the result. Generalize, identify which conditions survive, then recover the familiar answer from the general form. Show how the result enables the next step and answers the opening question. Include a check that could fail. Show a plausible error, what it would change and how to notice.
 
-Explain terms and symbols at first use with origin, units, range and role as relevant. Map borrowed notation. Distinguish given, sought and auxiliary quantities and track changes of scale, meaning or representation in prose and exhibits.
+Motivate each new term or symbol by a concrete need before defining it at first use. Give origin, units and range as relevant, then put it to work. Map borrowed notation. Distinguish given, sought and auxiliary quantities and track changes of scale, meaning or representation in prose and exhibits.
 
 ## Make each publication independently readable
 
@@ -40,13 +54,13 @@ Cover each current output in scope, including separately circulated summaries, s
 
 ## Explain each method to the requested depth
 
-Derive shared foundations once. At the exact point of divergence, return to the common question for each method. Explain what it seeks directly, why its inputs suffice, how to construct it, what it preserves or omits and how it yields the requested result. Maintain the same explanatory care throughout. Compare after readers understand each route.
+Derive shared foundations once. For each requested route, including a standalone method reused in a combination, trace the same chain at comparable depth. What does it seek directly? Why do its inputs suffice? How is it constructed and applied? What does it preserve or omit? How does it yield the requested result? Compare after readers understand each route. Keep the deciding differences, costs and limits together.
 
 Where a split or a change of representation is difficult to follow, draw it beside the explanation. Label directions and intermediate quantities in the notation of the text. Supply a self-contained legend. Walk one value along the arrows and check where it arrives.
 
 Follow the same case to the same downstream use wherever domains overlap. For a combination, show why each part is needed, what passes between them, what remains and where overlap is resolved. Show on a worked example how to detect a missing or duplicated contribution when that risk exists. Identify costs that remain.
 
-When readers need to implement or repeat the work, show how.
+When readers need to implement or repeat the work, start with a hand-checkable example. If it gives away a decisive choice, continue with the smallest case where the reader must obtain that choice from the inputs. Use the same data across applicable methods through the requested output. Reuse a single example if it already does both jobs.
 
 - Follow one quantity through the hardest change of representation to the final observation. Track the actual value, units, scale, location, order and sign as applicable.
 - Give inputs, preparation, operations, checkable intermediate results, outputs and use. For algorithms include relevant dimensions and indices, decision rules, stopping and failure behavior. Show a calculation or precise pseudocode. Map symbols to real functions when available. Keep technical detail proportionate.
@@ -60,7 +74,11 @@ When independence matters, compute before consulting the reference. Disclose pri
 
 ## Compare the same quantity
 
-For a choice, define the outcome, survey credible families and justify the shortlist. Distinguish assumptions, representation, algorithm and implementation. Explain when an excluded option would become suitable. Match costs by output, scale, quality, prior information, setup, reuse and excluded work. Separate incomparable operations and predictions from measurements. Justify coverage beyond the observed cases or narrow the claim.
+For a choice, define the outcome, survey credible families and justify the shortlist. For each alternative explain what it gains, what causes the trade-off and when the choice changes. Distinguish assumptions, representation, algorithm and implementation. Explain when an excluded option would become suitable.
+
+Estimate the consequences that matter to the choice. Give the basis, assumptions, units, uncertainty and range of each estimate as applicable. When numbers lack support, explain any defensible qualitative comparison and identify the missing evidence. Match costs by output, scale, quality, prior information, setup, reuse and excluded work. Separate incomparable operations and predictions from measurements. Justify coverage beyond the observed cases or narrow the claim.
+
+For a decision rule, check both sides of each change and the boundary itself. Include zero or an empty case when admissible. Report ties, and cases where the evidence cannot separate the options. If earlier work is already paid for, distinguish the cost from the start from the remaining cost.
 
 - **Match the objects.** Keep each value with its identifying conditions. After a table edit, match complete rows and headers to the original records. Where possible, recompute a quantity that links the labels to the values. If order, sign, phase or basis is arbitrary, justify a common convention or compare a quantity that is invariant under the allowed change. Keep physically or substantively meaningful differences. Choosing the pairing that gives the smallest discrepancy needs independent justification.
 - **Check what the comparison can detect.** Try a harmless change of representation and a change that should matter. For example, reordering labeled rows preserves the assignments. Swapping just their values can preserve the total while changing the conclusion about each row. Count independent inputs separately from repetitions and combinations of existing inputs. In a cost comparison, name the operation measured and what was already available.
@@ -77,13 +95,17 @@ Use only the relevant moves, combining them for mixed work.
 
 ## Let readers inspect the evidence
 
-Choose a table for exact lookup, a plot for a relationship and a schematic for a mechanism. Introduce each exhibit in the argument. Caption what it shows, how to read it and the important qualification. Check every arrow against the stated relation and every plotted or tabulated value against inputs, including units and rounding. Distinguish missing values from zero. Identify scales, transformations, clipping, denominators and uncertainty where applicable. Encode distinctions beyond color. Keep text and mathematics searchable and editable where supported.
+Plan exhibits throughout a substantial explanation. Wherever readers must compare cases across paragraphs, put a table beside the choice. For competing methods align them on the same task, benefits, drawbacks, deciding conditions and supported estimates. Separate stages that serve different purposes. Pair recognizable conditions with the applicable rule, consequence and limit. Wherever readers must picture a setup or follow a change, draw the arrangement, sequence or mechanism at first use. Plot how the outcome varies when that relationship matters.
+
+Pair table and figure when readers must choose a case and understand why outcomes differ. Walk through one case using shared labels. Add a view when a new question demands it. Introduce each exhibit where needed and explain the inference. Preserve derivations.
+
+Read each exhibit with its title, labels, caption and key alone. Can readers tell what to compare or follow and under which conditions? Check every arrow against the stated relation and every plotted or tabulated value against inputs, including units and rounding. Distinguish missing values from zero. Identify scales, transformations, clipping, denominators and uncertainty where applicable. Encode distinctions beyond color. Keep text and mathematics searchable and editable where supported.
 
 For a long document provide linked contents, stable numbering, cross-references and locatable sources. For a talk keep the claim, its decisive evidence and any limitation that could reverse it visible together. Put supporting steps in accessible notes or an appendix. For standalone slides supply enough context to follow without a speaker.
 
 ## Compose for the reader's task
 
-Apply these checks when presenting or reviewing a layout. Follow the intended medium, language, reading direction and required house style. Treat sizes, margins, line counts and palettes as local choices.
+Apply these checks when presenting or reviewing a layout. Follow the intended medium, language, reading direction and required house style. For a new scientific PDF without an explicit style, apply the default print profile below. For an existing publication preserve its approved design unless asked to restyle it.
 
 - **Hierarchy and density.** Identify what readers should find first, what supports it and what could change their interpretation. Give those items a clear reading order. In a derivation, preserve prerequisite order. In a decision table, lead with the deciding comparison. Keep the scope of a highlight next to it. Remove decoration, redundant labels and repeated navigation that compete with evidence. Retain useful landmarks and space for grouping.
 - **Type and rhythm.** Fit line length, type size and leading together using real paragraphs, scripts, symbols and the longest labels. Check subscripts, minus signs, accents and similar glyphs in the exported fonts. Resolve missing glyphs with a supported font or a verified equivalent rendering. Check against the original and disclose any unresolved loss. Keep each quotation linked to its source and any translation. Use consistent alignment and a small set of spacing intervals. Leave less space within a group than between groups. Keep headings closer to the text they introduce. If content crowds the page, shorten repetition, reflow or split at a meaningful boundary before shrinking type.
@@ -91,11 +113,19 @@ Apply these checks when presenting or reviewing a layout. Follow the intended me
 - **Tables.** Put comparable values side by side or use consistently labeled, stacked pairs on narrow media. Group unlike measures under clear headers with units and repeat headers on continuations. Align text to the reading edge and numbers by place value or decimal mark. Keep meaningful precision and label missing data. Use spacing and restrained rules before adding fills. State what emphasis means. A smallest observation does not establish superiority. Keep qualifying evidence beside it.
 - **Graphics and access.** Match scales across panels being compared or disclose differences. Use an appropriate baseline for the encoding. Label series near the data where legible. Check contrast of text, notes, symbols and lines against their actual background at reading size, after reduction and in monochrome. Provide a text equivalent for the important relationship. Preserve logical reading order and header associations in formats supporting them.
 
+### Default print profile for scientific PDFs
+
+Use this reproducible starting point across sessions and renderers. Explicit user choices, required publication conventions and accessibility needs take priority. Apply overrides only to the roles they affect. Keep the content and the design independent of subject matter.
+
+- Set the page on white. Use dark navy `#152B44` for prose, equations and main titles, blue `#164F96` for subheads, navigation and links, and terracotta `#A14123` for section numbers and figure or table labels. Use slate `#3F5770` for secondary text, pale blue `#EEF4FC` for header rows or a rare key result, and `#BCCBDE` for decorative rules only. Keep semantic and data colors separate. Do not let template defaults tint headings, links, table headers or vector artwork.
+- Start with A4, 19 mm side margins and about 20 mm top and bottom. Use Noto Serif at 11.5 pt on 17 pt for text, IBM Plex Sans for headings (19 and 13 pt) and captions (10.5 pt on 13 pt), and Latin Modern Math for notation. Use available equivalents with full script coverage if needed. Recheck breaks after substitution. Keep a short running section label, page number and linked contents for long works.
+- Set the roles once in the publication source. Check representative text, links, headers, rules and embedded figures in the exported PDF against those roles. A readable but differently themed template still fails a requested match. If a renderer forces a deviation, fix it or identify the affected roles. Do not claim visual identity across engines on the strength of a palette alone.
+
 ## Choose color for the reading task
 
 When color matters, identify the decisions readers must make. Assign distinct roles to running text, navigation, findings and qualifications as needed. Keep the same meaning across the document and related formats. Reserve emphasis for differences that affect interpretation. Keep a neutral reading path. A highlighted row needs an explicit reason, especially when different columns favor different options.
 
-- If the choice is open, compare plausible palettes on the **same** dense passage, table and figure at final size. Hold content, typography and spacing fixed. Test one real lookup and its limiting condition in each version. Prefer the simplest scheme that preserves both. Separate measured legibility from preference. Record the rationale outside the reading path.
+- When choosing a new scheme or asked to explore alternatives, compare plausible palettes on the **same** dense passage, table and figure at final size. Hold content, typography and spacing fixed. Test one real lookup and its limiting condition in each version. Prefer the simplest scheme that preserves both. Separate measured legibility from preference. Record the rationale outside the reading path.
 - For categories, pair color with names, marks or patterns. For magnitudes, use ordered lightness and a labeled scale. Center a diverging scale on a meaningful reference. Preserve the data mapping when restyling. Check cross-references and captions that name colors. Retain required conventions and resolve conflicts with an additional cue.
 - Inspect the final export, including placed artwork, links, small notes, shaded cells and overlays. Measure foreground against the actual adjacent background, accounting for transparency. Where applicable, use [WCAG2ICT](https://www.w3.org/TR/wcag2ict-22/) as a screen reference (1.4.1, 1.4.3, 1.4.11). Check unrounded ratios of at least 4.5:1 for ordinary text and 3:1 for large text and essential graphical distinctions, subject to scope and exceptions. A palette check alone cannot establish accessibility.
 - Repeat the lookup in monochrome and check relevant color-vision differences. When print or projection matters, check the intended output or state which simulation was used and what remains untested. Repair the shared style or artwork at its source and check the affected exports again.
@@ -114,7 +144,9 @@ Read forwards at the audience’s level, including labels, captions and headings
 
 Read across each boundary. What carries over, in what form and why? Orient independent sections. Locate the first gap, read through the next use and continue to the end. In a revision, fix the gap at its origin. Cut repetition before reasoning.
 
-For a full explanation, hide appendices, tooltips and outside sources. Personally reconstruct a decisive result for **each** requested method from the main text and stated inputs. Follow internal references. Identify the first value, sign, choice or condition you had to guess. The main text must carry the decisive operation and any condition that changes the answer, even when code or extended proofs live elsewhere.
+For a general explanation try a fresh case from the same family. Change a deciding condition so copying the example would fail. Can readers locate the applicable rule, explain the change using the exhibits and reach a conclusion or identify missing evidence? Repair the first gap and retest with another case.
+
+For a full explanation, hide appendices, tooltips and outside sources. Keep the common foundations visible and temporarily hide the other routes. Reconstruct **every promised output of each requested method** from its section, shared steps and declared inputs. If a route borrows an operation or result, show where it comes from, include its cost and state how it affects independence. Follow internal references. Identify the first value, sign, choice or condition you had to guess. The main text must carry the decisive operation and any condition that changes the answer, even when code or extended proofs live elsewhere.
 
 Where practical give a fresh reader only the task, prerequisites and standalone output. Withhold reference answers and external implementations. Can they reproduce a decisive result by each method without guessing? Record prior exposure, guesses and unchecked steps. After any repair, retry on changed data. Test short works only on what they promise.
 
@@ -124,6 +156,7 @@ For reusable changes test a failure and a valid variation in another field. See 
 
 - Trace a central conclusion backwards to its inputs, conditions and record. Verify decisive values, denominators, attribution and certainty. Explain recalculations and differences. Check requested coverage in the final export.
 - Change units, labels, language or medium. What should stay fixed or transform? Change a premise. Should the conclusion survive?
+- If a wrong intermediate step can cancel out in the final check, inspect a second observable that must change. Deliberately try the error and a legitimate change of convention. For multiple formats compare the parsed math and rendered labels, signs, indices, sample coverage and limiting conditions against the same source. Check each table in isolation.
 - Inspect the export in overview, then at reading size. Check density, labels, equations, links and breaks. Find the claim, support and limits without color. Check reflow at different zoom and spacing or slides at viewing distance where applicable. Identify gaps in verification.
 - Audit only? Leave the work unchanged. Locate each finding, evidence, consequence and proposed fix. Separate defects from preferences.
 - For authorized edits, test objections against evidence. Repair the earliest cause, update affected prose, displays and references, repeat the failed check and test a neighboring case. Report remaining limits.
