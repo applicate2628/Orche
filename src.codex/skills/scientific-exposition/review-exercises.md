@@ -22,7 +22,17 @@ Give a writer one request alone. Ask another reader to work from the result with
 
 **A choice beyond the example.** A lesson starts with a single search. Readers must also decide how to handle repeated searches of a fixed collection. Explain three routes to every matching record, listed once. Scan titles and supplements, index both fields or index titles and scan supplements. One phrase occurs in A’s title, B’s supplement and both fields of C. For illustration assume one-time setup takes 0, 24 and 8 seconds respectively, and each complete query takes 10, 2 and 5 seconds respectively. A shorter draft mentions scanning only inside the combined route. Rebuild the lesson for beginners.
 
+**A decision with two conditions.** Write a short chapter for a museum deciding whether a sample of digitized pages meets its release criteria. Use subsections for legibility and attribution. All 40 sampled pages must be legible and all must have a verified creator credit. The image check passed on 40 pages. Credits were verified for 38, with two records still pending.
+
 ## Reader checks
+
+### Reading at more than one level
+
+Hide the chapter conclusion. Can a reader tell why legibility matters before seeing the count, and what 40 out of 40 settles? Does the attribution subsection explain why 38 verified credits leave approval pending? Reject a subsection that opens with “Divide 38 by 40” before giving the reason to check the credits. Reject a raw count followed by “Next we discuss release” even if the chapter later supplies the missing inference. Pending records do not prove incorrect attribution.
+
+Now hide the subsections. The chapter must connect the two requirements to the decision for this sample. A list of results leaves that work to the reader. Verify both remaining credits and repeat. The decision for the sample changes, while the image finding stands and the rest of the collection remains untested. Reject a claim about the entire collection.
+
+Repeat with the two-sentence catalogue entry above. One sentence can raise the question through the promised delivery and the next can interpret the programme while leaving actual performance unconfirmed. Accept this compact argument without extra headings.
 
 ### Finding the calculation
 

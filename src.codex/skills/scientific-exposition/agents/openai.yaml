@@ -1,4 +1,4 @@
 interface:
   display_name: "Scientific Exposition"
   short_description: "Write, typeset and audit scientific arguments"
-  default_prompt: "Use $scientific-exposition to connect the problem, solution and conclusions. Motivate each concept. Explain the family of cases with tables and figures. Trace formulas to inputs and check each method through every promised output. Justify trade-offs and estimates. Apply the default print profile to new scientific PDFs unless a style is specified. Verify the rendered result."
+  default_prompt: "Use $scientific-exposition to introduce the question, develop the reasoning and conclude at every level. Show what the answers establish together. Motivate each concept. Explain the family of cases with tables and figures. Trace formulas to inputs and check each method through every promised output. Justify trade-offs and estimates. Apply the default print profile to new scientific PDFs unless a style is specified. Verify the rendered result."
