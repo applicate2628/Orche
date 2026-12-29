@@ -172,6 +172,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   the answer and when a shorter presentation still works. Both pack checks
   now recognize the revised shared text.
 
+- The new `knowledge-consolidation` skill turns revised conversations and
+  drafts into one current account. It follows a correction through calculations,
+  captions and decisions while preserving the explanations that still work.
+  Readers can distinguish a revised assessment from what someone actually
+  decided. Use it alone or before scientific exposition. Russian searches
+  for an article audit now find scientific exposition again. A shorter
+  vcpkg builder description keeps the catalog within its limit. The installer
+  recognizes the previous stock copies of both edited skills while still
+  protecting local changes.
+
 - For a full derivation, the scientific exposition guide now leads from the
   problem to the requirements that determine each method. Authors can test
   each route with the answers and supplements hidden, then change an input

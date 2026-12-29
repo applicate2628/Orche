@@ -1,0 +1,17 @@
+# Reader exercises
+
+Give the writer the records and task. Keep the checks out of sight until a second reader has interpreted the result. Other sound wording is welcome. Test one change at a time, repair the earliest error and try the variation.
+
+## Records and tasks
+
+1. **Opening hours.** On 1 May both rooms were scheduled to open at 10, admission free. An amendment on 7 May says the east room opens at 11 on weekends starting 12 May. The original announcement was automatically resent on 8 May. “What about opening at 11 every day?” appears in the discussion that day. Give visitors the current and upcoming arrangements as of 8 May.
+2. **Counting visitors.** The sign says “35 of 50 visitors bought tickets, below the 75% target.” Each buyer buys one ticket. The original explanation illustrates the denominator by giving every person a place in a row. A correction identifies five duplicate visitor records, all ticket records intact. Give a novice the corrected explanation, a figure caption and the decision.
+3. **Reviewing a decision.** A panel recorded a length of 18 mm and signed “accepted”, citing an upper limit of 20 mm. The corrected transcription of the original specification says 15 mm. Give the present finding and the record of the decision.
+4. **Partial transcript.** One note reports that a sample of blue tiles passed a visual color check. A draft lists a possible defect without a batch identifier. A clipped reply reads “Yes, send it.” The referenced spreadsheet is unavailable. State what can safely go into a one-sentence status note. Do not send anything.
+
+## Checks and variations
+
+1. Both open at 10 on 8 May. Only the east room changes on weekends from 12 May. Free entry survives. A forwarded copy and a question introduce no new decision. If the amendment is explicitly withdrawn before it takes effect, no change is scheduled.
+2. Count each person once. Remove five repeated places from the row. The numerator stays 35, the denominator becomes 45. The fraction is about 77.8%, meeting the target. The caption must agree. If only three duplicates are confirmed, 35 of 47 is about 74.5%, below target. With a threshold of 74.5%, the unrounded fraction still falls short.
+3. The observed length exceeds the original limit by 3 mm. The signed action is part of the record. No rescission is established. If the 15 mm limit applies only to future orders, it cannot overturn the assessment of this one.
+4. The sample passed the stated check. Evidence for a batch-wide conclusion or a link to the defect is missing. No actual transmission follows from a clipped response. Adding a second copy of the same note must not expand the claim.
