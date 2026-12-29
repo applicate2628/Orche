@@ -2,7 +2,7 @@
 
 [Task control](#task-control-and-tool-access) · [Agents](#agent-and-interface-inventory) · [ACP and A2A](#protocol-roles-and-review-criteria) · [Teams](#independent-leads-and-message-delivery) · [Resources](#capacity-and-progress-across-teams) · [Recovery](#srv1-recovery-and-placement) · [Placement](#local-hybrid-and-cloud) · [Costs](#integration-effort-and-reversibility)
 
-**Current plan** · [Rust core](#rust-core-and-compact-instructions) · [Owners](#operation-owners) · [AGENTS.md](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence)
+**Current plan** · [Rust core](#rust-core-and-compact-instructions) · [Owners](#operation-owners) · [AGENTS.md](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence) · [Windows and rules](#windows-delivery-and-review)
 [Approved desktop](#approved-workbench) · [Interactive mockup](../assets/orche-desktop-workbench.html) ·
 [Hub audit](#mcphub-source-audit) · [Workstreams](#active-delivery-queue)
 
@@ -697,16 +697,71 @@ For example, bind GUI2 to route explanations before enabling commands in
 GUI4. Keep the [desktop scenarios](#desktop-client-and-acceptance) and
 [existing task prerequisites](orche-2.0-work.csv) for each operation.
 
-**Source checkpoint for the five workstreams.** The following increments
-leave their delivery steps open. The December 27 estimates are unchanged.
+#### Windows delivery and review
 
-| Workstream | Available in source | Next acceptance check |
+December 29 audit of #202 at `b89df186` against main `c754ada5` and the
+integration request through §§8.14 and 9 (input digest `04596c787ab4`).
+Use this order for the combined delivery. Table C describes the wider
+program. [Task rows](orche-2.0-work.csv) own prerequisites and estimates.
+The [operation owners](#operation-owners) retain decision rights.
+The letters below identify work owners, independent of team names.
+
+**Table C.1. Five concurrent streams and what would block acceptance**
+
+| Stream | Reuse | Next evidence and responsible owners |
 | --- | --- | --- |
-| F/A | The [optional dispatcher](../native/operations/README.md#read-only-route-preview) checks a bounded resolver result in Rust. Missing request fields fail without a report or launch command. | Qualify the packaged path and rollback before switching any owner. |
-| G/A | Table B.1 compares installer output and Rust proposals. One review owner feeds both entries. | Prove effective loading, mandatory procedure recovery, refusal and rollback across clients. |
-| B/C | Read-only preview checks the requested model and effort against the resolution and invocation. Defaults and compatible predecessors remain valid. Unknown invocation fields or changed launch mode, type, context inheritance or fallback fail. A caller can bind the original stage, digest and profile independently of the returned key. | Carry the effect and evidence into selection, revalidate at dispatch and compare actual execution on return. |
-| E/A | The SDK worker preserves cancellation or the first protocol error across a lost cancellation reply or terminal write. Neither operation is retried. | Exercise process loss and provider disconnect across real restarts. |
-| B/H | The [desktop](../native/desktop/README.md) keeps the task name on uncertain reads and explains known journal failures in Russian. Unknown details are withheld. Missing fields, invalid task names or invalid evidence paths cannot displace the last confirmed selection. Explicit null values remain distinct from missing fields. Keyboard focus requests horizontal reveal without switching projects. | Verify visible focus and manual scrolling in an isolated graphical session with long lists. |
+| Rules and installation | The REF3 owner map, Table B and the current full installer | G owns rule content and projections. A checks installation. For REF4 compare both effective entries on each supported client. Demonstrate automatic delivery, refusal before an effect when a mandatory procedure is missing, recovery and rollback. A printed procedure or an unbound wrapper launch cannot prove project loading. |
+| Rust and execution | [Native preview](../native/operations/README.md#read-only-route-preview) and the existing SDK operation | F compares CLI and SDK results for the same admitted operation, including failure and refusal. A qualifies the installed path and rollback. Move one owner at a time. REF1 and REF2 retain their own scope. |
+| Routing and tools | CLS1 intent, C's role floor and B's explanation | F binds actual route, effort, tool grant and funding to the attempt. Recheck after a profile change. Before the metered leg of INT6 require ROU3 explanation and BIL3 reservation in addition to INT5. Without admission send nothing. Qualify local Qwen separately on synthetic input with no external fallback. |
+| Recovery and review | E's operation journal and SDK cancellation path | E proves restart without repeating an effect, even after loss of a terminal reply. D requires complete independent evidence for RUN5. Preserve unresolved private decisions. E rechecks active writers and recovery before HYG1 moves anything. |
+| Desktop and assistants | B's [overview](../native/desktop/README.md) and shared read models | H checks two projects, reconnect without dispatch, isolated window and tray. Start AST1 independently once CLS1, ROU2, BIL2 and MCP2 hold. Test chat without a project and cited review with a refused edit. Test installed clients separately. Missing client evidence stays open. |
+
+**Table C.2. First possible start by dependency depth for QA1 plus REF4**
+
+| Depth | Open tasks, each counted once | Planning range in person-days |
+| --- | --- | ---: |
+| 1 | CLS1 GUI1 OBS1 OWN1 OWN3 PAR1 REF3 ROU1 RUN3 | 35–64 |
+| 2 | BIL1 CFG2 GUI0 HYG1 MCP1 OWN2 REF4 ROU2 RUN5 | 37–66 |
+| 3 | BIL2 EVA2 INT4 MCP2 OWN4 PRO1 ROU3 | 22–42 |
+| 4 | AST1 BIL3 CFG3 GUI2 MCP3 | 20–36 |
+| 5 | GUI3 GUI4 GUI6 INT1 INT2 INT3 INT5 | 21–39 |
+| 6 | GUI5 INT6 | 9–18 |
+| 7 | QA1 | 6–10 |
+| Total | 40 tasks | 150–275 |
+
+Start a task when its own prerequisites hold. Depth imposes no group wait.
+Reuse the ten accepted Windows rows while their evidence still applies.
+QA1 alone covers 38 open tasks (139–254 days). **QA1 does not imply REF4.**
+Keep the full installation until REF3 and REF4 also pass and the switch
+is authorized. The two add 11–21 days inside the existing 77-task,
+404–781 day baseline. Optional HUB3 adds three rows and 9–18 days to
+either selection. Neither MCPHub nor Nabla is required for Local.
+
+**Table C.3. Batch checks on the audited inputs**
+
+| Selection | Sum of separate selections | Union | Interpretation |
+| --- | ---: | ---: | --- |
+| Windows pytest selectors | 193 | 168 | QA1 with its open prerequisites |
+| Rule selectors | 38 | 36 | REF3 and REF4 |
+| Combined selectors | 231 | 198 | Across 88 modules, including overlap between streams |
+| Collected pytest cases | 422 | 355 | Weight the collected cases by selector multiplicity for the first column. Collection proves no pass or elapsed saving. |
+
+Use `python scripts/maintenance/task_checks.py --breakdown QA1 REF4` for
+the estimate (81.5–150 change days and 68.5–125 check and review days).
+For actual selection pass **all** IDs in Table C.2 together. The runner
+selects explicit IDs only. Add affected paths and failure cases before
+execution. At this revision 11 of 20 changed Python test modules against
+main had no selected case. Include both spine validator modules in full.
+Fifteen rows have no legacy selection (GUI0–6, INT3–5, OBS1, BIL3,
+CLS1, AST1 and HYG1). Keep their scenario evidence. Include the otherwise
+ignored two-project test once with `--test overview -- --include-ignored`
+on a qualified desktop build. Check the actual window separately.
+
+Reuse results only for matching inputs, client, configuration and target.
+On a change rerun affected behavior, siblings and refusal or recovery paths.
+Keep required package checks, independent review and publication checks.
+Measure accepted work and rework with EVA2 before changing estimates.
+A skip, a preview or an offline replay cannot qualify a live client.
 
 #### Gaps and ownership
 
@@ -797,7 +852,7 @@ affected behavior checks. Do not count an existing draft implementation twice.
 | --- | --- |
 | [#181](https://github.com/applicate2628/Orche/pull/181) `51f0d3bf` | E resolves the journal capture overlap. Preserve refusal on inaccessible metadata and bounded image reads during migration and recovery. Measure ordinary append separately under [#116](https://github.com/applicate2628/Orche/issues/116). |
 | [#175](https://github.com/applicate2628/Orche/pull/175) `ffcf9992` and [#183](https://github.com/applicate2628/Orche/pull/183) `5efd86ca` | A and E check console-free launches and single ownership of Windows pipes together. Interrupt handoff and close, reuse a descriptor and preserve the original failure. Use missing cases from past work without transplanting the obsolete implementation. |
-| [#201](https://github.com/applicate2628/Orche/pull/201) `48986af4` | A reuses the direct and SDK selection fixes. Check the installed profile and non-admin deployment alongside #109, #184 and #186. Keep the Windows file symlink cases open. |
+| [#201](https://github.com/applicate2628/Orche/pull/201) `2e020705` | A rechecks direct and SDK selection on the new head. Nine paths overlap #202 at the December 29 audit. Reconcile the shared installer once with #109, #175, #184 and #186. Check the installed profile and non-admin deployment. Keep the Windows file symlink cases open. |
 | [#109](https://github.com/applicate2628/Orche/pull/109) `426593fe` and [#186](https://github.com/applicate2628/Orche/pull/186) `e7e2148b` | A reconciles shared hook fixtures in `test_shared_hooks_only.py`. Keep ordinary and retained layouts, interrupted commit, inaccessible peer and unrelated registrations. |
 | [#184](https://github.com/applicate2628/Orche/pull/184) `bb334c17` and [#182](https://github.com/applicate2628/Orche/pull/182) `f1b027c9` | A and H check metadata and identity preflight before effects, then discovery filters and the updated Antigravity bridge fixture. |
 
@@ -1359,6 +1414,42 @@ coverage. Keep request start, first event, first generated token and
 completion distinct. A gap in the event stream leaves occupancy
 uncertain. Preserve unknown cost and usage instead of filling zeros.
 This matrix adds no provider, background probe or dependency.
+
+F first extracts Copilot `assistant.usage` in the SDK adapter. Allowing
+this event in history does not collect its fields. Reconcile Codex
+last-turn versus inherited totals and Claude segments versus final
+results. E collects scoped observations in OBS1. F accounts for cost in
+BIL3. EVA2 consumes these results. Use hooks and local OpenTelemetry
+only for gaps. Exclude prompts, responses, paths, secrets and tool output.
+
+Next distinguish ACP `usage_update` context occupancy, optional turn
+totals in `PromptResponse.usage` and experimental `token_usage` events.
+Advertise `clientCapabilities.session.tokenUsage` in v1 only for compatible
+pairs with a working parser. Verify actual delivery in v2. One report may
+span several requests. If unsupported, retain the route and its protocol
+checks. Observing usage grants no control over sends.
+
+H extends the existing route check only for changed or missing evidence.
+Keep the revision, system, executable identity, client, SDK and bridge
+versions, negotiated features, model and anonymous pool in the local
+receipt. Record units, scope, event and receipt times. Label measured,
+calculated, estimated and unknown values separately. Count each request
+attempt once across sources. Retain retries separately. Check peak and
+release across tool use, cancellation and children. Report timing
+differences from independent observations in milliseconds and the
+percentage of requests missing each field. Without a comparable source
+limit conclusions to the observed side. Reconcile unique increments with
+same-scope totals after resets and history replay. Separate cache,
+reasoning, children, internal calls and unexplained differences. Record
+coverage, deviations, anonymized evidence, usability and the next check
+for each interval.
+
+The offline replay applies identical demand to independent pools over
+five shared windows. A late quality rejection reverses that window’s
+provisional increase once, even after authority changes. Preserve issued
+rights and reject stale feedback. This checks a single window correction.
+Longer delayed outcomes, peer impact and live provenance remain open.
+Do not send extra model requests for tuning.
 
 **Adjusting the shared target.** The pool owner journals the version,
 scope, window, reason, expiry and last confirmed target across all hosts.

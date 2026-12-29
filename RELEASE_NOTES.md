@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- The [Windows delivery plan](docs/orchestrarium-2.0-plan.md#windows-delivery-and-review)
+  separates compact rule acceptance from the Windows milestone and groups
+  repeated checks. The offline capacity replay now reverses a provisional
+  increase on late rejection without dropping outstanding reservations.
+  Installed scheduling and publication checks are unchanged.
 - Project delivery now rejects a changed Codex block and smaller local
   instruction limits before sending a procedure. The isolated Claude
   profile refuses additional project settings at startup and on each

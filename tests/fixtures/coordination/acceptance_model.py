@@ -61,6 +61,7 @@ class SyntheticPool:
         self.target = target
         self.hard_limit = hard_limit
         self.window = -1
+        self.provisional_growth = False
         self.rights = {}
         self.started = set()
         self.actual = set()
@@ -111,9 +112,13 @@ class SyntheticPool:
 
     def feedback(self, window, rates, *, healthy=True, issuer=1):
         """Replay prequalified adjacent rates of accepted work. No live estimation."""
-        if self.authority is None or issuer != self.authority or window <= self.window:
+        if self.authority is None or issuer != self.authority or window < self.window:
+            return
+        # Only a late rejection may revise this window, undoing its gain once.
+        if window == self.window and (healthy or not self.provisional_growth):
             return
         self.window = window
+        self.provisional_growth = False
         level = self.target
         if not healthy:  # Injected peer delay or excessive rework overrides growth.
             self.target = max(1, level - 1)
@@ -125,6 +130,7 @@ class SyntheticPool:
             self.target -= 1
         elif level < self.hard_limit and level + 1 in rates and rates[level + 1] > rates[level]:
             self.target += 1
+            self.provisional_growth = True
 
 def fault(order):
     p = SyntheticPool()
@@ -283,32 +289,68 @@ def adaptive(held, external, target=6):
     occupied = len(set(held + external))
     return (max(0, occupied - target), max(0, target - occupied))
 
+def acceptance_replay(rates):
+    pool = SyntheticPool(target=3, hard_limit=9)
+    for key in 'abc':
+        assert pool.grant(key) and pool.begin(key)
+    pool.feedback(1, rates)
+    assert pool.target == 4
+    pool.authority = None
+    pool.feedback(1, rates, healthy=False, issuer=None)
+    pool.authority = 2
+    pool.feedback(1, rates, healthy=False, issuer=1)
+    pool.feedback(0, rates, healthy=False, issuer=2)
+    assert pool.target == 4
+    pool.feedback(1, rates, healthy=False, issuer=2)
+    assert pool.target == 3 and not pool.grant('d', 2)
+    pool.feedback(1, rates, healthy=False, issuer=2)
+    pool.feedback(1, rates, issuer=2)
+    assert pool.target == 3
+
+    # Negative first. Even at the new target, a replay cannot reopen growth.
+    pool.feedback(2, rates, healthy=False, issuer=2)
+    assert pool.target == 2 and pool.actual == set('abc')
+    assert pool.finish('c', 2)
+    pool.feedback(2, rates, issuer=2)
+    assert pool.target == 2 and not pool.grant('d', 2)
+    pool.feedback(3, rates, issuer=2)
+    assert pool.target == 3 and pool.grant('d', 2)
+    pool.feedback(3, rates, healthy=False, issuer=2)
+    assert pool.target == 2 and pool.rights['d'] == 'reserved'
+    assert not pool.grant('extra', 2)
+
 def target_replay():
     # Historical reference minutes accepted per hour at matched loads.
     # The fixture knows each plateau. The pool uses only adjacent observations.
     small = {n: min(n, 3) for n in range(1, 13)}
     large = {n: min(n, 9) for n in range(1, 13)}
 
-    def replay(rates, limit, tune):
-        pool = SyntheticPool(target=6, hard_limit=limit)
-        trace = []
-        for window in range(5):
-            for task in range(12):
-                key = window, task
+    # Offer the same demand to independent accounts in shared observation windows.
+    baseline, first, second, limited = [], [], [], []
+    runs = (
+        (SyntheticPool(hard_limit=12), None, baseline),
+        (SyntheticPool(hard_limit=12), small, first),
+        (SyntheticPool(hard_limit=12), large, second),
+        (SyntheticPool(hard_limit=5), large, limited),
+    )
+    for window in range(5):
+        for task in range(12):
+            key = window, task
+            for pool, _, _ in runs:
                 if pool.grant(key):
                     assert pool.begin(key)
+        for pool, rates, trace in runs:
             trace.append(len(pool.actual))
-            if tune:
+            if rates is not None:
                 pool.feedback(window, rates)
+        for pool, _, _ in runs:
             for key in sorted(pool.actual):
                 assert pool.finish(key)
-        return trace
 
-    baseline = replay(large, 12, False)
-    first, second = [replay(rates, 12, True) for rates in (small, large)]
     assert baseline == [6] * 5
     assert first == [6, 5, 4, 3, 3] and second == [6, 7, 8, 9, 9]
-    assert replay(large, 5, True) == [5] * 5
+    assert limited == [5] * 5
+    acceptance_replay(large)
     ready = [('manual', True, True, False)]
     assert choose(ready, [1, 2], [2, 3], True, True, first[-1]) is None
     assert choose(ready, [1, 2], [2, 3], True, True, second[-1]) == 'manual'
