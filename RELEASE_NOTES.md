@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- The [external client matrix](docs/orchestrarium-2.0-plan.md#active-turns-and-external-visibility)
+  identifies which versions were observed locally and which start and
+  stop signals still need to be verified before claiming a shared limit.
+  No route, grant or product default changed.
+
 - Project-bound instruction delivery now rejects stale local layers,
   mismatched directories and conflicting hook fields. A verified expanded
   Claude entry can be checked without importing it twice. The Codex
