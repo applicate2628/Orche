@@ -19,7 +19,7 @@ or merges.
 ## Contents
 
 - [Active delivery queue](#active-delivery-queue)
-  - [Rust core and compact instructions](#rust-core-and-compact-instructions) · [Operation owners](#operation-owners) · [Python exceptions](#rust-migration-and-python-exceptions)
+  - [Rust core and compact instructions](#rust-core-and-compact-instructions) · [Operation owners](#operation-owners) · [External control](#external-control-coverage) · [Python exceptions](#rust-migration-and-python-exceptions)
   - [Instruction budget](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence)
   - [Product boundaries](#gaps-and-ownership) · [Draft reconciliation](#draft-integration-order)
   - [Historical work review](#december-27-historical-work-review)
@@ -127,6 +127,30 @@ sending require separate authority. Test a ChatGPT handoff independently of
 a simulated client. Keep [MCPHub optional](#independent-products-and-compatible-behavior).
 A future server can exercise this contract through SRV1. No listener, shared
 database, second scheduler or common product lifecycle is required.
+
+#### External control coverage
+
+Check [Table A](#operation-owners) from the caller's side. For each supported
+workflow, record the owner, public nonvisual entry, required authority,
+observable result and refusal. Check task creation and dependencies, routing
+and delegation, parallel attempts, cancellation and resumption, evidence,
+independent review and acceptance separately. Keep focus and rendering in
+the desktop. Use the existing delivery checks and estimates.
+
+For each claimed application programming interface (API), software development
+kit (SDK) or Model Context Protocol (MCP) binding, compare the same authorized
+request against the owner's operation. Record missing actions and untested
+paths separately. A provider SDK runs a worker. An MCP grant lets that worker
+use a tool. Neither proves an external client can control Orche. Report a
+subset as such. This check adds no endpoint or new delivery task.
+
+Exercise inspection, preview and recovery with no embedded agent, fixed model
+or Hub. A run still needs its admitted provider and any required tools.
+Report a missing capability. Never silently change providers or broaden
+access. Disconnect after dispatch, request cancellation and reopen
+from another client. Reconcile the original attempt before any retry. Keep an
+unknown outcome visible until evidence settles it. Neither a cancellation
+request nor a recovered connection proves completion or review acceptance.
 
 #### Rust migration and Python exceptions
 

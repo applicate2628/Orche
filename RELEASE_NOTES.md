@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- The Orche 2.0 plan distinguishes external control of a task from a worker's
+  use of an SDK or tool. Reviewers can now identify missing client operations
+  without inferring support from a successful worker run. No runtime change.
+
 - Astra default routing now resolves the newest trusted compatible model
   from the current host's exact model/effort observation, rather than a
   concrete factory generation. A missing or flat inventory is not evidence
