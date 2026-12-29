@@ -64,6 +64,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   sources so users can install this revision without a digest mismatch.
 - The desktop details pane reveals failure and recovery even when a task
   first appeared in an incomplete scan. Repeated failures preserve scrolling.
+- The experimental Claude submit hook now blocks review and resume.
+  A real client sent only part of those procedures. Only the tested
+  publication route is eligible, with a 3,144-byte procedure ceiling.
+  The normal installer and publication checks are unchanged.
 
 ## 2026-12-28
 

@@ -349,6 +349,28 @@ not model token counts.
   request without the procedure, even with the reference absent.
   The local receiver refused both. No trust setting was changed.
 
+**Direct hook qualification, December 29.** The sizes in Table B.2
+measure source output only. In isolated Claude Code 2.1.310 trials,
+review and resume each produced two incomplete requests at root and
+two below it. A nested inspection found the first mismatch after
+1,046 matching characters and no matching tail for either procedure
+set. This observation does not define a client limit.
+
+The handler now admits only the Claude publication route and bounds
+the selected text to the 3,144 UTF-8 bytes qualified here. The repeated
+review and resume checks produced zero requests at both locations.
+The publication check delivered the full procedure once per request
+at both locations and blocked a missing reference. An ignored handler
+cannot block anything. Do not depend on this hook as the only guard.
+
+The separate two-stage standard-input fixture delivered the complete
+Claude review and resume sets at both locations. An invalid provider
+flag in a direct launcher test reached the existing wrapper refusal for
+all three Claude actions and Codex publication. Both oversized Codex
+actions stopped earlier at the budget check. No receipts or model
+outputs were produced. Verify interruption during the managed handoff,
+including Ctrl+C before a terminal receipt, before wider use.
+
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder. Verify trusted hook registration, missing handlers,
 stale sessions, assistant clients, repeat installation and rollback.

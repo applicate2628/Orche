@@ -524,7 +524,12 @@ def _check_codex_chain(args, proposal_size: int) -> None:
     print(f"Selected Codex files: {int(result.stdout)} bytes, excluding client framing", file=sys.stderr)
 
 
-def _prompt_hook(selected: bytes) -> None:
+def _prompt_hook(route: list[str], selected: bytes) -> None:
+    # Qualify the transport separately from source/entry budgets. Claude
+    # 2.1.310 forwarded only part of the larger review and resume sets.
+    # This is the tested publication payload size, not a vendor limit.
+    if route != ["claude", "publication"] or not 0 < len(selected) <= 3144:
+        raise ValueError("unqualified hook delivery")
     # The trusted command fixes the action and client. No routing from prompt
     # text, working directory, tool input or any other event field.
     limit = 1024 * 1024
@@ -625,7 +630,7 @@ def _validate_projection(args, root: Path) -> int:
                 pass
             raise ValueError("noncanonical projection or unknown inventory")
     if args.prompt_hook:
-        _prompt_hook(selected)
+        _prompt_hook(args.for_action, selected)
     elif args.launch_action is not None:
         return _launch_action(args.for_action[0], args.launch_action, selected)
     elif args.deliver_action or args.procedure is not None:

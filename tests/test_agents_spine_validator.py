@@ -517,6 +517,12 @@ def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tm
     assert result.returncode == 0 and b"private" not in result.stderr
     assert json.loads(result.stdout) == {"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit", "additionalContext": expected.decode()}}
+    # A complete source projection can still be cut by the receiving
+    # client. A hook must refuse unqualified routes even with a valid file.
+    for client, action in (("claude", "review"), ("claude", "resume"), ("codex", "publication")):
+        refused = subprocess.run([*args[:-2], client, action, "--prompt-hook"], input=event,
+                                 capture_output=True, timeout=45)
+        assert refused.returncode == 2 and not refused.stdout
     for bad in (b"private", b'{"hook_event_name":"SessionStart"}', event + b" " * (1024 * 1024)):
         refused = hook(bad)
         assert refused.returncode == 2 and not refused.stdout and b"private" not in refused.stderr

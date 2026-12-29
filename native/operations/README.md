@@ -155,9 +155,12 @@ reordered, partial or stale selection stops the handoff before task input.
   procedures, two LF bytes and the task. No alternate prompt file, SDK
   binding or structured input is accepted. The wrapper retains its own
   governance, size, trust, receipt and termination checks.
-- For an isolated single-action client hook, append `--prompt-hook` instead.
-  On UserPromptSubmit the validator returns the procedures as additional
-  context. A validation failure returns 2 with empty stdout. Clients can
+- For an isolated Claude publication hook only, replace `codex` in the
+  first command with `claude` and append `--prompt-hook`. UserPromptSubmit
+  receives the procedures as additional context. An invoked handler
+  rejects any other route, payloads above the tested 3,144 UTF-8 bytes
+  or validation failures with exit 2 and empty stdout. This is an
+  Orche qualification boundary, not a general client limit. Clients can
   ignore missing or untrusted hooks. Verify actual registration and receipt.
   Never rely on the hook alone to authorize work. Do not combine both modes.
 
