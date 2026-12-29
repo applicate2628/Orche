@@ -105,8 +105,9 @@ is outside the list. Unchanged rows leave manual scrolling alone.
 The details pane keeps its scroll position on ordinary refreshes of the same
 task. When a task loses or regains verified data, the pane returns to the
 top to reveal the warning or the new observation. This includes tasks first
-seen in a partial read, with no previous full snapshot. Repeated failures
-leave manual scrolling alone.
+seen in a partial read, with no previous full snapshot. A new failure
+explanation appears at the top even when the older evidence is unchanged.
+A refresh that only changes the timestamp preserves the scroll position.
 Changing tasks or projects starts at the top, including when the new project
 has a task with the same name. Clearing the selection resets the pane.
 When the focused task disappears, the overview receives focus.

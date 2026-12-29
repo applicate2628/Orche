@@ -9,7 +9,7 @@
     },
     "provider_prompt.py": {
       "source": "scripts/provider_prompt.py",
-      "sha256": "3c95a726b871e2bbaf5366f2862d4f8ad69a1946ec9af42a69201dd47294e114",
+      "sha256": "d1f0e85b44b223ab35574c4eeda9611ddb3b5ba35f9804996927b79d246fdf0f",
       "destination": "scripts/provider_prompt.py"
     },
     "process_supervision/process_runner.py": {
@@ -104,7 +104,7 @@
     },
     "sdk_execution/coordinator.py": {
       "source": "scripts/sdk_execution/coordinator.py",
-      "sha256": "0e98458a0d35c4d12e8a74d4514d8b018ceef995f390a95335404de42b374548",
+      "sha256": "c99c8b077caf6e779f35bcb3393f29e7088a411ece0b1898fcac8936cfe4f8b7",
       "destination": "scripts/sdk_execution/coordinator.py"
     },
     "sdk_execution/coordination.py": {

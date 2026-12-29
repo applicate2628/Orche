@@ -434,7 +434,7 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch) -
 
     binary = _dispatcher()
     monkeypatch.syspath_prepend(str(VALIDATOR.parent))
-    from provider_prompt import parse_control, resolved_profile
+    import provider_prompt
 
     validator = load_module(VALIDATOR, "automatic_spine")
     source = ["--native-projection", binary]
@@ -455,32 +455,45 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch) -
                 body["delivery"] = damage(body["delivery"])
                 result.stdout = json.dumps(body).encode()
             return result
-        calls.append((argv, kwargs["input"]))
-        return subprocess.CompletedProcess(argv, 19)
+        raise AssertionError("unexpected subprocess during action delivery")
+
+    def interrupted(client, argv, runner, *, prevalidated, **kwargs):
+        control = prevalidated.control
+        body = provider_prompt.prompt_bytes(control, external=True)
+        calls.append((client, argv, body))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(provider_prompt, "_launch_with_runner", interrupted)
 
     monkeypatch.setattr(subprocess, "run", intercept)
-    options = ["--launch-action", "test", "--terminal-receipt", str(tmp_path / "receipt")]
     for client in ("codex", "claude"):
+        receipt = tmp_path / (client + ".receipt")
+        options = ["--launch-action", "test", "--terminal-receipt", str(receipt)]
         request = [*command, client, "publication"]
         expected = native([sys.executable, "-B", VALIDATOR, *request, "--deliver-action"],
                           capture_output=True, check=True).stdout
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
-        assert validator.main([*request, *options]) == 19
-        argv, body = calls.pop()
-        selected = parse_control(argv[3:], provider=client)
-        assert selected.terminal_receipt == tmp_path / "receipt"
-        assert resolved_profile(client, selected.provider_flags)[0]
-        assert Path(argv[2]) == VALIDATOR.with_name(f"invoke-{client}-prompt.py")
+        assert validator.main([*request, *options]) == 130
+        actual, argv, body = calls.pop()
+        assert actual == client and argv == options[1:]
+        result = provider_prompt.parse_provider_result(receipt.read_text(encoding="utf-8"))
+        assert result["provider"] == client and result["exitCode"] == 130 and result["cancelled"]
+        assert result["cleanupStatus"] == "complete" and not result["authorizing"]
+        assert result["status"] == "blocked" and not result["resultText"]
+        options[-1] = str(tmp_path / "unused.receipt")
         assert body == expected + b"\n\n" + task and task.decode() not in argv
         for flag in ("--prompt-file", "-PromptFile", "--sdk-review-binding", "--sdk-task-binding"):
             monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
             assert validator.main([*request, *options, flag, "other"]) == 1
             assert not calls
 
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
-    assert validator.main([*command, "claude", "publication", *options, "--",
-                           "--input-format", "stream-json", "--input-format", "text"]) == 1
-    assert not calls
+    for flags in ([], ["-p", "--input-format", "stream-json", "--input-format", "text"]):
+        profile = ["--", "--model", "opus", "--effort", "high", *flags]
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
+        assert validator.main([*command, "claude", "publication", *options, *profile]) == 1
+        assert sys.stdin.buffer.tell() == 0 and not calls
+        assert provider_prompt.launch("claude", [*options[1:], *profile], stdin_snapshot=task) == 1
+        assert not calls
     request = [*command, "codex", "publication"]
     for damage in (lambda keys: keys[:1], lambda keys: keys[::-1], lambda keys: keys * 2):
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
@@ -500,6 +513,7 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch) -
             reference.unlink()
         assert validator.main([*request, *options]) == 1
         assert sys.stdin.buffer.tell() == 0 and not calls
+    assert not (tmp_path / "unused.receipt").exists()
 
 
 def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tmp_path: Path) -> None:

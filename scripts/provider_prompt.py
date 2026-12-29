@@ -240,6 +240,7 @@ _CLAUDE_PERMISSION_MODES = frozenset(
 class Control:
     topic: str | None = None
     prompt_file: Path | None = None
+    stdin_snapshot: bytes | None = field(default=None, kw_only=True, repr=False)
     terminal_receipt: Path | None = None
     sdk_review_binding: Path | None = None
     sdk_task_binding: Path | None = field(default=None, kw_only=True)
@@ -1838,6 +1839,7 @@ class TerminalReceiptV1:
     ancestor_identities: tuple[tuple[int, int], ...] = ()
     leaf_identity: tuple[int, int] | None = None
     committed: bool = False
+    commit_started: bool = field(default=False, init=False)
     _close_handles: tuple[int, ...] | None = field(default=None, init=False, repr=False)
     _close_attempted: set[int] = field(default_factory=set, init=False, repr=False)
     _close_errors: tuple[BaseException, ...] = field(default=(), init=False, repr=False)
@@ -2267,8 +2269,11 @@ class TerminalReceiptV1:
                 kernel32.LocalFree(descriptor)
 
     def commit(self, line: bytes) -> None:
-        if self.committed or not line or not line.endswith(b"\n"):
+        if self.committed or self.commit_started or not line or not line.endswith(b"\n"):
             raise ValueError("E_EXTERNAL_TERMINAL_RECEIPT_COMMIT_INVALID")
+        # A failed or interrupted write may already have changed the file.
+        # Never append another result or infer a verified commit from an attempt.
+        self.commit_started = True
         if self.windows:
             self._commit_windows(line)
         else:
@@ -4667,7 +4672,25 @@ def assemble_external_prompt(task_bytes: bytes) -> bytes:
     return EXTERNAL_GOVERNANCE_BEGIN + capsule_bytes + EXTERNAL_GOVERNANCE_END + task_bytes
 
 
+def validate_snapshot_control(provider: str, control: Control) -> None:
+    """Only the plain-text, noninteractive CLI path may consume a captured task."""
+    if (provider not in {"claude", "codex"} or control.prompt_file is not None
+            or control.sdk_review_binding is not None or control.sdk_task_binding is not None):
+        raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+    flags = control.provider_flags
+    # An empty profile selects the wrapper's existing -p text default.
+    if provider == "claude" and flags and "-p" not in flags:
+        raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+    for index, flag in enumerate(flags):
+        if flag == "--input-format" and flags[index + 1:index + 2] != ["text"]:
+            raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+
+
 def prompt_bytes(control: Control, *, external: bool = False) -> bytes:
+    if control.stdin_snapshot is not None:
+        if not external or control.prompt_file is not None:
+            raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+        return _bounded_strict_utf8_snapshot(control.stdin_snapshot, "stdin")
     if control.prompt_file is not None:
         if external:
             return _external_prompt_file_snapshot(control.prompt_file)
@@ -8250,12 +8273,13 @@ def launch(
     *,
     native_parser_contract: WindowsParserContractV1 | None = None,
     operation: KimiOperationBindingV1 | None = None,
+    stdin_snapshot: bytes | None = None,
     runtime_namespace: Path | None = None,
 ) -> int:
     """Project the owned launch result onto the existing public process contract."""
     outcome = _launch_with_setup_outcome(
         provider, argv, native_parser_contract=native_parser_contract, operation=operation,
-        runtime_namespace=runtime_namespace,
+        runtime_namespace=runtime_namespace, stdin_snapshot=stdin_snapshot,
     )
     return outcome if isinstance(outcome, int) else fail(str(outcome))
 
@@ -8266,6 +8290,7 @@ def _launch_with_setup_outcome(
     *,
     native_parser_contract: WindowsParserContractV1 | None = None,
     operation: KimiOperationBindingV1 | None = None,
+    stdin_snapshot: bytes | None = None,
     runtime_namespace: Path | None = None,
 ) -> int | CopilotSdkInstallRequired:
     """Own the requested launch; preserve the settled exact-missing SDK observation.
@@ -8276,6 +8301,10 @@ def _launch_with_setup_outcome(
     """
 
     try:
+        if stdin_snapshot is not None and (
+            provider not in {"claude", "codex"} or operation is not None or type(stdin_snapshot) is not bytes
+        ):
+            raise ValueError("E_EXTERNAL_PROMPT_INVALID")
         if operation is not None:
             if (
                 provider != "kimi" or argv or type(operation) is not KimiOperationBindingV1
@@ -8313,6 +8342,11 @@ def _launch_with_setup_outcome(
             if unavailable is not None:
                 return fail(f"{unavailable}: provider execution is unavailable")
             control = parse_control(argv, provider=provider)
+            if stdin_snapshot is not None:
+                validate_snapshot_control(provider, control)
+                if not stdin_snapshot.strip():
+                    raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+                control.stdin_snapshot = _bounded_strict_utf8_snapshot(stdin_snapshot, "stdin")
             topic = validate_topic(control.topic)
             flags, model, effort = resolved_profile(
                 provider, control.provider_flags, kimi_effort=control.kimi_effort,
@@ -8382,7 +8416,7 @@ def _launch_with_setup_outcome(
                     native_parser_contract=native_parser_contract,
                 )
         except KeyboardInterrupt:
-            if receipt.committed:
+            if receipt.commit_started:
                 return 130
             return finalize_reserved_run_once(
                 replace(prevalidated.control, ledger=None),
@@ -8405,7 +8439,7 @@ def _launch_with_setup_outcome(
                 launch_error="E_EXTERNAL_PROVIDER_CANCELLED",
             )
         except Exception:
-            if receipt.committed:
+            if receipt.commit_started:
                 return 1
             return finalize_reserved_run_once(
                 replace(prevalidated.control, ledger=None),

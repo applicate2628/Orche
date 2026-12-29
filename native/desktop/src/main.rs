@@ -35,17 +35,22 @@ struct WindowView {
 struct DetailScroll {
     root: String,
     task: Option<String>,
-    verified: bool,
+    notice: Option<(&'static str, Option<String>)>,
     handle: ScrollHandle,
 }
 
 impl DetailScroll {
     fn for_task(&mut self, root: &str, task: Option<&str>, row: Option<&Item>) -> &ScrollHandle {
-        // Match item_panel's evidence boundary. A valid row from a partial
-        // first read has no older snapshot to fall back to on failure.
-        let verified = row.is_some_and(|item| item.total_runs.is_some());
-        if self.root != root || self.task.as_deref() != task || self.verified != verified {
-            self.verified = verified;
+        // A different diagnostic can appear above the same older evidence.
+        // Compare what item_panel shows, ignoring timestamps and raw unknown codes.
+        let notice = row.map(|item| {
+            (
+                status(&item.state),
+                item.cause.as_deref().map(cause_message),
+            )
+        });
+        if self.root != root || self.task.as_deref() != task || self.notice != notice {
+            self.notice = notice;
             self.root = root.to_owned();
             self.task = task.map(str::to_owned);
             // A late scroll from the previous panel must not move the new one.
@@ -772,6 +777,35 @@ mod tests {
             failed.set_offset(top);
             failed.set_offset(below);
             assert_eq!(recovered.offset(), top);
+
+            if has_previous {
+                // Two reads can fail for different reasons while showing
+                // exactly the same long list of older evidence.
+                data["state"] = json!("incomplete");
+                data["cause"] = json!("one-or-more-items-unavailable");
+                data["totalRuns"] = Value::Null;
+                data["withEvidence"] = Value::Null;
+                data["items"][0]["state"] = json!("incomplete");
+                data["items"][0]["totalRuns"] = Value::Null;
+                data["items"][0]["withEvidence"] = Value::Null;
+                data["items"][0]["evidenceLinks"] = json!([]);
+                let mut problem = |cause: &str, second: u8| {
+                    data["items"][0]["cause"] = json!(cause);
+                    data["items"][0]["observedAt"] =
+                        json!(format!("2026-12-27T10:00:{second:02}Z"));
+                    let bytes = serde_json::to_vec(&data).unwrap();
+                    let read = view.refresh().unwrap();
+                    assert!(view.receive(read.finish(Ok(&bytes))).is_none());
+                    let selection = view.selection();
+                    assert_eq!(selection.stale.unwrap().evidence_links.len(), paths.len());
+                    panel
+                        .for_task(&view.project().root, view.selected(), selection.current)
+                        .clone()
+                };
+                problem("source-read-failed", 2).set_offset(below);
+                assert_eq!(problem("source-read-failed", 3).offset(), below);
+                assert_eq!(problem("journal-not-fully-validated", 4).offset(), top);
+            }
         }
     }
 

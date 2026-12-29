@@ -155,6 +155,12 @@ reordered, partial or stale selection stops the handoff before task input.
   procedures, two LF bytes and the task. No alternate prompt file, SDK
   binding or structured input is accepted. The wrapper retains its own
   governance, size, trust, receipt and termination checks.
+  The validator passes an immutable UTF-8 snapshot to the same Python
+  launch function as the thin client commands. The process reserving
+  the terminal receipt owns cancellation and settlement. Explicit Claude
+  profiles must include `-p` and use plain text. An empty profile uses
+  the standard noninteractive defaults. Keep the wrapper's governance
+  frame intact and include it in the transport size check.
 - For an isolated Claude publication hook only, replace `codex` in the
   first command with `claude` and append `--prompt-hook`. UserPromptSubmit
   receives the procedures as additional context. An invoked handler
@@ -257,6 +263,10 @@ If the caller requires a particular worker skill, pass the same
 `--worker-skill-selection-json JSON` to the resolver and after the role in
 the preview command. Retain the original selector independently. Its
 `id`, `source` and `required: true` must match the resolved selection.
+Even without an independent selector, an unavailable required skill or
+conflicting local and catalog selections invalidate the resolution.
+A missing optional skill remains eligible. If the selection disappeared
+entirely, only the caller's independent selector can detect the omission.
 This checks declared metadata only. Verify actual skill loading separately.
 
 The caller supplies the output kind. A recorded choice cannot prove current

@@ -68,6 +68,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   A real client sent only part of those procedures. Only the tested
   publication route is eligible, with a 3,144-byte procedure ceiling.
   The normal installer and publication checks are unchanged.
+- Source action delivery now uses the managed launcher in the same
+  process. This gives operators one owner for interruptions and the
+  terminal receipt. Interrupting a receipt write can no longer append
+  a second result to the same file. Explicit Claude profiles must accept a plain-text
+  task without interaction. Ordinary wrapper calls keep their defaults.
+- Route preview rejects an unavailable required skill even without
+  an independent selector. The SDK coordinator checks session identity
+  before consuming a resume snapshot and rechecks authority after
+  the runner returns, so a revoked result stays withheld.
+- The desktop panel reveals a changed failure explanation above older
+  evidence. Repeating the same diagnosis preserves the scroll position.
 
 ## 2026-12-28
 

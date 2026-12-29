@@ -543,15 +543,12 @@ def _prompt_hook(route: list[str], selected: bytes) -> None:
 
 def _launch_action(client: str, options: list[str], selected: bytes) -> int:
     """Hand off only to the existing source wrapper, with no alternate prompt source."""
-    from provider_prompt import PROMPT_SNAPSHOT_MAX_BYTES, parse_control
+    from provider_prompt import PROMPT_SNAPSHOT_MAX_BYTES, launch, parse_control, validate_snapshot_control
 
     control = parse_control(options, provider=client)
-    if (not control.topic or not control.terminal_receipt or control.prompt_file is not None
-            or control.sdk_review_binding is not None or control.sdk_task_binding is not None):
+    validate_snapshot_control(client, control)
+    if not control.topic or not control.terminal_receipt:
         raise ValueError("expected managed CLI options and a task on stdin")
-    for index, flag in enumerate(control.provider_flags):
-        if flag == "--input-format" and control.provider_flags[index + 1:index + 2] != ["text"]:
-            raise ValueError("action delivery requires plain text")
     prefix = selected + b"\n\n"
     limit = PROMPT_SNAPSHOT_MAX_BYTES - len(prefix)
     if limit <= 0 or sys.stdin.isatty():
@@ -559,8 +556,11 @@ def _launch_action(client: str, options: list[str], selected: bytes) -> int:
     task = sys.stdin.buffer.read(limit + 1)
     if len(task) > limit or not task.decode("utf-8").strip():
         raise ValueError("invalid task input")
-    wrapper = Path(__file__).resolve().with_name(f"invoke-{client}-prompt.py")
-    return subprocess.run([sys.executable, "-B", str(wrapper), *options], input=prefix + task).returncode
+    # Enter the same launch owner as invoke-{client}-prompt.py. A second
+    # Python process could be killed by its parent on Ctrl+C before the
+    # reserved terminal receipt is committed.
+    return launch(client, options, runtime_namespace=Path(__file__).resolve().parent,
+                  stdin_snapshot=prefix + task)
 
 
 def _validate_projection(args, root: Path) -> int:

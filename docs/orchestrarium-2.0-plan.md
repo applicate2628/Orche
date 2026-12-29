@@ -371,8 +371,60 @@ actions stopped earlier at the budget check. No receipts or model
 outputs were produced. Verify interruption during the managed handoff,
 including Ctrl+C before a terminal receipt, before wider use.
 
+**Managed handoff and interruption, December 29.** The action validator
+now enters the existing launch function directly. A bounded UTF-8
+snapshot carries the verified procedure set, two LF bytes and the task.
+The launcher still owns the governance prefix, provider checks, process
+lifetime and terminal receipt. Mixing the snapshot with a file or SDK
+binding fails before reservation. Explicit Claude flags must select
+noninteractive plain-text input.
+
+**Table B.3. Isolated Windows receiving checks with a 65-byte task**
+
+| Client and action | Managed call | Separate complete input, bytes | Requests observed |
+| --- | --- | ---: | ---: |
+| Codex publication | Hook trust refused | 23,293 | 2 |
+| Codex review | 4,699 bytes over the entry and procedure budget | ? | 0 |
+| Codex resume | 9,766 bytes over that budget | ? | 0 |
+| Claude publication | No commercial authentication in the fixture | 17,212 | 4 |
+| Claude review | Same refusal | 35,733 | 4 |
+| Claude resume | Same refusal | 32,687 | 4 |
+
+All six direct calls stopped without a model request. The four provider
+refusals produced nonauthorizing receipts matching stdout. The two budget
+refusals occurred before reservation. No authentication, trust or budget
+policy changed.
+
+The last two columns describe a separate two-stage test. A test runner
+composed the actual governance frame plus snapshot, then raised
+`KeyboardInterrupt` after reservation. Each of eight runs recorded
+exit 130, blocked status and complete cleanup. The fixture then supplied
+the bytes to Codex CLI 0.180.0 or Claude Code 2.1.310 at the project root
+and in a child. The isolated receiver checked each entry, procedure set,
+task and complete frame once per request. It rejected inference. Claude
+retried once per location. The 14 requests are not 14 model responses.
+Separate Linux probes sent SIGINT to the receiving process after
+reservation for both clients and verified the same receipt properties.
+
+**Interruption during receipt commit.** In a synthetic refusal for each
+client, a Linux SIGINT just after the file sync previously caused a
+second record to be appended. A Windows test interrupted the writer
+after readback and reproduced the duplicate attempt. After the fix
+both probes returned 130 with one nonauthorizing line and no stdout.
+Once a write starts, the launcher cannot retry it. A partial or
+unconfirmed write never counts as verified delivery. Recovery after
+a hard stop still requires independent confirmation.
+
+**Other receiving checks.** Rust rejected a required catalog lookup
+reported absent even when a caller omitted the independent selector.
+The SDK now withholds delivery after an account or session switch,
+revocation or cancellation during runner completion. It does not repeat
+execution. The GPUI test covers a new failure reason above unchanged
+older evidence. A timestamp alone leaves the scroll position intact.
+
 **Remaining acceptance.** Qualify the entire managed wrapper path
-without a recorder. Verify trusted hook registration, missing handlers,
+without a recorder, including interruption during a live request and
+a hard stop during receipt commit. Verify trusted hook registration, missing handlers,
 stale sessions, assistant clients, repeat installation and rollback.
 For oversized actions, qualify staged retrieval with evidence for every
 required procedure before enabling the effect. Keep the current limits

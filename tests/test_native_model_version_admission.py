@@ -289,6 +289,20 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
             ordinary = json.dumps(resolve([*flags, *args], json.dumps([row])))
             self.assertEqual(preview(ordinary).returncode, 0)
             refused(ordinary, flag, selected)
+        # Even without a separate selector a resolved route cannot report a
+        # required lookup failure. Optional failures remain previewable.
+        optional = json.dumps(dict(choice, required=False))
+        missing = resolve([*flags, flag, optional], "[]")
+        self.assertEqual(missing["taskSkillStatus"], "absent")
+        self.assertEqual(preview(json.dumps(missing)).returncode, 0)
+        refused(json.dumps(dict(missing, taskSkillSelection=choice)))
+        refused(json.dumps(dict(route, taskSkillStatus="unavailable")))
+        refused(json.dumps(dict(route, taskContext={"status": "unavailable", "skill": "other"})))
+        invalid = copy.deepcopy(route)
+        invalid["invocation"]["taskSkill"]["source"] = " "
+        refused(json.dumps(invalid))
+        legacy = resolve([*flags, "--worker-skill-id", choice["id"]], "[]")
+        self.assertEqual(preview(json.dumps(legacy)).returncode, 0)
         for catalog in ([], [row, row]):
             denied = resolve([*flags, flag, selected], json.dumps(catalog))
             self.assertEqual(denied["stableId"], "E_ORDINARY_NATIVE_REQUIRED_SKILL_UNCONFIRMED")

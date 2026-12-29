@@ -171,7 +171,9 @@ def harness(monkeypatch):
 def test_one_tool_calls_one_executor_and_returns_nonauthorizing_evidence(harness):
     result = asyncio.run(harness.instance.run("fixture-request"))
     assert harness.executor.calls == [harness.authority.current]
-    assert harness.authority.effects == ["coordinator_start", "coordinator_model", "execute", "executor_result"]
+    assert harness.authority.effects == [
+        "coordinator_start", "coordinator_model", "execute", "executor_result", "executor_result",
+    ]
     output = json.loads(result.final_output)
     assert output["authoritative"] is False
     assert output["process_settlement"] == "not_established"
@@ -270,7 +272,9 @@ def test_repeated_invocation_uses_existing_owner_not_an_in_memory_replay_registr
 def test_resume_claims_owner_state_and_rebinds_tool_without_a_model_call(harness):
     result = asyncio.run(harness.instance.resume("fixture-request", "fixture-snapshot"))
     assert harness.authority.claims == ["fixture-snapshot"]
-    assert harness.authority.effects == ["coordinator_resume", "coordinator_resume", "execute", "executor_result"]
+    assert harness.authority.effects == [
+        "coordinator_resume", "coordinator_resume", "execute", "executor_result", "executor_result",
+    ]
     assert harness.sdk.model_calls == 0
     assert json.loads(result.final_output)["authoritative"] is False
     restored = harness.sdk.restorations[0]
@@ -1196,6 +1200,72 @@ def with_session(harness, session):
     )
 
 
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("interrupt", ["session", "cancel", "account", "permission"])
+def test_runner_settlement_withholds_output_on_drift_revocation_or_cancellation(harness, resume, interrupt):
+    session = FakeSession()
+    instance = with_session(harness, session)
+    run = harness.sdk.Runner.run
+    admitted = harness.authority.current
+
+    async def settle(*args, **kwargs):
+        result = await run(*args, **kwargs)
+        # The SDK may await session bookkeeping after the last tool check.
+        await asyncio.sleep(0)
+        if interrupt == "session":
+            session.session_id = "different-conversation"
+        elif interrupt == "account":
+            harness.authority.current = replace(admitted, account_binding="different-account")
+        elif interrupt == "permission":
+            harness.authority.denied.add("executor_result")
+        else:
+            asyncio.current_task().cancel()
+        return result
+
+    harness.sdk.Runner.run = settle
+    delivered = []
+
+    async def observe():
+        if resume:
+            result = await instance.resume("fixture-request", "fixture-snapshot")
+        else:
+            result = await instance.run("fixture-request")
+        delivered.append(result)
+
+    error = {"cancel": asyncio.CancelledError, "permission": PermissionError}.get(
+        interrupt, coordinator.CoordinatorBindingError
+    )
+    with pytest.raises(error):
+        asyncio.run(observe())
+    assert not delivered
+    assert harness.executor.calls == [admitted]
+    assert harness.sdk.model_calls == int(not resume)
+    assert harness.authority.claims == (["fixture-snapshot"] if resume else [])
+
+
+@pytest.mark.parametrize("stage", ["run_setup", "resume_setup", "resume_claim"])
+def test_session_change_stops_before_next_runner_or_restore_effect(harness, stage):
+    session = FakeSession()
+    instance = with_session(harness, session)
+    owner, name = ((harness.authority, "claim_resume") if stage == "resume_claim"
+                   else (harness.sdk, "RunConfig"))
+    original = getattr(owner, name)
+
+    def switch_session(*args, **kwargs):
+        result = original(*args, **kwargs)
+        session.session_id = "different-conversation"
+        return result
+
+    setattr(owner, name, switch_session)
+    with pytest.raises(coordinator.CoordinatorBindingError, match="session identity changed"):
+        if stage == "run_setup":
+            asyncio.run(instance.run("fixture-request"))
+        else:
+            asyncio.run(instance.resume("fixture-request", "fixture-snapshot"))
+    assert harness.authority.claims == (["fixture-snapshot"] if stage == "resume_claim" else [])
+    assert harness.sdk.restorations == harness.sdk.calls == harness.executor.calls == []
+
+
 def test_explicit_session_is_passed_unchanged_to_run_and_recreated_resume(harness):
     session = FakeSession()
     asyncio.run(with_session(harness, session).run("fixture-request"))
@@ -1207,8 +1277,8 @@ def test_explicit_session_is_passed_unchanged_to_run_and_recreated_resume(harnes
     assert harness.sdk.calls[1]["session"] is restored_session
     assert harness.authority.claims == ["fixture-snapshot"]
     assert harness.authority.effects == [
-        "coordinator_start", "coordinator_model", "execute", "executor_result",
-        "coordinator_resume", "coordinator_resume", "execute", "executor_result",
+        "coordinator_start", "coordinator_model", "execute", "executor_result", "executor_result",
+        "coordinator_resume", "coordinator_resume", "execute", "executor_result", "executor_result",
     ]
 
 

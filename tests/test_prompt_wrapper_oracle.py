@@ -924,6 +924,35 @@ def test_external_launch_requires_one_caller_declared_terminal_receipt(
     assert parsed.terminal_receipt == receipt
 
 
+@pytest.mark.parametrize("client", ("codex", "claude"))
+def test_interrupted_receipt_write_never_appends_a_second_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, client: str,
+) -> None:
+    path = (tmp_path / "interrupt.receipt").resolve()
+    attempts = []
+    method = "_commit_windows" if os.name == "nt" else "_commit_posix"
+    write = getattr(owner.TerminalReceiptV1, method)
+
+    def interrupt_after_write(receipt, line):
+        attempts.append(line)
+        write(receipt, line)
+        raise KeyboardInterrupt
+
+    def refuse(provider, argv, runner, *, prevalidated, reserved_run, **kwargs):
+        return owner.finalize_reserved_run_once(
+            prevalidated.control, provider, prevalidated.model, prevalidated.effort,
+            prevalidated.topic, "", reserved_run, 1,
+            stable_failure_id="E_EXTERNAL_PROVIDER_AUTH_REFUSED",
+        )
+
+    monkeypatch.setattr(owner.TerminalReceiptV1, method, interrupt_after_write)
+    monkeypatch.setattr(owner, "_launch_with_runner", refuse)
+    code = owner.launch(client, ["test", "--terminal-receipt", str(path)], stdin_snapshot=b"Read only.")
+    assert len(attempts) == 1 and path.read_bytes() == attempts[0]
+    assert code == 130 and not capsys.readouterr().out
+    assert not owner.parse_provider_result(attempts[0].decode())["authorizing"]
+
+
 def test_terminal_receipt_reservation_is_exclusive_and_commits_exact_line(
     tmp_path: Path,
 ) -> None:
@@ -1244,7 +1273,17 @@ def test_windows_terminal_receipt_rejects_intermediate_reparse_component(
     target.mkdir()
     (target / "ordinary-parent").mkdir()
     link = tmp_path / "linked-parent"
-    link.symlink_to(target, target_is_directory=True)
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as error:
+        if error.winerror != 1314:
+            raise
+        # The receipt owner rejects every directory reparse point, regardless of tag.
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+        assert link.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        assert link.samefile(target)
     receipt_path = link / "ordinary-parent" / "terminal.receipt"
 
     with pytest.raises(ValueError, match="E_EXTERNAL_TERMINAL_RECEIPT_UNAVAILABLE"):
@@ -2118,6 +2157,7 @@ def test_provider_adapter_capture_overflow_emits_nonpass_settled_terminal(
 def test_provider_adapter_injected_cancellation_emits_nonpass_terminal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     child = tmp_path / "provider.py"
     child.write_text("import sys; sys.stdin.buffer.read()\n", encoding="utf-8")
     environment = {"PATH": os.environ["PATH"]}
@@ -2130,10 +2170,11 @@ def test_provider_adapter_injected_cancellation_emits_nonpass_terminal(
         [FIXTURE_PYTHON_EXECUTABLE, str(child)],
         [],
         environment,
-        ROOT,
+        tmp_path,
         b"",
         owner.Control(timeout_secs=5, capture_max_bytes=1024),
     )
+    assert base.failure_id is None and base.target_exit_code == 0
     cancelled = replace(
         base,
         outcome="supervisor-failure",
@@ -2589,6 +2630,7 @@ def test_trusted_native_preflight_holds_then_releases_image_before_prompt_failur
     capsys: pytest.CaptureFixture[str],
     route: str,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     thin_default = route == "thin-default"
     executable = tmp_path / "different name λ.exe"
     shutil.copy2(Path(sys.executable).resolve(), executable)
@@ -2663,7 +2705,7 @@ def test_trusted_native_preflight_holds_then_releases_image_before_prompt_failur
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows pre-adoption interruption")
 def test_native_preparation_prompt_interrupt_settles_without_task(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import ctypes
     import msvcrt
@@ -2672,6 +2714,7 @@ def test_native_preparation_prompt_interrupt_settles_without_task(
 
     module = sys.modules[owner.WindowsParserContractV1.__module__]
     monkeypatch.setattr(module, "RUNNER_CLOSE_TIMEOUT_SECONDS", 0.15)
+    monkeypatch.chdir(tmp_path)
     runner = module.ProcessRunnerV1()
     retained = []
     original = runner.prepare_native_windows_launch
@@ -2699,7 +2742,7 @@ def test_native_preparation_prompt_interrupt_settles_without_task(
 
     monkeypatch.setattr(owner, "prompt_bytes", interrupt)
     monkeypatch.setattr(owner, "run_provider_process", lambda *_a, **_k: pytest.fail("task after interruption"))
-    reserved = SimpleNamespace(adopt_auxiliary_cleanup=lambda _action: pytest.fail("premature capture adoption"))
+    reserved = SimpleNamespace(operation=None, adopt_auxiliary_cleanup=lambda _action: pytest.fail("premature capture adoption"))
     prevalidated = SimpleNamespace(
         control=owner.parse_control(["fixture"]), topic="fixture", flags=(),
         model="synthetic", effort="synthetic", role_provenance=None, provenance=None,

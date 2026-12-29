@@ -39,7 +39,7 @@ struct Resolution {
     #[serde(default, deserialize_with = "optional_object")]
     task_skill_selection: Option<SkillSelection>,
     #[serde(default, deserialize_with = "reported_status")]
-    task_skill_status: bool,
+    task_skill_status: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -84,29 +84,43 @@ struct WorkerSkill {
 }
 
 // The resolver emits taskSkillStatus only on a failed catalog lookup.
-fn reported_status<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    String::deserialize(d).map(|_| true)
+fn reported_status<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
 }
 
-fn check_required_skill(r: &Resolution, raw: &str) -> Result<(), &'static str> {
+fn check_worker_skill(r: &Resolution, selector: Option<&str>) -> Result<(), &'static str> {
+    let actual = r.invocation.task_skill.as_ref();
+    let failed = r.task_skill_selection.as_ref();
+    let status = r.task_skill_status.as_deref();
+    // A worker catalog lookup and a local task attachment are exclusive.
+    // A failed *required* lookup can never produce a resolved invocation.
+    let consistent = match (actual, failed, status) {
+        (None, None, None) => true,
+        _ if !matches!(r.task_context, TaskContext::Absent) => false,
+        (Some(skill), None, None) => {
+            !skill.id.trim().is_empty()
+                && !skill.source.trim().is_empty()
+                && !skill.name.trim().is_empty()
+        }
+        (None, None, Some("unavailable")) => true, // Legacy ID-only lookup.
+        (None, Some(skill), Some("absent" | "source-mismatch" | "discovery-unknown")) => {
+            !skill.required && !skill.id.trim().is_empty() && !skill.source.trim().is_empty()
+        }
+        _ => false,
+    };
+    if !consistent {
+        return Err("invalid-resolution");
+    }
+    let Some(raw) = selector else {
+        return Ok(());
+    };
     let expected: SkillSelection =
         parse_object(raw.as_bytes()).map_err(|_| "invalid-skill-selection")?;
     if !expected.required || expected.id.trim().is_empty() || expected.source.trim().is_empty() {
         return Err("invalid-skill-selection");
     }
-    let actual = r
-        .invocation
-        .task_skill
-        .as_ref()
-        .ok_or("required-skill-mismatch")?;
-    if !actual.required
-        || actual.id != expected.id
-        || actual.source != expected.source
-        || actual.name.trim().is_empty()
-        || r.task_skill_status
-        || r.task_skill_selection.is_some()
-        || !matches!(r.task_context, TaskContext::Absent)
-    {
+    let skill = actual.ok_or("required-skill-mismatch")?;
+    if !skill.required || skill.id != expected.id || skill.source != expected.source {
         return Err("required-skill-mismatch");
     }
     Ok(())
@@ -258,9 +272,7 @@ pub fn preview_route_with_skill(
     if r.task_class != task || r.role != role {
         return Err("task-binding-changed");
     }
-    if let Some(raw) = required_skill {
-        check_required_skill(&r, raw)?;
-    }
+    check_worker_skill(&r, required_skill)?;
     // A resolved checkpoint always specifies the pair selected for its profile.
     // Compare the resolver's bindings without repeating model discovery here.
     if let Some(checkpoint) = &r.critical_checkpoint {
