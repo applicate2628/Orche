@@ -21,6 +21,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from types import SimpleNamespace
+from typing import Literal, NamedTuple
 import unicodedata
 
 TARGETS = {
@@ -794,6 +796,31 @@ def _require_sealed_candidate(seal: bytes, identity: str) -> None:
         raise ValueError('Bundle does not match the expected candidate identity')
 
 
+def _received_attempt_name(attempt_id: str) -> str:
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', attempt_id):
+        raise ValueError('Expected an exact receiver-owned attempt identifier')
+    return 'receive-attempt-' + attempt_id
+
+
+def _receiver_path_present(path: Path) -> bool:
+    """Only definite absence permits a new effect at a fixed receiver path."""
+    try:
+        path.lstat()  # A link or other occupied entry is still present.
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _read_received_stage(attempt: Path, detached: Path, identity: str, pin: str):
+    _ordinary_directory_path(attempt)
+    if {path.name for path in attempt.iterdir()} != {'bundle'}:
+        raise ValueError('Receiver-owned attempt does not contain exactly one bundle')
+    staged = attempt / 'bundle'
+    seal = verify_payload_seal_file(staged, detached, pin)
+    _require_sealed_candidate(seal, identity)
+    return staged, seal
+
+
 def stage_received_candidate_data(store: Path, identity: str, expected_sha256: str, *,
                                   attempt_id: str, resume: bool = False) -> Path:
     """Prepare one inert retained copy in an already controlled receiver store.
@@ -805,35 +832,211 @@ def stage_received_candidate_data(store: Path, identity: str, expected_sha256: s
     """
     _require_payload_pin(identity)
     _require_payload_pin(expected_sha256)
-    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', attempt_id):
-        raise ValueError('Expected an exact receiver-owned attempt identifier')
+    attempt_name = _received_attempt_name(attempt_id)
     root = store.absolute() / identity
     _ordinary_directory_path(root)
     prepared = root / 'prepared'
     detached = prepared / 'payload-seal.json'
-    attempt = root / ('receive-attempt-' + attempt_id)
+    attempt = root / attempt_name
     staged = attempt / 'bundle'
     if resume:
         # Only the existing receiver owner may request this exact attempt.
         # Partial, foreign or changed attempts are preserved, never completed
         # or claimed by this read-only recovery path.
-        _ordinary_directory_path(attempt)
-        if {path.name for path in attempt.iterdir()} != {'bundle'}:
-            raise ValueError('Receiver-owned attempt does not contain exactly one bundle')
-        selected = staged
-    else:
-        if os.path.lexists(attempt):
-            raise FileExistsError('Receiver attempt is occupied')
-        selected = prepared / 'bundle'
+        return _read_received_stage(attempt, detached, identity, expected_sha256)[0]
+    if _receiver_path_present(attempt):
+        raise FileExistsError('Receiver attempt is occupied')
+    selected = prepared / 'bundle'
     seal = verify_payload_seal_file(selected, detached, expected_sha256)
     _require_sealed_candidate(seal, identity)
-    if not resume:
-        # No input code is loaded; reuse the ordinary package copy and exact
-        # whole-tree verifier. Keep a failed attempt separate from prior output.
-        attempt.mkdir(exist_ok=False)
-        shutil.copytree(selected, staged, symlinks=True, copy_function=_copy_leaf)
-        verify_payload_seal(staged, seal, expected_sha256)
+    # No input code is loaded; reuse the ordinary package copy and exact
+    # whole-tree verifier. Keep a failed attempt separate from prior output.
+    attempt.mkdir(exist_ok=False)
+    shutil.copytree(selected, staged, symlinks=True, copy_function=_copy_leaf)
+    verify_payload_seal(staged, seal, expected_sha256)
     return staged
+
+
+def _valid_receiver_generation(value) -> bool:
+    return (type(value) is list and len(value) == 3
+            and all(type(member) is int and member > 0 for member in value))
+
+
+def _receiver_directory_generation(path: Path, launcher, namespace) -> list[int]:
+    """The stock native volume/file index/creation witness, not pathname stat."""
+    _ordinary_directory_path(path)
+    handle = namespace.WindowsPrivateObjectOwnerV1._open_verified_handle(
+        path, directory=True, share_delete=False)
+    try:
+        generation = list(launcher._retained_directory_generation(namespace, handle))
+        if not _valid_receiver_generation(generation):
+            raise ValueError('Receiver directory generation is unavailable')
+        return generation
+    finally:
+        namespace._close_windows_handle(handle, 'Receiver directory generation')
+
+
+class _ReceiverPromotionCoordinates(NamedTuple):
+    store: Path
+    releases: Path
+    root: Path
+    detached: Path
+    attempt_name: str
+    destination: Path
+    pending: Path
+    receipt: Path
+
+
+def _receiver_promotion_coordinates(store: Path, releases: Path, identity: str,
+                                     expected_sha256: str, attempt_id: str) -> _ReceiverPromotionCoordinates:
+    """One fixed storage selection for the existing trusted receiving owner."""
+    if os.name != 'nt':
+        raise ValueError('This receiving operation requires Windows no-replace directory rename')
+    _require_payload_pin(identity)
+    _require_payload_pin(expected_sha256)
+    attempt_name = _received_attempt_name(attempt_id)
+    store, releases = store.absolute(), releases.absolute()
+    _ordinary_directory_path(store)
+    _ordinary_directory_path(releases)
+    store, releases = store.resolve(strict=True), releases.resolve(strict=True)
+    if (releases.name.casefold() != 'releases' or releases.parent.name.casefold() != 'orche'
+            or store.is_relative_to(releases) or releases.is_relative_to(store)):
+        raise ValueError('Expected the existing owner-selected Orche releases root outside the candidate store')
+    root = store / identity
+    _ordinary_directory_path(root)
+    detached = root / 'prepared/payload-seal.json'
+    destination = releases / identity
+    # Assemble in the same parent, preserving the ordinary root's creation
+    # context. Never move an externally acquired directory into this root.
+    pending_name = '.orche-receive-' + hashlib.sha256(
+        (identity + ':' + attempt_name).encode('ascii')).hexdigest()
+    pending = releases / pending_name
+    receipt = root / (attempt_name + '-promotion.json')
+    return _ReceiverPromotionCoordinates(store, releases, root, detached, attempt_name,
+                                         destination, pending, receipt)
+
+
+def retain_staged_candidate_data(store: Path, releases: Path, identity: str, expected_sha256: str, *,
+                                 attempt_id: str, resume: bool = False) -> Path:
+    """Retain inert staged bytes under an already qualified Windows receiver.
+
+    The calling release owner supplies both controlled roots and independent
+    pins. Neither this helper nor its byte/identity receipt establishes that
+    trust, authorizes activation, changes permissions or selects a token.
+    """
+    store, releases, root, detached, attempt_name, destination, pending, receipt = (
+        _receiver_promotion_coordinates(store, releases, identity, expected_sha256, attempt_id))
+    launcher = _launcher_module()
+    # The namespace is loaded only from the same trusted receiver as build.py,
+    # never from the staged candidate or the retained destination.
+    namespace = launcher._distribution_module(
+        Path(__file__).resolve().parents[2], 'scripts/private_object_namespace.py',
+        'orche_receiver_namespace')
+    def generation(path):
+        return _receiver_directory_generation(path, launcher, namespace)
+
+    inputs = dict(schema='orche-received-promotion.v1', candidateId=identity,
+                  sealSha256=expected_sha256, attemptId=attempt_id,
+                  releases=str(releases), releasesGeneration=generation(releases),
+                  pendingName=pending.name)
+
+    def recover_record():
+        info = receipt.lstat()
+        if not launcher._direct_regular_file(info) or not 0 < info.st_size <= 16384:
+            raise ValueError('Receiver promotion record is not one bounded ordinary file')
+        with receipt.open('rb') as stream:
+            raw = stream.read(16385)
+        record = json.loads(raw)
+        if (type(record) is not dict or set(record) != set(inputs) | {'directoryGeneration'}
+                or any(record[key] != value for key, value in inputs.items())
+                or not _valid_receiver_generation(record['releasesGeneration'])
+                or not _valid_receiver_generation(record['directoryGeneration'])
+                or raw != _candidate_json(record)):
+            raise ValueError('Receiver promotion record differs from the exact attempt')
+        return record
+
+    def verify_final(record):
+        if (_receiver_path_present(pending)
+                or generation(releases) != inputs['releasesGeneration']
+                or generation(destination) != record['directoryGeneration']):
+            raise ValueError('Receiver promotion remains unconfirmed or the retained owner differs')
+        seal = verify_payload_seal_file(destination, detached, expected_sha256)
+        _require_sealed_candidate(seal, identity)
+        if (generation(releases) != inputs['releasesGeneration']
+                or generation(destination) != record['directoryGeneration']):
+            raise ValueError('Receiver promotion identity changed during readback')
+        return destination
+
+    if resume:
+        # A record is created only after the trusted stock assembly and
+        # independent seal check, before its no-replace move. Match the moved
+        # directory itself; equal foreign bytes are not attempt custody.
+        return verify_final(recover_record())
+    if any(_receiver_path_present(path) for path in (destination, pending, receipt)):
+        raise FileExistsError('Receiver promotion destination or attempt is occupied')
+    staged, seal = _read_received_stage(root / attempt_name, detached, identity, expected_sha256)
+    if launcher._prepared_candidate_identity(staged, retain_only=True) != identity:
+        raise ValueError('Prepared candidate identity differs from the receiver selection')
+    # Use the trusted receiver's existing stock retention owner explicitly,
+    # never its default dynamic import of the received candidate's builder.
+    launcher.retain_bundle(staged, pending, builder=SimpleNamespace(build=build))
+    verify_payload_seal(pending, seal, expected_sha256)
+    record = dict(inputs, directoryGeneration=generation(pending))
+    _write_candidate_record(receipt, record)
+    if (recover_record() != record
+            or generation(releases) != inputs['releasesGeneration']
+            or generation(pending) != record['directoryGeneration']):
+        raise ValueError('Receiver promotion preparation changed')
+    os.rename(pending, destination)  # Windows rename never replaces an existing destination.
+    return verify_final(record)
+
+
+class ReceiverHandoff(NamedTuple):
+    """Selection from the trusted actor's independently authenticated handoff."""
+    candidate_id: str
+    seal_sha256: str
+    attempt_id: str
+    intent: Literal['fresh', 'recover']
+
+
+class ReceivedCandidateData(NamedTuple):
+    candidate_id: str
+    seal_sha256: str
+    attempt_id: str
+    retained: Path
+    status: Literal['retained-data-verified'] = 'retained-data-verified'
+    activation: Literal['not-attempted'] = 'not-attempted'
+
+
+def receive_candidate_data(store: Path, releases: Path, request: ReceiverHandoff) -> ReceivedCandidateData:
+    """Internal receiving entry for a separately qualified, trusted actor.
+
+    The actor authenticates and authorizes the handoff, owns the attempt and
+    supplies settled, controlled store and release roots separately. This
+    typed selection is not an authentication or authorization mechanism. The
+    entry does not acquire a package from another actor, establish trust,
+    register anything, execute received code, or activate a retained release.
+    """
+    if (type(request) is not ReceiverHandoff
+            or any(type(value) is not str for value in request)
+            or request.intent not in ('fresh', 'recover')):
+        raise ValueError('Expected an exact trusted receiving handoff selection')
+    identity, pin, attempt_id, intent = request
+    selected = _receiver_promotion_coordinates(store, releases, identity, pin, attempt_id)
+    if intent == 'fresh':
+        if any(_receiver_path_present(path) for path in (selected.destination, selected.pending, selected.receipt)):
+            raise FileExistsError('Receiver promotion destination or attempt is occupied')
+        stage_received_candidate_data(selected.store, identity, pin, attempt_id=attempt_id)
+        recover_promotion = False
+    else:
+        # A known promotion record only permits exact readback. Without it,
+        # the retention owner verifies the fixed destination, pending name and
+        # record are all still absent, and independently verifies the already
+        # staged bundle before proceeding. No unknown effect is repeated.
+        recover_promotion = _receiver_path_present(selected.receipt)
+    retained = retain_staged_candidate_data(selected.store, selected.releases, identity, pin,
+                                             attempt_id=attempt_id, resume=recover_promotion)
+    return ReceivedCandidateData(identity, pin, attempt_id, retained)
 
 
 def candidate_status(output: Path, identity: str) -> dict:
