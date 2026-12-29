@@ -6005,7 +6005,7 @@ def _read_selected_reference_at(work_items: Path, selected_reference: tuple[str,
     _validate_slug(slug)
     evidence = []
     if category.current_kind == "work-item":
-        rows, _directories, _absent, observed = _archive_entity_rows_at(work_items)
+        rows, _directories, _absent, observed = _archive_entity_rows_at(work_items, selected_slug=slug)
         evidence.extend(observed)
         locations = _category_locations_at(work_items, category, slug, archive_rows=rows, binding_evidence=evidence, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
         legacy = _legacy_backlog_source_at(work_items, slug, binding_evidence=evidence)
@@ -9725,7 +9725,8 @@ def _canonical_category(reference: str) -> tuple[Category, str]:
     return category, slug
 
 
-def _archive_entity_rows_at(work_items: Path) -> tuple:
+def _archive_entity_rows_at(work_items: Path, *, selected_slug: str | None = None) -> tuple:
+    """Full archive catalogue, or the structural evidence for one physical placement."""
     archive = work_items / "archive"
     evidence = []
     if _observe_project_path_at(archive, "directory", evidence, "WI-ARCHIVE-ENTITY-UNBOUND") is None:
@@ -9757,6 +9758,9 @@ def _archive_entity_rows_at(work_items: Path) -> tuple:
 
     for container in children(archive):
         if not container.is_dir():
+            if selected_slug is not None:
+                evidence.append(("non-directory", container))
+                continue
             evidence.append(("node", _capture_structural_node(container, "WI-ARCHIVE-ENTITY-UNBOUND")))
             rows.append((container, "archive-metadata", None, (container,)))
             continue
@@ -9768,12 +9772,29 @@ def _archive_entity_rows_at(work_items: Path) -> tuple:
             canonical_month = month.strftime("%Y-%m") == container.name
         for item in children(container):
             if not item.is_dir():
+                if selected_slug is not None:
+                    if canonical_month or item.name == selected_slug:
+                        evidence.append(("non-directory", item))
+                    continue
                 if canonical_month:
                     evidence.append(("node", _capture_structural_node(item, "WI-ARCHIVE-ENTITY-UNBOUND")))
                     rows.append((item, "archive-metadata", None, (item,)))
                 continue
+            foreign = selected_slug is not None and item.name != selected_slug
+            # Outside canonical months only the directory name can own a work item.
+            if foreign and not canonical_month:
+                continue
             leaves = children(item, lexical_only=not canonical_month)
             owned = owned_inputs.intersection(path.name for path in leaves)
+            # A sibling directory cannot own the selected name. Only a leaf alias
+            # in an unclassified flat collection can still collide with it.
+            if foreign and owned:
+                continue
+            if foreign and not any(path.stem == selected_slug for path in leaves) and all(path.is_file() for path in leaves):
+                # Shape, not contents, excludes these aliases. A mixed unknown
+                # collection still needs classification, including after a replacement.
+                evidence.extend(("non-directory", path) for path in leaves)
+                continue
             if _legacy_completion_recognized(item):
                 owned.add(LEGACY_COMPLETION_METADATA)
             if not canonical_month and not owned:
@@ -9784,8 +9805,9 @@ def _archive_entity_rows_at(work_items: Path) -> tuple:
             elif leaves:
                 if any(not path.is_file() for path in leaves):
                     raise LifecycleError("WI-ARCHIVE-ENTITY-UNBOUND", f"unsupported mixed archive collection: {item}")
-                for path in leaves:
-                    evidence.append(("node", _capture_structural_node(path, "WI-ARCHIVE-ENTITY-UNBOUND")))
+                if selected_slug is None:
+                    for path in leaves:
+                        evidence.append(("node", _capture_structural_node(path, "WI-ARCHIVE-ENTITY-UNBOUND")))
                 rows.append((item, "unbound-flat-container", None, leaves))
     _verify_project_binding_evidence(tuple(evidence), "WI-ARCHIVE-ENTITY-UNBOUND")
     return tuple(rows), tuple(directories), None, tuple(evidence)
@@ -9881,10 +9903,14 @@ def _category_locations_at(work_items: Path, category: Category, slug: str, *,
     failure_id = "WI-ARCHIVE-ENTITY-UNBOUND"
     if category.current_kind == "work-item":
         if archive_rows is None:
-            inventory = archive_inventory if archive_inventory is not None else _archive_entity_inventory_at(work_items)
-            archive_rows = _inventory_archive_rows(inventory)
-            if binding_evidence is not None:
-                evidence.append(("archive", inventory))
+            if archive_inventory is None:
+                archive_rows, _directories, _absent, observed = _archive_entity_rows_at(work_items, selected_slug=slug)
+                if binding_evidence is not None:
+                    evidence.extend(observed)
+            else:
+                archive_rows = _inventory_archive_rows(archive_inventory)
+                if binding_evidence is not None:
+                    evidence.append(("archive", archive_inventory))
         for row in archive_rows:
             if _archive_row_matches_unbound(row, slug=slug):
                 raise LifecycleError(failure_id, f"selected identity has unresolved archive data: {row[0]}")
@@ -10709,6 +10735,8 @@ def _board_source_instants(fields: Mapping[str, str]) -> tuple[str, ...]:
 
 def _canonical_timestamp(entries: Iterable[ReadmeEntry], *, prepared_terminal=None) -> str:
     instants: list[str] = []
+    # A shared epic or roadmap contributes once to this projection, not once per row.
+    seen_paths: set[Path] = set()
     for entry in entries:
         if entry.status_metadata_unreadable:
             continue
@@ -10722,6 +10750,9 @@ def _canonical_timestamp(entries: Iterable[ReadmeEntry], *, prepared_terminal=No
         if entry.classification in {"WI-ARCHIVE-ENTITY-UNBOUND", "WI-ARCHIVE-METADATA", "WI-CATEGORY-SCHEMA-INVALID"}:
             continue
         for path in entry.source_paths:
+            if path in seen_paths:
+                continue
+            seen_paths.add(path)
             if path.name == LEGACY_RETIREMENT_FILE:
                 try:
                     raw = _readme_input_bytes(
@@ -14029,9 +14060,11 @@ def _prepare_evidence_retention(
     return tuple(plans)
 
 
-def _context_bug_files(root: Path, slug: str, *, ledger_resource_budget=None) -> dict[str, Path]:
+def _context_bug_files(root: Path, slug: str, *, selected_placeholders: frozenset[str],
+                       ledger_resource_budget=None) -> dict[str, tuple[Path, str]]:
+    """Select exact contexts and explicitly named placeholders from one pass."""
     bug_root = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES["bug"].current_root
-    result: dict[str, Path] = {}
+    result: dict[str, tuple[Path, str]] = {}
     if not bug_root.is_dir():
         return result
     for path in sorted(bug_root.glob("*.md")):
@@ -14045,7 +14078,9 @@ def _context_bug_files(root: Path, slug: str, *, ledger_resource_budget=None) ->
                 f"current bug record is not readable UTF-8: {path.name}",
             ) from exc
         fields = _parse_fields(text)
-        if fields.get("context") != slug:
+        context = fields.get("context")
+        if context != slug and not (path.stem in selected_placeholders
+                                    and context in BUG_DISPOSITION_PLACEHOLDER_CONTEXTS):
             continue
         _validate_slug(path.stem)
         if path.stem in result:
@@ -14053,7 +14088,7 @@ def _context_bug_files(root: Path, slug: str, *, ledger_resource_budget=None) ->
                 "WI-BUG-DISPOSITIONS-INCOMPLETE",
                 f"duplicate context-linked bug identity: {path.stem}",
             )
-        result[path.stem] = path
+        result[path.stem] = path, context
     return result
 
 
@@ -14159,7 +14194,6 @@ def _prepare_bug_dispositions(
             "WI-BUG-DISPOSITIONS-INVALID",
             "bug disposition schema version 2 is admitted only by close_item",
         )
-    linked = _context_bug_files(root, slug, ledger_resource_budget=ledger_resource_budget)
     rows = payload["bugs"]
     ids = [row.get("id") for row in rows if isinstance(row, dict)]
     if (
@@ -14171,24 +14205,10 @@ def _prepare_bug_dispositions(
             "WI-BUG-DISPOSITIONS-INVALID",
             "bug disposition ids must be unique canonical slugs",
         )
-    selected = dict(linked)
-    if schema_version == 2:
-        bug_root = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES["bug"].current_root
-        for bug_id in set(ids) - set(linked):
-            source = bug_root / f"{bug_id}.md"
-            if source.is_symlink() or not source.is_file():
-                continue
-            try:
-                fields = _parse_fields(source.read_text(encoding="utf-8"))
-            except (OSError, UnicodeError) as exc:
-                raise _bug_disposition_fail(
-                    "WI-BUG-DISPOSITIONS-INVALID",
-                    f"selected placeholder bug is not readable UTF-8: {bug_id}",
-                ) from exc
-            if fields.get("context") in BUG_DISPOSITION_PLACEHOLDER_CONTEXTS:
-                selected[bug_id] = source
+    selected = _context_bug_files(root, slug, selected_placeholders=frozenset(ids) if schema_version == 2 else frozenset(),
+                                  ledger_resource_budget=ledger_resource_budget)
     if set(ids) != set(selected):
-        missing = sorted(set(linked) - set(ids))
+        missing = sorted(set(selected) - set(ids))
         extra = sorted(set(ids) - set(selected))
         raise _bug_disposition_fail(
             "WI-BUG-DISPOSITIONS-INCOMPLETE",
@@ -14216,7 +14236,7 @@ def _prepare_bug_dispositions(
                 "WI-BUG-DISPOSITIONS-INVALID",
                 f"bug disposition fields differ: {bug_id}",
             )
-        source = selected[bug_id]
+        source, selected_context = selected[bug_id]
         before = source.read_bytes()
         digest = row.get("inputSha256")
         if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
@@ -14235,6 +14255,10 @@ def _prepare_bug_dispositions(
                 "WI-BUG-DISPOSITIONS-INVALID",
                 f"current bug record is not UTF-8: {bug_id}",
             ) from exc
+        if fields.get("context") != selected_context:
+            raise _bug_disposition_fail(
+                "WI-BUG-DISPOSITIONS-DRIFT", f"selected bug context changed: {bug_id}",
+            )
         current_status = fields.get("status", "")
         if not _bug_disposition_before_status_eligible(action, current_status):
             raise _bug_disposition_fail(
@@ -22369,6 +22393,32 @@ def _incoming_consumer_failure_message(consumer_rel: str, phase: str) -> str:
 _INCOMING_OBSTACLE_REPORT_LIMIT = 512
 
 
+def _live_mutable_incoming_paths(work_items: Path) -> Iterable[Path]:
+    """Prune registered immutable archives before walking the live navigation candidates."""
+    archive_parents = {work_items / category.current_root for category in CATEGORIES.values()}
+    pending = [work_items]
+    while pending:
+        parent = pending.pop()
+        try:
+            with os.scandir(parent) as entries:
+                for entry in entries:
+                    if entry.name == "archive":
+                        continue
+                    child = Path(entry.path)
+                    yield child
+                    # Match the ordinary recursive glob's no-symlink-descent policy.
+                    if entry.is_dir(follow_symlinks=False):
+                        if child in archive_parents:
+                            pending.append(child)
+                        else:
+                            yield from _input_descendants(child)
+        except OSError as exc:
+            raise LifecycleError(
+                "WI-CATEGORY-MIGRATION-INVENTORY",
+                f"unable to enumerate current navigation sources: {parent.relative_to(work_items).as_posix()}",
+            ) from exc
+
+
 def _incoming_link_result(
     root: Path,
     owned_paths: Iterable[Path],
@@ -22567,7 +22617,10 @@ def _incoming_link_result(
     obstacles: dict[tuple[str, str], LifecycleDiagnosticDetail] = {}
     first_failure: LifecycleError | None = None
     scan_complete = True
-    for consumer in sorted(path for path in _input_descendants(work_items, acquired_input) if _input_is_file(path, acquired_input)):
+    paths = (_live_mutable_incoming_paths(work_items)
+             if mutable_consumers_only and strict_consumer_reads and acquired_input is None
+             else _input_descendants(work_items, acquired_input))
+    for consumer in sorted(path for path in paths if _input_is_file(path, acquired_input)):
         if consumer.name in {"README.md", "index.md"}:
             continue
         consumer_resolved = _input_resolve(consumer, acquired_input)

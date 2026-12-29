@@ -7,6 +7,33 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Legacy `agent-run-ledger init` now uses the same project transaction as task
+  closure before creating an active item or changing its status and ledger.
+  If that project is busy, initialization leaves those files untouched and can
+  be retried after the operation finishes. Other projects remain independent.
+
+- The retained-assessment writer can now emit or recover a material-source
+  receipt for the exact immutable historical evidence copy it created.
+  Recovery verifies the selected producer row and custody association,
+  without reopening the original evidence, report or a neighboring owner.
+  This receipt does not establish roles for other material or authorize closing
+  a work item.
+
+- When closing a task, incoming-link discovery now skips the registered
+  immutable archive directories before traversal. Live documents and unknown
+  active attachments still receive the same checks; full-history scans do not
+  use this shortcut.
+
+- Looking up one work item's location now checks the names and kinds of possible
+  archive matches instead of opening unrelated archived payloads. An unresolved
+  name collision or mixed collection is still reported. Full archive audits and
+  board verification remain separate and retain their content checks.
+
+- Closing a work item no longer takes a bug whose declared Context changes
+  between selection and preparation, even if a disposition names the new file
+  hash. Explicitly selected placeholder bugs use the same discovery pass.
+  Board timestamps read a shared epic or roadmap once per timestamp calculation.
+
 - Closing a task reads each neighboring attachment owner's journal against its
   own captured size and row count. Explicit limits still apply; an incomplete
   read names the journal and its budget rather than asking the owner to register

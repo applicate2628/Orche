@@ -905,6 +905,56 @@ def test_unbound_archive_inventory_projects_every_leaf_and_preserves_selected_au
     assert tree_file_bytes(archive) == original
 
 
+@pytest.mark.parametrize("reader", ["root-binding", "location"])
+def test_selected_work_item_placement_ignores_unrelated_archive_bodies(tmp_path: Path, monkeypatch, reader) -> None:
+    module = load_module()
+    root = tmp_path / "repo"
+    work = root / "work-items"
+    selected = work / "active" / "selected"
+    selected.mkdir(parents=True)
+    archive = work / "archive"
+    loose = archive / "2026-07" / "metadata.bin"
+    closure_path = loose.parent / "other" / "closure.md"
+    opaque = loose.parent / "Unclassified" / "opaque.zip"
+    noncanonical = archive / "historic" / "sibling"
+    for leaf in (loose, closure_path, opaque, noncanonical / "evidence.bin"):
+        write(leaf, "Fixture payload.\n")
+    original_open, original_iter = module._open_readonly_nofollow, Path.iterdir
+    def guarded_open(path):
+        assert path not in {loose, closure_path, opaque}, f"opened unrelated archive input: {path.name}"
+        return original_open(path)
+    def guarded_iter(path):
+        assert path != noncanonical, "listed unrelated noncanonical archive"
+        return original_iter(path)
+    monkeypatch.setattr(module, "_open_readonly_nofollow", guarded_open)
+    monkeypatch.setattr(Path, "iterdir", guarded_iter)
+    def observe():
+        if reader == "root-binding":
+            found, evidence = module._read_selected_reference_at(work, ("work-item", "selected"), "WI-ARCHIVE-ENTITY-UNBOUND")
+            assert found
+        else:
+            evidence = []
+            assert module._category_locations_at(work, module.CATEGORIES["work-item"], "selected", binding_evidence=evidence) == [selected]
+        return tuple(evidence)
+    evidence = observe()
+    for path in (loose, closure_path, opaque):
+        replacement = tmp_path / "replacement"
+        replacement.write_bytes(b"Different unrelated payload")
+        replacement.replace(path)
+    module._verify_project_binding_evidence(evidence, "WI-ARCHIVE-ENTITY-UNBOUND")
+    # A real alias in an unclassified flat collection is still not ours to move.
+    write(opaque.parent / "selected.zip", "Potentially selected.\n")
+    with pytest.raises(module.LifecycleError) as error:
+        observe()
+    assert error.value.failure_id == "WI-ARCHIVE-ENTITY-UNBOUND"
+    # An unresolved mixed collection is not a qualified absence of aliases.
+    (opaque.parent / "selected.zip").unlink()
+    (opaque.parent / "nested").mkdir()
+    with pytest.raises(module.LifecycleError) as mixed:
+        observe()
+    assert mixed.value.failure_id == "WI-ARCHIVE-ENTITY-UNBOUND"
+
+
 def test_archive_membership_uses_exact_name_order_and_still_rejects_real_drift(tmp_path: Path) -> None:
     from pathlib import PureWindowsPath
     module = load_module()
