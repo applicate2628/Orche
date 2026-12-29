@@ -140,6 +140,11 @@ fn distinguishes_unknown_totals_from_zero_and_removes_only_confirmed_absences() 
     assert_eq!(view.selected(), Some("ledger-helper"));
     assert_eq!(view.stale().unwrap().total_runs, Some(1));
     data["state"] = json!("empty");
+    // A failed enumeration mislabeled as empty must not erase the selection.
+    observe(&mut view, data.to_string().as_bytes());
+    assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+    assert_eq!(view.selected(), Some("ledger-helper"));
+    assert_eq!(view.selection().stale.unwrap().total_runs, Some(1));
     data["cause"] = Value::Null;
     for field in ["itemCount", "totalRuns", "withEvidence"] {
         data[field] = json!(0);
@@ -170,6 +175,15 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
     let rows = &view.latest().unwrap().unwrap().items;
     assert_eq!((rows[0].total_runs, rows[1].total_runs), (Some(1), None));
     assert!(view.select("ledger-helper"));
+    assert!(view.selection().stale.is_none());
+    // A supposedly complete row with a read failure cannot mask old evidence.
+    let mut conflicting = data.clone();
+    conflicting["items"][0]["cause"] = json!("source-read-failed");
+    observe(&mut view, conflicting.to_string().as_bytes());
+    assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+    assert!(view.selection().current.is_none());
+    assert_eq!(view.selection().stale.unwrap().total_runs, Some(1));
+    observe(&mut view, data.to_string().as_bytes());
     assert!(view.selection().stale.is_none());
     assert!(view.select("missing"));
     assert!(view.selection().stale.is_none());

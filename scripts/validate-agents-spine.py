@@ -44,6 +44,7 @@ import subprocess
 import re
 import stat
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 # The extract lists only current spine cards, so parity needs no compatibility
@@ -468,7 +469,7 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     return {"version": 3, "routes": routes, "inventory": inventory, "documents": targets}, delivery
 
 
-def _check_codex_chain(args, proposal_size: int) -> None:
+def _check_codex_chain(args, proposal_size: int, *, report: bool) -> None:
     """Observe explicit layers only. Client-specific framing is not a file."""
     from production_installer import _contains_reparse
 
@@ -521,10 +522,11 @@ def _check_codex_chain(args, proposal_size: int) -> None:
         if reason in (b"project-override-hides-proposal", b"combined-instructions-over-budget"):
             print(f"FAIL: {reason.decode()}", file=sys.stderr)
         raise ValueError("Codex chain refused")
-    print(f"Selected Codex files: {int(result.stdout)} bytes, excluding client framing", file=sys.stderr)
+    if report:
+        print(f"Selected Codex files: {int(result.stdout)} bytes, excluding client framing", file=sys.stderr)
 
 
-def _prompt_hook(route: list[str], selected: bytes) -> None:
+def _prompt_hook(route: list[str], selected: bytes, recheck: Callable[[], None]) -> None:
     # Qualify the transport separately from source/entry budgets. Claude
     # 2.1.310 forwarded only part of the larger review and resume sets.
     # This is the tested publication payload size, not a vendor limit.
@@ -537,11 +539,12 @@ def _prompt_hook(route: list[str], selected: bytes) -> None:
     event = json.loads(payload.decode("utf-8")) if len(payload) <= limit else None
     if not isinstance(event, dict) or event.get("hook_event_name") != "UserPromptSubmit":
         raise ValueError("expected UserPromptSubmit")
+    recheck()
     context = {"hookEventName": "UserPromptSubmit", "additionalContext": selected.decode()}
     sys.stdout.buffer.write(json.dumps({"hookSpecificOutput": context}).encode())
 
 
-def _launch_action(client: str, options: list[str], selected: bytes) -> int:
+def _launch_action(client: str, options: list[str], selected: bytes, recheck: Callable[[], None]) -> int:
     """Hand off only to the existing source wrapper, with no alternate prompt source."""
     from provider_prompt import PROMPT_SNAPSHOT_MAX_BYTES, launch, parse_control, validate_snapshot_control
 
@@ -556,6 +559,7 @@ def _launch_action(client: str, options: list[str], selected: bytes) -> int:
     task = sys.stdin.buffer.read(limit + 1)
     if len(task) > limit or not task.decode("utf-8").strip():
         raise ValueError("invalid task input")
+    recheck()
     # Enter the same launch owner as invoke-{client}-prompt.py. A second
     # Python process could be killed by its parent on Ctrl+C before the
     # reserved terminal receipt is committed.
@@ -563,7 +567,7 @@ def _launch_action(client: str, options: list[str], selected: bytes) -> int:
                   stdin_snapshot=prefix + task)
 
 
-def _validate_projection(args, root: Path) -> int:
+def _checked_projection(args, root: Path, *, report: bool) -> tuple[bytes, list[str] | None, bytes]:
     from production_installer import _render_codex_document
 
     bundle, delivery = _project_instructions(root, args.native_projection, args.for_action)
@@ -605,12 +609,13 @@ def _validate_projection(args, root: Path) -> int:
         ("codex", sizes["AGENTS.md"], 32768 if args.codex_budget is None else args.codex_budget),
         ("claude", sizes[".claude/CLAUDE.md"], args.claude_budget),
     ):
-        print(f"Candidate {client}: {total} UTF-8 bytes", file=sys.stderr)
+        if report:
+            print(f"Candidate {client}: {total} UTF-8 bytes", file=sys.stderr)
         if budget is not None and total > budget:
             print(f"FAIL: {client} proposal exceeds budget by {total - budget} bytes", file=sys.stderr)
             raise ValueError("over budget")
     if args.project is not None:
-        _check_codex_chain(args, sizes["AGENTS.md"])
+        _check_codex_chain(args, sizes["AGENTS.md"], report=report)
     # Canonical bytes, including all deferred text, import, fences and source map.
     encoded = (json.dumps(bundle, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
     if args.check_projection:
@@ -629,10 +634,25 @@ def _validate_projection(args, root: Path) -> int:
             except (KeyError, TypeError, json.JSONDecodeError, UnicodeError):
                 pass
             raise ValueError("noncanonical projection or unknown inventory")
+    return encoded, delivery, selected
+
+
+def _validate_projection(args, root: Path) -> int:
+    checked = _checked_projection(args, root, report=True)
+    encoded, delivery, selected = checked
+
+    def recheck() -> None:
+        # Standard input can block across a policy update. Repeat the same
+        # checks after reading it, including when both source and reference
+        # have been replaced with a newer, internally consistent pair.
+        ok, _ = validate(args.spine, args.size_cap)
+        if not ok or _checked_projection(args, root, report=False) != checked:
+            raise ValueError("instruction projection changed during input")
+
     if args.prompt_hook:
-        _prompt_hook(args.for_action, selected)
+        _prompt_hook(args.for_action, selected, recheck)
     elif args.launch_action is not None:
-        return _launch_action(args.for_action[0], args.launch_action, selected)
+        return _launch_action(args.for_action[0], args.launch_action, selected, recheck)
     elif args.deliver_action or args.procedure is not None:
         sys.stdout.buffer.write(selected)
     elif delivery is not None:

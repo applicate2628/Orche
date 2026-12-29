@@ -29,9 +29,16 @@ impl State {
         matches!(self, Self::Complete | Self::Empty)
     }
 
-    fn accepts_counts(&self, runs: Option<u64>, evidence: Option<u64>) -> bool {
+    fn accepts_observation(
+        &self,
+        runs: Option<u64>,
+        evidence: Option<u64>,
+        cause: Option<&str>,
+    ) -> bool {
         match (runs, evidence) {
-            (Some(n), Some(m)) => self.known() && m <= n && (*self != Self::Empty || n == 0),
+            (Some(n), Some(m)) => {
+                self.known() && cause.is_none() && m <= n && (*self != Self::Empty || n == 0)
+            }
             (None, None) => !self.known(),
             _ => false,
         }
@@ -93,7 +100,7 @@ impl Snapshot {
         if !size_ok
             || !self
                 .state
-                .accepts_counts(self.total_runs, self.with_evidence)
+                .accepts_observation(self.total_runs, self.with_evidence, self.cause.as_deref())
         {
             return false;
         }
@@ -107,7 +114,11 @@ impl Snapshot {
                         "{}/{}/{}",
                         self.scope.active_dir, row.work_item, self.source
                     )
-                || !row.state.accepts_counts(row.total_runs, row.with_evidence)
+                || !row.state.accepts_observation(
+                    row.total_runs,
+                    row.with_evidence,
+                    row.cause.as_deref(),
+                )
             {
                 return false;
             }

@@ -363,16 +363,17 @@ class AgentsCoordinator:
                           session=self._session, asynchronous=True)
         return sdk, agent, CurrentAuthorityHooks(), config, request
 
-    def _check_handoff(self) -> None:
-        self._check_session()
+    def _check_handoff(self, request_id: str, request: ExecutionRequest, effect: str) -> None:
+        # Setup and claim callbacks can change admission without changing the
+        # Session ID. Recheck the owner without repeating launch preflight.
+        _check_cancellation()
+        self._current(request_id, request, effect, preflight=False)
         _check_cancellation()
 
     async def _run_sdk(
         self, request_id: str, prepared: tuple[Any, Any, Any, Any, ExecutionRequest], run_input: Any,
     ) -> Any:
         sdk, agent, hooks, config, request = prepared
-        # SDK setup may consult caller-owned objects before Runner touches history.
-        self._check_handoff()
         result = await sdk.Runner.run(
             agent,
             input=run_input,
@@ -384,15 +385,16 @@ class AgentsCoordinator:
         )
         # Session bookkeeping may await after the tool returns to the SDK.
         # Recheck the original binding at caller delivery without re-launching.
-        _check_cancellation()
-        self._current(request_id, request, "executor_result", preflight=False)
-        _check_cancellation()
+        self._check_handoff(request_id, request, "executor_result")
         return result
 
     async def run(self, request_id: str) -> Any:
         """Run the explicit coordinator, after current owner admission checks."""
         prepared = self._prepare(request_id, "coordinator_start")
-        return await self._run_sdk(request_id, prepared, json_text({"admitted_request_id": request_id}))
+        _, _, _, _, request = prepared
+        run_input = json_text({"admitted_request_id": request_id})
+        self._check_handoff(request_id, request, "coordinator_start")
+        return await self._run_sdk(request_id, prepared, run_input)
 
     async def resume(self, request_id: str, snapshot_id: str) -> Any:
         """Resume only a verified owner-held snapshot with fresh effect bindings."""
@@ -405,7 +407,7 @@ class AgentsCoordinator:
         _require_call(getattr(getattr(sdk, "RunState", None), "from_json", None),
                       "RunState.from_json", agent, {}, context_override={},
                       strict_context=True, asynchronous=True)
-        self._check_handoff()
+        self._check_handoff(request_id, request, "coordinator_resume")
         snapshot = claim(request, snapshot_id)
         if not isinstance(snapshot, dict):
             raise CoordinatorBindingError("resume owner did not return a verified snapshot object")
@@ -422,13 +424,14 @@ class AgentsCoordinator:
             raise CoordinatorBindingError("saved turn bound exceeds or omits the selected bound")
         # A claim callback may have switched sessions or observed shutdown.
         # Keep the claim consumed and stop before SDK deserialization.
-        self._check_handoff()
+        self._check_handoff(request_id, request, "coordinator_resume")
         state = await sdk.RunState.from_json(
             agent, snapshot, context_override={}, strict_context=True
         )
         # Deserialization may await. A saved approval or a check made before it
         # cannot authorize the resumed pending effect or a later model invocation.
         self._current(request_id, request, "coordinator_resume")
+        _check_cancellation()
         return await self._run_sdk(request_id, prepared, state)
 
 

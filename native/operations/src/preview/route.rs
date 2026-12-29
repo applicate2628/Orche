@@ -12,6 +12,12 @@ use std::collections::BTreeMap;
 struct Resolution {
     schema_version: u32,
     status: String,
+    // Only a denial can carry a failure ID or a configuration diagnostic.
+    // A resolved invocation may omit these fields or report JSON null.
+    #[serde(default, rename = "stableId")]
+    _stable_id: (),
+    #[serde(default, rename = "configurationDiagnostic")]
+    _configuration_diagnostic: (),
     selection_currentness: String,
     fallback: String,
     task_class: String,

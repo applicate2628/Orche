@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
+- Authors adapting a clear explanation into a report can now check whether a
+  reader can follow the same example and reach the key inference unaided.
+  The scientific exposition exercises show how an omitted premise changes
+  the answer and when a shorter presentation still works. Both pack checks
+  now recognize the revised shared text.
+
 - Astra default routing now resolves the newest trusted compatible model
   from the current host's exact model/effort observation, rather than a
   concrete factory generation. A missing or flat inventory is not evidence
@@ -79,6 +85,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   the runner returns, so a revoked result stays withheld.
 - The desktop panel reveals a changed failure explanation above older
   evidence. Repeating the same diagnosis preserves the scroll position.
+- Action delivery repeats the policy and routing checks after reading
+  input. A changed instruction set stops the handoff. Route preview
+  refuses a claimed success that carries a failure diagnostic.
+- The SDK checks current authority before starting, claiming a saved
+  turn or restoring it. Desktop keeps the last confirmed selection when
+  a reported complete or empty result also carries a read error.
+- Private history review can now prepare text findings in a mixed range
+  after checking binary content. A binary finding still blocks handoff
+  even after the display fills. The receiving owner can retry a failed
+  identity check with the original material in memory and preview a
+  complete review without applying it. Ordinary push checks are unchanged.
 
 ## 2026-12-28
 

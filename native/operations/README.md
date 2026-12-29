@@ -146,6 +146,11 @@ Use the same trusted source, dispatcher and reviewed version 3 reference.
 The calling owner fixes the client and action. Never infer either from
 a prompt. The route table covers all six combinations above. A missing,
 reordered, partial or stale selection stops the handoff before task input.
+Both automatic paths check again after reading input. Replacing the
+reference and its sources together still fails if the projection differs
+from the one checked before the read. On a submit hook, inspect the
+observed request and block reason. The outer CLI may exit successfully
+after the handler blocks a prompt.
 
 - For a managed CLI invocation, append `--launch-action TOPIC --terminal-receipt PATH`
   to the first command above. Put the remaining wrapper options last and
