@@ -52,6 +52,16 @@ For teaching from first principles, use these moves in dependency order where us
 
 Motivate each new term or symbol by a concrete need before defining it at first use. Give origin, units and range as relevant, then put it to work. Map borrowed notation. Distinguish given, sought and auxiliary quantities and track changes of scale, meaning or representation in prose and exhibits.
 
+### Deepen the explanation within the available space
+
+For a substantive rewrite, read the reasoning between the opening and the answer in each unit. Find the first step the intended reader could copy but could not justify. Keep sound explanations. For each gap, identify what the reader would have to guess and what they should be able to explain afterwards.
+
+- Rebuild that step in familiar words from a fact the reader already has. Show what changes, what must still hold and how that leads to the operation or interpretation. Where a plausible alternative fits part of the evidence, use a concrete difference to explain what distinguishes it. If the evidence cannot decide, show why. Never manufacture necessity for a definition, convention or modeling choice.
+- Follow the same object through the change. Connect the intermediate result to the formal expression, exhibit or evidence and use it in the next decision. Put the explanation at the difficult step. Replace a repeated premise, a preview or a restatement of an exhibit to make room. Preserve unique reasoning, qualifications, legibility and the agreed length.
+- Test the revision with the answer and ready-made rule covered. Leave the stated premises, definitions and relevant evidence visible. Can a reader justify the move, predict what a changed premise would affect or explain why the answer is indeterminate? Compare the old and new passages on that task. A better opening, a renamed operation or successful substitution alone cannot establish deeper understanding. Repair the first remaining guess and repeat. Distinguish an editorial check from an observed reader test.
+
+Use this test on the steps that carry the argument. Keep the questions and revision notes outside the publication unless they help the reader.
+
 ## Make each publication independently readable
 
 For every formula, including intermediate and unnumbered expressions, answer locally or point to a precise earlier result in the same work.
