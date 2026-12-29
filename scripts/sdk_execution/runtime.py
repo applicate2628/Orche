@@ -1486,20 +1486,21 @@ class SdkReviewExecutor:
         if run.observation is None:
             if run.terminal is None or run.terminal.get("status") != "blocked":
                 raise RuntimeBindingError("runtime_result_unavailable")
-            self.terminal = run.terminal
-            result_type = CoordinationInferenceResult if type(request) is CoordinationInferenceRequest else ExecutionResult
-            result = result_type(request=request, status="incomplete", execution_error=run.launch_error or "preworker_failure")
+            terminal = run.terminal
         else:
             from datetime import datetime, timezone
             from .receiving import receive_runtime_run
             updated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
             terminal = receive_runtime_run(run, artifact=self._artifact, started_at=self._started_at, updated_at=updated_at)
-            if (type(request) is ExecutionRequest and request.result_kind == "task"
-                    and request.tool_profile == "prompt-only" and terminal.get("status") == "completed"):
-                self._received_task_terminal_sha256 = _task_terminal_sha256(terminal)
-            self.terminal = terminal
+        if type(request) is ExecutionRequest and request.result_kind == "task":
+            # Keep the original receipt even for blocked attempts and status-only callers.
+            self._received_task_terminal_sha256 = _task_terminal_sha256(terminal)
+        self.terminal = terminal
+        result_type = CoordinationInferenceResult if type(request) is CoordinationInferenceRequest else ExecutionResult
+        if run.observation is None:
+            result = result_type(request=request, status="incomplete", execution_error=run.launch_error or "preworker_failure")
+        else:
             result = run.observation.result
-            result_type = CoordinationInferenceResult if type(request) is CoordinationInferenceRequest else ExecutionResult
             if result is None and run.observation.pre_effect_refusal and terminal.get("status") == "blocked":
                 # This is an incomplete tool projection of received refusal,
                 # never an observed SDK result or permission to retry.
@@ -1537,16 +1538,21 @@ class SdkReviewExecutor:
             raise asyncio.CancelledError()
         self._current(request, "executor_result")
         selection, artifact = self._selection, self._artifact
-        if not os.path.lexists(Path(selection.work_item) / "agent-runs.jsonl"):
-            return None
-        expected_launch = (retained.selection if retained is not None else selection).expected_launch_sha256
+        # A live executor already knows its launch even if receiving was interrupted.
+        # A replacement Host can only use the launch pin it was explicitly given.
+        run = retained if retained is not None else self.runtime_run
+        expected_launch = (run.selection if run is not None else selection).expected_launch_sha256
         received_terminal = self._received_task_terminal_sha256
+        if not os.path.lexists(Path(selection.work_item) / "agent-runs.jsonl"):
+            if run is not None:
+                raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+            return None
 
         def project_receipt(writer, validator, events):
             launches = [row for row in events if row.get("runId") == request.external_dispatch_id]
             terminals = [row for row in events if row.get("runId") == request.external_evidence_run_id
                          or row.get("launchRunId") == request.external_dispatch_id]
-            if not launches and not terminals:
+            if not launches and not terminals and run is None:
                 return None
             expected = _sdk_event_binding(request, selection)
             if (len(launches) != 1 or launches[0].get("eventKind") != "launch"
@@ -1557,23 +1563,25 @@ class SdkReviewExecutor:
                         and writer.launch_event_sha256(launches[0], validator) != expected_launch)):
                 raise RuntimeBindingError("admitted_task_receipt_binding_changed")
             if not terminals:
+                if received_terminal is not None:
+                    raise RuntimeBindingError("admitted_task_receipt_binding_changed")
                 return AdmittedTaskStatus("unsettled", request.external_dispatch_id)
             terminal = terminals[0]
+            # Qualification precedes ledger validation, which owns allowed status values.
+            terminal_status = terminal.get("status")
             if (terminal.get("eventKind") != "terminal"
+                    or not isinstance(terminal_status, str)
                     or terminal.get("runId") != request.external_evidence_run_id
                     or terminal.get("launchRunId") != request.external_dispatch_id
                     or terminal.get("terminalClass") != "external-nonauthorizing"
                     or terminal.get("authorizing") is not False or terminal.get("closesRunIds") != []
-                    or (retained is not None and (terminal.get("gate") != "none"
-                        or _task_terminal_sha256(terminal) != received_terminal))
+                    or terminal.get("gate") != "none"
+                    or (received_terminal is not None and _task_terminal_sha256(terminal) != received_terminal)
                     or terminal.get("artifact") not in (None, artifact)
-                    or (terminal.get("status") == "completed" and terminal.get("artifact") != artifact)):
+                    or (terminal_status == "completed" and terminal.get("artifact") != artifact)):
                 raise RuntimeBindingError("admitted_task_receipt_binding_changed")
-            return AdmittedTaskStatus(terminal["status"], request.external_dispatch_id,
+            return AdmittedTaskStatus(terminal_status, request.external_dispatch_id,
                                       request.external_evidence_run_id)
-
-        if retained is None:
-            return project_receipt(*_events(selection))
 
         status = None
 
@@ -1591,7 +1599,7 @@ class SdkReviewExecutor:
                         raise RuntimeBindingError("admitted_task_receipt_binding_changed")
                     seen.add(key)
             status = project_receipt(writer, validator, events)
-            if status is None or status.status != "completed":
+            if retained is not None and (status is None or status.status != "completed"):
                 raise RuntimeBindingError("admitted_task_result_unavailable")
 
         _events(selection, qualify_receipt=qualify_receipt)

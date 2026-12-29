@@ -901,6 +901,28 @@ def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tm
     marker.write_bytes(b"0" * 64)
     assert hook(scoped).returncode == 2
     marker.write_bytes(initial)
+    # A restored marker cannot stand in for startup in a replacement
+    # directory, even when the project, session and bundle are unchanged.
+    moved = run.rename(tmp_path / "moved")
+    run.mkdir()
+    marker.write_bytes(initial)
+    for candidate in (run, moved):
+        args[-1] = str(candidate)
+        refused = hook(scoped)
+        assert refused.returncode == 2 and not refused.stdout
+        assert (candidate / marker.name).read_bytes() == initial
+    dirty = tmp_path / "dirty"
+    dirty.mkdir()
+    args[-1] = str(dirty)
+    stale = dirty / "leftover"
+    stale.write_bytes(b"private")
+    refused = hook(start, "--session-start-hook")
+    assert refused.returncode == 2 and not refused.stdout and list(dirty.iterdir()) == [stale]
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    args[-1] = str(fresh)
+    assert hook(start, "--session-start-hook").returncode == 0
+    assert hook(scoped).stdout == result.stdout
     assert hook(start, "--session-start-hook").returncode == 2
     assert hook(scoped).returncode == 2
     del args[-4:]

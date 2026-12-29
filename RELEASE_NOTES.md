@@ -422,6 +422,19 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   identity check with the original material in memory and preview a
   complete review without applying it. Ordinary push checks are unchanged.
 
+- Claude publication checks now bind a fresh startup to its run directory.
+  A moved directory or copied marker blocks delivery until the original
+  session state is restored or a new session starts.
+- SDK consumers can recover a matching task receipt without dispatching
+  again. An already recorded outcome stops late replies before a new file
+  is created. Live status reads check the original launch and outcome.
+- Route preview can compare the caller's original tier and effort limits
+  with the resolver report. A changed or missing limit stops the preview.
+- The offline admission model skips an outstanding receipt when filling
+  the next available slot after a handoff. The original hold stays charged.
+- Desktop users can page through long task details with PageUp and PageDown
+  while retaining the selection and keyboard focus.
+
 ## 2026-12-28
 
 - Pure native-role receipt planning now retains uncertainty for both the

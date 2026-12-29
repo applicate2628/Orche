@@ -316,6 +316,29 @@ struct Scope {
     read_only: bool,
     #[serde(default, deserialize_with = "explicit_bool")]
     write: Option<bool>,
+    #[serde(default, deserialize_with = "optional_object")]
+    routing_constraints: Option<RoutingConstraints>,
+}
+
+// Compare the caller's floors, not the selected pair. Only the resolver
+// knows the live policy's tier and effort orders.
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RoutingConstraints {
+    #[serde(default, deserialize_with = "reported_string")]
+    required_model_tier: Option<String>,
+    #[serde(default, deserialize_with = "reported_string")]
+    required_effort: Option<String>,
+}
+
+impl RoutingConstraints {
+    fn valid(&self) -> bool {
+        (self.required_model_tier.is_some() || self.required_effort.is_some())
+            && [&self.required_model_tier, &self.required_effort]
+                .into_iter()
+                .flatten()
+                .all(|s| !s.is_empty() && s.trim() == s)
+    }
 }
 
 // A missing write limit and an explicit JSON null are different to the resolver.
@@ -352,6 +375,27 @@ pub fn preview_bound_route(
     role: &str,
     required_skill: Option<&str>,
     expected_checkpoint: Option<&str>,
+) -> Result<Value, &'static str> {
+    preview_route_with_constraints(
+        input,
+        output,
+        task,
+        role,
+        required_skill,
+        expected_checkpoint,
+        None,
+    )
+}
+
+/// Verify independently retained routing floors without ranking the selected pair.
+pub fn preview_route_with_constraints(
+    input: &[u8],
+    output: &str,
+    task: &str,
+    role: &str,
+    required_skill: Option<&str>,
+    expected_checkpoint: Option<&str>,
+    expected_constraints: Option<&str>,
 ) -> Result<Value, &'static str> {
     let needs = read_only_requirements(output)?;
     if input.len() > 65536 {
@@ -412,6 +456,20 @@ pub fn preview_bound_route(
         }
     }
     let scope = &r.approved_execution_scope;
+    let limits = scope.routing_constraints.as_ref();
+    if limits.is_some_and(|c| !c.valid()) {
+        return Err("invalid-resolution");
+    }
+    if let Some(raw) = expected_constraints {
+        let expected: RoutingConstraints =
+            parse_object(raw.as_bytes()).map_err(|_| "invalid-routing-constraints")?;
+        if !expected.valid() {
+            return Err("invalid-routing-constraints");
+        }
+        if limits != Some(&expected) {
+            return Err("routing-constraints-mismatch");
+        }
+    }
     if scope.write == Some(true) || (!scope.read_only && scope.write != Some(false)) {
         return Err("read-only-scope-required");
     }

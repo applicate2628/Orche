@@ -98,8 +98,26 @@ fn project_step(
     }
 }
 
+enum DetailPage {
+    Up,
+    Down,
+}
+
+impl DetailPage {
+    fn target(self, offset: Pixels, height: Pixels, limit: Pixels) -> Pixels {
+        // Keep a strip of the previous page visible across long evidence lists.
+        let step = height * 0.9;
+        match self {
+            Self::Up => offset + step,
+            Self::Down => offset - step,
+        }
+        .clamp(-limit, px(0.))
+    }
+}
+
 enum Shortcut {
     Task(Navigation),
+    Details(DetailPage),
     Project(Navigation),
     Refresh,
 }
@@ -116,6 +134,8 @@ fn shortcut(key: &str, modifiers: &Modifiers, live: bool, held: bool) -> Option<
             "down" => Some(Shortcut::Task(Next)),
             "home" => Some(Shortcut::Task(First)),
             "end" => Some(Shortcut::Task(Last)),
+            "pageup" => Some(Shortcut::Details(DetailPage::Up)),
+            "pagedown" => Some(Shortcut::Details(DetailPage::Down)),
             "f5" if live && !held => Some(Shortcut::Refresh),
             _ => None,
         };
@@ -232,6 +252,21 @@ impl WindowView {
             event.is_held,
         ) {
             Some(Shortcut::Refresh) => self.refresh(cx),
+            Some(Shortcut::Details(page)) => {
+                // Tab can focus another row. Keep the displayed task and keyboard focus.
+                if self.view.selected().is_none() {
+                    return;
+                }
+                let scroll = &self.detail_scroll.handle;
+                let mut offset = scroll.offset();
+                let next =
+                    page.target(offset.y, scroll.bounds().size.height, scroll.max_offset().y);
+                if next != offset.y {
+                    offset.y = next;
+                    scroll.set_offset(offset);
+                    cx.notify();
+                }
+            }
             Some(Shortcut::Project(direction)) => {
                 let Some(live) = &self.live else { return };
                 let current = live
@@ -520,7 +555,9 @@ impl Render for WindowView {
             .bg(rgb(0xf5f7fb))
             .track_scroll(&self.task_scroll)
             .overflow_y_scroll()
-            .child(caption("Задачи   ·   ↑ ↓   Home / End"));
+            .child(caption(
+                "Задачи   ·   ↑ ↓   Home / End\nСведения   ·   PageUp / PageDown",
+            ));
         self.tasks.reserve(data.items.len());
         for (index, row) in data.items.iter().enumerate() {
             let name = row.work_item.clone();
@@ -824,6 +861,29 @@ mod tests {
     }
 
     #[test]
+    fn page_keys_scroll_details_in_both_modes_with_overlap_and_bounded_offsets() {
+        use super::px;
+
+        for live in [false, true] {
+            let page = |key, held, offset| {
+                let Some(Shortcut::Details(direction)) =
+                    shortcut(key, &Modifiers::default(), live, held)
+                else {
+                    panic!("expected detail navigation");
+                };
+                direction.target(offset, px(100.), px(125.))
+            };
+            let first = page("pagedown", false, px(0.));
+            assert!(first < px(0.) && first > px(-100.));
+            let last = page("pagedown", true, first);
+            assert_eq!(last, px(-125.));
+            assert_eq!(page("pagedown", true, last), last);
+            assert_eq!(page("pageup", false, first), px(0.));
+            assert_eq!(page("pageup", true, px(0.)), px(0.));
+        }
+    }
+
+    #[test]
     fn only_explicit_live_shortcuts_may_start_reads() {
         let plain = Modifiers::default();
         let ctrl = Modifiers {
@@ -857,6 +917,5 @@ mod tests {
             Some(Shortcut::Task(Navigation::Next))
         ));
         assert!(shortcut("tab", &plain, true, false).is_none());
-        assert!(shortcut("pageup", &plain, true, false).is_none());
     }
 }

@@ -364,7 +364,7 @@ def terminal_payload(request: ExecutionRequest, observation: Any, *, output_cont
     return payload
 
 
-def _read_receiving_launch(owner, work_item, request, ledger_max_events, ledger_max_bytes):
+def _read_receiving_launch(owner, work_item, request, ledger_max_events, ledger_max_bytes, *, require_unsettled=False):
     writer = owner._ledger_owner()
     validator = writer.load_validator()
     budget = (None if ledger_max_events is None and ledger_max_bytes is None
@@ -375,10 +375,23 @@ def _read_receiving_launch(owner, work_item, request, ledger_max_events, ledger_
     events = validator.load_jsonl(ledger, errors, source_bytes=raw, ledger_resource_budget=budget)
     if errors:
         raise ValueError("SDK ledger unavailable before receiving")
-    launches = [event for event in events if event.get("eventKind") == "launch"
-                and event.get("runId") == request.external_dispatch_id]
-    if len(launches) != 1:
+    # The ledger treats case aliases as collisions, never as proof of identity.
+    dispatch = request.external_dispatch_id.casefold()
+    launches = [event for event in events if isinstance(event.get("runId"), str)
+                and event["runId"].casefold() == dispatch]
+    if (len(launches) != 1 or launches[0].get("eventKind") != "launch"
+            or launches[0]["runId"] != request.external_dispatch_id):
         raise ValueError("SDK result has no unique admitted launch")
+    if require_unsettled:
+        # Only receive_terminal can reconcile an existing settlement. A new
+        # artifact path must not let a late reply create a second receipt.
+        evidence = request.external_evidence_run_id.casefold()
+        for event in events:
+            run_id = event.get("runId")
+            launch_id = event.get("launchRunId")
+            if ((isinstance(run_id, str) and run_id.casefold() == evidence)
+                    or (isinstance(launch_id, str) and launch_id.casefold() == dispatch)):
+                raise ValueError("E_EXTERNAL_TERMINAL_RECEIPT_EXISTS")
     return writer, validator, budget, launches[0]
 
 
@@ -526,6 +539,7 @@ def receive_runtime_run(
     owner = _provider_owner()
     writer, validator, _, launch = _read_receiving_launch(
         owner, item, run.request, run.selection.ledger_max_events, run.selection.ledger_max_bytes,
+        require_unsettled=True,
     )
     # A known mismatch must not create an artifact. Receiving and the
     # atomic writer still recheck the same original pin after creation.

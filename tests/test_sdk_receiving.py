@@ -281,6 +281,48 @@ def test_replaced_launch_cannot_receive_old_worker_result(monkeypatch, tmp_path,
     assert ledger.read_bytes() == before
 
 
+def test_launch_alias_cannot_create_a_receipt(monkeypatch, tmp_path):
+    from sdk_execution.receiving import receive_runtime_run
+    run = runtime_run_fixture(monkeypatch, tmp_path)
+    item = Path(run.selection.work_item)
+    ledger = item / "agent-runs.jsonl"
+    launch = json.loads(ledger.read_bytes())
+    alias_id = launch["runId"].upper()
+    assert alias_id != launch["runId"] and alias_id.casefold() == launch["runId"].casefold()
+    alias = {**launch, "runId": alias_id, "externalDispatchId": alias_id}
+    for rows in ((alias,), (launch, alias)):
+        changed = ("\n".join(map(json_text, rows)) + "\n").encode("utf-8")
+        ledger.write_bytes(changed)
+        with pytest.raises(ValueError):
+            receive_runtime_run(run, **receive_options())
+        assert ledger.read_bytes() == changed
+        assert not (item / receive_options()["artifact"]).exists()
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_late_result_cannot_create_another_receipt(monkeypatch, tmp_path, blocked):
+    from sdk_execution.receiving import receive_runtime_run
+    failure = (lambda p: dataclasses.replace(p, target_exit_code=1)) if blocked else None
+    run = runtime_run_fixture(monkeypatch, tmp_path, alter_process=failure)
+    item = Path(run.selection.work_item)
+    terminal = receive_runtime_run(run, **receive_options())
+    assert terminal["status"] == ("blocked" if blocked else "completed")
+    ledger = item / "agent-runs.jsonl"
+    artifact = item / terminal["artifact"]
+    before = ledger.read_bytes(), artifact.read_bytes()
+
+    late = {**receive_options(), "artifact": "reviews/late.json"}
+    with pytest.raises(ValueError):
+        receive_runtime_run(run, **late)
+    assert not (item / late["artifact"]).exists()
+    assert (ledger.read_bytes(), artifact.read_bytes()) == before
+    # A lost acknowledgement can still be reconciled against the exact receipt.
+    assert receive_terminal(item, run.request, run.observation, **receive_options(),
+                            ledger_max_events=100, ledger_max_bytes=1048576,
+                            output_context=run.output_context) == terminal
+    assert ledger.read_bytes() == before[0]
+
+
 def test_observed_versions_are_unpinned_retained_scanned_and_artifact_bound(monkeypatch, tmp_path):
     import hashlib
     from sdk_execution import runtime

@@ -44,4 +44,6 @@ mod route;
 #[cfg(feature = "native-dispatcher")]
 pub use preview::review::{ReviewProgress, assemble_review};
 #[cfg(feature = "native-dispatcher")]
-pub use route::{preview_bound_route, preview_route, preview_route_with_skill};
+pub use route::{
+    preview_bound_route, preview_route, preview_route_with_constraints, preview_route_with_skill,
+};

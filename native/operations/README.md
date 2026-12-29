@@ -238,8 +238,11 @@ installer templates separately.
   or `.claude/settings.local.json` from project root through the working
   directory. The launcher must independently exclude other sources and
   verify actual delivery. A missing handler cannot report its absence.
-  The first handler accepts only a fresh startup. It writes one digest
-  of the session, project, working directory, route and reviewed bundle.
+  The first handler requires an empty directory at startup. It binds the
+  session, project, working directory, route and reviewed bundle to the
+  absolute path and file identity of that directory. A missing stable
+  identifier, a rename or a replacement with a different identity blocks
+  delivery. Start fresh after upgrading an older marker.
   The second rechecks them before releasing any procedure. A repeated
   startup marks the directory unusable. Never reuse it after failure.
   Restore the reviewed inputs and restart with a fresh directory if
@@ -341,6 +344,14 @@ a caller-selected compatible older model. A mismatch, unknown scope, edit
 request or malformed record returns 2 without a report. The report omits
 the invocation, internal prompts and rationale. The resolver must select a
 generic explicit profile without agent type, inherited turns or fallback.
+
+If the caller sets routing floors, keep the original `routingConstraints`
+object from the approved scope. Pass that copy after the role with
+`--expected-routing-constraints-json JSON`. Use one or both nonempty
+strings `requiredModelTier` and `requiredEffort`. A missing or changed
+floor fails the comparison. Without a retained copy the preview can
+check the shape of reported limits only. The resolver alone owns the
+policy order and may select a pair above the requested minimum.
 
 If the caller requires a particular worker skill, pass the same
 `--worker-skill-selection-json JSON` to the resolver and after the role in

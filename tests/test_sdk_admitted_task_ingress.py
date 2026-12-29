@@ -733,6 +733,58 @@ def test_admitted_task_reloads_same_receipt_without_second_dispatch(tmp_path, mo
     assert len(calls) == sdk.calls.count("send") == 1
 
 
+def test_replacement_refuses_missing_or_malformed_task_status(tmp_path, monkeypatch):
+    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+    with ProcessRunnerV1() as process:
+        first = asyncio.run(build(process).dispatch_admitted_task("approved-task"))
+    assert first.status == "completed"
+    ledger = item / "agent-runs.jsonl"
+    original = ledger.read_bytes()
+    launch, terminal = (json.loads(line) for line in original.splitlines())
+    del terminal["status"]
+    with ProcessRunnerV1() as replacement:
+        executor = build(replacement)
+        for invalid in (terminal, {**terminal, "status": []}):
+            changed = ("\n".join(map(json_text, (launch, invalid))) + "\n").encode("utf-8")
+            ledger.write_bytes(changed)
+            with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+                asyncio.run(executor.dispatch_admitted_task("approved-task"))
+            assert ledger.read_bytes() == changed
+        ledger.write_bytes(original)
+        assert asyncio.run(executor.dispatch_admitted_task("approved-task")) == first
+    assert len(calls) == sdk.calls.count("send") == 1
+
+
+@pytest.mark.parametrize("change", ["launch", "terminal", "missing-terminal"])
+def test_live_status_replay_requires_original_attempt(tmp_path, monkeypatch, change):
+    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+    if change == "missing-terminal":
+        sdk.failure = "send"
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        assert first.status == ("blocked" if sdk.failure else "completed")
+        ledger = item / "agent-runs.jsonl"
+        original = ledger.read_bytes()
+        launch, terminal = (json.loads(line) for line in original.splitlines())
+        # Keep the same request commitment and both run IDs. Each changed
+        # ledger is independently valid but no longer the received attempt.
+        if change == "launch":
+            launch["startedAt"] = launch["updatedAt"] = "2025-01-01T00:00:00Z"
+        elif change == "terminal":
+            terminal["evidence"][0]["ref"] = "different task evidence"
+        rows = [launch] if change == "missing-terminal" else [launch, terminal]
+        changed = ("\n".join(map(json_text, rows)) + "\n").encode("utf-8")
+        ledger.write_bytes(changed)
+        runtime._events(executor._selection)
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+            asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        assert ledger.read_bytes() == changed
+        ledger.write_bytes(original)
+        assert asyncio.run(executor.dispatch_admitted_task("approved-task")) == first
+    assert len(calls) == sdk.calls.count("send") == 1
+
+
 def test_live_prompt_only_result_requires_current_owner_and_unchanged_receipt(tmp_path, monkeypatch):
     build, calls, sdk, item, current = _case(tmp_path, monkeypatch, profile=_PROFILES[0])
     with ProcessRunnerV1() as process:

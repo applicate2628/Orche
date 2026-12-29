@@ -90,8 +90,14 @@ class SyntheticPool:
                           self.all_gated, self.target, self.hard_limit)
 
     def grant_next(self, candidates, issuer=1):
-        key = preferred(candidates)
-        if key is not None and self.grant(key, issuer):
+        _, room = adaptive(self.held(), self.external, self.target, self.hard_limit)
+
+        def pending(key):
+            state = self.rights.get(key)
+            return key not in self.external and (state == 'reserved' or (state is None and room > 0))
+
+        key = preferred(candidates, pending)
+        if key is not None and self.eligible(key) and self.grant(key, issuer):
             return key
         return None
 
@@ -337,7 +343,8 @@ def priority(selected):
     return current['C']
 
 def choose(candidates, held, external, fresh, all_gated, target, hard_limit=None):
-    key = preferred(candidates)
+    occupied = set(held).union(external)
+    key = preferred(candidates, lambda identity: identity not in occupied)
     if admissible(key, held, external, fresh, all_gated, target, hard_limit):
         return key
     return None
@@ -346,8 +353,9 @@ def admissible(key, held, external, fresh, all_gated, target, hard_limit):
     return (fresh and all_gated and key not in held and key not in external
             and adaptive(held, external, target, hard_limit)[1] > 0)
 
-def preferred(candidates):
-    permitted = [(i, identity) for i, (identity, signed, claimed, cancelled) in enumerate(candidates) if not cancelled]
+def preferred(candidates, eligible=lambda key: True):
+    permitted = [(i, identity) for i, (identity, signed, claimed, cancelled) in enumerate(candidates)
+                 if not cancelled and eligible(identity)]
     if not permitted:
         return None
     return min(permitted, key=lambda p: (not candidates[p[0]][1], p[0]))[1]
@@ -422,6 +430,22 @@ def admission_replay():
     assert not pool.begin('manual', 2) and not pool.grant('auto', 2)
     assert not pool.finish('manual', 1) and pool.finish('manual', 2)
     assert pool.grant('auto', 2) and pool.begin('auto', 2)
+
+    # One free slot after a handoff. A duplicate receipt cannot start new work.
+    pool = SyntheticPool(target=2)
+    assert pool.grant('manual') and pool.begin('manual')
+    pool.lose('manual')
+    pool.authority = 2
+    assert pool.grant('manual', 2) and not pool.begin('manual', 2)
+    assert pool.grant_next(queue, 2) == 'auto' and pool.begin('auto', 2)
+    assert pool.rights['manual'] == 'unknown' and not pool.grant('extra', 2)
+    assert pool.finish('manual', 2) and not pool.finish('manual', 2)
+    assert pool.grant_next(queue, 2) is None
+
+    pool = SyntheticPool(target=2)
+    pool.external.add('manual')
+    assert choose(queue, [], pool.external, True, True, 2) == 'auto'
+    assert pool.grant_next(queue) == 'auto' and pool.begin('auto')
     return peaks
 
 def acceptance_replay(rates):

@@ -2,7 +2,9 @@ mod instructions;
 #[cfg(windows)]
 mod reminder;
 
-use orche_native_operations::{preview_bound_route, preview_read_only, publication_match};
+use orche_native_operations::{
+    preview_read_only, preview_route_with_constraints, publication_match,
+};
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
@@ -82,6 +84,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
             };
             let mut selector = None;
             let mut checkpoint = None;
+            let mut constraints = None;
             while let Some(flag) = args.next() {
                 let value = args.next().and_then(|v| v.into_string().ok());
                 match (flag.to_str(), value) {
@@ -91,8 +94,15 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
                     (Some("--expected-checkpoint-json"), Some(v)) if checkpoint.is_none() => {
                         checkpoint = Some(v);
                     }
+                    (Some("--expected-routing-constraints-json"), Some(v))
+                        if constraints.is_none() =>
+                    {
+                        constraints = Some(v);
+                    }
                     _ => {
-                        let reason = if flag == "--expected-checkpoint-json" {
+                        let reason = if flag == "--expected-routing-constraints-json" {
+                            "invalid-routing-constraints"
+                        } else if flag == "--expected-checkpoint-json" {
                             "invalid-checkpoint-selection"
                         } else {
                             "invalid-skill-selection"
@@ -104,13 +114,14 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
             }
             let mut input = Vec::new();
             io::stdin().lock().take(65537).read_to_end(&mut input)?;
-            match preview_bound_route(
+            match preview_route_with_constraints(
                 &input,
                 output.to_str().unwrap_or_default(),
                 task.to_str().unwrap_or_default(),
                 role.to_str().unwrap_or_default(),
                 selector.as_deref(),
                 checkpoint.as_deref(),
+                constraints.as_deref(),
             ) {
                 Ok(report) => writeln!(io::stdout().lock(), "{report}")?,
                 Err(reason) => {
@@ -122,7 +133,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
         _ => {
             let _ = writeln!(
                 io::stderr().lock(),
-                "usage: orche-native check-codex-chain | project-instructions [CLIENT ACTION] | assemble-review | publication-match [--serial] | mcp-usage-reminder | preview-read-only OUTPUT MUTATION | preview-route OUTPUT TASK ROLE [--worker-skill-selection-json JSON] [--expected-checkpoint-json JSON]"
+                "usage: orche-native check-codex-chain | project-instructions [CLIENT ACTION] | assemble-review | publication-match [--serial] | mcp-usage-reminder | preview-read-only OUTPUT MUTATION | preview-route OUTPUT TASK ROLE [--worker-skill-selection-json JSON] [--expected-checkpoint-json JSON] [--expected-routing-constraints-json JSON]"
             );
             return Ok(ExitCode::from(2));
         }

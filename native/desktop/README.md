@@ -91,6 +91,7 @@ upstream command in the one-shot example.
 | Tab / Shift+Tab | Move focus between controls without changing the selected task. |
 | ↑ / ↓ | Select the previous or next visible task from the focused row or the current selection. With neither, ↑ starts at the end and ↓ at the beginning. |
 | Home / End | Select the first or last task. |
+| PageUp / PageDown | Scroll the displayed task details in either mode. Keep a tenth of the previous page visible without changing focus or selection. |
 | Ctrl+PageUp / Ctrl+PageDown | In live mode, switch to the previous or next project in launch order. Stop at the ends. |
 | F5 | In live mode, refresh the current project. |
 

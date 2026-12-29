@@ -563,16 +563,19 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
     return observed
 
 
-def _hook_directory(args) -> Path:
+def _hook_directory(args) -> tuple[Path, os.stat_result]:
     """The launching owner supplies an isolated directory outside the project."""
     from production_installer import _contains_reparse
 
     directory = args.hook_run_dir
     if (args.project is None or directory is None or not directory.is_absolute()
             or ".." in directory.parts or directory.is_relative_to(args.project.absolute())
-            or _contains_reparse(directory) or not directory.is_dir()):
+            or _contains_reparse(directory)):
         raise ValueError("unbound hook directory")
-    return directory
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or not info.st_ino:
+        raise ValueError("missing hook directory identity")
+    return directory, info
 
 
 def _check_hook_sources(project: Path, cwd: Path) -> None:
@@ -599,14 +602,15 @@ def _check_hook_sources(project: Path, cwd: Path) -> None:
 
 def _hook_binding(args, event: dict, encoded: bytes) -> tuple[Path, str]:
     """Bind one fresh Claude process to its startup projection."""
-    directory = _hook_directory(args)
+    directory, info = _hook_directory(args)
     cwd = Path.cwd()
     session = event.get("session_id")
     if (not isinstance(event.get("cwd"), str) or Path(event["cwd"]) != cwd
             or not isinstance(session, str) or not session.strip()):
         raise ValueError("unbound hook session")
-    # Neither paths nor session identifiers come from a previous run's record.
-    scope = json.dumps([str(args.project.absolute()), str(cwd), session, args.for_action]).encode()
+    # A renamed directory or a new one at the same path needs its own startup.
+    scope = json.dumps([str(args.project.absolute()), str(cwd), session, args.for_action,
+                        str(directory), info.st_dev, info.st_ino]).encode()
     fingerprint = hashlib.sha256(scope + b"\n" + encoded).hexdigest()
     return directory / "orche-start.sha256", fingerprint
 
@@ -616,7 +620,7 @@ def _check_hook_settings(args) -> str:
     from production_installer import _contains_reparse
     from sdk_execution.contracts import json_text, strict_json
 
-    run = _hook_directory(args)
+    run, _ = _hook_directory(args)
     path = args.check_hook_settings
     if (not path.is_absolute() or ".." in path.parts or path.is_relative_to(args.project)
             or _contains_reparse(path) or not path.is_file() or any(run.iterdir())):
@@ -671,7 +675,7 @@ def _prompt_hook(args, selected: bytes, encoded: bytes, recheck: Callable[[], No
     else:
         marker, fingerprint = _hook_binding(args, event, encoded)
         if args.hook == "SessionStart":
-            if event.get("source") != "startup":
+            if event.get("source") != "startup" or any(marker.parent.iterdir()):
                 raise ValueError("fresh session required")
             with marker.open("xb") as stream:
                 stream.write(fingerprint.encode("ascii"))
@@ -968,7 +972,7 @@ def main(argv: list[str] | None = None) -> int:
         # imports and protocol errors in the blocking boundary.
         try:
             if args.hook == "SessionStart":
-                directory = _hook_directory(args)
+                directory, _ = _hook_directory(args)
                 # A client can ignore a failed restart. Invalidate a prior
                 # binding before checking the new inputs, even on a resume.
                 if (directory / "orche-start.sha256").exists():

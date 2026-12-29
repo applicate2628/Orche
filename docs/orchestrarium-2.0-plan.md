@@ -643,9 +643,25 @@ The harness started the client only after complete explicit delivery.
 No provider inference, trusted installation or automatic enforcement
 is established. Keep the automatic and staged checks above separate.
 
+**Follow-up on the same clients.** With the directory check enabled,
+one nested Claude session sent requests on turns 1, 3, 5 and 7 only.
+The current request added the publication procedure once on each.
+A missing reference, extra settings, a replacement run directory with
+the copied marker and a changed entry stopped turns 2, 4, 6 and 8.
+Restoring the original directory recovered turn 7. Codex repeated the
+two explicit deliveries and six refusals. These were local synthetic
+exchanges. Installed trust, automatic Codex delivery and recovery
+across client restarts remain open.
+
 The SDK receiver rejects a replacement launch even if only its timestamps
 changed, including recovery with an existing artifact. A task without a
 retained binding cannot settle. Old reviews keep their matching rules.
+Status replay in the same executor also checks the original outcome.
+A known settlement prevents late artifact creation. A concurrent commit
+after this check still requires reconciliation. The offline ADM1 model
+keeps an unknown attempt charged while selecting other eligible work.
+This does not qualify admission on two nodes. Route preview can compare
+retained caller limits without reordering providers.
 Desktop now checks partial summaries with a known item count against
 journal states. Unknown enumeration still permits individually valid rows.
 

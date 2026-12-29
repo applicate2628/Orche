@@ -175,9 +175,11 @@ impl Snapshot {
         };
         if !size_ok
             || !valid_observation_time(&self.observed_at)
-            || !self
-                .state
-                .accepts_observation(self.total_runs, self.with_evidence, self.cause.as_deref())
+            || !self.state.accepts_observation(
+                self.total_runs,
+                self.with_evidence,
+                self.cause.as_deref(),
+            )
         {
             return false;
         }

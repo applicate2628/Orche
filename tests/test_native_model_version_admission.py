@@ -132,8 +132,8 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.source({BASE: CURRENT, CURRENT: NEXT})
         desc = self.describe({CURRENT: ["xhigh"], NEXT: ["high", "xhigh"], "gpt-6.2-sol": ["xhigh"]})
 
-        def preview(data, output="inspection"):
-            return subprocess.run([binary, "preview-route", output, task, role], input=data,
+        def preview(data, output="inspection", *flags):
+            return subprocess.run([binary, "preview-route", output, task, role, *flags], input=data,
                                   capture_output=True, text=True, timeout=10)
 
         default = self.resolve(desc, scope={"readOnly": True})
@@ -156,6 +156,31 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         def rejected(data, reason, output="inspection"):
             run = preview(data, output)
             self.assertEqual((run.returncode, run.stdout, run.stderr), (2, "", reason + "\n"))
+
+        # Limits stay with the caller. A valid higher effort is not a changed floor.
+        limits = {"requiredModelTier": "apex", "requiredEffort": "high"}
+        bound = self.resolve(desc, scope={"readOnly": True, "routingConstraints": limits},
+                             requested_model=CURRENT, requested_effort="xhigh",
+                             preference_deviation_reason="Keep this version.")
+        encoded = json.dumps(bound)
+        for invalid in (None, {}, [], {"requiredEffort": False}, {"requiredModelTier": None},
+                        {"requiredEffort": " "}, {**limits, "other": True}):
+            changed = dict(bound, approvedExecutionScope={"readOnly": True, "routingConstraints": invalid})
+            rejected(json.dumps(changed), "invalid-resolution")
+        duplicate = '"requiredEffort": '
+        rejected(encoded.replace(duplicate, duplicate + '"high", ' + duplicate, 1), "invalid-resolution")
+        flag = "--expected-routing-constraints-json"
+        expected = json.dumps(limits, sort_keys=True)
+        report = preview(encoded, "inspection", flag, expected)
+        self.assertEqual((report.returncode, report.stdout), (0, preview(encoded).stdout))
+        self.assertEqual(json.loads(report.stdout)["effort"], "xhigh")
+        for scope in ({"readOnly": True}, {"readOnly": True, "routingConstraints": {"requiredEffort": "high"}},
+                      {"readOnly": True, "routingConstraints": {**limits, "requiredEffort": "xhigh"}}):
+            run = preview(json.dumps(dict(bound, approvedExecutionScope=scope)), "inspection", flag, expected)
+            self.assertEqual((run.returncode, run.stdout, run.stderr), (2, "", "routing-constraints-mismatch\n"))
+        for flags in ((flag,), (flag, "{}"), (flag, expected, flag, expected)):
+            run = preview(encoded, "inspection", *flags)
+            self.assertEqual((run.returncode, run.stdout, run.stderr), (2, "", "invalid-routing-constraints\n"))
 
         for field, value, error in (
             ("schemaVersion", 2, "unverified-resolution"),
