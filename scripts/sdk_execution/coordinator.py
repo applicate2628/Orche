@@ -222,11 +222,14 @@ class AgentsCoordinator:
             if session is not None else None
         )
 
+    def _check_session(self) -> None:
+        if self._session is not None and self._session.session_id != self._session_id:
+            raise CoordinatorBindingError("selected session identity changed")
+
     def _current(
         self, request_id: str, expected: ExecutionRequest | None, effect: str, *, preflight: bool = True
     ) -> ExecutionRequest:
-        if self._session is not None and self._session.session_id != self._session_id:
-            raise CoordinatorBindingError("selected session identity changed")
+        self._check_session()
         request = self._authority.resolve(request_id)
         if not isinstance(request, ExecutionRequest):
             raise CoordinatorBindingError("owner did not resolve an ExecutionRequest")
@@ -267,6 +270,12 @@ class AgentsCoordinator:
                 if inspect.iscoroutine(decision):
                     decision.close()
                 raise CoordinatorBindingError("assert_current must raise on denial and return None on success")
+        if preflight:
+            # Check the admitted call shape before a model turn or one-use
+            # claim. The executor may have changed since composition.
+            _require_call(getattr(self._executor, "execute", None), "Executor.execute", request, asynchronous=True)
+        # Preflight and authority callbacks can change a caller-owned Session.
+        self._check_session()
         return request
 
     def _prepare(self, request_id: str, effect: str) -> tuple[Any, Any, Any, Any, ExecutionRequest]:

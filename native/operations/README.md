@@ -67,10 +67,10 @@ procedures before acting. If retrieval fails, restore the full selected
 instructions before continuing. The bundle is a source review artifact.
 Do not install it or inject it wholesale into a conversation.
 
-Bundle version 2 retains the authored Claude import in the inventory and
+Bundle version 3 retains the authored Claude import in the inventory and
 expands it once inside the candidate `.claude/CLAUDE.md`. Nested sessions
 can then read shared controls without resolving a parent import. Regenerate
-version 1 bundles before checking them. With `--project`, both local
+older bundles from reviewed sources before use. With `--project`, both local
 Claude files contribute to the measured size. Neither file is written.
 
 Rust checks section boundaries, shared control markers, distinct client
@@ -140,6 +140,32 @@ empty sections or source drift stop delivery. Restore the selected original
 and run the same check again. Regenerating the reference from damaged inputs
 does not establish recovery. This source check does not install a client hook.
 
+### Automatic delivery for one admitted action
+
+Use the same trusted source, dispatcher and reviewed version 3 reference.
+The calling owner fixes the client and action. Never infer either from
+a prompt. The route table covers all six combinations above. A missing,
+reordered, partial or stale selection stops the handoff before task input.
+
+- For a managed CLI invocation, append `--launch-action TOPIC --terminal-receipt PATH`
+  to the first command above. Put the remaining wrapper options last and
+  supply the plain UTF-8 task on standard input. This **starts a real
+  provider request** if the existing wrapper admits it. Apply ordinary
+  authorization and provider controls. The wrapper receives the verified
+  procedures, two LF bytes and the task. No alternate prompt file, SDK
+  binding or structured input is accepted. The wrapper retains its own
+  governance, size, trust, receipt and termination checks.
+- For an isolated single-action client hook, append `--prompt-hook` instead.
+  On UserPromptSubmit the validator returns the procedures as additional
+  context. A validation failure returns 2 with empty stdout. Clients can
+  ignore missing or untrusted hooks. Verify actual registration and receipt.
+  Never rely on the hook alone to authorize work. Do not combine both modes.
+
+These source commands do not install or register handlers. They check the
+specified layers and procedures, not a running session's effective context.
+Keep the full installed rules until the operational checks pass. Do not
+route a publication request to a provider that lacks permission to see it.
+
 ## Complete review preview
 
 The optional dispatcher accepts a single UTF-8 JSON object (at most 1 MiB)
@@ -154,6 +180,7 @@ encoding `C` and keep the same packet for the eventual receiver.
 | `windowSize` | Positive number of occurrences per request, except the final shorter request |
 | `windows` | Array of strings containing the original JSON replies in request order, starting at the first occurrence |
 | `savedPrefix` | Optional object with positive `windowCount` and lowercase `sha256` from the caller's retained receipt |
+| `resumeAt` | Optional positive occurrence offset from the last verified progress report. Requires `savedPrefix`. |
 
 Pass each raw response without parsing or repairing it first. The dispatcher
 rejects duplicate keys and extra text in each reply. Keep the original
@@ -179,10 +206,15 @@ data = json.dumps([packet_id, window_size, prefix], ensure_ascii=False, separato
 saved = {"windowCount": len(prefix), "sha256": hashlib.sha256(data.encode("utf-8")).hexdigest()}
 ```
 
-After restart, pass this same receipt as `savedPrefix` with the recovered
-windows and any new replies. A missing or modified saved reply, including
-formatting changes, fails before returning progress or a result. All windows
-still undergo normal validation. Without a separately retained receipt the
+Keep the last reported `verified=N` independently of the saved replies and
+receipt. After restart, pass N as `resumeAt` with this same `savedPrefix`,
+the recovered windows and any new replies. Rust checks the occurrence count
+at the end of the saved windows. An older valid receipt with matching replies
+cannot satisfy a newer offset, even if new replies complete the packet.
+Only an incomplete prefix has a resume offset. Omitting `resumeAt` leaves
+the original receipt-only check in place. A missing or modified saved reply,
+including formatting changes, fails before returning progress or a result.
+All windows still undergo normal validation. Without a separately retained receipt the
 ordinary coverage check cannot detect a changed but well-formed verdict.
 Never infer approval, source authenticity or permission to retry from
 these checks. Only the trusted receiving owner may call
@@ -200,9 +232,9 @@ the trusted dispatcher on PATH, run
 
 ```sh
 python -B scripts/resolve-agents-mode.py --provider codex --ordinary-native-action resolve \
-  --task-class critical-design --role algorithm-scientist --host-controls explicit \
+  --repo-root . --task-class exploration --role analyst --host-controls explicit \
   --approved-scope-json '{"readOnly":true}' --caller-rationale 'Inspect only' --json |
-  orche-native preview-route inspection critical-design algorithm-scientist
+  orche-native preview-route inspection exploration analyst
 ```
 
 Pass one UTF-8 JSON object of at most 64 KiB. Use the same output kinds as
@@ -217,6 +249,12 @@ a caller-selected compatible older model. A mismatch, unknown scope, edit
 request or malformed record returns 2 without a report. The report omits
 the invocation, internal prompts and rationale. The resolver must select a
 generic explicit profile without agent type, inherited turns or fallback.
+
+If the caller requires a particular worker skill, pass the same
+`--worker-skill-selection-json JSON` to the resolver and after the role in
+the preview command. Retain the original selector independently. Its
+`id`, `source` and `required: true` must match the resolved selection.
+This checks declared metadata only. Verify actual skill loading separately.
 
 The caller supplies the output kind. A recorded choice cannot prove current
 permission, access to material, host availability or actual execution.

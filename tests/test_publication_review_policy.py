@@ -849,7 +849,8 @@ class PolicyIOContractTests(unittest.TestCase):
         )
         self.assertEqual((producer.returncode, producer.stdout, producer.stderr), (23, b"", b""))
         recovered = json.loads(saved.read_bytes())
-        check = assemble_raw(recovered, savedPrefix=receipt)
+        offset = int(interrupted.stderr.split(b"verified=")[1])
+        check = assemble_raw(recovered, savedPrefix=receipt, resumeAt=offset)
         self.assertEqual((check.returncode, check.stdout, check.stderr), (3, b"", interrupted.stderr))
         suffix = [json.dumps(dict(w, decisions=w["decisions"][::-1])) for w in windows[13:]]
         changed = [recovered[0].replace('"approve"', '"reject"', 1), *recovered[1:]]
@@ -863,7 +864,23 @@ class PolicyIOContractTests(unittest.TestCase):
             self.assertEqual((refused.returncode, refused.stdout, refused.stderr.strip()), (2, b"", reason))
         resized = assemble_raw(recovered, window_size=13, savedPrefix=receipt)
         self.assertEqual((resized.returncode, resized.stdout, resized.stderr.strip()), (2, b"", b"prefix-drift"))
-        resumed = assemble_raw(recovered + suffix, savedPrefix=receipt)
+        # A stale reply set can come with a perfectly matching stale receipt.
+        # Even a complete replay must honor the separately recorded progress.
+        complete_replay = recovered + suffix
+        self.assertEqual(assemble_raw(complete_replay, savedPrefix=receipt).stdout, complete.stdout)
+        full = json.dumps([packet["packetId"], 12, complete_replay], ensure_ascii=False, separators=(",", ":"))
+        final_receipt = dict(windowCount=len(complete_replay), sha256=_sha(full.encode()))
+        for extra, reason in (
+            (dict(resumeAt=len(rows), savedPrefix=final_receipt), b"progress-drift"),
+            (dict(resumeAt=offset), b"missing-prefix"),
+            (dict(resumeAt=offset + 12, savedPrefix=receipt), b"progress-drift"),
+            (dict(resumeAt=offset - 1, savedPrefix=receipt), b"progress-drift"),
+            (dict(resumeAt=None, savedPrefix=receipt), b"invalid-review"),
+            (dict(resumeAt=0, savedPrefix=receipt), b"invalid-review"),
+        ):
+            refused = assemble_raw(complete_replay, **extra)
+            self.assertEqual((refused.returncode, refused.stdout, refused.stderr.strip()), (2, b"", reason))
+        resumed = assemble_raw(complete_replay, savedPrefix=receipt, resumeAt=offset)
         self.assertEqual((resumed.returncode, resumed.stdout, resumed.stderr), (0, complete.stdout, b""))
         with patch.object(policy.Path, "home", return_value=self.home):
             preview = policy.finalize_received_review(

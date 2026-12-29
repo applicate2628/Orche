@@ -261,7 +261,7 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
     assert second.returncode == 0 and first.stdout == second.stdout
     bundle = json.loads(first.stdout)
     docs = bundle["documents"]
-    assert bundle["version"] == 2 and set(docs) == {"AGENTS.md", ".claude/CLAUDE.md"}
+    assert bundle["version"] == 3 and set(docs) == {"AGENTS.md", ".claude/CLAUDE.md"}
     assert "@AGENTS.md" not in docs[".claude/CLAUDE.md"]
     assert docs[".claude/CLAUDE.md"].count(bundle["inventory"]["shared"]["entry"]) == 1
     for name in docs:
@@ -301,6 +301,7 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path) -> No
             response = deliver(client, action)
             assert response.returncode == 0, response.stderr
             keys = json.loads(response.stdout)
+            assert keys == bundle["routes"][client][action]
             assert len([k for k in keys if k.startswith("shared:")]) == count
             assert len([k for k in keys if k.startswith("codex:")]) == (
                 (2 if action == "resume" else 1) if client == "codex" else 0)
@@ -426,3 +427,112 @@ def test_codex_chain_checks_selected_files_without_exposing_text(tmp_path: Path)
         assert hidden.returncode == 1 and not hidden.stdout
         assert b"project-override-hides-proposal" in hidden.stderr
     assert not (project / "AGENTS.md").exists()
+
+
+def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch) -> None:
+    import io
+
+    binary = _dispatcher()
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    from provider_prompt import parse_control, resolved_profile
+
+    validator = load_module(VALIDATOR, "automatic_spine")
+    source = ["--native-projection", binary]
+    data = subprocess.check_output([sys.executable, "-B", VALIDATOR, *source, "--emit-projection"])
+    reference = tmp_path / "reference.json"
+    reference.write_bytes(data)
+    command = [*source, "--check-projection", str(reference), "--for-action"]
+    native = subprocess.run
+    task = "Read only. Не публиковать.".encode()
+    calls = []
+    damage = None
+
+    def intercept(argv, **kwargs):
+        if argv[1] == "project-instructions":
+            result = native(argv, **kwargs)
+            if damage:
+                body = json.loads(result.stdout)
+                body["delivery"] = damage(body["delivery"])
+                result.stdout = json.dumps(body).encode()
+            return result
+        calls.append((argv, kwargs["input"]))
+        return subprocess.CompletedProcess(argv, 19)
+
+    monkeypatch.setattr(subprocess, "run", intercept)
+    options = ["--launch-action", "test", "--terminal-receipt", str(tmp_path / "receipt")]
+    for client in ("codex", "claude"):
+        request = [*command, client, "publication"]
+        expected = native([sys.executable, "-B", VALIDATOR, *request, "--deliver-action"],
+                          capture_output=True, check=True).stdout
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
+        assert validator.main([*request, *options]) == 19
+        argv, body = calls.pop()
+        selected = parse_control(argv[3:], provider=client)
+        assert selected.terminal_receipt == tmp_path / "receipt"
+        assert resolved_profile(client, selected.provider_flags)[0]
+        assert Path(argv[2]) == VALIDATOR.with_name(f"invoke-{client}-prompt.py")
+        assert body == expected + b"\n\n" + task and task.decode() not in argv
+        for flag in ("--prompt-file", "-PromptFile", "--sdk-review-binding", "--sdk-task-binding"):
+            monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
+            assert validator.main([*request, *options, flag, "other"]) == 1
+            assert not calls
+
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
+    assert validator.main([*command, "claude", "publication", *options, "--",
+                           "--input-format", "stream-json", "--input-format", "text"]) == 1
+    assert not calls
+    request = [*command, "codex", "publication"]
+    for damage in (lambda keys: keys[:1], lambda keys: keys[::-1], lambda keys: keys * 2):
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
+        assert validator.main([*request, *options]) == 1
+        assert sys.stdin.buffer.tell() == 0 and not calls
+    damage = None
+    for action in ("review", "resume"):
+        assert validator.main([*command, "codex", action, *options]) == 1
+        assert sys.stdin.buffer.tell() == 0 and not calls
+    stale = json.loads(data)
+    stale["routes"]["codex"]["publication"].pop()
+    changed = (json.dumps(stale, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    for fixture in (changed, None):
+        if fixture:
+            reference.write_bytes(fixture)
+        else:
+            reference.unlink()
+        assert validator.main([*request, *options]) == 1
+        assert sys.stdin.buffer.tell() == 0 and not calls
+
+
+def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tmp_path: Path) -> None:
+    cmd = [sys.executable, "-B", VALIDATOR, "--native-projection", _dispatcher()]
+    reference = tmp_path / "candidate.json"
+    reference.write_bytes(subprocess.check_output([*cmd, "--emit-projection"]))
+    args = [*cmd, "--check-projection", reference, "--for-action", "claude", "publication"]
+    expected = subprocess.check_output([*args, "--deliver-action"])
+    event = b'{"hook_event_name":"UserPromptSubmit","prompt":"private","action":"resume","client":"codex"}'
+
+    def hook(payload):
+        return subprocess.run([*args, "--prompt-hook"], input=payload, capture_output=True, timeout=45)
+
+    result = hook(event)
+    assert result.returncode == 0 and b"private" not in result.stderr
+    assert json.loads(result.stdout) == {"hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit", "additionalContext": expected.decode()}}
+    for bad in (b"private", b'{"hook_event_name":"SessionStart"}', event + b" " * (1024 * 1024)):
+        refused = hook(bad)
+        assert refused.returncode == 2 and not refused.stdout and b"private" not in refused.stderr
+    reference.unlink()
+    refused = hook(event)
+    assert refused.returncode == 2 and not refused.stdout
+
+
+def test_hook_preflight_error_is_blocking(monkeypatch, capsys) -> None:
+    validator = load_module(VALIDATOR, "hook_error")
+
+    def unavailable(*args):
+        raise OSError("private fixture")
+
+    monkeypatch.setattr(validator, "validate", unavailable)
+    assert validator.main(["--native-projection", "dispatcher", "--check-projection", "ref",
+                           "--for-action", "claude", "publication", "--prompt-hook"]) == 2
+    output = capsys.readouterr()
+    assert not output.out and "Blocked" in output.err and "private" not in output.err

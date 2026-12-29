@@ -27,7 +27,9 @@ pub use mapped_stage_windows::{MappedStageDirectory, MappedStagedText};
 #[cfg(windows)]
 mod transfer_copy;
 #[cfg(windows)]
-pub use transfer_copy::{copy_private_tree, CopyMode, PublishedStep, Receipt as CopyReceipt, Stop as CopyError};
+pub use transfer_copy::{
+    CopyMode, PublishedStep, Receipt as CopyReceipt, Stop as CopyError, copy_private_tree,
+};
 
 // Pure observation only; this does not grant authority to install or recover.
 #[path = "hotship/journal.rs"]
@@ -40,6 +42,6 @@ pub use preview::{Requirements, preview_read_only};
 #[path = "preview/route.rs"]
 mod route;
 #[cfg(feature = "native-dispatcher")]
-pub use route::preview_route;
-#[cfg(feature = "native-dispatcher")]
 pub use preview::review::{ReviewProgress, assemble_review};
+#[cfg(feature = "native-dispatcher")]
+pub use route::{preview_route, preview_route_with_skill};

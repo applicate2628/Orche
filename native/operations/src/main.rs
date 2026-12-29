@@ -2,7 +2,7 @@ mod instructions;
 #[cfg(windows)]
 mod reminder;
 
-use orche_native_operations::{preview_read_only, preview_route, publication_match};
+use orche_native_operations::{preview_read_only, preview_route_with_skill, publication_match};
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
@@ -76,17 +76,28 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
             }
         }
         (Some(name), Some(output), Some(task)) if name == "preview-route" => {
-            let (Some(role), None) = (args.next(), args.next()) else {
+            let Some(role) = args.next() else {
                 writeln!(io::stderr().lock(), "expected OUTPUT TASK ROLE")?;
                 return Ok(ExitCode::from(2));
             };
+            let selector = match (args.next(), args.next(), args.next()) {
+                (None, None, None) => None,
+                (Some(flag), Some(value), None) if flag == "--worker-skill-selection-json" => {
+                    Some(value)
+                }
+                _ => {
+                    writeln!(io::stderr().lock(), "invalid-skill-selection")?;
+                    return Ok(ExitCode::from(2));
+                }
+            };
             let mut input = Vec::new();
             io::stdin().lock().take(65537).read_to_end(&mut input)?;
-            match preview_route(
+            match preview_route_with_skill(
                 &input,
                 output.to_str().unwrap_or_default(),
                 task.to_str().unwrap_or_default(),
                 role.to_str().unwrap_or_default(),
+                selector.as_ref().map(|s| s.to_str().unwrap_or_default()),
             ) {
                 Ok(report) => writeln!(io::stdout().lock(), "{report}")?,
                 Err(reason) => {
@@ -98,7 +109,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
         _ => {
             let _ = writeln!(
                 io::stderr().lock(),
-                "usage: orche-native check-codex-chain | project-instructions [CLIENT ACTION] | assemble-review | publication-match [--serial] | mcp-usage-reminder | preview-read-only OUTPUT MUTATION | preview-route OUTPUT TASK ROLE"
+                "usage: orche-native check-codex-chain | project-instructions [CLIENT ACTION] | assemble-review | publication-match [--serial] | mcp-usage-reminder | preview-read-only OUTPUT MUTATION | preview-route OUTPUT TASK ROLE [--worker-skill-selection-json JSON]"
             );
             return Ok(ExitCode::from(2));
         }

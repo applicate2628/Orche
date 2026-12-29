@@ -32,7 +32,8 @@ governance file currently contains. If a future edit legitimately rewords a
 pinned phrase, update the manifest in the SAME change and say why -- the failure
 is the signal that an enforceable rule's wording moved.
 
-Exit 0 = PASS, 1 = FAIL. Pure stdlib; no deps.
+Exit 0 = PASS, 1 = FAIL. A blocked UserPromptSubmit returns 2. An admitted
+--launch-action preserves the managed wrapper's exit status.
 """
 
 from __future__ import annotations
@@ -450,9 +451,12 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     if result.returncode or result.stderr:
         raise ValueError("native instruction projection refused")
     inventory = json.loads(result.stdout)
+    routes = inventory.pop("routes")
     delivery = inventory.pop("delivery") if route else None
     if route and (not isinstance(delivery, list) or not delivery or len(set(delivery)) != len(delivery)):
         raise ValueError("empty instruction delivery")
+    if route and delivery != routes[route[0]][route[1]]:
+        raise ValueError("incomplete or mismatched instruction delivery")
     for key, name in paths.items():
         inventory[key]["source"] = name
     shared, codex = inventory["shared"]["entry"], inventory["codex"]["entry"]
@@ -461,7 +465,7 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
         "AGENTS.md": _render_codex_document(None, pack),
         ".claude/CLAUDE.md": _claude_candidate(inventory),
     }
-    return {"version": 2, "inventory": inventory, "documents": targets}, delivery
+    return {"version": 3, "routes": routes, "inventory": inventory, "documents": targets}, delivery
 
 
 def _check_codex_chain(args, proposal_size: int) -> None:
@@ -520,7 +524,41 @@ def _check_codex_chain(args, proposal_size: int) -> None:
     print(f"Selected Codex files: {int(result.stdout)} bytes, excluding client framing", file=sys.stderr)
 
 
-def _validate_projection(args, root: Path) -> None:
+def _prompt_hook(selected: bytes) -> None:
+    # The trusted command fixes the action and client. No routing from prompt
+    # text, working directory, tool input or any other event field.
+    limit = 1024 * 1024
+    payload = sys.stdin.buffer.read(limit + 1)
+    event = json.loads(payload.decode("utf-8")) if len(payload) <= limit else None
+    if not isinstance(event, dict) or event.get("hook_event_name") != "UserPromptSubmit":
+        raise ValueError("expected UserPromptSubmit")
+    context = {"hookEventName": "UserPromptSubmit", "additionalContext": selected.decode()}
+    sys.stdout.buffer.write(json.dumps({"hookSpecificOutput": context}).encode())
+
+
+def _launch_action(client: str, options: list[str], selected: bytes) -> int:
+    """Hand off only to the existing source wrapper, with no alternate prompt source."""
+    from provider_prompt import PROMPT_SNAPSHOT_MAX_BYTES, parse_control
+
+    control = parse_control(options, provider=client)
+    if (not control.topic or not control.terminal_receipt or control.prompt_file is not None
+            or control.sdk_review_binding is not None or control.sdk_task_binding is not None):
+        raise ValueError("expected managed CLI options and a task on stdin")
+    for index, flag in enumerate(control.provider_flags):
+        if flag == "--input-format" and control.provider_flags[index + 1:index + 2] != ["text"]:
+            raise ValueError("action delivery requires plain text")
+    prefix = selected + b"\n\n"
+    limit = PROMPT_SNAPSHOT_MAX_BYTES - len(prefix)
+    if limit <= 0 or sys.stdin.isatty():
+        raise ValueError("missing task input")
+    task = sys.stdin.buffer.read(limit + 1)
+    if len(task) > limit or not task.decode("utf-8").strip():
+        raise ValueError("invalid task input")
+    wrapper = Path(__file__).resolve().with_name(f"invoke-{client}-prompt.py")
+    return subprocess.run([sys.executable, "-B", str(wrapper), *options], input=prefix + task).returncode
+
+
+def _validate_projection(args, root: Path) -> int:
     from production_installer import _render_codex_document
 
     bundle, delivery = _project_instructions(root, args.native_projection, args.for_action)
@@ -530,7 +568,7 @@ def _validate_projection(args, root: Path) -> None:
     if delivery is not None and any(not procedures.get(key, "").strip() for key in delivery):
         raise ValueError("unknown or empty delivery procedure")
     selected = b""
-    if args.deliver_action:
+    if args.deliver_action or args.prompt_hook or args.launch_action is not None:
         # The dispatcher owns membership and order. Preserve each complete
         # source span, including its own trailing whitespace.
         selected = b"\n\n".join(procedures[key].encode() for key in delivery)
@@ -586,12 +624,17 @@ def _validate_projection(args, root: Path) -> None:
             except (KeyError, TypeError, json.JSONDecodeError, UnicodeError):
                 pass
             raise ValueError("noncanonical projection or unknown inventory")
-    if args.deliver_action or args.procedure is not None:
+    if args.prompt_hook:
+        _prompt_hook(selected)
+    elif args.launch_action is not None:
+        return _launch_action(args.for_action[0], args.launch_action, selected)
+    elif args.deliver_action or args.procedure is not None:
         sys.stdout.buffer.write(selected)
     elif delivery is not None:
         sys.stdout.buffer.write(json.dumps(delivery).encode())
     elif args.emit_projection:
         sys.stdout.buffer.write(encoded)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -630,11 +673,15 @@ def main(argv: list[str] | None = None) -> int:
     output.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
     output.add_argument("--deliver-action", action="store_true",
                         help="Emit all verified --for-action procedures in order, separated by two LF bytes.")
+    output.add_argument("--prompt-hook", action="store_true",
+                        help="Serve UserPromptSubmit on stdin. Block on any projection failure.")
+    output.add_argument("--launch-action", nargs=argparse.REMAINDER, metavar="WRAPPER_OPTION",
+                        help="Run the managed CLI with verified procedures and a task from stdin. Must be last.")
     parser.add_argument("--for-action", nargs=2, metavar=("CLIENT", "ACTION"),
                         help="List required procedure keys only after verifying --check-projection.")
     args = parser.parse_args(argv)
-    if args.deliver_action and not args.for_action:
-        parser.error("--deliver-action requires --for-action and --check-projection")
+    if (args.deliver_action or args.prompt_hook or args.launch_action is not None) and not args.for_action:
+        parser.error("action delivery requires --for-action and --check-projection")
     if args.procedure is not None and (args.emit_projection or (args.check_projection and not args.for_action)):
         parser.error("use --procedure alone or with --check-projection and --for-action")
     if args.for_action and not args.check_projection:
@@ -646,6 +693,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.native_projection and (args.rendered or args.spine != repo_root / "shared/AGENTS.shared.md"):
         parser.error("use current sources and separate full rendering from candidate projections")
 
+    if args.prompt_hook:
+        # Clients can treat a generic exit 1 as advisory. Include preflight,
+        # imports and protocol errors in the blocking boundary.
+        try:
+            ok, _ = validate(args.spine, args.size_cap)
+            if ok:
+                return _validate_projection(args, repo_root)
+        except Exception:
+            pass
+        print("Blocked: mandatory Orche procedures unavailable", file=sys.stderr)
+        return 2
+
     ok, messages = validate(args.spine, args.size_cap)
     if args.native_projection:
         from production_installer import _InstallFailure
@@ -653,16 +712,17 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(messages), file=sys.stderr)
             return 1
         try:
-            _validate_projection(args, repo_root)
+            return _validate_projection(args, repo_root)
         except _InstallFailure as error:
             print(f"FAIL: {error.stable_id}", file=sys.stderr)
             return 1
         except (OSError, ValueError, subprocess.TimeoutExpired, KeyError, TypeError, RecursionError) as error:
             # Only source diagnostics may include detail. Never relay project text or interpreter errors.
-            detail = str(error) if type(error) is ValueError and args.project is None else type(error).__name__
+            public = type(error) is ValueError and args.project is None and args.launch_action is None
+            detail = str(error) if public else type(error).__name__
             print(f"FAIL: instruction projection: {detail}", file=sys.stderr)
             return 1
-        return 0
+
     report_both = args.rendered or (
         args.project is not None and args.codex_budget is None and args.claude_budget is None)
     if args.project is not None:

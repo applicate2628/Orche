@@ -238,6 +238,62 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         route["invocation"]["promptPreamble"] += "!"
         rejected(json.dumps(route), "invocation-mismatch")
 
+    @unittest.skipUnless(os.environ.get("ORCHE_TEST_DISPATCHER"), "requires the source-built native dispatcher")
+    def test_route_preview_checks_required_skill_against_the_callers_selector(self):
+        binary = Path(os.environ["ORCHE_TEST_DISPATCHER"])
+        self.assertTrue(binary.is_absolute() and binary.is_file())
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        resolve = self._unobserved_cli()
+        choice = {"id": "private-id", "source": "private-source", "required": True}
+        selected = json.dumps(choice)
+        flag = "--worker-skill-selection-json"
+        row = dict(id=choice["id"], source=choice["source"], name="private-name",
+                   available=True, description="private-description")
+        flags = ["--ordinary-native-action", "resolve", "--role", "analyst", "--task-class", "exploration",
+                 "--approved-scope-json", '{"readOnly":true}', "--caller-rationale", "Offline fixture."]
+        route = resolve([*flags, flag, selected], json.dumps([row]))
+        self.assertEqual(route["status"], "resolved")
+
+        def preview(data, *options):
+            return subprocess.run([binary, "preview-route", "inspection", "exploration", "analyst", *options],
+                                  input=data, capture_output=True, text=True, timeout=10)
+
+        def refused(data, *options):
+            run = preview(data, *options)
+            self.assertEqual((run.returncode, run.stdout), (2, ""))
+            self.assertNotIn("private-", run.stderr)
+
+        raw = json.dumps(route)
+        plain = preview(raw)
+        checked = preview(raw, flag, selected)
+        self.assertEqual((checked.returncode, checked.stderr), (0, ""))
+        self.assertEqual(checked.stdout, plain.stdout)
+        self.assertNotIn("private-", checked.stdout)
+        for field, value in (("id", "other"), ("source", "other"), ("required", False), ("name", " ")):
+            edited = copy.deepcopy(route)
+            edited["invocation"]["taskSkill"][field] = value
+            refused(json.dumps(edited), flag, selected)
+        removed = copy.deepcopy(route)
+        del removed["invocation"]["taskSkill"]
+        refused(json.dumps(removed), flag, selected)
+        refused(raw.replace('"taskSkill":', '"taskSkill": null, "taskSkill":'), flag, selected)
+        refused(raw.replace('"source":', '"source": "other", "source":'), flag, selected)
+        refused(json.dumps(dict(route, taskSkillStatus="absent")), flag, selected)
+        refused(json.dumps(dict(route, taskSkillSelection=choice)), flag, selected)
+        refused(raw, flag, json.dumps(dict(choice, required=False)))
+        refused(raw, flag, selected.replace('"id":', '"id": "other", "id":'))
+        refused(raw, flag, selected, flag, selected)
+        refused(raw, flag)
+        # Missing data and a legacy optional choice must not satisfy the required selector.
+        for args in ([], ["--worker-skill-id", choice["id"]]):
+            ordinary = json.dumps(resolve([*flags, *args], json.dumps([row])))
+            self.assertEqual(preview(ordinary).returncode, 0)
+            refused(ordinary, flag, selected)
+        for catalog in ([], [row, row]):
+            denied = resolve([*flags, flag, selected], json.dumps(catalog))
+            self.assertEqual(denied["stableId"], "E_ORDINARY_NATIVE_REQUIRED_SKILL_UNCONFIRMED")
+            refused(json.dumps(denied), flag, selected)
+
     def test_skill_only_task_default_survives_model_and_effort_selection(self):
         role = "performance-reviewer"
         skill = Path("src.codex/skills") / role

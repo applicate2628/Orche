@@ -13,6 +13,16 @@ struct Request {
     windows: Vec<String>,
     #[serde(default, deserialize_with = "saved_prefix")]
     saved_prefix: Option<SavedPrefix>,
+    #[serde(default, deserialize_with = "resume_at")]
+    resume_at: Option<std::num::NonZeroUsize>,
+}
+
+// Absence selects the original coverage check. Explicit null must never
+// turn a requested recovery into a fresh assembly.
+fn resume_at<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<std::num::NonZeroUsize>, D::Error> {
+    std::num::NonZeroUsize::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -30,6 +40,9 @@ impl Request {
     // The caller retains this receipt separately from the raw replies. Neither
     // the packet digest nor ID coverage detects a changed verdict or reason.
     fn check_saved_prefix(&self) -> Result<(), &'static str> {
+        if self.resume_at.is_some() && self.saved_prefix.is_none() {
+            return Err("missing-prefix");
+        }
         let Some(saved) = &self.saved_prefix else {
             return Ok(());
         };
@@ -125,7 +138,8 @@ pub fn assemble_review(input: &[u8]) -> Result<ReviewProgress, &'static str> {
         removal_condition: String::new(),
     };
     let mut chunks = ids.chunks(req.window_size.get());
-    for raw in req.windows {
+    let checkpoint = req.saved_prefix.as_ref().zip(req.resume_at);
+    for (index, raw) in req.windows.into_iter().enumerate() {
         let chunk = chunks.next().ok_or("extra-window")?;
         // Parse original assistant text here. Re-encoding client-parsed
         // objects could silently drop duplicate keys or trailing prose.
@@ -159,6 +173,15 @@ pub fn assemble_review(input: &[u8]) -> Result<ReviewProgress, &'static str> {
         for finding in chunk {
             let row = rows.remove(&finding.0.id).flatten().ok_or("missing-id")?;
             result.decisions.push(row);
+        }
+        // A prior receipt and its matching windows could both be stale.
+        // Compare the caller's independent cursor at the verified boundary,
+        // before counting any new replies as progress.
+        if checkpoint.is_some_and(|(saved, offset)| {
+            index + 1 == saved.window_count.get()
+                && (result.decisions.len() != offset.get() || offset.get() >= ids.len())
+        }) {
+            return Err("progress-drift");
         }
     }
     if result.decisions.len() != ids.len() {

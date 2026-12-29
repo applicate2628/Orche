@@ -34,8 +34,12 @@ struct Resolution {
     profession: Profession,
     #[serde(default, deserialize_with = "object")]
     task_context: TaskContext,
-    #[serde(default, deserialize_with = "checkpoint")]
+    #[serde(default, deserialize_with = "optional_object")]
     critical_checkpoint: Option<Checkpoint>,
+    #[serde(default, deserialize_with = "optional_object")]
+    task_skill_selection: Option<SkillSelection>,
+    #[serde(default, deserialize_with = "reported_status")]
+    task_skill_status: bool,
 }
 
 #[derive(Deserialize)]
@@ -46,9 +50,66 @@ struct Checkpoint {
     requested_profile: String,
 }
 
-// The field may be absent, but a supplied checkpoint must be a named object.
-fn checkpoint<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Checkpoint>, D::Error> {
+// Absence is allowed. Explicit null and positional arrays are not objects.
+fn optional_object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
     object(d).map(Some)
+}
+
+fn parse_object<'de, T: Deserialize<'de>>(input: &'de [u8]) -> Result<T, serde_json::Error> {
+    let mut json = serde_json::Deserializer::from_slice(input);
+    let value = object(&mut json)?;
+    json.end()?;
+    Ok(value)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillSelection {
+    id: String,
+    source: String,
+    required: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkerSkill {
+    id: String,
+    source: String,
+    name: String,
+    // The legacy ID-only selector is optional.
+    #[serde(default)]
+    required: bool,
+}
+
+// The resolver emits taskSkillStatus only on a failed catalog lookup.
+fn reported_status<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    String::deserialize(d).map(|_| true)
+}
+
+fn check_required_skill(r: &Resolution, raw: &str) -> Result<(), &'static str> {
+    let expected: SkillSelection =
+        parse_object(raw.as_bytes()).map_err(|_| "invalid-skill-selection")?;
+    if !expected.required || expected.id.trim().is_empty() || expected.source.trim().is_empty() {
+        return Err("invalid-skill-selection");
+    }
+    let actual = r
+        .invocation
+        .task_skill
+        .as_ref()
+        .ok_or("required-skill-mismatch")?;
+    if !actual.required
+        || actual.id != expected.id
+        || actual.source != expected.source
+        || actual.name.trim().is_empty()
+        || r.task_skill_status
+        || r.task_skill_selection.is_some()
+        || !matches!(r.task_context, TaskContext::Absent)
+    {
+        return Err("required-skill-mismatch");
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -150,6 +211,8 @@ struct Invocation {
     reasoning_effort: String,
     profession_skill: Value,
     prompt_preamble: String,
+    #[serde(default, deserialize_with = "optional_object")]
+    task_skill: Option<WorkerSkill>,
 }
 
 #[derive(Deserialize)]
@@ -172,18 +235,31 @@ pub fn preview_route(
     task: &str,
     role: &str,
 ) -> Result<Value, &'static str> {
+    preview_route_with_skill(input, output, task, role, None)
+}
+
+/// Compare an independently retained required selector with the receiver's
+/// metadata. This never loads the skill or certifies that a client used it.
+pub fn preview_route_with_skill(
+    input: &[u8],
+    output: &str,
+    task: &str,
+    role: &str,
+    required_skill: Option<&str>,
+) -> Result<Value, &'static str> {
     let needs = read_only_requirements(output)?;
     if input.len() > 65536 {
         return Err("resolution-too-large");
     }
-    let mut json = serde_json::Deserializer::from_slice(input);
-    let r: Resolution = object(&mut json).map_err(|_| "invalid-resolution")?;
-    json.end().map_err(|_| "invalid-resolution")?;
+    let r: Resolution = parse_object(input).map_err(|_| "invalid-resolution")?;
     if r.schema_version != 1 || r.status != "resolved" || r.selection_currentness != "verified" {
         return Err("unverified-resolution");
     }
     if r.task_class != task || r.role != role {
         return Err("task-binding-changed");
+    }
+    if let Some(raw) = required_skill {
+        check_required_skill(&r, raw)?;
     }
     // A resolved checkpoint always specifies the pair selected for its profile.
     // Compare the resolver's bindings without repeating model discovery here.

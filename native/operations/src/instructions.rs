@@ -186,37 +186,45 @@ fn partition<'a>(
 
 // Use the same spans as the entry notices. Missing or newly ambiguous
 // procedures must stop the entire handoff, including the client part.
+type Action = (
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static str],
+);
+const ACTIONS: &[Action] = &[
+    (
+        "publication",
+        &["- Report verified upstream history"],
+        &["## Bootstrap "],
+    ),
+    (
+        "review",
+        &[
+            "- `quick-fix`:",
+            "- **Regression hygiene:",
+            "- **Evidence-based completion:",
+        ],
+        &["Hook authors must expect"],
+    ),
+    (
+        "resume",
+        &[
+            "- `quick-fix`:",
+            "## Artifact persistence",
+            "- **Resource lifecycle hygiene:",
+        ],
+        &["## Bootstrap ", "## Recovery rule"],
+    ),
+];
+
 fn delivery(
     shared: &Projection<'_>,
     client: &Projection<'_>,
-    codex: bool,
-    action: &str,
+    common: &[&str],
+    overlay: &[&str],
 ) -> Result<Vec<String>, &'static str> {
-    let (common, overlay): (&[&str], &[&str]) = match action {
-        "publication" => (&["- Report verified upstream history"], &["## Bootstrap "]),
-        "review" => (
-            &[
-                "- `quick-fix`:",
-                "- **Regression hygiene:",
-                "- **Evidence-based completion:",
-            ],
-            &["Hook authors must expect"],
-        ),
-        "resume" => (
-            &[
-                "- `quick-fix`:",
-                "## Artifact persistence",
-                "- **Resource lifecycle hygiene:",
-            ],
-            &["## Bootstrap ", "## Recovery rule"],
-        ),
-        _ => return Err("unknown action"),
-    };
     let mut selected = Vec::new();
-    for (key, part, anchors) in [
-        ("shared", shared, common),
-        ("codex", client, if codex { overlay } else { &[] }),
-    ] {
+    for (key, part, anchors) in [("shared", shared, common), ("codex", client, overlay)] {
         for anchor in anchors {
             let mut hits = part.spans.iter().filter(|s| s.anchor == *anchor);
             let trigger = hits
@@ -297,16 +305,25 @@ fn project(
     )
     .map_err(|e| ("adapters/claude/CLAUDE.md", e))?;
     let mut out = serde_json::json!({"shared": shared, "codex": codex, "claude": claude});
-    if let Some((name, action)) = route {
-        let client = match name {
-            "codex" => &codex,
-            "claude" => &claude,
-            _ => return Err(("delivery", "unknown client")),
-        };
-        out["delivery"] = delivery(&shared, client, name == "codex", action)
-            .map_err(|e| ("delivery", e))?
-            .into();
+    // Pin the full action policy in the reference, even for an unselected
+    // projection. A route change must invalidate an old reference.
+    let mut routes = serde_json::json!({});
+    for (name, client) in [("codex", &codex), ("claude", &claude)] {
+        for &(action, common, overlay) in ACTIONS {
+            let extra = if name == "codex" { overlay } else { &[] };
+            routes[name][action] = delivery(&shared, client, common, extra)
+                .map_err(|e| ("delivery", e))?
+                .into();
+        }
     }
+    if let Some((name, action)) = route {
+        let client = routes.get(name).ok_or(("delivery", "unknown client"))?;
+        out["delivery"] = client
+            .get(action)
+            .ok_or(("delivery", "unknown action"))?
+            .clone();
+    }
+    out["routes"] = routes;
     Ok(out)
 }
 

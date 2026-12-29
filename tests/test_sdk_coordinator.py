@@ -1236,6 +1236,42 @@ def test_missing_runner_session_support_stops_before_snapshot_claim(harness):
     assert harness.authority.claims == harness.executor.calls == []
 
 
+@pytest.mark.parametrize("resume", [False, True])
+def test_unusable_executor_stops_before_model_or_resume_claim(harness, resume):
+    async def missing_input(request, required):
+        raise AssertionError("unbound executor must not run")
+
+    harness.executor.execute = missing_input
+    with pytest.raises(coordinator.CoordinatorUnavailable, match="Executor.execute"):
+        if resume:
+            asyncio.run(harness.instance.resume("fixture-request", "fixture-snapshot"))
+        else:
+            asyncio.run(harness.instance.run("fixture-request"))
+    assert harness.authority.claims == harness.sdk.calls == []
+    assert harness.sdk.model_calls == 0
+
+
+@pytest.mark.parametrize("boundary", ["coordinator_resume", "coordinator_model", "execute", "executor_result"])
+def test_session_switch_during_last_owner_check_stops_delivery(harness, boundary):
+    session = FakeSession()
+    instance = with_session(harness, session)
+
+    def switch_session(request, effect):
+        if effect == boundary:
+            session.session_id = "another-session"
+
+    harness.authority.on_check = switch_session
+    with pytest.raises(coordinator.CoordinatorBindingError, match="session identity changed"):
+        if boundary == "coordinator_model":
+            asyncio.run(instance.run("fixture-request"))
+        else:
+            asyncio.run(instance.resume("fixture-request", "fixture-snapshot"))
+    if boundary == "coordinator_resume":
+        assert not harness.authority.claims
+    assert harness.sdk.model_calls == 0
+    assert harness.executor.calls == ([harness.authority.current] if boundary == "executor_result" else [])
+
+
 @pytest.mark.parametrize("phase", ["before_model", "before_tool", "after_restore"])
 def test_session_identity_drift_stops_dependent_effect(harness, phase):
     session = FakeSession()

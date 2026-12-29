@@ -315,6 +315,48 @@ that request before inference. Verify trusted hook registration and
 pre-launch refusal, stale sessions, the assistant path, installed replay
 and rollback before changing defaults. Preserve all full instructions.
 
+**Automatic delivery trials, December 29.** The source-only
+[version 3 protocol](../native/operations/README.md#automatic-delivery-for-one-admitted-action)
+binds the complete Rust route table to the reviewed reference. The
+caller selects one client and action. A missing, partial, reordered or
+stale procedure set stops that action before the managed wrapper starts.
+The caller still owns action selection and authorization.
+
+**Table B.2. Clean entry plus all selected procedures, UTF-8 bytes**
+
+| Client | Publication | Review | Resume |
+| --- | ---: | ---: | ---: |
+| Codex | 24,131 | 37,467 (blocked) | 42,534 (blocked) |
+| Claude | 18,760 | 37,281 | 34,235 |
+
+The default 32 KiB Codex check refused both oversized sets with zero
+stdout. No Claude cap was specified. These are source measurements,
+excluding task text, wrapper governance and client framing. They are
+not model token counts.
+
+- In a two-stage synthetic test, a recorder captured the exact bytes
+  offered to the wrapper. For both clients, removing the trusted
+  reference gave zero task bytes read and zero handoffs. With a valid
+  reference, the fixture passed the captured publication input to real
+  isolated CLIs at the root and in a child. Each request contained both
+  entry bodies, the full procedure set and the task once. The local
+  receiver rejected inference. Codex CLI 0.180.0 sent one request per
+  location. Claude Code 2.1.310 sent two per location following refusal.
+- Direct nested Claude UserPromptSubmit produced the same contents in
+  both requests. A missing reference blocked both before inference
+  (zero requests, CLI status 0). Codex hooks/list reported an enabled
+  but untrusted handler in both isolated profiles. Each sent one
+  request without the procedure, even with the reference absent.
+  The local receiver refused both. No trust setting was changed.
+
+**Remaining acceptance.** Qualify the entire managed wrapper path
+without a recorder. Verify trusted hook registration, missing handlers,
+stale sessions, assistant clients, repeat installation and rollback.
+For oversized actions, qualify staged retrieval with evidence for every
+required procedure before enabling the effect. Keep the current limits
+and full installed policy in place. A passing source test cannot promote
+the candidate.
+
 **Installer regression set.** Replayed the same 50 previously failing
 cases on Windows and Linux. Fourteen cases now reach the intended
 rollback boundaries with real directory replacements or platform

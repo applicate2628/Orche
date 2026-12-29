@@ -35,16 +35,17 @@ struct WindowView {
 struct DetailScroll {
     root: String,
     task: Option<String>,
-    stale: bool,
+    verified: bool,
     handle: ScrollHandle,
 }
 
 impl DetailScroll {
-    fn for_task(&mut self, root: &str, task: Option<&str>, stale: bool) -> &ScrollHandle {
-        // Show the warning when switching to older evidence, and the new
-        // observation when the same task becomes verifiable again.
-        if self.root != root || self.task.as_deref() != task || self.stale != stale {
-            self.stale = stale;
+    fn for_task(&mut self, root: &str, task: Option<&str>, row: Option<&Item>) -> &ScrollHandle {
+        // Match item_panel's evidence boundary. A valid row from a partial
+        // first read has no older snapshot to fall back to on failure.
+        let verified = row.is_some_and(|item| item.total_runs.is_some());
+        if self.root != root || self.task.as_deref() != task || self.verified != verified {
+            self.verified = verified;
             self.root = root.to_owned();
             self.task = task.map(str::to_owned);
             // A late scroll from the previous panel must not move the new one.
@@ -461,9 +462,9 @@ impl Render for WindowView {
             .text_size(px(15.));
         let mut previous = std::mem::take(&mut self.tasks);
         let selection = self.view.selection();
-        let scroll =
-            self.detail_scroll
-                .for_task(&project.root, selected, selection.stale.is_some());
+        let scroll = self
+            .detail_scroll
+            .for_task(&project.root, selected, selection.current);
         let mut detail = div()
             .id("details")
             .track_scroll(scroll)
@@ -694,52 +695,84 @@ mod tests {
         use super::{DetailScroll, px};
 
         let mut panel = DetailScroll::default();
-        let first = panel.for_task("project-a", Some("one"), false).clone();
+        let first = panel.for_task("project-a", Some("one"), None).clone();
         let top = first.offset();
         let mut below = top;
         below.y = px(-80.);
         first.set_offset(below);
         assert_eq!(
-            panel.for_task("project-a", Some("one"), false).offset(),
+            panel.for_task("project-a", Some("one"), None).offset(),
             below
         );
 
-        let second = panel.for_task("project-a", Some("two"), false).clone();
+        let second = panel.for_task("project-a", Some("two"), None).clone();
         assert_eq!(second.offset(), top);
         second.set_offset(below);
         first.set_offset(top);
         assert_eq!(second.offset(), below);
 
-        let other = panel.for_task("project-b", Some("two"), false).clone();
+        let other = panel.for_task("project-b", Some("two"), None).clone();
         assert_eq!(other.offset(), top);
         other.set_offset(below);
-        assert_eq!(panel.for_task("project-b", None, false).offset(), top);
-        assert_eq!(
-            panel.for_task("project-b", Some("two"), false).offset(),
-            top
-        );
+        assert_eq!(panel.for_task("project-b", None, None).offset(), top);
+        assert_eq!(panel.for_task("project-b", Some("two"), None).offset(), top);
     }
 
     #[test]
-    fn reveal_stale_evidence_and_recovery_once_per_transition() {
-        use super::{DetailScroll, px};
+    fn reveal_failure_and_recovery_once_with_or_without_older_evidence() {
+        use super::{DetailScroll, Failure, Overview, Project, px};
+        use serde_json::{Value, json};
 
-        let mut panel = DetailScroll::default();
-        let mut render = |stale| panel.for_task("project", Some("task"), stale).clone();
-        let current = render(false);
-        let top = current.offset();
-        let mut below = top;
-        below.y = px(-720.);
-        current.set_offset(below);
-        let stale = render(true);
-        assert_eq!(stale.offset(), top);
-        stale.set_offset(below);
-        assert_eq!(render(true).offset(), below);
-        let recovered = render(false);
-        assert_eq!(recovered.offset(), top);
-        stale.set_offset(top);
-        stale.set_offset(below);
-        assert_eq!(recovered.offset(), top);
+        let sample = include_bytes!("../../../tests/fixtures/agent-run-ledger/overview-v1.json");
+        for has_previous in [true, false] {
+            let mut view = Overview::new(Project {
+                host: "fixture-host".into(),
+                root: "/fixture/project".into(),
+            });
+            let mut data: Value = serde_json::from_slice(sample).unwrap();
+            let paths: Vec<_> = (0..80).map(|n| format!("reviews/{n}.md")).collect();
+            data["items"][0]["evidenceLinks"] = json!(paths);
+            data["items"][0]["totalRuns"] = json!(80);
+            data["totalRuns"] = json!(80);
+            if !has_previous {
+                data["state"] = json!("incomplete");
+                data["totalRuns"] = Value::Null;
+                data["withEvidence"] = Value::Null;
+                data["itemCount"] = Value::Null;
+            }
+            let bytes = serde_json::to_vec(&data).unwrap();
+            let read = view.refresh().unwrap();
+            assert!(view.receive(read.finish(Ok(&bytes))).is_none());
+            assert!(view.select("ledger-helper"));
+            let mut panel = DetailScroll::default();
+            let mut refresh = |result: Result<&[u8], Failure>| {
+                let read = view.refresh().unwrap();
+                assert!(view.receive(read.finish(result)).is_none());
+                assert_eq!(view.selected(), Some("ledger-helper"));
+                let selection = view.selection();
+                assert_eq!(selection.stale.is_some(), result.is_err() && has_previous);
+                panel
+                    .for_task(&view.project().root, view.selected(), selection.current)
+                    .clone()
+            };
+            let current = refresh(Ok(&bytes));
+            let top = current.offset();
+            let mut below = top;
+            below.y = px(-720.);
+            current.set_offset(below);
+            for _ in 0..3 {
+                assert_eq!(refresh(Ok(&bytes)).offset(), below);
+            }
+            let failed = refresh(Err(Failure::Unavailable));
+            assert_eq!(failed.offset(), top);
+            failed.set_offset(below);
+            assert_eq!(refresh(Err(Failure::Unavailable)).offset(), below);
+            let recovered = refresh(Ok(&bytes));
+            assert_eq!(recovered.offset(), top);
+            failed.set_offset(top);
+            failed.set_offset(below);
+            assert_eq!(recovered.offset(), top);
+        }
     }
 
     #[test]

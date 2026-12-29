@@ -52,6 +52,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   writer markers, linked Claude storage and inherited science roles.
   Windows tests without symlink privileges exercise real directory
   junctions and verify that their targets survive rollback.
+- Orche source users can require a complete procedure set before handing
+  a task to the Codex or Claude wrapper. A changed route or missing
+  reference stops that handoff. Version 3 references include all six
+  client and action routes. Existing installations keep the full rules.
+- Reviewers can check resumed results against the last verified count.
+  Route previews can check a required skill against the caller's selection.
+  The SDK coordinator checks executor readiness before claiming a snapshot
+  and stops if the session changes during the owner's final checks.
+  The installer manifest now verifies the current coordinator and worker
+  sources so users can install this revision without a digest mismatch.
+- The desktop details pane reveals failure and recovery even when a task
+  first appeared in an incomplete scan. Repeated failures preserve scrolling.
 
 ## 2026-12-28
 
