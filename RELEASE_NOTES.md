@@ -7,21 +7,31 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-29
 
-- Project rule delivery checks the current client instructions before
-  returning even a single procedure. A preview can no longer stand in
-  for missing Claude rules. Both clients can retry after repair.
-- SDK task results stay bound to their original launch across receipt
-  recovery. Desktop preserves prior evidence when a partial summary
-  contradicts the counted journals.
-- The [delivery plan](docs/orchestrarium-2.0-plan.md#distribution-and-independent-operation)
-  separates the dedicated coordinator profile, recovery proof and
-  distribution checks from the baseline Windows requirements.
+- The distribution source tooling can read the exact independently pinned
+  MSI product, package, version and target metadata from a held ordinary file
+  without launching the installer. This is metadata observation only, not CAB
+  or payload qualification, release authentication or deployment authority.
+
+- Review loops now reject a new Git commit with the same committed tree as
+  the preceding reviewed artifact, including delta review rounds. Unchanged
+  content no longer spends a round or alters prior evidence; a changed tree
+  still starts the next review.
+
+- Archive-with-successor board prediction now uses exact status snapshots for
+  unrelated ordinary active tasks instead of copying their attachment trees.
+  Selected, uncertain and other planned sources retain the existing shadow;
+  the actual lifecycle/link checks and final README digest are unchanged.
 
 - Scientific documents connect each question to its solution and conclusion.
   Readers see why a concept enters, which related cases change the answer,
   and how the options compare in diagrams, tables and supported estimates.
   Consolidation preserves standalone alternatives and their dependencies.
   Review now checks each promised output even when methods share a step.
+
+- The distribution source tooling now correlates a qualified GitHub release
+  verification result with the independently selected tag, source and exact
+  manifest and named asset digests. This adds no release acquisition, runtime
+  authority or installer execution.
 
 - The Windows distribution source tooling now binds exact release artifact
   metadata to the verified candidate, complete detached seal and independently
@@ -33,6 +43,16 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   worked check and looks for errors that a correct total can hide. New
   scientific PDFs use consistent typography and blue and terracotta accents
   by default, with explicit publication styles taking precedence.
+
+- Project rule delivery checks the current client instructions before
+  returning even a single procedure. A preview can no longer stand in
+  for missing Claude rules. Both clients can retry after repair.
+- SDK task results stay bound to their original launch across receipt
+  recovery. Desktop preserves prior evidence when a partial summary
+  contradicts the counted journals.
+- The [delivery plan](docs/orchestrarium-2.0-plan.md#distribution-and-independent-operation)
+  separates the dedicated coordinator profile, recovery proof and
+  distribution checks from the baseline Windows requirements.
 
 - [Windows acceptance](docs/orchestrarium-2.0-plan.md#windows-delivery-and-review)
   now requires independent teams, adaptive account admission and a

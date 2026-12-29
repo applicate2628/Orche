@@ -1468,6 +1468,255 @@ def test_local_index_direct_shadow_and_both_precomputers_agree(tmp_path: Path) -
     assert unrelated.read_bytes() == unrelated_before
 
 
+def _successor_forecast_fixture(module, tmp_path: Path):
+    root = tmp_path / "forecast"
+    seed_active(module, root, "selected-item")
+    seed_active(module, root, "foreign-item")
+    work_items = root / "work-items"
+    active = work_items / "active" / "selected-item"
+    foreign = work_items / "active" / "foreign-item"
+    archive = work_items / "archive" / "2026-10" / "selected-item"
+    successor = work_items / "backlog" / "forecast-successor.md"
+    status_after = module._terminalize_status((active / "status.md").read_bytes())
+    closure_after = module._stamp_schema_marker(closure("2026-10-03T02:00:00Z").encode(), "closure.md")
+    successor_data = b"status: candidate\nTask: Forecast successor.\n"
+    return root, active, foreign, archive, successor, status_after, closure_after, successor_data
+
+
+def _full_successor_forecast_reference(module, shadow_root: Path, root: Path, active: Path,
+                                       archive: Path, successor: Path, status_after: bytes,
+                                       closure_after: bytes, successor_data: bytes, plans=(), links=()):
+    # Independent physical full-tree reference, confined to this synthetic fixture.
+    work_items = root / "work-items"
+    shadow_work_items = shadow_root / "work-items"
+    shutil.copytree(work_items, shadow_work_items, symlinks=True)
+
+    def mapped(path):
+        return shadow_work_items / path.relative_to(work_items)
+
+    selected = mapped(active)
+    (selected / "status.md").write_bytes(status_after)
+    (selected / "closure.md").write_bytes(closure_after)
+    terminalized = set()
+    for plan in plans:
+        if plan.action == "terminalize":
+            terminalized.add(plan.source)
+            mapped(plan.source).write_bytes(plan.after)
+            mapped(plan.target).parent.mkdir(parents=True, exist_ok=True)
+            mapped(plan.source).rename(mapped(plan.target))
+    for row in links:
+        if row["path"] not in terminalized:
+            mapped(row["path"]).write_bytes(row["after"])
+    mapped(archive).parent.mkdir(parents=True, exist_ok=True)
+    selected.rename(mapped(archive))
+    mapped(successor).parent.mkdir(parents=True, exist_ok=True)
+    mapped(successor).write_bytes(successor_data)
+    return hashlib.sha256(module.render_readme_bytes(shadow_root)).hexdigest()
+
+
+@pytest.mark.parametrize("count", [0, 1, 378])
+def test_successor_forecast_does_not_visit_unrelated_active_attachment_tree(tmp_path, monkeypatch, count):
+    module = load_module()
+    root, active, foreign, archive, successor, status_after, closure_after, successor_data = \
+        _successor_forecast_fixture(module, tmp_path)
+    work_items = root / "work-items"
+    # Real board dependencies and a planned modification to the foreign status
+    # must remain represented, including the raw path/byte digest.
+    write(work_items / "epics" / "forecast-epic.md", "status: active\nTask: Existing epic.\n")
+    foreign_status = foreign / "status.md"
+    before_status = foreign_status.read_bytes()
+    after_status = before_status.replace(b"Execute the current step.", b"Follow the planned link.")
+    assert after_status != before_status
+    after_status += b"\nEpic: forecast-epic\n"
+    links = [{"path": foreign_status, "after": after_status}]
+    # A selected bug image must still be moved and its exact bytes retained.
+    bug = seed_context_bug(root, active.name, "forecast-bug")
+    bug_before = bug.read_bytes()
+    bug_after = bug_before.replace(b"status: open", b"status: fixed")
+    bug_target = work_items / "bugs" / "archive" / "2026-10" / bug.name
+    plans = (module.BugDispositionPlan(
+        "forecast-bug", "terminalize", bug, bug_target, bug_before, bug_after, "open", "fixed"
+    ),)
+    evidence = foreign / "retained-fixtures"
+    evidence.mkdir()
+    for index in range(count):
+        (evidence / f"fixture-{index:03}.zip").write_bytes(b"benign unrelated bytes")
+    before = tree_file_bytes(work_items)
+    expected = _full_successor_forecast_reference(
+        module, tmp_path / "full-reference", root, active, archive, successor,
+        status_after, closure_after, successor_data, plans, links,
+    )
+
+    real_scandir = os.scandir
+    real_capture = module._capture_file_snapshot
+
+    def guard_scandir(path):
+        if isinstance(path, (str, bytes, os.PathLike)):
+            assert not Path(os.fsdecode(path)).is_relative_to(foreign), \
+                "successor forecast must not enumerate the unrelated active leaf"
+        return real_scandir(path)
+
+    def guard_capture(path, **kwargs):
+        path = Path(path)
+        assert not path.is_relative_to(foreign) or path == foreign_status, \
+            "successor forecast must not read unrelated attachment bodies"
+        return real_capture(path, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "scandir", guard_scandir)
+        mp.setattr(module, "_capture_file_snapshot", guard_capture)
+        predicted = module._precompute_transition_readme_sha256(
+            root, active, archive, successor, status_after, closure_after,
+            successor_data, plans, links,
+        )
+    assert predicted == expected
+    assert tree_file_bytes(work_items) == before
+
+
+@pytest.mark.parametrize("case", ["planned-nonstatus", "missing-status", "nonfile-status"])
+def test_successor_forecast_keeps_existing_full_shadow_for_unqualified_active_leaf(tmp_path, monkeypatch, case):
+    module = load_module()
+    root, active, foreign, archive, successor, status_after, closure_after, successor_data = \
+        _successor_forecast_fixture(module, tmp_path)
+    work_items = root / "work-items"
+    note = foreign / "notes" / "consumer.md"
+    write(note, "Prior reference.\n")
+    links = []
+    if case == "planned-nonstatus":
+        links.append({"path": note, "after": b"Planned reference.\n"})
+    else:
+        (foreign / "status.md").unlink()
+        if case == "nonfile-status":
+            (foreign / "status.md").mkdir()
+    before = tree_file_bytes(work_items)
+
+    args = (root, active, archive, successor, status_after, closure_after, successor_data, (), links)
+    if case == "planned-nonstatus":
+        expected = _full_successor_forecast_reference(module, tmp_path / "full-reference", *args)
+    else:
+        with pytest.raises(module.LifecycleError) as reference:
+            _full_successor_forecast_reference(module, tmp_path / "full-reference", *args)
+
+    real_scandir = os.scandir
+    real_write = module._atomic_write
+    visited, writes = [], []
+
+    def observe_scandir(path):
+        if isinstance(path, (str, bytes, os.PathLike)) and Path(os.fsdecode(path)) == foreign:
+            visited.append(True)
+        return real_scandir(path)
+
+    def observe_write(path, data, **kwargs):
+        if Path(path).name == "consumer.md":
+            writes.append(data)
+        return real_write(path, data, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "scandir", observe_scandir)
+        mp.setattr(module, "_atomic_write", observe_write)
+        if case == "planned-nonstatus":
+            assert module._precompute_transition_readme_sha256(*args) == expected
+            assert writes == [b"Planned reference.\n"]
+        else:
+            with pytest.raises(module.LifecycleError) as actual:
+                module._precompute_transition_readme_sha256(*args)
+            assert actual.value.failure_id == reference.value.failure_id == "WI-CATEGORY-STATUS-MISSING"
+    assert visited, "an unqualified active leaf must retain the old complete shadow behavior"
+    assert tree_file_bytes(work_items) == before
+
+
+@pytest.mark.parametrize("location", ["parent", "leaf", "status"])
+def test_successor_forecast_reparse_marker_retains_complete_shadow(tmp_path, monkeypatch, location):
+    from types import SimpleNamespace
+
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    if not reparse_flag:
+        pytest.skip("platform does not expose Windows reparse metadata")
+    module = load_module()
+    root, active, foreign, archive, successor, status_after, closure_after, successor_data = \
+        _successor_forecast_fixture(module, tmp_path)
+    # Reproduce the metadata boundary without creating a privileged junction.
+    # The actual reference tree is ordinary; the reported marker must keep the
+    # copy behavior rather than granting a status-only optimization.
+    write(foreign / "retained" / "opaque.txt", "Benign unrelated fixture.")
+    args = (root, active, archive, successor, status_after, closure_after, successor_data, (), [])
+    expected = _full_successor_forecast_reference(module, tmp_path / "full-reference", *args)
+    flagged = {"parent": foreign.parent, "leaf": foreign, "status": foreign / "status.md"}[location]
+    real_lstat, real_scandir = Path.lstat, os.scandir
+    visited = []
+
+    def reported_lstat(path):
+        if location == "leaf" and path == foreign / "status.md":
+            raise AssertionError("an unqualified active leaf must not inspect a child")
+        if location == "parent" and path == foreign:
+            raise AssertionError("an unqualified active parent must not inspect a child")
+        actual = real_lstat(path)
+        if path == flagged:
+            return SimpleNamespace(st_mode=actual.st_mode,
+                                   st_file_attributes=getattr(actual, "st_file_attributes", 0) | reparse_flag)
+        return actual
+
+    def observe_scandir(path):
+        if isinstance(path, (str, bytes, os.PathLike)) and Path(os.fsdecode(path)) == foreign:
+            visited.append(True)
+        return real_scandir(path)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "lstat", reported_lstat)
+        mp.setattr(os, "scandir", observe_scandir)
+        assert module._precompute_transition_readme_sha256(*args) == expected
+    assert visited
+
+
+def test_successor_forecast_linked_status_preserves_strict_reference_rejection(tmp_path):
+    module = load_module()
+    root, active, foreign, archive, successor, status_after, closure_after, successor_data = \
+        _successor_forecast_fixture(module, tmp_path)
+    status = foreign / "status.md"
+    actual = root / "linked-status-source.md"
+    actual.write_bytes(status.read_bytes())
+    status.unlink()
+    try:
+        status.symlink_to(actual)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink privilege is unavailable in this ordinary fixture")
+        raise
+    args = (root, active, archive, successor, status_after, closure_after, successor_data, (), [])
+    with pytest.raises(module.LifecycleError) as reference:
+        _full_successor_forecast_reference(module, tmp_path / "full-reference", *args)
+    with pytest.raises(module.LifecycleError) as actual_error:
+        module._precompute_transition_readme_sha256(*args)
+    assert actual_error.value.failure_id == reference.value.failure_id
+    assert status.is_symlink()
+    assert actual.read_bytes()
+
+
+def test_successor_forecast_refuses_changed_captured_foreign_status(tmp_path, monkeypatch):
+    module = load_module()
+    root, active, foreign, archive, successor, status_after, closure_after, successor_data = \
+        _successor_forecast_fixture(module, tmp_path)
+    status = foreign / "status.md"
+    before = status.read_bytes()
+    changed = before.replace(b"Execute the current step.", b"An independent update.")
+    assert changed != before
+    real_render = module.render_readme_bytes
+
+    def render_after_foreign_update(*args, **kwargs):
+        rendered = real_render(*args, **kwargs)
+        status.write_bytes(changed)  # Synthetic independent writer, not forecast.
+        return rendered
+
+    monkeypatch.setattr(module, "render_readme_bytes", render_after_foreign_update)
+    with pytest.raises(module.LifecycleError) as exc:
+        module._precompute_transition_readme_sha256(
+            root, active, archive, successor, status_after, closure_after, successor_data, (), [],
+        )
+    assert exc.value.failure_id == "WI-README-STALE"
+    assert status.read_bytes() == changed
+    assert active.is_dir() and not archive.exists() and not successor.exists()
+
+
 def test_local_index_keeps_uncertain_sources_and_selected_close_strict(tmp_path: Path) -> None:
     module = load_module()
     instant = "2026-10-03T03:00:00Z"
