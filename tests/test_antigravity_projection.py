@@ -38,11 +38,31 @@ def test_discovery_preserves_unrelated_and_rejects_duplicate_ownership():
     spec = {"kind": "json-projection", "members": {}, "entries": [{"path": ".agents/orchestrarium-antigravity/skills"}]}
     before = b'{"entries":[{"path":"team-skills"}],"exclude":["unwanted"]}'
     after = CONFIG.json_projection(before, None, spec)
+    assert CONFIG.json_projection(after, spec, spec) == after
     assert json.loads(CONFIG.json_projection(after, spec, None)) == json.loads(before)
     duplicate = json.loads(after)
     duplicate["entries"].append(spec["entries"][0])
     with pytest.raises(ValueError, match="Ambiguous"):
         CONFIG.json_projection(json.dumps(duplicate).encode(), spec, None)
+
+
+@pytest.mark.parametrize(("action", "diagnostic"), [
+    ("install", "Unowned"), ("refresh", "Modified"),
+    ("remove", "Modified"), ("ambiguous", "Ambiguous"),
+])
+def test_same_path_discovery_entry_preserves_user_restriction(action, diagnostic):
+    entry = {"path": ".agents/orchestrarium-antigravity/skills"}
+    spec = {"kind": "json-projection", "members": {}, "entries": [entry]}
+    data = {"entries": [
+        {"path": "team-skills", "include_only": ["review"]},
+        {**entry, "include_only": ["selected"]},
+    ], "exclude": ["unwanted"]}
+    if action == "ambiguous":
+        data["entries"].append(entry)
+    prior = None if action == "install" else spec
+    desired = None if action in {"remove", "ambiguous"} else spec
+    with pytest.raises(ValueError, match=diagnostic):
+        CONFIG.json_projection(json.dumps(data).encode(), prior, desired)
 
 
 @pytest.mark.parametrize("path", [".agents/skills/lead/SKILL.md", ".codex/AGENTS.md", ".agents/user.json", ".gemini/config/orchestrarium-antigravity/a"])

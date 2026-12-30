@@ -1765,7 +1765,7 @@ def capture_codex_model_list(
     raise ValueError("incomplete model/list pages")
 
 
-def _read_codex_model_list(path: Path) -> dict[str, list[str]]:
+def _read_codex_model_list(path: Path, *, source_bytes: bytes | None = None) -> dict[str, list[str]]:
     """Preserve exact pairs from the selected host's first-to-terminal page chain."""
     def unique_properties(items):
         obj = dict(items)
@@ -1773,7 +1773,10 @@ def _read_codex_model_list(path: Path) -> dict[str, list[str]]:
             raise ValueError("duplicate model/list property")
         return obj
 
-    raw = sys.stdin.read() if path == Path("-") else path.read_text(encoding="utf-8")
+    if source_bytes is not None:
+        raw = source_bytes.decode("utf-8")
+    else:
+        raw = sys.stdin.read() if path == Path("-") else path.read_text(encoding="utf-8")
     data = json.loads(raw, object_pairs_hook=unique_properties)
     pages = data.get("pages") if isinstance(data, dict) else None
     if not isinstance(pages, list) or not pages:
@@ -1802,6 +1805,7 @@ def _describe_ordinary_native_role_options_in_layout(
     role_root: Path | None = None,
     linked_authority: Any | None = None,
     launch_package: _SelectedCodePackage | None = None,
+    host_snapshot=None,
     checkpoint_profile: str | None = None,
     model_version: str | None = None,
 ) -> dict[str, Any]:
@@ -1907,6 +1911,8 @@ def _describe_ordinary_native_role_options_in_layout(
             diagnostic={"stage": "model-launch-policy", "reason": "selected-companion-unavailable"})
     snapshots = list(contract["snapshots"])
     snapshots.extend((launch_package.snapshot, launch_policy._selected_file_snapshot))
+    if host_snapshot is not None:
+        snapshots.append(host_snapshot)
     carrier = None
     carrier_error = None
     try:
@@ -2222,6 +2228,7 @@ def _describe_installed_native_role_options(
     resolver: Path,
     project_root: Path | None = None,
     home: Path | None = None,
+    host_snapshot=None,
     checkpoint_profile: str | None = None,
     model_version: str | None = None,
 ) -> tuple[dict[str, Any], Path | None]:
@@ -2238,7 +2245,7 @@ def _describe_installed_native_role_options(
     description = _describe_ordinary_native_role_options_in_layout(
         role, task_class, host_observation, repo_root=lead, skills_root=skills_root,
         manifest_path=manifest, role_root=roles, linked_authority=authority, launch_package=package,
-        checkpoint_profile=checkpoint_profile, model_version=model_version,
+        host_snapshot=host_snapshot, checkpoint_profile=checkpoint_profile, model_version=model_version,
     )
     return description, skills_root
 
@@ -3478,7 +3485,8 @@ def main() -> int:
     parser.add_argument("--reported-model", action="append")
     parser.add_argument("--reported-effort", action="append")
     parser.add_argument("--host-model-list-json", type=Path,
-                        help="Complete Codex App Server model/list page capture for the selected host (path or - for stdin).")
+                        help="Complete Codex App Server model/list page capture (path or - for stdin). "
+                             "Ordinary resolve requires a stable regular file for path input.")
     parser.add_argument("--reported-agent-type", action="append")
     parser.add_argument("--model-version", choices=("latest",),
                         help="Require the newest admitted, host-reported version per family and effort, respecting pins.")
@@ -3653,9 +3661,16 @@ def main() -> int:
             "explicitModelControl": args.host_controls == "explicit",
             "explicitReasoningEffortControl": args.host_controls == "explicit",
         }
+        host_snapshot = None
         if args.host_model_list_json is not None:
             try:
-                host_observation["reportedModelEfforts"] = _read_codex_model_list(args.host_model_list_json)
+                source_bytes = None
+                if args.ordinary_native_action == "resolve" and args.host_model_list_json != Path("-"):
+                    source_bytes, host_snapshot = _native_snapshot(args.host_model_list_json)
+                host_observation["reportedModelEfforts"] = _read_codex_model_list(
+                    args.host_model_list_json, source_bytes=source_bytes)
+            except NativeRoleContractError:
+                parser.error("--host-model-list-json needs a stable regular file (no file symlink or reparse point)")
             except (OSError, UnicodeError, ValueError, RecursionError):
                 parser.error("--host-model-list-json needs a complete Codex model/list result")
         if args.reported_model is not None:
@@ -3674,13 +3689,15 @@ def main() -> int:
                 host_observation,
                 repo_root=source_root,
                 skills_root=skills_root,
+                host_snapshot=host_snapshot,
                 checkpoint_profile=checkpoint_profile,
                 model_version=args.model_version,
             )
         else:
             description, skills_root = _describe_installed_native_role_options(
                 args.role, args.task_class, host_observation, resolver=resolver_path,
-                project_root=project_root, home=home, checkpoint_profile=checkpoint_profile,
+                project_root=project_root, home=home, host_snapshot=host_snapshot,
+                checkpoint_profile=checkpoint_profile,
                 model_version=args.model_version,
             )
         decision = description

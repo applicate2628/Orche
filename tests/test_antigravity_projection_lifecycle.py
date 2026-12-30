@@ -74,9 +74,19 @@ def test_projection_reports_selected_registration_not_native_activation(tmp_path
     home = tmp_path / "home"
     home.mkdir()
     native = home / ".gemini/config"
-    receipt = native / "orchestrarium-antigravity" / INSTALL._PROVIDER_RECEIPT_NAME
+    managed = native / "orchestrarium-antigravity"
+    receipt = managed / INSTALL._PROVIDER_RECEIPT_NAME
     hooks = native / "hooks.json"
     key = hooks.relative_to(home).as_posix()
+    source = ROOT / "adapters/antigravity"
+
+    def assert_lead_discovery_inputs():
+        for catalog, relative in (("skills", "orchestrarium-lead/SKILL.md"), ("rules", "orchestrarium.md")):
+            relative = f"{catalog}/{relative}"
+            assert (managed / relative).read_bytes() == (source / relative).read_bytes()
+            entries = json.loads((native / f"{catalog}.json").read_bytes())["entries"]
+            assert {"path": f"{managed.name}/{catalog}"} in entries
+
     preview = run(home, "--dry-run", "--no-hypothesis-hook")
     assert "preview only" in preview and "hook registration skipped" in preview
     assert not list(home.iterdir())
@@ -84,6 +94,7 @@ def test_projection_reports_selected_registration_not_native_activation(tmp_path
     assert "files and discovery installed" in fresh and "hook registration skipped" in fresh
     assert "startup projection installed" not in fresh
     assert not hooks.exists() and key not in json.loads(receipt.read_bytes())["configs"]
+    assert_lead_discovery_inputs()
     selected = run(home)
     assert "SessionStart and PreToolUse registered" in selected
     previous = json.loads(receipt.read_bytes())["configs"][key]
@@ -95,6 +106,7 @@ def test_projection_reports_selected_registration_not_native_activation(tmp_path
     assert "hook registration skipped" in update and "previous ownership retained" in update
     assert "registered" not in update and hooks.read_bytes() == foreign
     assert json.loads(receipt.read_bytes())["configs"][key] == previous
+    assert_lead_discovery_inputs()
     for report in (fresh, selected, update):
         assert "activation not verified" in report
 

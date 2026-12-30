@@ -52,9 +52,9 @@ Press **Esc** to stop a live read and clear its queued follow-up. The viewer
 keeps the selected task, the last displayed observation and any failure
 notice. It discards even a reply already waiting for display. The header
 shows when cancellation finishes. Press **F5** to retry. If the worker is
-still stopping, the retry waits for it to finish. If you switch projects
-and then press Esc, the new project stays selected without loading its
-data. Esc never stops a job.
+still stopping, the header shows the queued retry. Press **Esc** again to
+drop it before it starts. If you switch projects and then press Esc, the
+new project stays selected without loading its data. Esc never stops a job.
 
 If the read fails or is incomplete, the last complete observation for
 that visit is labeled separately with its timestamp and event count.

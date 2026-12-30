@@ -350,6 +350,11 @@ impl Overview {
         self.active.is_some()
     }
 
+    /// A follow-up for the selected visit can wait even while the old read stops.
+    pub fn refresh_queued(&self) -> bool {
+        self.queued
+    }
+
     /// Remains visible after settlement until a new read starts.
     pub fn refresh_cancelled(&self) -> bool {
         self.cancelled

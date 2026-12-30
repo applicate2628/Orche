@@ -52,7 +52,8 @@ class UninstallControlCurrentnessTests(unittest.TestCase):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             result = uninstall.run(backend, ROOT, "claude", SimpleNamespace(
-                apply=apply, dry_run=False, uninstall_selection=selection))
+                apply=apply, dry_run=False, uninstall_selection=selection),
+                commit_removal=lambda transaction: transaction.commit())
         report = next(json.loads(line) for line in output.getvalue().splitlines()
                       if line.startswith("{"))
         return result, report

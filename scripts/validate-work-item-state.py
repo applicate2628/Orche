@@ -899,6 +899,8 @@ def _read_ledger_image(path, ledger_resource_budget=None, *, source_bytes=None):
                 source_bytes = snapshot.data
             except owner.LifecycleError as exc:
                 raise ValueError(f"{exc.failure_id}: {exc}") from exc
+            except OSError as exc:
+                raise ValueError(f"WI-LEDGER-RESOURCE-DRIFT: cannot acquire selected ledger snapshot: {exc}") from exc
     if not isinstance(source_bytes, bytes):
         raise ValueError("WI-LEDGER-RESOURCE-INVALID: selected capture must be bytes")
     if budget is not None and len(source_bytes) > budget.max_ledger_bytes:

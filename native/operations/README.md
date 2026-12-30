@@ -212,8 +212,13 @@ checks cannot establish what an existing session loaded or install
 or trust a hook. Previewing a proposed installation still uses the
 installer templates separately.
 
-- For a managed CLI invocation, append `--launch-action TOPIC --terminal-receipt PATH`
-  to the first command above. Put the remaining wrapper options last and
+- For a managed CLI invocation, supply `--project DIR` for either client.
+  Codex also needs `--codex-home HOME_DIR` and, below the root,
+  `--codex-cwd PROJECT_SUBDIR`. Without a project the validator stops before
+  reading the task or reserving a receipt. Offline projection comparison
+  and source retrieval remain available without a project.
+  Append `--launch-action TOPIC --terminal-receipt PATH` after the validator
+  options. Put the remaining wrapper options last and
   supply the plain UTF-8 task on standard input. This **starts a real
   provider request** if the existing wrapper admits it. Apply ordinary
   authorization and provider controls. The wrapper receives the verified

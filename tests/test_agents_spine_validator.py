@@ -603,6 +603,21 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
 
     monkeypatch.setattr(provider_prompt, "_launch_with_runner", interrupted)
 
+    project = tmp_path / "project"
+    child = project / "nested"
+    child.mkdir(parents=True)
+    (project / ".claude").mkdir()
+    (project / ".git").mkdir()
+    for path, document in json.loads(data)["documents"].items():
+        (project / path).write_bytes(document.encode())
+
+    home = tmp_path / "home"
+    home.mkdir()
+    scoped = ["--project", str(project), "--codex-cwd", str(child), "--codex-home", str(home)]
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.chdir(child)
+    project_only = scoped[:2]
+
     monkeypatch.setattr(subprocess, "run", intercept)
     for client in ("codex", "claude"):
         receipt = tmp_path / (client + ".receipt")
@@ -611,6 +626,10 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
         expected = native([sys.executable, "-B", VALIDATOR, *request, "--deliver-action"],
                           capture_output=True, check=True).stdout
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
+        # A source-only comparison does not attest to the client's entry.
+        assert validator.main([*request, *options]) == 1
+        assert sys.stdin.buffer.tell() == 0 and not calls and not receipt.exists()
+        request = [*(scoped if client == "codex" else project_only), *request]
         assert validator.main([*request, *options]) == 130
         actual, argv, body = calls.pop()
         assert actual == client and argv == options[1:]
@@ -628,21 +647,21 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
     for flags in ([], ["-p", "--input-format", "stream-json", "--input-format", "text"]):
         profile = ["--", "--model", "opus", "--effort", "high", *flags]
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
-        assert validator.main([*command, "claude", "publication", *options, *profile]) == 1
+        assert validator.main([*project_only, *command, "claude", "publication", *options, *profile]) == 1
         assert sys.stdin.buffer.tell() == 0 and not calls
         assert provider_prompt.launch("claude", [*options[1:], *profile], stdin_snapshot=task) == 1
         assert not calls
-    request = [*command, "codex", "publication"]
+    request = [*scoped, *command, "codex", "publication"]
     for damage in (lambda keys: keys[:1], lambda keys: keys[::-1], lambda keys: keys * 2):
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
         assert validator.main([*request, *options]) == 1
         assert sys.stdin.buffer.tell() == 0 and not calls
     damage = None
     for action in ("review", "resume"):
-        assert validator.main([*command, "codex", action, *options]) == 1
+        assert validator.main([*scoped, *command, "codex", action, *options]) == 1
         assert sys.stdin.buffer.tell() == 0 and not calls
         # A diagnostic size override cannot qualify a real managed launch.
-        assert validator.main([*command, "codex", action, "--codex-budget", "65536", *options]) == 1
+        assert validator.main([*scoped, *command, "codex", action, "--codex-budget", "65536", *options]) == 1
         assert sys.stdin.buffer.tell() == 0 and not calls
     stale = json.loads(data)
     stale["routes"]["codex"]["publication"].pop()
@@ -672,18 +691,8 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
         assert validator.main(args) == code
         assert not reference.exists() and not calls and not capsysbinary.readouterr().out
 
-    project = tmp_path / "project"
-    child = project / "nested"
-    child.mkdir(parents=True)
-    (project / ".claude").mkdir()
-    (project / ".git").mkdir()
     reference.write_bytes(data)
-    for path, document in json.loads(data)["documents"].items():
-        (project / path).write_bytes(document.encode())
-
-    home = tmp_path / "home"
-    home.mkdir()
-    scoped = ["--project", str(project), "--codex-cwd", str(child), "--codex-home", str(home)]
+    request = [*command, "codex", "publication"]
     for cwd, actual in ((tmp_path, home), (project, home), (child, tmp_path)):
         monkeypatch.chdir(cwd)
         monkeypatch.setenv("CODEX_HOME", str(actual))

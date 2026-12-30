@@ -1543,8 +1543,14 @@ def test_missing_or_conflicting_receipt_reconciles_from_anchor(tmp_path: Path) -
 
 def test_revoke_before_archive_restores_original_diagnostic(tmp_path: Path) -> None:
     item, _, lifecycle, _, result = committed_fixture(tmp_path)
+    other = item / ".ledger-revoke-candidate.jsonl"
+    other.write_bytes(b"unrelated data")
+    identity = other.stat()
     ledger_before_revoke = (item / "agent-runs.jsonl").read_bytes()
     revoked = lifecycle.revoke_legacy_ledger_obligation(tmp_path, item.name, result["anchorRunId"], result["anchorEventSha256"], sha256(ledger_before_revoke), "migration-revoke-001", "2026-08-18T00:00:02Z")
+    assert other.read_bytes() == b"unrelated data"
+    assert other.stat().st_ino == identity.st_ino
+    assert revoked["afterLedgerSha256"] == sha256((item / "agent-runs.jsonl").read_bytes())
     validator = load_validator(); errors: list[str] = []; metadata: list[dict[str, object]] = []
     events = validator.load_jsonl(item / "agent-runs.jsonl", errors, metadata)
     effective, counters, projection_errors = validator.project_legacy_obligation_migrations(events, metadata, item)

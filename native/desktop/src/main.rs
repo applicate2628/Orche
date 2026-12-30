@@ -358,6 +358,26 @@ impl WindowView {
     }
 }
 
+fn refresh_notice(view: &Overview) -> Option<&'static str> {
+    if view.refresh_queued() {
+        Some(if view.refresh_cancelled() {
+            "Останавливаю чтение…   ·   Обновление в очереди   ·   Esc — отменить повтор"
+        } else {
+            "Обновление в очереди   ·   Esc — отменить чтение и повтор"
+        })
+    } else if view.refresh_cancelled() {
+        Some(if view.loading() {
+            "Останавливаю чтение…"
+        } else {
+            "Чтение отменено. Нажмите F5, чтобы повторить."
+        })
+    } else if view.loading() && !matches!(view.latest(), Some(Ok(_))) {
+        Some("Читаю журнал…   ·   Esc — отменить чтение")
+    } else {
+        None
+    }
+}
+
 fn failure_message(failure: Failure) -> &'static str {
     match failure {
         Failure::Timeout => "Истекло время чтения журнала.",
@@ -500,14 +520,9 @@ impl Render for WindowView {
                 header = header.child(caption("Ctrl+PageUp / PageDown   ·   Сменить проект"));
             }
         }
-        if self.view.refresh_cancelled() {
-            header = header.child(caption(if self.view.loading() {
-                "Останавливаю чтение…"
-            } else {
-                "Чтение отменено. Нажмите F5, чтобы повторить."
-            }));
-        } else if self.view.loading() && !matches!(self.view.latest(), Some(Ok(_))) {
-            header = header.child(caption("Читаю журнал…   ·   Esc — отменить чтение"));
+        let notice = refresh_notice(&self.view);
+        if let Some(message) = notice {
+            header = header.child(caption(message));
         }
         if let Some(old) = self.view.stale() {
             header = header.child(caption(format!(
@@ -555,14 +570,15 @@ impl Render for WindowView {
             Some(Ok(data)) => data,
             Some(Err(reason)) => {
                 self.recover_focus(previous, window);
-                header = header
-                    .child(failure_message(reason))
-                    .child(caption("Проверьте источник и нажмите «Обновить»."));
+                header = header.child(failure_message(reason));
+                if notice.is_none() {
+                    header = header.child(caption("Проверьте источник и нажмите «Обновить»."));
+                }
                 return page.child(header).child(detail);
             }
             None => return page.child(header),
         };
-        let mode = if self.view.loading() && !self.view.refresh_cancelled() {
+        let mode = if self.view.loading() && notice.is_none() {
             "Обновляю снимок…   ·   Esc — отменить чтение"
         } else {
             "Снимок"
@@ -721,6 +737,46 @@ fn main() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{ListAnchors, Modifiers, Navigation, Shortcut, cause_message, shortcut};
+
+    #[test]
+    fn show_and_withdraw_a_retry_while_the_previous_read_stops() {
+        use super::{Failure, Overview, Project, refresh_notice};
+
+        let sample = include_bytes!("../../../tests/fixtures/agent-run-ledger/overview-v1.json");
+        let project = |root: &str| Project {
+            host: "fixture-host".into(),
+            root: root.into(),
+        };
+        let root = "/fixture/project";
+        let mut view = Overview::new(project(root));
+        let first = view.refresh().unwrap();
+        assert!(view.receive(first.finish(Err(Failure::Timeout))).is_none());
+        let old = view.refresh().unwrap();
+        assert!(view.refresh().is_none());
+        assert!(refresh_notice(&view).unwrap().contains("в очереди"));
+        assert!(view.cancel_refresh());
+        let stopping = refresh_notice(&view).unwrap();
+        assert!(view.refresh().is_none());
+        let queued = refresh_notice(&view).unwrap();
+        assert!(queued.contains("в очереди") && queued.contains("Esc"));
+        assert_ne!(queued, stopping);
+        assert!(view.cancel_refresh());
+        assert_eq!(refresh_notice(&view), Some(stopping));
+        assert!(matches!(view.latest(), Some(Err(Failure::Timeout))));
+
+        // A switch queues the latest visit again, including a return to the same root.
+        assert!(view.switch(project("/b")).is_none());
+        assert_eq!(refresh_notice(&view), Some(queued));
+        assert!(view.switch(project(root)).is_none());
+        assert_eq!(refresh_notice(&view), Some(queued));
+        let retry = view.receive(old.finish(Err(Failure::Unavailable))).unwrap();
+        assert_eq!(retry.project(), &project(root));
+        assert!(view.latest().is_none());
+        assert_ne!(refresh_notice(&view), Some(queued));
+        assert!(view.receive(retry.finish(Ok(sample))).is_none());
+        assert!(view.select("ledger-helper"));
+        assert_eq!(refresh_notice(&view), None);
+    }
 
     #[test]
     fn explain_missing_and_unverified_sources_without_relaying_arbitrary_input() {

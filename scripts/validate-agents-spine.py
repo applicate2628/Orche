@@ -1014,6 +1014,9 @@ def main(argv: list[str] | None = None) -> int:
         if not ok:
             print("\n".join(messages), file=sys.stderr)
             return 1
+        if args.launch_action is not None and args.project is None:
+            print("FAIL: managed launch requires --project to verify the client entry", file=sys.stderr)
+            return 1
         try:
             return _validate_projection(args, repo_root)
         except _InstallFailure as error:

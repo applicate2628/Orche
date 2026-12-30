@@ -726,6 +726,44 @@ GUI1 cancels an overview read with Escape and retains one refresh on F5.
 Neither action changes the job. Keep these three tasks open for process,
 node and window evidence.
 
+**30 December · managed delivery and interruption.** REF3 and REF4
+require `--project` for managed launches. For Codex CLI 0.180.0 and
+Claude Code 2.1.310 the validator refused a missing project or changed entry before
+writing output, reserving a receipt or contacting the local receiver.
+After repair, the isolated wrappers recorded non-authorizing refusals
+for hook trust and provider authorization respectively. The source
+health check against the existing Codex profile could not establish the
+registered bundle (`E_HOOK_INVENTORY_TARGET_INVALID`). Keep the installed
+policy and trust settings intact.
+
+Using explicit delivery to a loopback receiver, interrupt a Codex turn
+after its request arrives. Change the entry, verify zero additional
+requests, restore it and start a fresh thread. Both the root and nested
+cases completed the fresh turn. Each of the four requests contained one
+entry, one complete publication procedure set and one synthetic task.
+This exercises the real client transport without model inference. It
+leaves automatic installed delivery open.
+
+In the isolated Claude publication profile, stop the process during its
+first request. Preflight refused the used run directory and then a missing
+reference with no new request. Restoring the reference and starting with
+a fresh directory produced one new request. In both root and nested trials,
+each request carried the two managed blocks, procedure and task once.
+The responder returned fixed text. Other actions remain unqualified.
+
+**30 December · recovery and selection.** RUN3 stopped a Windows child
+process before receipt write, after flushing the receipt and after the
+terminal event. A replacement reader saw two unsettled launches and
+one completed launch in the three separate trials. Twelve reads left
+the ledger and receipt unchanged. No retry, result access or cancellation
+was granted. The worker was synthetic. Repeat through an admitted provider.
+ROU2 now binds a file-backed model list through late skill selection.
+In ADM1 offline replay, a quality refusal for a disconnected launch
+reduces the target once per feedback window. The right remains held
+until settlement. GUI1 shows a
+queued refresh during cancellation and a second Escape drops that refresh.
+Window and two-PC checks remain open. No task changed acceptance state.
+
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder, including interruption during a live request and
 a hard stop during receipt commit. Verify trusted hook registration, missing handlers,

@@ -778,6 +778,42 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
         self.assertNotIn("invocation", pending)
         self.assertEqual(pending["configurationDiagnostic"]["reason"], "newer-model-not-admitted")
 
+    def test_cli_rechecks_model_list_after_waiting_for_worker_skills(self):
+        call, flags, catalog = self._stock_plan_checkpoint()
+        capture = self.root / "models.json"
+        flags += ["--host-model-list-json", str(capture), "--worker-skill-id", "optional"]
+        script = self.root / "scripts/resolve-agents-mode.py"
+        argv = [str(script), "--repo-root", str(self.root), "--provider", "codex",
+                "--host-controls", "explicit", "--json", *flags]
+
+        def read_skills():
+            if change == "withdraw":
+                capture.write_text('{"pages":[{"requestCursor":null,"result":{"data":[],"nextCursor":null}}]}',
+                                   encoding="utf-8")
+            elif change == "replace":
+                replacement = self.root / "replacement.json"
+                shutil.copy2(capture, replacement)
+                replacement.replace(capture)
+            else:
+                capture.rename(self.root / "moved.json")
+            return []
+
+        for change in ("withdraw", "replace", "move"):
+            capture.write_text(json.dumps(catalog), encoding="utf-8")
+            output = io.StringIO()
+            with self.subTest(change=change), mock.patch.object(self.resolver, "__file__", str(script)), \
+                    mock.patch.object(sys, "argv", argv), mock.patch.object(sys, "stdout", output), \
+                    mock.patch.object(self.resolver, "_read_skill_catalog_stdin", side_effect=read_skills) as read:
+                self.assertEqual(self.resolver.main(), 0)
+                read.assert_called_once()
+                result = json.loads(output.getvalue())
+                self.assertEqual((result["status"], result["fallback"]), ("denied", "none"))
+                self.assertEqual(result["configurationDiagnostic"]["stage"], "snapshot-drift")
+                self.assertNotIn("invocation", result)
+
+        capture.write_text(json.dumps(catalog), encoding="utf-8")
+        self.assertEqual(call(flags, "[]")["invocation"]["model"], NEXT)
+
     @unittest.skipUnless(os.environ.get("ORCHE_TEST_DISPATCHER"), "requires the source-built native dispatcher")
     def test_route_preview_binds_critical_checkpoint_to_the_selected_profile(self):
         binary = Path(os.environ["ORCHE_TEST_DISPATCHER"])

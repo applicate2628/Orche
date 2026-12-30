@@ -72,7 +72,8 @@ class PhysicalTests(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             result = uninstall.run(self.backend, ROOT, "claude",
-                SimpleNamespace(apply=apply,dry_run=False,uninstall_selection=token))
+                SimpleNamespace(apply=apply,dry_run=False,uninstall_selection=token),
+                commit_removal=lambda transaction: transaction.commit())
         rows=[json.loads(l) for l in out.getvalue().splitlines() if l.startswith("{")]
         return result, rows[0] if rows else {}
 

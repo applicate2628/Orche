@@ -161,7 +161,6 @@ class SyntheticPool:
         """Replay adjacent historical rates or a rejected (attempt, launch generation)."""
         if self.authority is None or issuer != self.authority or window < self.window:
             return
-        running = {key for key, state in self.rights.items() if state == 'running'}
         if window == self.window:
             # The current owner can reconcile the old owner's original attempt.
             if self.provisional_growth and rejection in self.sample:
@@ -169,9 +168,12 @@ class SyntheticPool:
                 self.record(window, (), -1)
             return
         if rejection is not None:
-            if rejection in {(key, self.started[key]) for key in running}:
-                self.record(window, running, -1)
+            # A lost connection leaves the original launch and its right outstanding.
+            unsettled = self.held().intersection(self.started)
+            if rejection in {(key, self.started[key]) for key in unsettled}:
+                self.record(window, unsettled, -1)
             return
+        running = {key for key, state in self.rights.items() if state == 'running'}
         level = self.target
         step = 0
         if len(running) == level and self.comparable() and level in rates:
@@ -510,6 +512,19 @@ def acceptance_replay(rates):
     pool.feedback(1, rates, rejection=('a', 1), issuer=1)
     pool.feedback(0, rates, rejection=('a', 1), issuer=2)
     pool.feedback(1, rates, rejection=('a', 2), issuer=2)
+
+    # A quality refusal can arrive before the disconnected worker's stop.
+    disconnected = deepcopy(pool)
+    assert disconnected.grant('d', 2) and disconnected.begin('d', 2)
+    disconnected.lose('a')
+    disconnected.feedback(2, rates, rejection=('a', 2), issuer=2)
+    assert disconnected.target == 4
+    for _ in range(2):
+        disconnected.feedback(2, rates, rejection=('a', 1), issuer=2)
+        assert disconnected.target == 3 and disconnected.rights['a'] == 'unknown'
+    assert disconnected.finish('b', 2) and not disconnected.grant('next', 2)
+    assert disconnected.finish('a', 2) and disconnected.grant('next', 2)
+
     replacement = deepcopy(pool)
     assert replacement.finish('a', 2)
     assert replacement.grant('retry', 2) and replacement.begin('retry', 2)

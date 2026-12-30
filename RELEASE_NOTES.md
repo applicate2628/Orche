@@ -7,6 +7,49 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- The source projection digest now matches the narrow Windows process runner
+  correction. This consistency check does not grant provider authorization
+  or qualify an installed runtime.
+
+- Derived selected Lead tree hashes are synchronized without changing any
+  admitted origin or role pair.
+
+- Interrupted Windows process launch retains its acquired Job in the
+  existing cleanup owner until handle registration completes. Cleanup
+  is attempted once and preserves the original interruption; an uncertain
+  settlement remains explicitly incomplete.
+
+- The Windows Job creation-fault verification now distinguishes observed
+  native resource closure from an incomplete inheritance restoration.
+  The regression requires the existing refusal, retained pending owner,
+  and explicit uncertainty even when known native resources are closed.
+  This verification change does not alter production runtime behavior.
+
+- POSIX installer peer observation distinguishes an absent peer from unreadable
+  or unresolved metadata. An ordinary absent peer remains valid; an incomplete
+  observation reports the existing shared-layout migration requirement without
+  disclosing private paths.
+
+- Synchronize selected Lead source projection hashes with the integrated four
+  fixes so the source describes the exact combined tree. Existing admitted
+  origins and role pairs are unchanged; this does not qualify or install a bundle.
+
+- Installer lifecycle previews report each selected client's result even when
+  another client's preview fails. The first failure remains the operation's
+  status; operations that may apply changes still stop on failure.
+
+- If an uninstall reports an error after its removal transaction requests commit,
+  Orche distinguishes uncertain settlement from a refusal before removal. Inspect
+  the actual result before retrying; ownership and preservation checks are unchanged.
+
+- Ledger recovery previews and exact replays validate captured journal
+  bytes without creating a parse-only staging file. Existing staging is
+  still qualified and rechecked before a receipt is reconstructed.
+  Legacy obligation migration and revocation validate in memory before
+  atomic publication, preserving unrelated sibling files. Ledger append
+  applies the inherited byte limit before acquisition and continues to
+  reject inaccessible or changed input.
+
 - Consolidation preserves which results belong to the same case.
   Scientific explanations check joint outcomes from common inputs and
   catch swapped roles across figures and text even when totals agree.
@@ -33,6 +76,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   actually produces the input used there and distinguish the general
   procedure from assumptions made for an example.
 
+- Antigravity discovery installation and refresh now preserve existing user
+  filters at the same skill or rule path rather than creating an unfiltered
+  duplicate. Removal also refuses a modified or ambiguous owned registration
+  before changing its configuration or managed payload.
+
 - Require the actual Codex home and working directory for project-bound
   procedure delivery. Recheck role and task instructions before returning
   an ordinary native command, including after skill selection.
@@ -41,6 +89,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   completions from the offline admission model.
 - Cancel a pending Desktop overview read with Escape and retry with F5
   without changing the underlying job.
+
+- Managed Codex and Claude launches require a project to check the current
+  instructions before dispatch. Ordinary Codex resolution now refuses a
+  changed or replaced model list file during skill selection.
+- The desktop header shows when a refresh is waiting for cancellation.
+  Press Escape again to drop that refresh without stopping the job.
 
 ## 2026-12-29
 

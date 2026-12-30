@@ -377,6 +377,12 @@ final check also covers the attached task procedure. If a file changed
 during selection, repeat discovery. The launcher still owns checks at
 execution time.
 
+For ordinary Codex resolution, a file supplied to `--host-model-list-json`
+must be a stable regular file. A symbolic link or Windows reparse point
+at the file itself is refused. If the file is removed, replaced or edited
+during skill selection, capture the model list again and repeat resolution.
+Reading the list from standard input and describing options are unchanged.
+
 When resolving an ordinary Codex role, pass the approved scope through
 `--approved-scope-json` or the Python argument `approved_execution_scope`.
 For example, a caller can restrict one review to read-only work at a
