@@ -122,7 +122,7 @@ def test_development_preview_replaces_only_sessionstart_reminder(payload, combin
     specs = installer._hook_specs("codex", app / lead)
     groups = {"SessionStart": [{"hooks": [{"type": "command", "command": "foreign-user-handler"}]}]}
     for stem, script, event, matcher in specs:
-        entries = groups.setdefault(event, [])
+        entries = groups.setdefault("stop" if stem == "check-passive-polling-stop" else event, [])
         if stem == marker:
             assert (event, matcher) == ("SessionStart", None)
             slot = len(entries)
