@@ -906,6 +906,18 @@ The seven new actions below are retrieval only. The owner still selects
 the action explicitly. Combine obligations for mixed work. No classifier
 or model verdict can grant execution authority.
 
+**31 December · Integration with #250.** Lead wait guidance added
+571 bytes. The engineering responsibility rule then ended at byte
+33,289 in the full standalone fixture. Moving definitions and scaling
+outside the 32 KiB prefix would lose them on bounded reads. Keep both
+in place and check all three complete lines. With shorter guidance on
+parallel work, priorities, definitions and scale, the rule ends at
+32,752. Only 16 bytes remain for growth. The external block is unchanged.
+Engineering now spans 798 + 13,836 + 3,465 + 6,355 = 24,454 bytes.
+Regenerate and review default and profiled references. The prefix test
+does not establish complete loading of the 96,068-byte fixture. Continue
+addressed delivery and refusal checks before rollout.
+
 **Table B.5. Version 4 clean instruction sizes in UTF-8 bytes.** Supersedes
 B.4. Single-request sizes include the entry and all selected procedures.
 The last column is the entry plus the largest individual Codex readback
@@ -916,14 +928,14 @@ additions, runtime framing and accumulated conversation.
 | --- | ---: | ---: | ---: |
 | Entry | 14,936 | 15,646 | — |
 | Publication | 24,161 | 18,790 | Not eligible |
-| Review | 37,497 | 37,311 | 27,928 |
-| Resume | 42,564 | 34,265 | 27,928 |
-| Engineering | 45,806 | 40,435 | 29,056 |
+| Review | 37,860 | 37,674 | 28,291 |
+| Resume | 42,927 | 34,628 | 28,291 |
+| Engineering | 45,477 | 40,106 | 28,950 |
 | Diagnosis | 37,421 | 32,050 | 21,717 |
 | Testing | 29,893 | 24,522 | 21,715 |
-| Cleanup | 42,692 | 37,321 | 29,052 |
-| Dispatch | 42,210 | 37,193 | 27,930 |
-| Provider | 33,811 | 33,868 | 27,930 |
+| Cleanup | 42,586 | 37,215 | 28,946 |
+| Dispatch | 42,573 | 37,556 | 28,293 |
+| Provider | 34,174 | 34,231 | 28,293 |
 | Project | 27,804 | 21,309 | 21,233 |
 
 Seven Codex selections exceed 32,768 bytes in one request. Refuse those
@@ -934,16 +946,16 @@ frames or treat the peak as total context. The shared entry still takes
 Retire text only when every applicable caller demonstrably enforces the
 same obligation, including recovery and direct clients.
 
-**Observed boundary on Windows.** An isolated Codex 0.180.0 thread
+**Observed boundary on Windows before #250.** An isolated Codex 0.180.0 thread
 received all five engineering procedures in order after local readback.
 Changing a child override after the first frame discarded the buffer
 before any client request. In the successful run the last synthetic
 request body was 93,982 bytes, including history and transport data.
-The 29,056-byte peak above limits one retrieval. It cannot establish
+The earlier 29,056-byte peak limits one retrieval. It cannot establish
 the model's context use or its compliance. The receiver was local and
 returned synthetic responses without inference.
 
-**Codex skill references, 31 December.** In typed input, even a
+**Codex skill references, 31 December before #250.** In typed input, even a
 backticked skill name with a dollar prefix can activate a skill.
 [Staged text](../native/operations/README.md#staged-codex-retrieval)
 uses reversible `skill:name` references in the procedures only.
@@ -1003,18 +1015,22 @@ remain first. The action table, hook registration and admission rights
 stay with their existing owners. The no-profile path retains version 4.
 Review the meaning of extra text separately from structural validation.
 
-**Delivery evidence.** In fresh nested Windows projects, Codex 0.180.0
+**Delivery evidence after #250.** In fresh nested Windows projects, Codex 0.180.0
 used staged text and Claude Code 2.1.310 loaded the managed sections
 and received checked action text. Both sent synthetic requests to local
 recorders with scripted responses. Brief plus checks and detailed without
 checks each carried the chosen text once. Disabling the addition restored
 four Codex and three Claude review procedures. Codex used five turns
-when enabled, with at most 27,939 bytes for entry and one frame. Claude
-used one request with four procedures, at most 37,389 bytes for entry and
+when enabled, with at most 28,302 bytes for entry and one frame. Claude
+used one request with four procedures, at most 37,752 bytes for entry and
 delivery. A profile replacement after the first Codex frame and a changed
 Claude project entry each produced zero client requests. Fresh runs
-restored the brief selection. The unprofiled reference matched all
-145,430 previous bytes. This checks transport and refusal only. It does
+restored the brief selection. Before integration the unprofiled reference
+matched all 145,430 previous bytes. After integration it has 145,463 bytes.
+Both entry documents and the route table are unchanged. A synthetic
+profile with additions on every procedure passed all 20 exact source
+budgets and refused all 20 one-byte deficits without output. Source
+budget probes do not raise real client limits. This checks transport only. It does
 not establish model compliance or installed automatic delivery.
 
 **Remaining acceptance.** Qualify the entire managed wrapper path

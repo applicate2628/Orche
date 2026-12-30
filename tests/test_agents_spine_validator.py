@@ -194,6 +194,8 @@ def test_standalone_prefix_keeps_publication_and_engineering_controls(tmp_path: 
     for start in (
         b"- Human review before",
         b"- Only `$security-reviewer`",
+        b"Working definitions",
+        b"- **Scale at the owner:",
         b"- **Responsibility-Driven Engineering:",
     ):
         rule, = [line for line in shared if line.startswith(start)]

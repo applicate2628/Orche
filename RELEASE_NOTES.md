@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- With the updated Lead wait guidance, the standalone prefix check now
+  requires the working definitions, variable workload rule and engineering
+  responsibility rule in full within 32 KiB. Shorter wording keeps all
+  three in place. The external block stays intact. Routing tests cover
+  configuration values, the Grok policy name and separate SDK path together.
+
 - Preview rule IDs with `--list-rules`. An explicit
   [rule profile](native/operations/README.md#rule-profiles-and-options)
   can add instructions to selected routes, toggle each addition and
@@ -19,6 +25,27 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   Raw retrieval, installed rules, managed launch and publication checks
   stay unchanged.
 
+- Source-pack validation binds the exact Codex addendum already accepted in
+  PR #218, including its unpinned Astra latest-version guidance. The existing
+  normalized fingerprint now matches that source; routing, approval and
+  integrity checks are unchanged.
+
+- Regenerated the two selected Lead successor tree digests for the exact
+  checked validator. All 19 admitted origins and both approved companion
+  pairs retain the existing decisions.
+
+- The shared Goal rule distinguishes an ordinary Lead-only wait from stopping
+  already-running bounded specialist assignments. Where the host supports
+  continued execution, they may finish their existing authorized work before
+  the Lead reconciles their results on resume. No new dispatch or expanded
+  effects are admitted; explicit stops, native Goal pauses, authority, resource
+  bounds, custody and host cancellation remain binding.
+
+- Codex routing contract checks now distinguish the existing configuration-driven
+  provider selection from separately selected SDK routes. The test expectations
+  match the accepted SDK clarification; all prior provider boundaries and
+  deletion and negation checks remain in force. Runtime behavior is unchanged.
+
 ## 2026-12-30
 
 - Maintainers can retrieve engineering, diagnosis, testing, cleanup,
@@ -27,6 +54,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   parts. Instruction bundle v4 records which routes allow retrieval only.
   Rebuild and review the reference before use. Installed rules, launch
   permissions, publishing checks and client budgets stay unchanged.
+
+- The optional source-only native dispatcher can assemble bounded confidential
+  review windows into a complete preview input for the existing trusted receiving
+  owner. Incomplete, changed or uncertain inputs retain their existing refusals;
+  no reviewer route, publication authority, policy change or installation is granted.
 
 - Same-release retained native reminder replacement preserves unrelated admitted
   sibling hook registrations, including equivalent event spellings. Complete
