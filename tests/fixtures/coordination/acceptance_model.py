@@ -61,10 +61,12 @@ class SyntheticPool:
         self.fresh = self.all_gated = True
         self.issued = {}
         self.sample = set()
+        self.observed = {}
         self.previous = None
         self.target = target
         self.hard_limit = hard_limit
         self.window = -1
+        self.next_observation = 0
         self.provisional_growth = False
         self.rights = {}
         self.started = {}
@@ -191,16 +193,25 @@ class SyntheticPool:
         if self.authority is None or issuer != self.authority or window <= self.window:
             return
         level = self.target
-        # Six equal intervals at full demand. Require six distinct completions,
-        # paired request evidence and settled rights before comparing hours.
-        if (not self.comparable() or loads != [level] * 6 or len(outcomes) < 6
+        # Only an observation closes a measured hour. Historical feedback
+        # can advance the decision window without sampling settlements.
+        gap = window != self.next_observation
+        self.next_observation = window + 1
+        # Consume all settlements across a gap without crediting a rate.
+        settled = {key for key, state in self.rights.items() if state == 'settled'}
+        new = settled - self.observed.keys()
+        for key in settled:
+            if self.observed.get(key) is None:
+                self.observed[key] = outcomes.get(key)
+        if (gap or not self.comparable() or loads != [level] * 6 or len(new) < 6
                 or requests != outcomes.keys()
-                or any(self.rights.get(key) != 'settled' for key in outcomes)):
+                or any(outcomes.get(key) is None for key in new)
+                or not outcomes.items() <= self.observed.items()):
             self.record(window, (), 0)
             return
-        accepted = sum(outcomes.values())
+        accepted = sum(outcomes[key] for key in new)
         step = 0
-        if accepted < len(outcomes):  # This fixture tolerates no rework.
+        if accepted < len(new):  # This fixture tolerates no rework.
             step = -1
             self.previous = None
         else:
@@ -215,7 +226,7 @@ class SyntheticPool:
                 elif level == prior_level - 1 and accepted < prior_count:
                     step = 1
             self.previous = cohort, level, accepted
-        self.record(window, outcomes, 0 if step > 0 and not self.can_grow() else step)
+        self.record(window, new, 0 if step > 0 and not self.can_grow() else step)
 
 def fault(order):
     p = SyntheticPool(target=6)
@@ -552,6 +563,40 @@ def measured_replay():
             cohort = ('v2', 'review') if index == 0 and hour >= 11 else ('v1', 'build')
             count = sum(outcomes[index].values())
             traces[index].append((loads[index][0], count))
+            if index == 0 and hour == 1:
+                # The old issuer lost its last report. A later replay cannot
+                # attribute all twelve completions to a single new hour.
+                restored = deepcopy(pool)
+                restored.authority = 2
+                restored.observe(hour, cohort, loads[index], outcomes[index], requests[index])
+                assert restored.window == 0
+                for later in (hour + 1, hour + 2):
+                    restored.observe(later, cohort, loads[index], outcomes[index],
+                                     requests[index], issuer=2)
+                    assert restored.target == 2 and not restored.sample
+            if index == 0 and hour == 3:
+                # The first plateau has 18 fresh results at both loads. An old
+                # pair delivered again after handoff cannot make that 19.
+                for repeated, expected in ((True, 3), (False, 4)):
+                    restored = deepcopy(pool)
+                    restored.authority = 2
+                    replay = outcomes[index] | {(index, 0): repeated}
+                    restored.observe(hour, cohort, loads[index], replay, set(replay), issuer=2)
+                    assert restored.target == expected and restored.actual == pool.actual
+                    assert (index, 0) not in dict(restored.sample)
+            if index == 1 and hour == 5:
+                # Lose a request, six results, or both sides of six pairs.
+                # Replaying the missing evidence must not fill a new sample.
+                full = outcomes[index]
+                partial = dict(list(full.items())[:-6])
+                for reported, seen in ((full, requests[index]), (partial, set(full)),
+                                       (partial, set(partial))):
+                    restored = deepcopy(pool)
+                    restored.observe(hour, cohort, loads[index], reported, seen)
+                    assert restored.target == 6 and not restored.sample
+                    restored.authority = 2
+                    restored.observe(hour + 1, cohort, loads[index], full, set(full), issuer=2)
+                    assert restored.target == 6 and not restored.sample
             pool.observe(hour, cohort, loads[index], outcomes[index], requests[index])
             target = pool.target
             pool.observe(hour, cohort, loads[index], outcomes[index], requests[index])

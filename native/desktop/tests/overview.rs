@@ -70,6 +70,62 @@ fn coalesces_refresh_and_discards_an_earlier_visit_to_the_same_project() {
     let snapshot = view.latest().unwrap().unwrap();
     assert_eq!(snapshot.total_runs, Some(1));
     assert_eq!(snapshot.items[0].evidence_links.len(), 1);
+
+    // Escape during a switch cancels the pending read, without returning to the old host.
+    let old = view.refresh().unwrap();
+    let mut other = project();
+    other.host = "another-host".into();
+    assert!(view.switch(other).is_none());
+    assert!(view.cancel_refresh());
+    assert!(view.receive(old.finish(Ok(SAMPLE))).is_none());
+    assert!(view.latest().is_none());
+    assert!(view.refresh_cancelled());
+    assert_eq!(view.project().host, "another-host");
+}
+
+#[test]
+fn cancelling_a_refresh_discards_ready_data_and_prior_queue_but_allows_a_new_retry() {
+    let mut view = Overview::new(project());
+    observe(&mut view, SAMPLE);
+    assert!(view.select("ledger-helper"));
+    assert!(!view.cancel_refresh());
+    assert!(!view.refresh_cancelled());
+
+    // The worker finished before Escape, but the window has not collected the reply.
+    let mut empty: Value = serde_json::from_slice(SAMPLE).unwrap();
+    empty["state"] = json!("empty");
+    empty["items"] = json!([]);
+    for field in ["itemCount", "totalRuns", "withEvidence"] {
+        empty[field] = json!(0);
+    }
+    let bytes = serde_json::to_vec(&empty).unwrap();
+    let ready = view.refresh().unwrap().finish(Ok(&bytes));
+    assert!(view.refresh().is_none());
+    assert!(view.cancel_refresh());
+    assert!(!view.cancel_refresh());
+    assert!(view.loading());
+    assert!(view.receive(ready).is_none());
+    assert!(!view.loading());
+    assert!(view.refresh_cancelled());
+    assert_eq!(view.selected(), Some("ledger-helper"));
+    assert_eq!(view.selection().current.unwrap().evidence_links.len(), 1);
+    assert!(view.stale().is_none());
+
+    // A new F5 waits for the cancelled read to settle, then runs exactly once.
+    let running = view.refresh().unwrap();
+    assert!(!view.refresh_cancelled());
+    assert!(view.cancel_refresh());
+    assert!(view.refresh().is_none());
+    assert!(view.refresh().is_none());
+    let retry = view
+        .receive(running.finish(Err(Failure::Unavailable)))
+        .unwrap();
+    assert!(!view.refresh_cancelled());
+    assert_eq!(view.selection().current.unwrap().total_runs, Some(1));
+    assert!(view.receive(retry.finish(Ok(&bytes))).is_none());
+    assert!(!view.loading());
+    assert_eq!(view.latest().unwrap().unwrap().state, State::Empty);
+    assert!(view.selected().is_none());
 }
 
 #[test]
@@ -90,6 +146,13 @@ fn keeps_selection_and_marks_only_same_scope_data_stale_on_failure() {
         previous.evidence_links[0],
         "work-items/active/ledger-helper/reviews/qa.md"
     );
+    // Cancelling a retry does not hide the failure or promote the outdated snapshot.
+    let retry = view.refresh().unwrap();
+    assert!(view.cancel_refresh());
+    assert!(view.receive(retry.finish(Ok(SAMPLE))).is_none());
+    assert!(matches!(view.latest(), Some(Err(Failure::Timeout))));
+    assert!(view.selection().current.is_none());
+    assert_eq!(view.selection().stale.unwrap().evidence_links.len(), 1);
     observe(&mut view, SAMPLE);
     assert_eq!(view.selected(), Some("ledger-helper"));
     assert!(view.stale().is_none());

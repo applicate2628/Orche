@@ -135,8 +135,11 @@ A preview that would insert or repair those layers cannot supply them.
 Only the exact expanded form qualifies for automatic Claude startup.
 For a multi-key action, retrieving one key never completes the action.
 
-For explicit Codex delivery, pass the actual project, home and working
-directory. The project file must already contain one unchanged managed
+For explicit Codex delivery with `--project`, both `--deliver-action`
+and action-bound `--procedure` require `--codex-home` and `--codex-cwd`.
+Supply the client's actual directories, even when starting at the project
+root. Omission can hide an instruction limit or a nearer repository.
+The project file must already contain one unchanged managed
 block. A render can model a repair without making it. Local rules outside
 the block still count. In project delivery, staged retrieval and managed
 launch, the validator takes the smallest of the selected budget, 32,768

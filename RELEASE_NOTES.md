@@ -33,6 +33,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   actually produces the input used there and distinguish the general
   procedure from assumptions made for an example.
 
+- Require the actual Codex home and working directory for project-bound
+  procedure delivery. Recheck role and task instructions before returning
+  an ordinary native command, including after skill selection.
+- Keep replacement SDK readers bound to one observed attempt without
+  granting replay or cancellation rights. Exclude stale and duplicate
+  completions from the offline admission model.
+- Cancel a pending Desktop overview read with Escape and retry with F5
+  without changing the underlying job.
+
 ## 2026-12-29
 
 - Distribution now qualifies the exact compiled MSI byte payload against the

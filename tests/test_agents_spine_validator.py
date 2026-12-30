@@ -488,10 +488,14 @@ def test_codex_delivery_checks_actual_managed_bytes_and_local_limits(tmp_path: P
     command.extend(["--project", project, "--codex-home", home, "--codex-cwd", child,
                     "--check-projection", reference, "--for-action", "codex", "publication"])
 
-    def check(accepted=False, *extra):
+    def check(accepted=False, *extra, omit=None):
         key = bundle["routes"]["codex"]["publication"][0]
+        args = command.copy()
+        if omit:
+            index = args.index(omit)
+            del args[index:index + 2]
         for mode in (("--deliver-action",), ("--procedure", key)):
-            result = subprocess.run([*command, *mode, *extra], capture_output=True, timeout=45)
+            result = subprocess.run([*args, *mode, *extra], capture_output=True, timeout=45)
             assert b"private fixture" not in result.stdout + result.stderr
             assert result.returncode == (0 if accepted else 1)
             assert bool(result.stdout) == accepted
@@ -514,11 +518,13 @@ def test_codex_delivery_checks_actual_managed_bytes_and_local_limits(tmp_path: P
     nested = child / ".git"
     nested.write_bytes(b"gitdir: private fixture")
     check()
+    check(omit="--codex-cwd")
     nested.unlink()
     check(False, "--codex-budget", "65536")
     cfg = home / "config.toml"
     cfg.write_bytes(b"project_root_markers = []\n")
     check()
+    check(omit="--codex-home")
     for value in ("1024", "false", '"private fixture"', "["):
         cfg.write_text(f"project_doc_max_bytes = {value}\n", encoding="utf-8")
         check()

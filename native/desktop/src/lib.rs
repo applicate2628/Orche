@@ -301,6 +301,7 @@ pub struct Overview {
     project: Arc<Project>,
     active: Option<Arc<Project>>,
     queued: bool,
+    cancelled: bool,
     selected: Option<String>,
     complete: Option<Snapshot>,
     problem: Option<Result<Snapshot, Failure>>,
@@ -334,6 +335,7 @@ impl Overview {
             project: Arc::new(project),
             active: None,
             queued: false,
+            cancelled: false,
             selected: None,
             complete: None,
             problem: None,
@@ -346,6 +348,11 @@ impl Overview {
 
     pub fn loading(&self) -> bool {
         self.active.is_some()
+    }
+
+    /// Remains visible after settlement until a new read starts.
+    pub fn refresh_cancelled(&self) -> bool {
+        self.cancelled
     }
 
     pub fn latest(&self) -> Option<Result<&Snapshot, Failure>> {
@@ -420,8 +427,20 @@ impl Overview {
             self.queued = true;
             return None;
         }
+        self.cancelled = false;
         self.active = Some(self.project.clone());
         Some(Read(self.project.clone()))
+    }
+
+    /// Abandon the outstanding reply and any earlier request to refresh again.
+    /// Keep the read active until its worker settles, even if the reply is already ready.
+    pub fn cancel_refresh(&mut self) -> bool {
+        if !self.loading() || (self.cancelled && !self.queued) {
+            return false;
+        }
+        self.cancelled = true;
+        self.queued = false;
+        true
     }
 
     /// Settle the outstanding read and return at most one coalesced refresh.
@@ -430,7 +449,7 @@ impl Overview {
             return None;
         }
         self.active = None;
-        if Arc::ptr_eq(&visit, &self.project) {
+        if !self.cancelled && Arc::ptr_eq(&visit, &self.project) {
             match result {
                 Ok(data) if data.state.known() => {
                     self.selected = self

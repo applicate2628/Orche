@@ -48,6 +48,14 @@ follow-up. Switching projects asks the viewer to cancel the previous read.
 Once that read finishes, only the last project selected is read. A reply
 from a previous visit cannot populate the new view, even after switching back.
 
+Press **Esc** to stop a live read and clear its queued follow-up. The viewer
+keeps the selected task, the last displayed observation and any failure
+notice. It discards even a reply already waiting for display. The header
+shows when cancellation finishes. Press **F5** to retry. If the worker is
+still stopping, the retry waits for it to finish. If you switch projects
+and then press Esc, the new project stays selected without loading its
+data. Esc never stops a job.
+
 If the read fails or is incomplete, the last complete observation for
 that visit is labeled separately with its timestamp and event count.
 Missing counts stay unknown. A partial result can still show valid rows.
@@ -95,11 +103,13 @@ upstream command in the one-shot example.
 | PageUp / PageDown | Scroll the displayed task details in either mode. Keep a tenth of the previous page visible without changing focus or selection. |
 | Ctrl+PageUp / Ctrl+PageDown | In live mode, switch to the previous or next project in launch order. Stop at the ends. |
 | F5 | In live mode, refresh the current project. |
+| Esc | In live mode, cancel the outstanding read and any queued refresh. Does nothing when idle. |
 
 Holding a key can repeat task navigation. Only a fresh key press can
-switch projects or refresh. If the active button has focus and is already
-at the requested end, the shortcut reveals it after manual scrolling without
-refreshing. It leaves the viewport alone when focus is elsewhere.
+switch projects, refresh or cancel a read. If the active button has focus
+and is already at the requested end, the shortcut reveals it after manual
+scrolling without refreshing. It leaves the viewport alone when focus
+is elsewhere.
 A refresh keeps the focus handle for
 each surviving task by name. When the list is reordered, the viewer
 asks to reveal the moved focused task, or the moved selection if focus

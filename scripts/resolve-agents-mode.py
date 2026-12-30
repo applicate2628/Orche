@@ -1101,10 +1101,6 @@ def load_role_policy(repo_root: Path, *, source_bytes: bytes | None = None) -> t
     return policy, path
 
 
-def _file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _role_dispatch_decision(
     *,
     status: str,
@@ -1250,9 +1246,9 @@ class _NativeRoleSelection(dict):
         self.unobserved_preference = unobserved_preference
         self._routing_policy = routing_policy
 
-    def _dispatch_values(self):
+    def _dispatch_values(self, *, task_snapshot=None):
         """Reject edits to the public description and resolve from the original discovery."""
-        self.assert_current()
+        self.assert_current(task_snapshot=task_snapshot)
         if self != self._discovered:
             raise NativeRoleContractError("caller-scope", "task-binding-changed")
         return self._discovered
@@ -1289,7 +1285,7 @@ class _NativeRoleSelection(dict):
                     return reason
         return None
 
-    def assert_current(self):
+    def assert_current(self, *, task_snapshot=None):
         try:
             if self.launch_package is not None:
                 self.launch_package.assert_current()
@@ -1297,7 +1293,8 @@ class _NativeRoleSelection(dict):
                 self.authority.assert_current()
             if self.profession_current is not None:
                 self.profession_current()
-            for path, identity, digest in self.snapshots:
+            snapshots = self.snapshots if task_snapshot is None else (*self.snapshots, task_snapshot)
+            for path, identity, digest in snapshots:
                 payload, observed = _native_snapshot(path)
                 if observed[1:] != (identity, digest):
                     raise NativeRoleContractError("snapshot-drift", "input-changed")
@@ -1577,7 +1574,8 @@ def _profession_skill_metadata(
         present = _ordinary_file(skill_path)
         if present:
             try:
-                digest = _file_sha256(skill_path)
+                _, snapshot = _native_snapshot(skill_path)
+                digest = snapshot[2]
             except OSError:
                 raise NativeRoleContractError("profession-skill", "selected-skill-unavailable") from None
     return {
@@ -2092,9 +2090,9 @@ def _describe_ordinary_native_role_options_in_layout(
     except NativeRoleContractError as error:
         return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID",
             diagnostic={"stage": error.stage, "reason": error.reason})
-    if requires_skill:
-        if skill_snapshot is None:
-            return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID")
+    if requires_skill and skill_snapshot is None:
+        return _ordinary_native_denied(task_class, role, "E_ORDINARY_NATIVE_SELECTION_INVALID")
+    if skill_snapshot is not None:
         snapshots.append(skill_snapshot)
     default_invocation = {
             "mode": "generic-explicit-profile",
@@ -2306,6 +2304,17 @@ def _load_model_launch_policy(package: _SelectedCodePackage | None = None, *, ex
         raise ValueError("E_MODEL_LAUNCH_POLICY_UNAVAILABLE: complete the selected logical runtime package") from exc
 
 
+def _checked_native_dispatch(selection: _NativeRoleSelection, decision: dict, *, task_snapshot=None) -> dict:
+    """Recheck the same selection after qualification or blocking skill acquisition."""
+    if decision.get("status") == "resolved":
+        try:
+            selection._dispatch_values(task_snapshot=task_snapshot)
+        except NativeRoleContractError as error:
+            return _ordinary_native_denied(decision["taskClass"], decision["role"],
+                "E_ORDINARY_NATIVE_SELECTION_INVALID", diagnostic={"stage": error.stage, "reason": error.reason})
+    return decision
+
+
 def resolve_ordinary_native_dispatch(
     description: Any,
     *,
@@ -2454,7 +2463,7 @@ def resolve_ordinary_native_dispatch(
             )
         deviation = {"preferredModel": preferred[0], "preferredEffort": preferred[1],
                      "reason": preference_deviation_reason.strip()}
-    return {
+    return _checked_native_dispatch(selection, {
         "schemaVersion": 1,
         "status": "resolved",
         "stableId": None,
@@ -2478,7 +2487,7 @@ def resolve_ordinary_native_dispatch(
         "configurationProvenance": copy.deepcopy(description.get("configurationProvenance", {})),
         "runtimeIdentity": "unspecified by runtime",
         "selectionCurrentness": "verified",
-    }
+    })
 
 
 def _resolve_role_dispatch_in_layout(
@@ -3217,7 +3226,8 @@ _DIAGNOSE_DEFECT = {
 }
 
 
-def _apply_native_task_action(decision: dict[str, Any], action: str | None, skills_root: Path) -> None:
+def _apply_native_task_action(decision: dict[str, Any], action: str | None, skills_root: Path):
+    """Attach the selected task context and return its witness for the final check."""
     if (decision.get("status"), decision.get("role"), decision.get("taskClass"), action) != (
         "resolved", "analyst", "exploration", _DIAGNOSE_DEFECT["id"]
     ):
@@ -3238,6 +3248,7 @@ def _apply_native_task_action(decision: dict[str, Any], action: str | None, skil
 
     decision["invocation"]["promptPreamble"] += f"\n\n# Task skill: {skill_name}\n\n" + body
     decision["taskContext"] = {"status": "attached", "skill": skill_name, "sha256": snapshot[2]}
+    return snapshot
 
 
 _SKILL_CATALOG_REQUIRED = ("name", "source", "description")
@@ -3725,12 +3736,15 @@ def main() -> int:
                 user_approved_launch=args.user_approved_launch,
                 astra_task_authorization=authorization,
             )
+            task_snapshot = None
             if skills_root is not None:
-                _apply_native_task_action(decision, args.task_action, skills_root)
+                task_snapshot = _apply_native_task_action(decision, args.task_action, skills_root)
             if worker_skill_id is not None and decision.get("status") == "resolved":
                 _apply_worker_skill(decision, worker_skill_id, _read_skill_catalog_stdin(),
                                     source=selected_skill["source"] if selected_skill else None,
                                     required=selected_skill["required"] if selected_skill else False)
+            if worker_skill_id is not None or args.task_action is not None:
+                decision = _checked_native_dispatch(description, decision, task_snapshot=task_snapshot)
         elif (decision.get("status"), decision.get("role"), decision.get("taskClass")) == (
             "available", "analyst", "exploration"
         ):

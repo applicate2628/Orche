@@ -698,6 +698,34 @@ on a project change and keeps the latest queued visit. Headless checks
 cover a blocked child and return to the first project. Verify visible
 focus and recovery separately in an isolated window.
 
+**30 December · rule delivery and recovery.** In an isolated copy, adding
+one 27-byte marker to the common source invalidated both prior references.
+Two rebuilds agreed. Codex CLI 0.180.0 and Claude Code 2.1.310 each saw
+one copy of the marker, the escalation rule and the Lead instruction
+per admitted request. Codex used explicit retrieval. Automatic Claude
+publication admitted four turns and blocked four before a request.
+The receiver was a synthetic loopback endpoint. No model ran.
+
+For project-bound Codex retrieval, omitting the client home, working
+directory or both previously allowed the procedure without the entry.
+Both retrieval modes now refuse all three omissions before output.
+Discard all staged frames on failure. One early diagnostic streamed a
+synthetic frame before final validation and is excluded from acceptance.
+With buffering, changing the entry after the first frame stopped both
+review and resume before thread creation. Restored runs delivered all
+four review and five resume procedures in order.
+
+**30 December · other owners.** ROU1 is accepted only for the ordinary
+resolver caller. Tier and effort floors apply independently across pins
+and aliases. The resolver rechecks the role and attached instructions
+after late skill selection. A changed input stops command issuance.
+ROU2 still owns the live attempt. A replacement RUN3 reader remembers
+the first verified launch and terminal without gaining replay or cancel
+rights. ADM1 ignores stale completions across a handoff in offline replay.
+GUI1 cancels an overview read with Escape and retains one refresh on F5.
+Neither action changes the job. Keep these three tasks open for process,
+node and window evidence.
+
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder, including interruption during a live request and
 a hard stop during receipt commit. Verify trusted hook registration, missing handlers,
@@ -786,21 +814,21 @@ The letters below identify work owners, independent of team names.
 
 | Depth | Open tasks, each counted once | Planning range in person-days |
 | --- | --- | ---: |
-| 1 | CLS1 GUI1 OBS1 OWN1 OWN3 PAR1 REF3 ROU1 RUN3 | 41–75 |
-| 2 | BIL1 CFG2 GUI0 HYG1 MCP1 OWN2 REF4 ROU2 RUN5 | 39–70 |
-| 3 | BIL2 EVA2 INT4 MCP2 OWN4 PRO1 ROU3 | 22–42 |
-| 4 | AST1 BIL3 CFG3 GUI2 MCP3 | 20–36 |
+| 1 | BIL1 CFG2 CLS1 GUI1 MCP1 OBS1 OWN1 OWN3 PAR1 REF3 RUN3 | 48–87 |
+| 2 | GUI0 HYG1 MCP2 OWN2 OWN4 REF4 ROU2 ROU3 RUN5 | 39–71 |
+| 3 | BIL2 CFG3 EVA2 INT4 PRO1 | 18–35 |
+| 4 | AST1 BIL3 GUI2 MCP3 | 14–25 |
 | 5 | ADM1 GUI3 GUI4 GUI6 INT1 INT2 INT3 INT5 | 38–72 |
 | 6 | ADM2 GUI5 INT6 | 24–46 |
 | 7 | QA1 | 6–10 |
-| Total | 42 tasks | 190–351 |
+| Total | 41 tasks | 187–346 |
 
 Start a task when its own prerequisites hold. Depth imposes no group wait.
-Reuse the ten accepted Windows rows while their evidence still applies.
-QA1 alone covers 40 open tasks (179–330 days). **QA1 does not imply REF4.**
+Reuse the eleven accepted Windows rows while their evidence still applies.
+QA1 alone covers 39 open tasks (176–325 days). **QA1 does not imply REF4.**
 Keep the full installation until REF3 and REF4 also pass and the switch
-is authorized. The two add 11–21 days inside the revised 79-task,
-444–857 day baseline. Optional HUB3 adds three rows and 9–18 days to
+is authorized. The two add 11–21 days inside the revised 78-task,
+441–852 day baseline. Optional HUB3 adds three rows and 9–18 days to
 either selection. Neither MCPHub nor Nabla is required for Local.
 
 **Table C.3. Batch checks collected at `b89df186`**
@@ -818,7 +846,7 @@ Recollect on changed inputs before using the earlier counts.
 | Collected pytest cases | 422 | 355 | Weight the collected cases by selector multiplicity for the first column. Collection proves no pass or elapsed saving. |
 
 Use `python scripts/maintenance/task_checks.py --breakdown QA1 REF4` for
-the estimate (105.5–194 change days and 84.5–157 check and review days).
+the estimate (103.5–191 change days and 83.5–155 check and review days).
 For actual selection pass **all** IDs in Table C.2 together. The runner
 selects explicit IDs only. Add affected paths and failure cases before
 execution. At `b89df186`, 11 of 20 changed Python test modules against
@@ -1902,16 +1930,17 @@ reconcile every open attempt before retry. Never roll back an audit event.
 | Future remote caller · F · optional | SRV1 after ROU2, BIL2, RUN3 and RUN4. Replay one observation and one interrupted command locally. | Revoke and drop a reply. Reconcile one attempt. Retain local-only operation. | 2–4 in Advanced |
 
 **Table A.3. Reconciliation, person-days.** Rows overlap. The first two
-columns use the previous register, including its accepted rows at zero.
+columns apply the same acceptance boundary, including ROU1 at zero,
+to isolate the Teams increment.
 
 | Scope | Prior tasks and days | Increment | Revised tasks and days |
 | --- | ---: | ---: | ---: |
-| Windows QA1 | 38 · 139–254 | 40–76 | 40 · 179–330 |
-| Windows plus optional connector | 41 · 148–272 | 40–76 | 43 · 188–348 |
-| QA1 with REF3 and REF4 | 40 · 150–275 | 40–76 | 42 · 190–351 |
-| Same plus optional connector | 43 · 159–293 | 40–76 | 45 · 199–369 |
-| All fixed estimates | 77 · 404–781 | 40–76 | 79 · 444–857 |
-| Fixed plus 52 qualification units | 77 · 430–833 | 40–76 | 79 · 470–909 |
+| Windows QA1 | 37 · 136–249 | 40–76 | 39 · 176–325 |
+| Windows plus optional connector | 40 · 145–267 | 40–76 | 42 · 185–343 |
+| QA1 with REF3 and REF4 | 39 · 147–270 | 40–76 | 41 · 187–346 |
+| Same plus optional connector | 42 · 156–288 | 40–76 | 44 · 196–364 |
+| All fixed estimates | 76 · 401–776 | 40–76 | 78 · 441–852 |
+| Fixed plus 52 qualification units | 76 · 427–828 | 40–76 | 78 · 467–904 |
 
 **Table A.3a. Allocation of the increment.** Use the existing event store,
 client hooks and one approved two-way transport. Assume one installed
@@ -1966,8 +1995,8 @@ F/A and H exercise exclusive transfer and return on isolated nodes
 Allow 0.5–1.5 operator days per month for copy monitoring and recovery drills.
 Reuse the two-PC transport, grant protocol, fault fixtures and QA1 evidence.
 Do not add quorum, new hosts or a second acceptance run. The Windows
-selection stays 40 tasks and 179–330 days, 42 and 190–351 with REF3 and
-REF4. For this profile only those ranges become 187–344 and 198–365.
+selection covers 39 tasks and 176–325 days, 41 and 187–346 with REF3 and
+REF4. For this profile only those ranges become 184–339 and 195–360.
 Operation rises from 2.5–6 to 3–7.5 days per month. No deployment is implied.
 
 #### Distribution and independent operation
@@ -2800,9 +2829,9 @@ The mockup implements no native client and communicates with neither product.
 
 #### Desktop delivery order
 
-Tables 16a–19 use the [December 29 task sheet](orche-2.0-work.csv).
+Tables 16a–19 use the [December 30 task sheet](orche-2.0-work.csv).
 It has 94 rows and 153 prerequisite links. The previous 92 rows kept
-their requirement IDs. RUN3 and RUN5 grew and QA1 now requires ADM2. Ten rows now have scope
+their requirement IDs. RUN3 and RUN5 grew and QA1 now requires ADM2. Eleven rows now have scope
 `Windows accepted` and contribute zero remaining effort. Select exact scope
 `Windows` and optionally `Hub`. Use eight hours per person-day. The estimates
 include checks and review. They measure engineering effort, not elapsed time.
@@ -2837,9 +2866,10 @@ in the checks column even for implementation tasks. See Table 19.
 | [RUN2](https://github.com/applicate2628/Orche/pull/199) shared request boundary | −1 | −1 to −3 | 38 · 139–254 |
 | Expand RUN3 and RUN5 for Teams | 0 | +8 to +15 | 38 · 147–269 |
 | ADM1 local fairness and adaptive control | +1 | +17 to +33 | 39 · 164–302 |
-| ADM2 two-PC issue and recovery | +1 | +15 to +28 | **40 · 179–330** |
+| ADM2 two-PC issue and recovery | +1 | +15 to +28 | 40 · 179–330 |
+| ROU1 ordinary caller floors and write limits | −1 | −3 to −5 | **39 · 176–325** |
 
-The 15–28 days removed are prior estimates of delivered scope. No saving in
+The 18–33 days removed are prior estimates of delivered scope. No saving in
 human labor is inferred. EVA2 still requires isolated participant inputs,
 actual attempts, matched quality, retries, cost and time through acceptance.
 Historical evidence IDs retain their original assessment revision.
@@ -2851,7 +2881,7 @@ Historical evidence IDs retain their original assessment revision.
 | OBS1 | Read resource and execution samples across up to three prepared PCs using one existing authorized transport. Include unavailable counters and late replies. | 3–6 | 2–4 | 5–10 |
 | GUI6 | Join attention, host load and aligned agent intervals. Retain one selection across views. | 2–4 | 1–2 | 3–6 |
 | BIL3 | Reserve a limit for one metered probe, handle contention and reconcile an uncertain charge. | 2–4 | 1–2 | 3–6 |
-| **Earlier standalone increment** | **Already in the 40-task baseline** | **7–14** | **4–8** | **11–22** |
+| **Earlier standalone increment** | **Already in the 39-task baseline** | **7–14** | **4–8** | **11–22** |
 | CLS1 | Four intent classes at one caller, with a profile-change control. | 2–4 | 1–2 | 3–6 |
 | AST1 | One chat and one cited review, including missing access and a refused effect. | 1–2 | 2–4 | 3–6 |
 | HYG1 | One lifecycle preview and a reversible cleanup check with interrupted and changed inputs. | 2–4 | 2–4 | 4–8 |
@@ -2864,8 +2894,8 @@ Historical evidence IDs retain their original assessment revision.
 The estimates assume existing owners and prepared clients. The lower
 end covers their ordinary paths and specified controls. The upper end
 allows for integration and rework at those boundaries. Seven GUI tasks
-account for 29–51 days. GUI5 plus distinct open predecessors spans 26
-tasks and 108–193 days, already included. MCP1–3 are Orche tool controls
+account for 29–51 days. GUI5 plus distinct open predecessors spans 25
+tasks and 105–188 days, already included. MCP1–3 are Orche tool controls
 even when the optional Hub connector is absent.
 
 **Table 18. Delivery milestones, cumulative open tasks and person-days**
@@ -2873,20 +2903,20 @@ even when the optional Hub connector is absent.
 | Milestone | Add these targets with all predecessors | Standalone | With connector |
 | --- | --- | ---: | ---: |
 | 1. Read projects and evidence | GUI0 | 2 · 9–15 | 2 · 9–15 |
-| 2. Explain route, limits and host load | GUI2, OBS1, BIL3, optionally HUB1 | 13 · 44–78 | 14 · 47–84 |
-| 3. Follow workers and team replies | INT1, INT2, INT4, GUI6 | 21 · 76–140 | 22 · 79–146 |
-| 4. Migrate and restore settings | CFG3 | 27 · 104–188 | 28 · 107–194 |
-| 5. Reopen, cancel and review under adaptive admission | GUI5, ADM1, optionally HUB2 | 31 · 134–245 | 33 · 141–259 |
-| 6. Check Copilot, both submodel pilots and the two-PC grant | INT3, INT6, ADM2 | 35 · 159–292 | 37 · 166–306 |
-| 7. Receive the build including assistants and cleanup | QA1, optionally HUB3 | **40 · 179–330** | **43 · 188–348** |
+| 2. Explain route, limits and host load | GUI2, OBS1, BIL3, optionally HUB1 | 12 · 41–73 | 13 · 44–79 |
+| 3. Follow workers and team replies | INT1, INT2, INT4, GUI6 | 20 · 73–135 | 21 · 76–141 |
+| 4. Migrate and restore settings | CFG3 | 26 · 101–183 | 27 · 104–189 |
+| 5. Reopen, cancel and review under adaptive admission | GUI5, ADM1, optionally HUB2 | 30 · 131–240 | 32 · 138–254 |
+| 6. Check Copilot, both submodel pilots and the two-PC grant | INT3, INT6, ADM2 | 34 · 156–287 | 36 · 163–301 |
+| 7. Receive the build including assistants and cleanup | QA1, optionally HUB3 | **39 · 176–325** | **42 · 185–343** |
 
 For each column take the union through that row, following `requires`
 recursively and stopping at accepted rows. Sum low and high separately.
 Never add cumulative rows. QA1 includes AST1, HYG1 and ADM2. HUB3
-cannot hold up QA1. Start GUI1, RUN3, OBS1, OWN1, CLS1 and ROU1 in
+cannot hold up QA1. Start GUI1, RUN3, OBS1, OWN1, CLS1 and BIL1 in
 parallel on disjoint surfaces. The longest dependency path through ROU2,
-BIL2, BIL3, ADM1, ADM2 and QA1 totals 51–95 person-days including the
-longer of CLS1 and ROU1 at each bound. This excludes waits and resource
+BIL2, BIL3, ADM1, ADM2 and QA1 totals 51–95 person-days including
+CLS1 at both bounds. This excludes waits and resource
 contention. Partial code receives no extra discount.
 
 **Table 19. Current Windows composition in the task sheet**
@@ -2895,18 +2925,18 @@ contention. Partial code receives no extra discount.
 | --- | ---: | ---: | ---: | ---: |
 | Behavior | 19 | 56–102 | 35–64 | 91–166 |
 | Integration | 16 | 38.5–73 | 31.5–60 | 70–133 |
-| Refactoring | 2 | 4–6 | 2–4 | 6–10 |
+| Refactoring | 1 | 2–3 | 1–2 | 3–5 |
 | Dedicated checks | 3 | 0 | 12–21 | 12–21 |
-| **Windows alone** | **40** | **98.5–181** | **80.5–149** | **179–330** |
+| **Windows alone** | **39** | **96.5–178** | **79.5–147** | **176–325** |
 | Optional connector integration | 2 | 4–8 | 3–6 | 7–14 |
 | Optional connector checks | 1 | 0 | 2–4 | 2–4 |
-| **Windows + Hub** | **43** | **102.5–189** | **85.5–159** | **188–348** |
+| **Windows + Hub** | **42** | **100.5–186** | **84.5–157** | **185–343** |
 
-With the connector, Operations takes the total to 48 tasks and 214–400 days.
-Adding Matrix reaches 55 and 275–524 before qualification units, or
-**301–576** with 52 OSQA checks. SRV1 adds 1–2 days of contract work and
-1–2 days of testing only in Advanced. All 79 open fixed estimates total
-**444–857**, or **470–909** with the 52 checks. Subtract 9–18 for each
+With the connector, Operations takes the total to 47 tasks and 211–395 days.
+Adding Matrix reaches 54 and 272–519 before qualification units, or
+**298–571** with 52 OSQA checks. SRV1 adds 1–2 days of contract work and
+1–2 days of testing only in Advanced. All 78 open fixed estimates total
+**441–852**, or **467–904** with the 52 checks. Subtract 9–18 for each
 standalone scenario. The two unit prices and three unsized decisions remain
 separate. Keep the [scope limits](#scope-beyond-the-windows-candidate)
 for additional providers, codecs and platforms. No unrestricted tool access,

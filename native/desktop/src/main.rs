@@ -17,6 +17,14 @@ struct Live {
     pending: Rc<RefCell<Option<Pending>>>,
 }
 
+impl Live {
+    fn request_cancel(&self) {
+        if let Some(read) = self.pending.borrow().as_ref() {
+            read.request_cancel();
+        }
+    }
+}
+
 struct WindowView {
     view: Overview,
     live: Option<Live>,
@@ -120,6 +128,7 @@ enum Shortcut {
     Details(DetailPage),
     Project(Navigation),
     Refresh,
+    CancelRefresh,
 }
 
 fn shortcut(key: &str, modifiers: &Modifiers, live: bool, held: bool) -> Option<Shortcut> {
@@ -137,6 +146,7 @@ fn shortcut(key: &str, modifiers: &Modifiers, live: bool, held: bool) -> Option<
             "pageup" => Some(Shortcut::Details(DetailPage::Up)),
             "pagedown" => Some(Shortcut::Details(DetailPage::Down)),
             "f5" if live && !held => Some(Shortcut::Refresh),
+            "escape" if live && !held => Some(Shortcut::CancelRefresh),
             _ => None,
         };
     }
@@ -228,9 +238,7 @@ impl WindowView {
         let root = live.roots[index].clone();
         if root != self.view.project().root {
             // Let the existing observer settle the old visit before starting the next.
-            if let Some(read) = live.pending.borrow().as_ref() {
-                read.request_cancel();
-            }
+            live.request_cancel();
             self.tasks.clear();
             self.task_scroll = ScrollHandle::new();
             self.task_anchors = ListAnchors::default();
@@ -256,6 +264,14 @@ impl WindowView {
             event.is_held,
         ) {
             Some(Shortcut::Refresh) => self.refresh(cx),
+            Some(Shortcut::CancelRefresh) => {
+                let Some(live) = &self.live else { return };
+                if !self.view.cancel_refresh() {
+                    return;
+                }
+                live.request_cancel();
+                cx.notify();
+            }
             Some(Shortcut::Details(page)) => {
                 // Tab can focus another row. Keep the displayed task and keyboard focus.
                 if self.view.selected().is_none() {
@@ -484,8 +500,14 @@ impl Render for WindowView {
                 header = header.child(caption("Ctrl+PageUp / PageDown   ·   Сменить проект"));
             }
         }
-        if self.view.loading() && !matches!(self.view.latest(), Some(Ok(_))) {
-            header = header.child(caption("Читаю журнал…"));
+        if self.view.refresh_cancelled() {
+            header = header.child(caption(if self.view.loading() {
+                "Останавливаю чтение…"
+            } else {
+                "Чтение отменено. Нажмите F5, чтобы повторить."
+            }));
+        } else if self.view.loading() && !matches!(self.view.latest(), Some(Ok(_))) {
+            header = header.child(caption("Читаю журнал…   ·   Esc — отменить чтение"));
         }
         if let Some(old) = self.view.stale() {
             header = header.child(caption(format!(
@@ -540,8 +562,8 @@ impl Render for WindowView {
             }
             None => return page.child(header),
         };
-        let mode = if self.view.loading() {
-            "Обновляю снимок…"
+        let mode = if self.view.loading() && !self.view.refresh_cancelled() {
+            "Обновляю снимок…   ·   Esc — отменить чтение"
         } else {
             "Снимок"
         };
@@ -911,7 +933,16 @@ mod tests {
             shortcut("pagedown", &ctrl, true, false),
             Some(Shortcut::Project(Navigation::Next))
         ));
-        for (key, modifiers) in [("f5", &plain), ("pageup", &ctrl), ("pagedown", &ctrl)] {
+        assert!(matches!(
+            shortcut("escape", &plain, true, false),
+            Some(Shortcut::CancelRefresh)
+        ));
+        for (key, modifiers) in [
+            ("f5", &plain),
+            ("escape", &plain),
+            ("pageup", &ctrl),
+            ("pagedown", &ctrl),
+        ] {
             assert!(shortcut(key, modifiers, false, false).is_none());
             assert!(shortcut(key, modifiers, true, true).is_none());
             assert!(shortcut(key, &extra, true, false).is_none());

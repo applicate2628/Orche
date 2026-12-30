@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -525,6 +526,66 @@ class NativeModelVersionAdmissionTests(unittest.TestCase):
                 denied = self.resolve(self.describe({NEXT: ["high"]}), user_approved_launch=True)
                 self.assertEqual(denied["status"], "denied")
                 self.assertNotIn("invocation", denied)
+
+    def test_dispatch_rechecks_role_after_launch_qualification(self):
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        desc = self.describe({CURRENT: ["high", "xhigh"]})
+        role = self.roles / "algorithm-scientist.toml"
+        policy = self.resolver._load_model_launch_policy()
+        qualify = policy.qualify_launch
+
+        def drift(*args, **kwargs):
+            result = qualify(*args, **kwargs)
+            self.assertIsNone(result)
+            role.write_bytes(role.read_bytes() + b"\n")
+            return result
+
+        with mock.patch.object(self.resolver, "_load_model_launch_policy", return_value=policy), \
+                mock.patch.object(policy, "qualify_launch", side_effect=drift):
+            result = self.resolve(desc)
+        self.assertEqual(result["status"], "denied")
+        self.assertEqual(result["configurationDiagnostic"]["stage"], "snapshot-drift")
+        self.assertNotIn("invocation", result)
+
+    def test_cli_rechecks_skills_after_loading_context(self):
+        self.source({BASE: CURRENT, CURRENT: NEXT})
+        self._unobserved_cli()
+        script = self.root / "scripts/resolve-agents-mode.py"
+        skill = self.root / "src.codex/skills/analyst/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("Original guidance", encoding="utf-8")
+        argv = [str(script), "--repo-root", str(self.root), "--provider", "codex",
+                "--host-controls", "explicit", "--json", "--ordinary-native-action", "resolve",
+                "--role", "analyst", "--task-class", "exploration", "--approved-scope-json",
+                '{"readOnly":true}', "--caller-rationale", "Offline fixture."]
+
+        def check(flags, name, effect):
+            output = io.StringIO()
+            with mock.patch.object(self.resolver, "__file__", str(script)), mock.patch.object(sys, "argv", argv + flags), \
+                    mock.patch.object(self.resolver, name, side_effect=effect) as read, \
+                    mock.patch.object(sys, "stdout", output):
+                self.assertEqual(self.resolver.main(), 0)
+            read.assert_called_once()
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["configurationDiagnostic"]["stage"], "snapshot-drift")
+            self.assertNotIn("invocation", result)
+
+        def change_profession():
+            skill.write_text("Modified guidance", encoding="utf-8")
+            return []
+
+        check(["--worker-skill-id", "offline"], "_read_skill_catalog_stdin", change_profession)
+        context = self.root / "src.codex/skills/bug-hunting/SKILL.md"
+        context.parent.mkdir()
+        context.write_text("Original context", encoding="utf-8")
+        attach = self.resolver._apply_native_task_action
+
+        def change_context(*args):
+            snapshot = attach(*args)
+            context.write_text("Modified context", encoding="utf-8")
+            return snapshot
+
+        check(["--task-action", "diagnose-defect"], "_apply_native_task_action", change_context)
 
     def test_resolve_does_not_load_a_distinct_companion_snapshot(self):
         self.source({BASE: CURRENT, CURRENT: NEXT})

@@ -934,6 +934,76 @@ def test_admitted_task_unsettled_launch_is_read_without_replaying_worker(tmp_pat
     assert len(calls) == sdk.calls.count("send") == 1
 
 
+def test_replacement_tracks_one_attempt_through_delayed_receiving(tmp_path, monkeypatch):
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch)
+    ledger = item / "agent-runs.jsonl"
+    resume = None
+    receive = receiving.receive_runtime_run
+
+    def interrupt(*args, **kwargs):
+        nonlocal resume
+        resume = partial(receive, *args, **kwargs)
+        raise RuntimeError("fixture receiving interrupted")
+
+    with ProcessRunnerV1() as process, monkeypatch.context() as patch:
+        patch.setattr(receiving, "receive_runtime_run", interrupt)
+        with pytest.raises(RuntimeError, match="fixture receiving interrupted"):
+            asyncio.run(build(process).dispatch_admitted_task("approved-task"))
+    with ProcessRunnerV1() as process, monkeypatch.context() as patch:
+        contender = build(process)
+        claim = runtime.claim_launch
+        hidden = ledger.rename(tmp_path / "observed-launch.jsonl")
+
+        def observe_before_claim(*args, **kwargs):
+            # A second caller on this same Host sees the winner while the
+            # first caller is already past preflight. Then the ledger is lost.
+            hidden.rename(ledger)
+            status = asyncio.run(contender.dispatch_admitted_task("approved-task"))
+            assert status.status == "unsettled"
+            ledger.rename(hidden)
+            return claim(*args, **kwargs)
+
+        patch.setattr(runtime, "claim_launch", observe_before_claim)
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+            asyncio.run(contender.dispatch_admitted_task("approved-task"))
+        assert not ledger.exists() and len(calls) == 1
+        assert asyncio.run(contender.cancel(current[0].run_id)).error == "unknown_execution"
+        hidden.rename(ledger)
+    with ProcessRunnerV1() as process:
+        observer = build(process)
+        dispatch = partial(observer.dispatch_admitted_task, "approved-task")
+        # A different Host wins between the first empty read and preflight.
+        # Losing this race consumes the local call but grants no cancellation.
+        waiting = ledger.rename(tmp_path / "concurrent-launch.jsonl")
+        preflight = observer.validate_request
+
+        def show_competing_launch():
+            waiting.rename(ledger)
+            return preflight()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(observer, "validate_request", show_competing_launch)
+            assert asyncio.run(dispatch()) == runtime.AdmittedTaskStatus("unsettled", "admitted-dispatch")
+        assert asyncio.run(observer.cancel(current[0].run_id)).error == "unknown_execution"
+        saved = ledger.rename(tmp_path / "saved-launch.jsonl")
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+            asyncio.run(dispatch())
+        assert not ledger.exists() and not (item / "ingress-result.json").exists()
+        saved.rename(ledger)
+        pending = ledger.read_bytes()
+        resume()
+        settled = ledger.read_bytes()
+        first = asyncio.run(dispatch())
+        assert first == runtime.AdmittedTaskStatus("completed", "admitted-dispatch", "admitted-evidence")
+        ledger.write_bytes(pending)
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+            asyncio.run(dispatch())
+        ledger.write_bytes(settled)
+        assert asyncio.run(dispatch()) == first
+    assert ledger.read_bytes() == settled
+    assert len(calls) == sdk.calls.count("send") == 1
+
+
 def test_occupied_artifact_without_launch_refuses_on_every_call(tmp_path, monkeypatch):
     build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
     artifact = item / "ingress-result.json"
@@ -955,7 +1025,7 @@ def test_occupied_artifact_without_launch_refuses_on_every_call(tmp_path, monkey
 
 
 def test_explicit_launch_digest_must_match_before_admitted_readback(tmp_path, monkeypatch):
-    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch)
     with ProcessRunnerV1() as process:
         executor = build(process)
         first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
@@ -965,6 +1035,12 @@ def test_explicit_launch_digest_must_match_before_admitted_readback(tmp_path, mo
     before = (item / "agent-runs.jsonl").read_bytes()
     with ProcessRunnerV1() as replacement:
         pinned = build(replacement, expected_launch_sha256=claim_digest)
+        ledger = item / "agent-runs.jsonl"
+        saved = ledger.rename(tmp_path / "saved-ledger.jsonl")
+        with pytest.raises(runtime.RuntimeBindingError, match="^existing_launch_is_not_replay_authority$"):
+            asyncio.run(pinned.dispatch_admitted_task("approved-task"))
+        assert asyncio.run(pinned.cancel(current[0].run_id)).error == "unknown_execution"
+        saved.rename(ledger)
         assert asyncio.run(pinned.dispatch_admitted_task("approved-task")) == first
         wrong_digest = ("0" if claim_digest[0] != "0" else "1") + claim_digest[1:]
         mismatched = build(replacement, expected_launch_sha256=wrong_digest)

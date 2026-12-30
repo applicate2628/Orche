@@ -1365,11 +1365,27 @@ class SdkReviewExecutor:
         self._cancel = threading.Event()
         self._lock = threading.Lock()
         self._request: ExecutionRequest | None = None
+        self._can_cancel_local = False
         self.runtime_run: RuntimeRun | None = None
         self.terminal: dict[str, object] | None = None
         self.execution_result: ExecutionResult | None = None
-        self._claimed_launch_sha256: str | None = None
+        self._bound_launch_sha256: str | None = None
         self._received_task_terminal_sha256: str | None = None
+
+    def _bind_attempt(self, launch: str, terminal: str | None = None, *, claimed: bool = False) -> None:
+        # A verified status read can only advance the same attempt. It does
+        # not make an observing Host the worker's execution or cancellation owner.
+        with self._lock:
+            if ((self._bound_launch_sha256 is not None and self._bound_launch_sha256 != launch)
+                    or (self._received_task_terminal_sha256 is not None
+                        and self._received_task_terminal_sha256 != terminal)):
+                raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+            if claimed or self._bound_launch_sha256 is None:
+                # Only the atomic launch callback can establish ownership.
+                # A competing launch may appear while local preflight runs.
+                self._can_cancel_local = claimed
+            self._bound_launch_sha256 = launch
+            self._received_task_terminal_sha256 = terminal
 
     def validate_request(self) -> ExecutionRequest:
         """Preflight the owner-resolved input before a coordinator model effect."""
@@ -1392,7 +1408,7 @@ class SdkReviewExecutor:
             raise RuntimeBindingError("cancelled_before_worker")
         if time.monotonic() >= self._deadline:
             raise RuntimeBindingError("deadline_before_worker")
-        if self._selection.expected_launch_sha256 is not None:
+        if self._selection.expected_launch_sha256 is not None or self._bound_launch_sha256 is not None:
             raise RuntimeBindingError("existing_launch_is_not_replay_authority")
         validate_fresh_worker_input_budget(request, self._selection)
         review_artifact_target(self._selection.work_item, self._artifact, must_be_new=True)
@@ -1461,10 +1477,16 @@ class SdkReviewExecutor:
     def _current(self, request: ExecutionRequest, effect: str) -> None:
         if self._copilot_profile is not None:
             self._copilot_profile.assert_current(request, effect)
-            return
-        if self._authority.resolve(self._request_id) != request:
-            raise RuntimeBindingError("admitted_request_changed")
-        _require_authority(self._authority.assert_current, request, effect)
+        else:
+            if self._authority.resolve(self._request_id) != request:
+                raise RuntimeBindingError("admitted_request_changed")
+            _require_authority(self._authority.assert_current, request, effect)
+        if effect == "sdk_launch_commit":
+            # Another caller can bind this Host to a receipt after preflight.
+            # A missing ledger must not turn that observation into a new claim.
+            with self._lock:
+                if self._bound_launch_sha256 is not None:
+                    raise RuntimeBindingError("existing_launch_is_not_replay_authority")
 
     def _cancelled(self) -> bool:
         external = self._external_cancel()
@@ -1480,13 +1502,9 @@ class SdkReviewExecutor:
             self._copilot_profile._source_environment_for(request, self._selection)
         )
 
-        def retain_launch(digest: str) -> None:
-            # The worker can fail or be interrupted without returning a RuntimeRun.
-            self._claimed_launch_sha256 = digest
-
         run = run_admitted_review(
             request, self._selection, owner=self._process_owner,
-            _on_launch=retain_launch,
+            _on_launch=lambda digest: self._bind_attempt(digest, claimed=True),
             source_environment=environment, authority=self._current,
             deadline_monotonic=self._deadline, cancellation_probe=self._cancelled,
             started_at=self._started_at, authorize_tool=self._authorize_tool,
@@ -1505,7 +1523,7 @@ class SdkReviewExecutor:
             terminal = receive_runtime_run(run, artifact=self._artifact, started_at=self._started_at, updated_at=updated_at)
         if type(request) is ExecutionRequest and request.result_kind == "task":
             # Keep the original receipt even for blocked attempts and status-only callers.
-            self._received_task_terminal_sha256 = _task_terminal_sha256(terminal)
+            self._bind_attempt(run.selection.expected_launch_sha256, _task_terminal_sha256(terminal))
         self.terminal = terminal
         result_type = CoordinationInferenceResult if type(request) is CoordinationInferenceRequest else ExecutionResult
         if run.observation is None:
@@ -1549,34 +1567,38 @@ class SdkReviewExecutor:
             raise asyncio.CancelledError()
         self._current(request, "executor_result")
         selection, artifact = self._selection, self._artifact
-        # A live executor already knows its launch even if receiving was interrupted.
-        # A replacement Host can only use the launch pin it was explicitly given.
+        # Bind a replacement Host on its first verified read. An explicit
+        # launch pin also constrains that first read.
         run = retained if retained is not None else self.runtime_run
-        claimed = self._claimed_launch_sha256
-        if run is not None and claimed is not None and run.selection.expected_launch_sha256 != claimed:
+        bound = self._bound_launch_sha256
+        if run is not None and bound is not None and run.selection.expected_launch_sha256 != bound:
             raise RuntimeBindingError("admitted_task_receipt_binding_changed")
-        expected_launch = run.selection.expected_launch_sha256 if run is not None else claimed
+        expected_launch = run.selection.expected_launch_sha256 if run is not None else bound
         if expected_launch is None:
             expected_launch = selection.expected_launch_sha256
         received_terminal = self._received_task_terminal_sha256
         if not os.path.lexists(Path(selection.work_item) / "agent-runs.jsonl"):
-            if run is not None or claimed is not None:
+            if run is not None or bound is not None:
                 raise RuntimeBindingError("admitted_task_receipt_binding_changed")
             return None
 
+        launch_digest = terminal_digest = None
+
         def project_receipt(writer, validator, events):
+            nonlocal launch_digest, terminal_digest
             launches = [row for row in events if row.get("runId") == request.external_dispatch_id]
             terminals = [row for row in events if row.get("runId") == request.external_evidence_run_id
                          or row.get("launchRunId") == request.external_dispatch_id]
-            if not launches and not terminals and run is None and claimed is None:
+            if not launches and not terminals and run is None and bound is None:
                 return None
             expected = _sdk_event_binding(request, selection)
             if (len(launches) != 1 or launches[0].get("eventKind") != "launch"
                     or len(terminals) > 1
                     or any(row.get(key) != value for row in launches + terminals
-                           for key, value in expected.items())
-                    or (expected_launch is not None
-                        and writer.launch_event_sha256(launches[0], validator) != expected_launch)):
+                           for key, value in expected.items())):
+                raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+            launch_digest = writer.launch_event_sha256(launches[0], validator)
+            if expected_launch is not None and launch_digest != expected_launch:
                 raise RuntimeBindingError("admitted_task_receipt_binding_changed")
             if not terminals:
                 if received_terminal is not None:
@@ -1592,9 +1614,11 @@ class SdkReviewExecutor:
                     or terminal.get("terminalClass") != "external-nonauthorizing"
                     or terminal.get("authorizing") is not False or terminal.get("closesRunIds") != []
                     or terminal.get("gate") != "none"
-                    or (received_terminal is not None and _task_terminal_sha256(terminal) != received_terminal)
                     or terminal.get("artifact") not in (None, artifact)
                     or (terminal_status == "completed" and terminal.get("artifact") != artifact)):
+                raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+            terminal_digest = _task_terminal_sha256(terminal)
+            if received_terminal is not None and terminal_digest != received_terminal:
                 raise RuntimeBindingError("admitted_task_receipt_binding_changed")
             return AdmittedTaskStatus(terminal_status, request.external_dispatch_id,
                                       request.external_evidence_run_id)
@@ -1619,6 +1643,8 @@ class SdkReviewExecutor:
                 raise RuntimeBindingError("admitted_task_result_unavailable")
 
         _events(selection, qualify_receipt=qualify_receipt)
+        if launch_digest is not None:
+            self._bind_attempt(launch_digest, terminal_digest)
         return status
 
     def _admitted_task_request(self, request_id: str) -> ExecutionRequest:
@@ -1691,11 +1717,24 @@ class SdkReviewExecutor:
 
     async def _execute_operation(self, request):
         with self._lock:
-            if self._request is not None:
+            # Observing a pinned launch never gives this Host cancellation rights,
+            # including when the original ledger is temporarily unavailable.
+            if self._selection.expected_launch_sha256 is not None:
+                raise RuntimeBindingError("existing_launch_is_not_replay_authority")
+            if self._request is not None or self._bound_launch_sha256 is not None:
                 raise RuntimeBindingError("operation_already_consumed")
             self._request = request
+            self._can_cancel_local = True  # Local preflight can still be stopped.
         # A child Task rethrows KeyboardInterrupt directly into the loop, before
         # the caller can drain it. Keep the executor Future and thread context.
+        try:
+            return await self._drain_operation(request)
+        finally:
+            with self._lock:
+                if self._bound_launch_sha256 is None:
+                    self._can_cancel_local = False
+
+    async def _drain_operation(self, request):
         task = asyncio.get_running_loop().run_in_executor(None, copy_context().run, self._execute, request)
         try:
             return await asyncio.shield(task)
@@ -1713,7 +1752,7 @@ class SdkReviewExecutor:
 
     async def cancel(self, run_id: str) -> CancelReceipt:
         with self._lock:
-            if self._request is None or self._request.run_id != run_id:
+            if not self._can_cancel_local or self._request is None or self._request.run_id != run_id:
                 return CancelReceipt(run_id, False, False, error="unknown_execution")
             self._cancel.set()
         run = self.runtime_run

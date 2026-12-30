@@ -371,6 +371,11 @@ unchanged until resolution. Editing the task, profession instructions,
 options or default profile invalidates the selection even without an
 explicit caller limit. Run discovery again to select a different task.
 A saved JSON report can explain a choice but cannot authorize a launch.
+The resolver checks the discovered role and profession files again
+before returning a command. After a command-line skill selection, the
+final check also covers the attached task procedure. If a file changed
+during selection, repeat discovery. The launcher still owns checks at
+execution time.
 
 When resolving an ordinary Codex role, pass the approved scope through
 `--approved-scope-json` or the Python argument `approved_execution_scope`.

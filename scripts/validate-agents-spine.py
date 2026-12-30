@@ -546,6 +546,8 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
             and (_delivers_action_text(args) or args.stage_action or args.launch_action is not None)):
         # A file can tighten the conservative chain estimate, never raise it.
         # Recheck even absent inputs after a blocking task or frame read.
+        if _delivers_action_text(args) and (home is None or args.codex_cwd is None):
+            raise ValueError("project delivery requires --codex-home and --codex-cwd")
         if budget > 32768:
             raise ValueError("project delivery cannot raise the Codex budget")
         sources = [(directory, ".codex/config.toml") for directory in [project, *folders]]
@@ -925,9 +927,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--claude-budget", type=int,
                         help="Check CLAUDE.md plus its imported AGENTS.md against this byte budget.")
     parser.add_argument("--codex-home", type=Path, metavar="DIR",
-                        help="Count instructions from this explicit Codex home, including override precedence.")
+                        help="Count instructions from this Codex home. Required for explicit project delivery.")
     parser.add_argument("--codex-cwd", type=Path, metavar="DIR",
-                        help="Include instruction layers from project root down to this directory.")
+                        help="Count layers through this working directory. Required for explicit project delivery.")
     parser.add_argument("--native-projection", type=Path, metavar="BINARY",
                         help="Check both candidate layouts with an explicit source-built dispatcher. No install.")
     mode = parser.add_mutually_exclusive_group()
