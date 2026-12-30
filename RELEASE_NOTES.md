@@ -11,6 +11,9 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   sibling hook registrations, including equivalent event spellings. Complete
   catalog, inventory, predecessor and ownership checks remain unchanged.
 
+- Source-derived selected Lead tree hashes now match the same-release native
+  reminder correction; admitted origins and role pairs remain unchanged.
+
 - Consolidation distinguishes recovered settings from assumptions in a
   successful retry. Scientific reviews now check whether each method
   reaches its own result before comparing outputs, and whether simple
