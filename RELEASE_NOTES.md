@@ -117,6 +117,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Stop SDK task dispatch and replies after caller cancellation. Bind unused
   dispatch evidence to one grant in the offline coordination model. Reject
   desktop rows for unavailable active directories and retain verified partial reads.
+- Bind the provider transport manifest to the updated SDK task runtime so
+  installer verification accepts its exact bytes and rejects drift.
 
 ## 2026-12-29
 
