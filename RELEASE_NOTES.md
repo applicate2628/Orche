@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Synchronize the retained-hook selection source projection with the accepted
+  installer and ledger fixes. The combined source hashes preserve existing
+  admitted origins and role pairs; installation qualification remains separate.
+
 - Synchronize selected Lead source projection hashes with the integrated four
   fixes so the source describes the exact combined tree. Existing admitted
   origins and role pairs are unchanged; this does not qualify or install a bundle.
