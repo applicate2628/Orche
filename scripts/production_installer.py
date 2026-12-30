@@ -15200,7 +15200,41 @@ def _verify_files(
 
 def _declared_legacy_consumer_paths(base: Path, logical: str) -> list[Path]:
     peer = base / logical
-    return [peer, *peer.iterdir()] if peer.is_dir() else [peer]
+    try:
+        try:
+            info = peer.stat()
+        except FileNotFoundError:
+            return [peer]  # The lexical link can still be a declared consumer.
+        return [peer, *peer.iterdir()] if stat.S_ISDIR(info.st_mode) else [peer]
+    except OSError as exc:
+        raise _InstallFailure("E_SHARED_LAYOUT_MIGRATION_REQUIRED", "migration", exc) from exc
+
+
+def _posix_peer_manifest_present(manifest: Path) -> bool:
+    """Distinguish an absent name from an unresolved peer namespace."""
+    try:
+        try:
+            manifest.lstat()
+        except FileNotFoundError:
+            for parent in manifest.parents:
+                try:
+                    info = parent.lstat()
+                except FileNotFoundError:
+                    continue
+                # A dangling directory link cannot vouch for an absent child.
+                if stat.S_ISLNK(info.st_mode):
+                    info = parent.stat()
+                if not stat.S_ISDIR(info.st_mode):
+                    raise NotADirectoryError(errno.ENOTDIR, "peer manifest parent is not a directory")
+                try:
+                    manifest.lstat()
+                except FileNotFoundError:
+                    return False
+                return True
+            raise
+        return True
+    except OSError as exc:
+        raise _InstallFailure("E_SHARED_LAYOUT_MIGRATION_REQUIRED", "migration", exc) from exc
 
 
 def _claude_transport_layout_slot(path: Path, *, allow_absent: bool = False) -> bool:
@@ -15365,7 +15399,7 @@ def _require_provider_copy_isolation(root, provider, mode, target, project, *, r
             manifest = transport / "shared" / TRANSPORT_PROJECTION_MANIFEST
             observation = (
                 _hold_windows_peer_manifest(root, base, mode, client, manifest)
-                if os.name == "nt" else nullcontext(manifest.exists() or manifest.is_symlink())
+                if os.name == "nt" else nullcontext(_posix_peer_manifest_present(manifest))
             )
             with observation as present:
                 if present:
