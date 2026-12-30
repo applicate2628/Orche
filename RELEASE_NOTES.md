@@ -5,6 +5,14 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-31
+
+- Maintainers can use `--stage-codex-text` to test procedure delivery
+  without asking Codex to activate every skill named in the rules.
+  The validator checks that the original text can be recovered exactly.
+  Raw retrieval, installed rules, managed launch and publication checks
+  stay unchanged.
+
 ## 2026-12-30
 
 - Maintainers can retrieve engineering, diagnosis, testing, cleanup,

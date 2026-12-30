@@ -13,6 +13,8 @@ struct Sources {
     // Older callers may pass any selected procedure set straight to a launcher.
     #[serde(default)]
     retrieval_only: bool,
+    #[serde(default)]
+    codex_text: bool,
 }
 
 // Stable source anchors, never line numbers. None keeps a span in the entry.
@@ -331,6 +333,7 @@ fn delivery(
     name: &str,
     client: &Projection<'_>,
     action: &Action,
+    mut text: Option<&mut serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Vec<String>, &'static str> {
     let mut selected = Vec::new();
     let overlay = match name {
@@ -341,20 +344,53 @@ fn delivery(
     for (key, part, anchors) in [("shared", shared, action.common), (name, client, overlay)] {
         for anchor in anchors {
             let mut hits = part.spans.iter().filter(|s| s.anchor == *anchor);
-            let trigger = hits
-                .next()
-                .and_then(|s| s.trigger)
-                .ok_or("missing procedure")?;
+            let span = hits.next().ok_or("missing procedure")?;
+            let trigger = span.trigger.ok_or("missing procedure")?;
             if hits.next().is_some() {
                 return Err("ambiguous procedure");
             }
-            selected.push(format!("{key}:{trigger}"));
+            let id = format!("{key}:{trigger}");
+            if let Some(rendered) = &mut text {
+                let body = span.procedure.ok_or("missing procedure")?;
+                rendered.insert(id.clone(), codex_text(body)?.into());
+            }
+            selected.push(id);
         }
     }
     if selected.is_empty() || selected.iter().collect::<HashSet<_>>().len() != selected.len() {
         return Err("empty or repeated selection");
     }
     Ok(selected)
+}
+
+// Codex interprets even backticked skill names in typed input as calls.
+// Render only authored procedure references. Never process the user's task.
+fn codex_text(body: &str) -> Result<String, &'static str> {
+    if body.contains("`skill:") {
+        return Err("ambiguous skill reference");
+    }
+    let mut text = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some((prefix, suffix)) = rest.split_once('$') {
+        text.push_str(prefix);
+        if suffix.starts_with("HOME/") {
+            text.push('$');
+        } else {
+            let (name, _) = suffix.split_once('`').ok_or("unclosed skill reference")?;
+            if !prefix.ends_with('`')
+                || name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            {
+                return Err("unknown dollar expression");
+            }
+            text.push_str("skill:");
+        }
+        rest = suffix;
+    }
+    text.push_str(rest);
+    Ok(text)
 }
 
 fn project(
@@ -425,13 +461,16 @@ fn project(
     // Pin the full action policy in the reference, even for an unselected
     // projection. A route change must invalidate an old reference.
     let mut routes = serde_json::json!({});
+    let mut text = serde_json::Map::new();
     for (name, client) in [("codex", &codex), ("claude", &claude)] {
         let mut covered = HashSet::new();
         for action in ACTIONS {
             if routes[name].get(action.name).is_some() {
                 return Err(("delivery", "duplicate action"));
             }
-            let keys = delivery(&shared, name, client, action).map_err(|e| ("delivery", e))?;
+            let render = s.codex_text && route == Some((name, action.name));
+            let keys = delivery(&shared, name, client, action, render.then_some(&mut text))
+                .map_err(|e| ("delivery", e))?;
             covered.extend(keys.iter().cloned());
             routes[name][action.name] = keys.into();
         }
@@ -449,6 +488,12 @@ fn project(
         .filter(|a| a.retrieval_only)
         .map(|a| a.name)
         .collect();
+    if s.codex_text {
+        if !s.retrieval_only || !matches!(route, Some(("codex", a)) if a != "publication") {
+            return Err(("delivery", "expected staged Codex retrieval"));
+        }
+        out["codex_text"] = text.into();
+    }
     if let Some((name, action)) = route {
         if !s.retrieval_only && retrieval_only.contains(&action) {
             return Err(("delivery", "source retrieval only"));

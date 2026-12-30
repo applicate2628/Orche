@@ -447,7 +447,8 @@ def _claude_candidate(inventory: dict, client: str | None = None, shared: str | 
 
 
 def _project_instructions(root: Path, native: Path, route: list[str] | None = None, *,
-                          retrieval_only: bool = False) -> tuple[dict, list[str] | None]:
+                          retrieval_only: bool = False, codex_text: bool = False,
+                          ) -> tuple[dict, list[str] | None, dict[str, str] | None]:
     """Read only authored policy. Never forward project content to the dispatcher."""
     from production_installer import (
         _codex_instruction_pack, _render_codex_document,
@@ -458,6 +459,8 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     sources = {key: (root / name).read_text(encoding="utf-8") for key, name in paths.items()}
     if route and retrieval_only:
         sources["retrieval_only"] = True
+    if codex_text:
+        sources["codex_text"] = True
     result = subprocess.run(
         [str(native.resolve(strict=True)), "project-instructions", *(route or ())],
         input=json.dumps(sources).encode(), capture_output=True, timeout=20,
@@ -474,6 +477,7 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
         raise ValueError("empty instruction delivery")
     if route and delivery != routes[route[0]][route[1]]:
         raise ValueError("incomplete or mismatched instruction delivery")
+    rendered = inventory.pop("codex_text") if codex_text else None
     for key, name in paths.items():
         inventory[key]["source"] = name
     shared, codex = inventory["shared"]["entry"], inventory["codex"]["entry"]
@@ -483,7 +487,7 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
         ".claude/CLAUDE.md": _claude_candidate(inventory),
     }
     return {"version": 4, "routes": routes, "retrieval_only": restricted,
-            "inventory": inventory, "documents": targets}, delivery
+            "inventory": inventory, "documents": targets}, delivery, rendered
 
 
 def _delivers_action_text(args) -> bool:
@@ -843,9 +847,10 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         raise ValueError("managed launch cannot raise the Codex budget")
 
     # Never opt a real client or a hook into diagnostic routes.
-    bundle, delivery = _project_instructions(
+    bundle, delivery, rendered = _project_instructions(
         root, args.native_projection, args.for_action,
         retrieval_only=args.launch_action is None and not (args.hook or args.check_hook_settings),
+        codex_text=args.stage_action == "codex_text",
     )
     procedures = {key + ":" + span["trigger"]: span["procedure"]
                   for key, part in bundle["inventory"].items()
@@ -854,12 +859,22 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         raise ValueError("unknown or empty delivery procedure")
     selected: bytes | tuple[bytes, ...] = b""
     if args.stage_action:
+        if args.stage_action == "codex_text":
+            # Only a reversible transport spelling may differ from the reviewed
+            # bytes. Never fall back to sending raw invocations as typed input.
+            if not isinstance(rendered, dict) or set(rendered) != set(delivery) or any(
+                not isinstance(body, str) or "$" in body.replace("$HOME/", "")
+                or body.replace("`skill:", "`$") != procedures[key]
+                for key, body in rendered.items()
+            ):
+                raise ValueError("invalid Codex reference text")
+            procedures = rendered
         # Keep challenges private until their turn, and stable only across
         # rechecks of this run. Never take selectors from the receiving pipe.
         selected = tuple(
             (json.dumps({
                 "client": args.for_action[0], "action": args.for_action[1],
-                "index": index, "count": len(delivery), "key": key, "procedure": procedures[key],
+                "index": index, "count": len(delivery), "key": key, args.stage_action: procedures[key],
                 "nonce": nonces[key],
             }, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
             for index, key in enumerate(delivery, 1)
@@ -1036,8 +1051,10 @@ def main(argv: list[str] | None = None) -> int:
     output.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
     output.add_argument("--deliver-action", action="store_true",
                         help="Emit all verified --for-action procedures in order, separated by two LF bytes.")
-    output.add_argument("--stage-action", action="store_true",
+    output.add_argument("--stage-action", action="store_const", const="procedure",
                         help="Check staged Codex retrieval except publication. Echo each JSON line on stdin, then EOF.")
+    output.add_argument("--stage-codex-text", dest="stage_action", action="store_const", const="codex_text",
+                        help="Use the same readback with passive skill references for Codex text probes.")
     output.add_argument("--prompt-hook", action="store_const", dest="hook", const="UserPromptSubmit",
                         help="Serve UserPromptSubmit on stdin. Block on any projection failure.")
     output.add_argument("--session-start-hook", action="store_const", dest="hook", const="SessionStart",

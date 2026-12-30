@@ -225,6 +225,19 @@ def test_native_instructions_keep_one_review_owner_and_reject_damaged_sources() 
 
     # A shared change reaches both clients once without changing native routing.
     original = json.loads(project().stdout)
+    # Typed text must never silently become raw lookup or a managed route.
+    passive = inputs | {"retrieval_only": True, "codex_text": True}
+    for route, edits in (
+        ([], {}), (["codex", "publication"], {}), (["claude", "review"], {}),
+        (["codex", "review"], {"retrieval_only": False}),
+        (["codex", "dispatch"], {"shared": inputs["shared"].replace(
+            "## Role index", "## Role index\n`skill:example`")}),
+        (["codex", "dispatch"], {"shared": inputs["shared"].replace(
+            "## Role index", "## Role index\n$unexpected")}),
+    ):
+        result = subprocess.run([binary, "project-instructions", *route],
+                                input=json.dumps(passive | edits).encode(), capture_output=True, timeout=10)
+        assert result.returncode == 2 and not result.stdout and b"delivery" in result.stderr
     # A legacy caller knows nothing about diagnostic-only selection.
     for client in ("codex", "claude"):
         for action in original["retrieval_only"]:
@@ -656,7 +669,7 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
     reference.write_bytes(data)
     command = [*source, "--check-projection", str(reference), "--for-action"]
     native = subprocess.run
-    task = "Read only. Не публиковать.".encode()
+    task = "$qa-engineer Read only. Не публиковать.".encode()
     calls = []
     damage = None
 
@@ -962,7 +975,7 @@ def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monke
                   for key, part in bundle["inventory"].items()
                   for span in part["spans"] if span["trigger"]}
 
-    def exchange(action, reply=lambda frames: frames[-1], *, tail=b"", budget=32768):
+    def exchange(action, reply=lambda frames: frames[-1], *, tail=b"", budget=32768, mode="--stage-action"):
         frames = []
 
         class Receiver(io.BytesIO):
@@ -975,11 +988,12 @@ def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monke
 
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(Receiver(tail)))
         status = validator.main([*source, "--check-projection", str(reference), "--for-action",
-                                 "codex", action, "--stage-action", "--codex-budget", str(budget)])
+                                 "codex", action, mode, "--codex-budget", str(budget)])
         assert not capsysbinary.readouterr().out
         return status, frames
 
-    for action in ("engineering", "diagnosis", "cleanup", "dispatch", "provider", "resume", "review"):
+    for action in ("engineering", "diagnosis", "cleanup", "dispatch", "provider",
+                   "resume", "testing", "project", "review"):
         status, frames = exchange(action)
         keys = bundle["routes"]["codex"][action]
         assert status == 0 and len(frames) == len(keys)
@@ -992,6 +1006,21 @@ def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monke
         peak = len(bundle["documents"]["AGENTS.md"].encode()) + max(map(len, frames))
         assert peak <= 32768 and exchange(action, budget=peak - 1) == (1, [])
         assert exchange(action, tail=b"extra")[0] == 1
+        mode = "--stage-codex-text"
+        status, typed = exchange(action, mode=mode)
+        assert status == 0 and len(typed) == len(keys)
+        for raw, line in zip(frames, typed):
+            expected, item = json.loads(raw), json.loads(line)
+            assert item.pop("nonce") != expected.pop("nonce")
+            text = item.pop("codex_text")
+            assert "$" not in text.replace("$HOME/", "")
+            assert text.replace("`skill:", "`$") == expected.pop("procedure")
+            assert item == expected
+        peak = len(bundle["documents"]["AGENTS.md"].encode()) + max(map(len, typed))
+        assert peak <= 32768 and exchange(action, mode=mode, budget=peak - 1) == (1, [])
+        if action == "dispatch":
+            assert b"`skill:qa-engineer`" in typed[0] and b"$HOME/" in typed[-1]
+            assert exchange(action, lambda rows: rows[-1].replace(b"skill:", b"$"), mode=mode)[0] == 1
 
     def interrupt(_):
         raise KeyboardInterrupt

@@ -40,6 +40,12 @@ include shared role restrictions, fallback and file-prompt rules. A
 change in the retrieval-only list invalidates the version 4 reference
 even when every procedure is unchanged.
 
+For [Codex text probes](../../native/operations/README.md#staged-codex-retrieval)
+only, Rust marks skill references in the selected procedures as passive.
+The validator checks exact reconstruction against that same inventory.
+Use the resulting text directly. Keep explicit user calls, canonical
+lookups, Claude delivery and all admission rules unchanged.
+
 The wrapper repeats the source check after setup, before handing
 off the task. If it fails, settle the reservation and stop. Restore the
 reviewed inputs or obtain a new reviewed projection before retrying.

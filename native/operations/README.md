@@ -218,6 +218,21 @@ drift discard the exchange. Never stream it to a client or concatenate
 the lines into a single request. This proves a local readback only.
 It issues no receipt, selects no provider and authorizes no action.
 
+For an isolated Codex text probe use `--stage-codex-text` **instead of**
+`--stage-action`. The same checks apply. Each line carries `codex_text`
+in place of `procedure`. Rust renders backticked skill references such as
+`$qa-engineer` as `skill:qa-engineer`, retaining the backticks. The
+validator checks the selected keys and reverses this spelling in memory
+to compare every byte with the reviewed source. Paths starting with
+`$HOME/` stay intact. An ambiguous reference, unsupported dollar
+expression or missing rendering stops the exchange before the first line.
+
+After successful readback, use the decoded `codex_text` unchanged for
+each separate probe turn. Keep the task separate and preserve explicit
+skill calls there. Restoring the dollar signs before sending, or typing
+the raw `procedure` into Codex, can load the entire role directory.
+Neither mode measures accumulated model context or admits execution.
+
 ### Automatic delivery for one admitted action
 
 Use the same trusted source, dispatcher and reviewed version 4 reference.

@@ -943,6 +943,41 @@ The 29,056-byte peak above limits one retrieval. It cannot establish
 the model's context use or its compliance. The receiver was local and
 returned synthetic responses without inference.
 
+**Codex skill references, 31 December.** In typed input, even a
+backticked skill name with a dollar prefix can activate a skill.
+[Staged text](../native/operations/README.md#staged-codex-retrieval)
+uses reversible `skill:name` references in the procedures only.
+F renders the selected references in Rust. A checks exact reconstruction,
+the full current route and the actual frame budget before release.
+Keep G's source, user invocations and version 4 reference unchanged.
+
+**Table B.6. Codex 0.180.0 dispatch, two fresh Windows projects.**
+Each run delivered the same entry and seven procedures in order.
+Count skill messages in the actual client request, not occurrences of
+markup inside skill bodies. Responses came from a local synthetic peer.
+
+| Observation | Raw procedure as typed input | Passive references |
+| --- | ---: | ---: |
+| Skill messages on first / last request | 48 / 52 | 0 / 0 |
+| Entry plus largest retrieval frame, bytes | 27,930 | 27,941 |
+| Last request with history, bytes | 1,110,101 | 91,248 |
+| Sum of seven request bodies, bytes | 6,979,916 | 560,802 |
+
+This pair saved 91.97% of transport bytes. No billing or token saving
+follows from this ratio. All nine eligible routes delivered 42/42 steps
+without implicit loads. The largest new frame with entry was 29,057 bytes.
+A separate child run with one explicit `$qa-engineer` call on turn seven
+loaded only that skill. A changed child override after frame one resulted
+in zero client requests. All seven steps passed on a fresh clean run.
+
+**Context is a separate limit.** With this synthetic dispatch history,
+the installed Strata Qwen4-35B-A3B Ultra tokenizer and chat template
+counted 10,094 tokens on turn one and 15,090 on turn seven. This leaves
+1,294 of 16,384 tokens before reserving output. This offline measurement
+used short scripted replies, no tools and thinking off. Recheck the
+actual rendered history, tools and output allowance before every model
+request. Never discard a mandatory procedure to make a request fit.
+
 Use the [version 4 instructions](../native/operations/README.md#instruction-projections)
 with matching source and dispatcher. Re-review the reference after a
 change to membership, order or admission. Version 3 lacks admission
