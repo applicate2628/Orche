@@ -18,7 +18,7 @@ from typing import NamedTuple
 import xml.etree.ElementTree as ET
 
 from .. import private_object_namespace as namespace
-from . import build, release_manifest, wix_data_recipe
+from . import _cabinet_reader, build, release_manifest, wix_data_recipe
 
 # Fixed columns from the existing controlled data-only WiX qualification.
 # No caller-provided SQL, commands, table names, or stream bytes are accepted.
@@ -61,6 +61,14 @@ class MsiTableObservation(NamedTuple):
     component_count: int
     declared_file_bytes: int
     embedded_cabinet_count: int
+
+
+class MsiPayloadObservation(NamedTuple):
+    """Exact decoded member sizes and SHA-256 matches, not installation authority."""
+    tables: MsiTableObservation
+    verified_file_count: int
+    verified_file_bytes: int
+    verified_cabinet_count: int
 
 
 @contextmanager
@@ -137,6 +145,10 @@ def _read_database(path: Path, size: int):
     fetch = native("MsiViewFetch", [U, c.POINTER(U)])
     get_string = native("MsiRecordGetStringW", [U, U, w.LPWSTR, c.POINTER(DW)])
     close = native("MsiCloseHandle", [U])
+    create_record = native("MsiCreateRecord", [U])
+    set_string = native("MsiRecordSetStringW", [U, U, w.LPCWSTR])
+    data_size = native("MsiRecordDataSize", [U, U])
+    read_stream = native("MsiRecordReadStream", [U, U, c.c_void_p, c.POINTER(DW)])
     get_summary = native("MsiGetSummaryInformationW", [U, w.LPCWSTR, U, c.POINTER(U)])
     get_property = native("MsiSummaryInfoGetPropertyW", [
         U, U, c.POINTER(U), c.POINTER(c.c_int), c.POINTER(w.FILETIME),
@@ -198,6 +210,52 @@ def _read_database(path: Path, size: int):
                 close_handle(view)
             return result
 
+        def cabinet_stream(name):
+            # The private caller supplies only a cabinet from the already
+            # qualified Media/Streams plan. No SQL or external file input.
+            if type(name) is not str or not name:
+                raise ValueError("Expected an exact selected embedded cabinet name")
+            with ExitStack() as handles:
+                parameter = create_record(1)
+                if not parameter:
+                    raise OSError("Could not create MSI stream query parameter")
+                handles.callback(close_handle, parameter)
+                checked(set_string(parameter, 1, name), "bind selected cabinet name")
+                view = U()
+                checked(open_view(database,
+                    "SELECT \x60Data\x60 FROM \x60_Streams\x60 WHERE \x60Name\x60 = ?",
+                    c.byref(view)), "open fixed embedded-stream query")
+                handles.callback(close_handle, view)
+                checked(execute(view, parameter), "read selected embedded stream")
+                record = U()
+                checked(fetch(view, c.byref(record)), "fetch selected embedded stream")
+                handles.callback(close_handle, record)
+                length = data_size(record, 1)
+                if not 0 < length <= min(size, _cabinet_reader._MAX_SEEK):
+                    raise ValueError("Embedded cabinet length exceeds its held artifact or decoder")
+                data = bytearray(length)
+                position = 0
+                while position < length:
+                    requested = min(65536, length - position)
+                    count = DW(requested)
+                    buffer = (c.c_ubyte * requested).from_buffer(data, position)
+                    checked(read_stream(record, 1, buffer, c.byref(count)), "read embedded cabinet bytes")
+                    if not 0 < count.value <= requested:
+                        raise ValueError("Embedded cabinet stream ended before its declared length")
+                    position += count.value
+                extra_byte, count = c.c_ubyte(), DW(1)
+                checked(read_stream(record, 1, c.byref(extra_byte), c.byref(count)), "check cabinet stream end")
+                if count.value:
+                    raise ValueError("Embedded cabinet stream exceeds its declared length")
+                duplicate = U()
+                rc = fetch(view, c.byref(duplicate))
+                if rc == 0:
+                    handles.callback(close_handle, duplicate)
+                    raise ValueError("Embedded cabinet stream is ambiguous")
+                if rc != 259:
+                    checked(rc, "settle selected embedded stream")
+                return data
+
         summary = U()
 
         def summary_value(prop):
@@ -224,12 +282,12 @@ def _read_database(path: Path, size: int):
             if kind.value != 30:  # VT_LPSTR for PID_TEMPLATE and PID_REVNUMBER.
                 raise ValueError("MSI summary identity is not a string")
             return result
-        yield rows, summary_value
+        yield rows, summary_value, cabinet_stream
 
 
 def _read_msi_metadata(path: Path, size: int):
     """The metadata-only route uses the same read-only database owner."""
-    with _read_database(path, size) as (rows, summary):
+    with _read_database(path, size) as (rows, summary, _cabinet):
         return rows("identity", 2), summary(9), summary(7)
 
 
@@ -320,6 +378,8 @@ def _layout(recipe, detached_seal):
         "ProductName": package.attrib["Name"], "ProductVersion": package.attrib["Version"],
     }
     directories, files, components, empty = {}, {}, {}, set()
+    digests = {"f_" + wix_data_recipe._member_key(ref): row[1]
+               for ref, row in members.items() if row[0] == "file"}
 
     def walk(node):
         parent = node.attrib["Id"]
@@ -334,7 +394,7 @@ def _layout(recipe, detached_seal):
             if file is None:
                 empty.add((parent, key))
             else:
-                files[file_key] = (key, file.attrib["Name"])
+                files[file_key] = (key, file.attrib["Name"], digests[file_key])
 
     walk(standard)
     return properties, directories, files, components, empty
@@ -348,7 +408,7 @@ def _table_names(rows, empty):
     return names
 
 
-def _read_msi_tables(path, size, layout):
+def _read_tables(rows, summary, layout):
     properties, directories, files, components, empty = layout
     count = len(files)
     limits = {
@@ -358,15 +418,19 @@ def _read_msi_tables(path, size, layout):
         "MsiFileHash": count, "_Streams": count + 1,
         **{name: len(actions.split()) for name, actions in _ACTIONS.items()},
     }
-    with _read_database(path, size) as (rows, summary):
-        table_rows = rows("_Tables", len(_REQUIRED_TABLES | _OPTIONAL_TABLES))
-        names = _table_names(table_rows, empty)
-        # _Validation is compiler schema metadata; no payload or actions in it
-        # are executed or treated as authoritative.
-        result = {name: rows(name, limits[name]) for name in sorted(names - {"_Validation"})}
-        result["_Tables"] = table_rows
-        result["_Streams"] = rows("_Streams", limits["_Streams"])
-        return result, summary(15)
+    table_rows = rows("_Tables", len(_REQUIRED_TABLES | _OPTIONAL_TABLES))
+    names = _table_names(table_rows, empty)
+    # _Validation is compiler schema metadata; no payload or actions in it
+    # are executed or treated as authoritative.
+    result = {name: rows(name, limits[name]) for name in sorted(names - {"_Validation"})}
+    result["_Tables"] = table_rows
+    result["_Streams"] = rows("_Streams", limits["_Streams"])
+    return result, summary(15)
+
+
+def _read_msi_tables(path, size, layout):
+    with _read_database(path, size) as (rows, summary, _cabinet):
+        return _read_tables(rows, summary, layout)
 
 
 def _keyed(rows):
@@ -411,6 +475,105 @@ def _number(value, minimum=0):
     return int(value)
 
 
+
+class _CabinetMember(NamedTuple):
+    identifier: str
+    size: int
+    sha256: str
+
+
+class _CabinetExpectation(NamedTuple):
+    name: str
+    members: tuple[_CabinetMember, ...]
+
+
+class _PayloadDigestResult(NamedTuple):
+    verified_file_count: int
+    verified_file_bytes: int
+    verified_cabinet_count: int
+
+
+class _PayloadDigestCheck:
+    """Consume exact verified media/member expectations as an inert hash sink.
+
+    This private state machine is the receiving contract for a later managed
+    cabinet decoder. It has no path or extraction surface, performs no I/O,
+    and is not a standalone observation or deployment authority.
+    """
+
+    def __init__(self, plan: tuple[_CabinetExpectation, ...]):
+        self._plan = plan
+        self._cabinet_index = 0
+        self._cabinet = None
+        self._member_index = 0
+        self._member = None
+        self._hash = None
+        self._written = 0
+        self._verified_count = 0
+        self._verified_bytes = 0
+        self._terminal = False
+
+    def _require(self, condition, message):
+        if self._terminal or not condition:
+            self._terminal = True
+            raise ValueError(message)
+
+    def begin_cabinet(self, name: str):
+        self._require(self._cabinet is None and self._cabinet_index < len(self._plan)
+                      and self._plan[self._cabinet_index].name == name,
+                      "Unexpected compiled cabinet in payload stream")
+        self._cabinet = self._plan[self._cabinet_index]
+        self._member_index = 0
+
+    def begin_member(self, identifier: str, size: int):
+        self._require(self._cabinet is not None and self._member is None
+                      and self._member_index < len(self._cabinet.members),
+                      "Unexpected compiled member in payload stream")
+        expected = self._cabinet.members[self._member_index]
+        self._require(identifier == expected.identifier and type(size) is int
+                      and size == expected.size,
+                      "Compiled cabinet member identity or size differs")
+        self._member = expected
+        self._written = 0
+        self._hash = hashlib.sha256()
+
+    def _require_write_count(self, count):
+        self._require(self._member is not None and type(count) is int and count >= 0
+                      and self._written + count <= self._member.size,
+                      "Decoded cabinet bytes exceed the selected member")
+
+    def write(self, block: bytes) -> int:
+        self._require(type(block) is bytes, "Expected inert decoded bytes")
+        self._require_write_count(len(block))
+        self._hash.update(block)
+        self._written += len(block)
+        return len(block)
+
+    def end_member(self):
+        self._require(self._member is not None and self._written == self._member.size
+                      and self._hash.hexdigest() == self._member.sha256,
+                      "Decoded cabinet member differs from the detached seal or declared size")
+        self._verified_count += 1
+        self._verified_bytes += self._written
+        self._member_index += 1
+        self._member, self._hash = None, None
+
+    def end_cabinet(self):
+        self._require(self._cabinet is not None and self._member is None
+                      and self._member_index == len(self._cabinet.members),
+                      "Decoded cabinet ended with incomplete member coverage")
+        self._cabinet = None
+        self._cabinet_index += 1
+
+    def finish(self) -> _PayloadDigestResult:
+        self._require(self._cabinet is None and self._member is None
+                      and self._cabinet_index == len(self._plan),
+                      "Decoded payload ended with incomplete cabinet coverage")
+        self._terminal = True
+        return _PayloadDigestResult(self._verified_count, self._verified_bytes,
+                                    self._cabinet_index)
+
+
 def _verify_tables(layout, data, word_count):
     if type(word_count) is not int or word_count < 0:
         raise ValueError("MSI Word Count Summary is invalid")
@@ -431,8 +594,8 @@ def _verify_tables(layout, data, word_count):
     actual_files = _keyed(data["File"])
     if set(actual_files) != set(files):
         raise ValueError("MSI compiled file membership differs")
-    sequences, declared_bytes = set(), 0
-    for key, (component, name) in files.items():
+    sequence_members, declared_bytes = {}, 0
+    for key, (component, name, digest) in files.items():
         actual_component, actual_name, size, sequence, attributes, version = actual_files[key]
         flags = _number(attributes)
         # Word Count Summary bit 1 supplies the default source type; an
@@ -444,9 +607,10 @@ def _verify_tables(layout, data, word_count):
             raise ValueError("MSI compiled file owner, target or media attribute differs")
         if not _ordinary_file_version(version):
             raise ValueError("MSI compiled file version is not ordinary key-path metadata")
-        sequences.add(_number(sequence, 1))
-        declared_bytes += _number(size)
-    if sequences != set(range(1, len(files) + 1)):
+        declared_size = _number(size)
+        sequence_members[_number(sequence, 1)] = _CabinetMember(key, declared_size, digest)
+        declared_bytes += declared_size
+    if set(sequence_members) != set(range(1, len(files) + 1)):
         raise ValueError("MSI compiled file sequence differs")
     if _keyed(data["Component"]) != components:
         raise ValueError("MSI compiled component identity or owner differs")
@@ -463,21 +627,30 @@ def _verify_tables(layout, data, word_count):
 
     media = sorted((_number(disk, 1), _number(last, 1), cabinet, source)
                    for disk, last, cabinet, source in data["Media"])
-    last_sequence, cabinets = 0, set()
+    last_sequence, cabinets = 0, {}
     for index, (disk, last, cabinet, source) in enumerate(media, 1):
         if (disk != index or not last_sequence < last <= len(files)
                 or source or not cabinet.startswith("#") or len(cabinet) == 1
                 or cabinet[1:] in cabinets):
             raise ValueError("MSI media does not identify distinct embedded cabinets")
+        cabinets[cabinet[1:]] = tuple(sequence_members[sequence]
+                                     for sequence in range(last_sequence + 1, last + 1))
         last_sequence = last
-        cabinets.add(cabinet[1:])
     if last_sequence != len(files):
         raise ValueError("MSI media sequence does not cover the authored file table")
-    _exact(data["_Streams"], {(name,) for name in cabinets | {"\x05SummaryInformation"}}, "embedded stream")
+    _exact(data["_Streams"], {(name,) for name in set(cabinets) | {"\x05SummaryInformation"}}, "embedded stream")
     hashes = _keyed(data.get("MsiFileHash", []))
     if not set(hashes) <= set(files) or any(options != ("0",) for options in hashes.values()):
         raise ValueError("MSI compiler hash rows refer outside the authored file table")
-    return declared_bytes, len(cabinets)
+    plan = tuple(_CabinetExpectation(name, members) for name, members in cabinets.items())
+    return declared_bytes, plan
+
+
+def _table_observation(observed, recipe, layout, declared_bytes, cabinets):
+    _, directories, files, components, _ = layout
+    return MsiTableObservation(observed, recipe.candidate_id, recipe.seal_sha256,
+                               len(files), len(directories) - 3, len(components),
+                               declared_bytes, len(cabinets))
 
 
 def qualify_msi_tables(path: Path, *, recipe: wix_data_recipe.WindowsInstallerRecipe,
@@ -498,7 +671,39 @@ def qualify_msi_tables(path: Path, *, recipe: wix_data_recipe.WindowsInstallerRe
     with _pinned_msi(path, observed.sha256, observed.size) as selected:
         data, word_count = _read_msi_tables(selected, observed.size, layout)
         declared_bytes, cabinets = _verify_tables(layout, data, word_count)
-        _, directories, files, components, _ = layout
-        return MsiTableObservation(observed, recipe.candidate_id, recipe.seal_sha256,
-                                   len(files), len(directories) - 3, len(components),
-                                   declared_bytes, cabinets)
+        return _table_observation(observed, recipe, layout, declared_bytes, cabinets)
+
+
+def qualify_msi_payload(path: Path, *, recipe: wix_data_recipe.WindowsInstallerRecipe,
+                        detached_seal: bytes,
+                        observation: release_manifest.MsiObservation) -> MsiPayloadObservation:
+    """Verify the decoded byte payload of an exact held, qualified compiled MSI.
+
+    The usual structural checks and the native cabinet digest checks share
+    one read-only database and the same artifact identity hold. Only the
+    embedded cabinet streams named by those checks are decoded, one at a
+    time, without paths or extraction. A successful result verifies exact
+    decoded file digests, sizes and layout against the detached seal, not
+    actual file versions, publisher identity or authority to execute/install.
+    """
+    _require_recipe(recipe)
+    observed = _match_msi_recipe(recipe, observation)
+    layout = _layout(recipe, detached_seal)
+    with _pinned_msi(path, observed.sha256, observed.size) as selected:
+        with _read_database(selected, observed.size) as (rows, summary, cabinet_stream):
+            data, word_count = _read_tables(rows, summary, layout)
+            declared_bytes, cabinets = _verify_tables(layout, data, word_count)
+            tables = _table_observation(observed, recipe, layout, declared_bytes, cabinets)
+            sink = _PayloadDigestCheck(cabinets)
+            embedded_bytes = 0
+            for expected in cabinets:
+                cabinet = cabinet_stream(expected.name)
+                embedded_bytes += len(cabinet)
+                if embedded_bytes > observed.size:
+                    raise ValueError("Embedded cabinet streams exceed their held MSI")
+                _cabinet_reader._decode(cabinet, expected, sink)
+                del cabinet
+            verified = sink.finish()
+            if verified != (tables.file_count, tables.declared_file_bytes, tables.embedded_cabinet_count):
+                raise ValueError("Decoded payload coverage differs from its compiled layout")
+        return MsiPayloadObservation(tables, *verified)

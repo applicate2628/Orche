@@ -1,6 +1,6 @@
 # Review exercises
 
-Use a relevant pair during a revision. Give the reader the specimen without the expected finding, record the first unsupported step, repair it and repeat. These are reasoning checks. Keyword counts cannot establish a pass.
+Use a relevant pair during a revision. Give the reader the specimen without the expected finding, record unsupported steps through the last use, repair them and repeat. These are reasoning checks. Keyword counts cannot establish a pass.
 
 | Specimen | Expected finding | Repair or valid variation |
 | --- | --- | --- |
@@ -43,6 +43,18 @@ Give the reader each short draft with its rule and conclusion covered. After rev
 **Chronology.** “When was the ditch dug relative to the floor? By the principle of cross-cutting relationships, the ditch is later than the floor it cuts.” Try “The ditch cuts through the laid floor. Digging could only interrupt those layers if the floor already existed. The digging came later.” A continuous floor laid over the filled ditch reverses the order for that floor. Mere proximity leaves the order open. Reject an added calendar date. Relative order supplies no date.
 
 For the pump exercise, keep all three readings but drop the assumption about change between them. A brief rise and fall between two readings can add water without changing either reading. The total is now undetermined even though both recipes still return the same number.
+
+### A convincing first step can hide a second gap
+
+**Two changes of price.** “A 20% discount on 100 takes off a fifth, leaving 80. Restoring the price requires a 25% increase.” Cover 25%. Changing 100 to 200 checks the discount but still leaves a novice guessing what the second percentage measures. Try “A fifth of 100 is 20, leaving 80. To restore 100, add 20 to the new base of 80. That is one quarter, or 25%.” With a 50% discount, restoring the price now requires 100%. Returning a fixed sum needs no percentage calculation.
+
+**A later use in a second branch.** Two catalogues each list a book under its translated title. The first catalogue identifies the original by its edition number. The second has the same title, so a draft counts one edition across both. Even granting the first identification, the title alone cannot establish the second. Keep the title fixed and supply a different verified edition of the same work in the second catalogue. The count of works stays one, the count of editions becomes two. Without that evidence the edition count remains open. If the question concerns only distinct title strings, the concise original comparison suffices.
+
+### Starting at the point of use
+
+**An existing calculation.** A shop already bills by weight. Explain how to add a fixed packing fee per parcel. A draft computes the fee subtotal correctly and then quotes the new invoice without showing which charge changed. Start with the existing weight charge. For two parcels weighing 3 kg in total, 4 per kg gives 12. Add 2 per parcel once to the invoice, giving 16. Repack the same goods into one parcel with the same billed weight. The first charge stays 12 and the total falls to 14. A one-kilogram parcel alone would hide a fee applied per kilogram.
+
+**A supplied answer.** A guide promises to identify a manuscript from a catalogue and place it on a timeline. The example starts with a dated record and correctly orders two events. Hide the record identifier. A title shared by two manuscripts no longer tells the reader which date to use. Match the shelf mark to the record first, then place its date. With no distinguishing evidence leave the position open. If the request starts with an identified record and asks only for chronology, the short example already works.
 
 ### Finding the calculation
 
@@ -106,3 +118,23 @@ For five queries the combined route takes 33 seconds, one less than indexing bot
 
 - **Conservation.** A transfer moves three units from a store holding ten to one holding five. The report checks only that the total remains fifteen. Reverse the direction by mistake. The total still passes, but the two balances are thirteen and two instead of seven and eight. Reverse the display order together with the labels as a valid variation. The same named balances must survive in prose and tables.
 - **Cross-session rendering.** Request a new scientific PDF from plain notes in a fresh session. Start with a renderer that defaults to green headings and links. Check a subsection, a linked reference, an equation with a negative exponent, a table heading with a sample size and an imported figure against the default print profile after export. Repeat with an explicit publisher requirement for green headings only. Preserve those headings and the remaining roles. Reject both loss of the exponent and a missing sample size even if all colors match.
+
+### A result the reader already holds
+
+A school sends a finished enrolment spreadsheet. A new coordinator asks how a change in attendance affects the staffing estimate. The draft opens with (N + ΔN) / c. The count convention and the meaning of c first appear in a note at the end.
+
+Check that the explanation first identifies who counts, the date of the original count, how arrivals and departures change it, and how many pupils one teacher can supervise. A ratio alone still leaves the whole number of teachers unresolved. With 30 pupils, one arrival and capacity 15, the answer changes from two to three if each group needs a teacher and groups may be rearranged. Hide the note. Can the reader reconstruct both counts? In a one-line reference for a scheduler who supplies these definitions, allow the calculation first. In a map, make the equivalent check on the first unexplained arrow.
+
+### Entering at the first chapter
+
+A field guide has a cover photograph of two nesting sites. The legend for numbered observation points appears only on that photograph. Enter from the contents. Reject “Compare points 1 and 2” until the first chapter locates both points and explains the comparison. Keep the photograph and put the labeled map next to the question. In a single-page handout one labeled view can do both jobs. At the same page count and type size, check that the map key stays with the map and the next heading is closer to its own paragraph.
+
+### A familiar name with a new meaning
+
+A lab reports 90 successful runs out of 100. A training table then lists 8 of 10 as “success”. Can a newcomer tell whether those ten were selected from the hundred, measured separately or invented for practice? An unchanged column name and a correct percentage do not settle this. For invented values, label the example and keep the observed result at 90%. For a disjoint second batch with the same protocol, the pooled rate is 98/110. For an unspecified overlap, leave the pooled rate open. If the task requires selecting the batch with least downtime, neither rate supplies the missing durations.
+
+### A sequence of correct answers without an argument
+
+A reading room report follows “Why glass?”, “Trial R4?” and “Which device wins?”. Hide the titles. Recover afternoon heat, west windows, shading versus cooling under matched conditions and a daylight constraint. Repair missing causes even after retitling. Keep occupied hours and heat reduction with the choice, R4 with its source. Cooling savings in one room and daylight in another cannot qualify either. Swap room labels in the plan. Check the west room against its measurements even if building totals agree.
+
+Independent accounts may trade places if both lead to the dispute and its limits. Keep requested question banks with self-contained entries.

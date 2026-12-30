@@ -70,6 +70,11 @@ def _member_paths(members):
     return paths
 
 
+def _member_key(ref):
+    """Exact sealed relative-path identity shared by authored and compiled data."""
+    return hashlib.sha256(ref.encode("utf-8")).hexdigest()
+
+
 def _guid(identity, purpose):
     return "{" + str(uuid.uuid5(uuid.NAMESPACE_URL, "urn:orche:msi-data:" + identity + ":" + purpose)).upper() + "}"
 
@@ -94,7 +99,7 @@ def _xml(identity, product_version, members) -> bytes:
     parents = {parts[:-1] for parts in paths.values()}
 
     def component(parent, ref):
-        key = hashlib.sha256(ref.encode("utf-8")).hexdigest()
+        key = _member_key(ref)
         component_id = "c_" + key
         row = ET.SubElement(parent, "Component", Id=component_id,
                             Guid=_guid(identity, "component:" + ref), Bitness="always64")
@@ -105,7 +110,7 @@ def _xml(identity, product_version, members) -> bytes:
         parent = directories[parts[:-1]]
         if members[ref] == ["directory"]:
             directory = ET.SubElement(parent, "Directory",
-                Id="d_" + hashlib.sha256(ref.encode("utf-8")).hexdigest(), Name=parts[-1])
+                Id="d_" + _member_key(ref), Name=parts[-1])
             directories[parts] = directory
             if parts not in parents:
                 # Empty sealed directories are real data members too.

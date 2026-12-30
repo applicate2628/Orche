@@ -20,3 +20,11 @@ Give the writer the records and task. Keep the checks out of sight until a secon
 4. The sample passed the stated check. Evidence for a batch-wide conclusion or a link to the defect is missing. No actual transmission follows from a clipped response. Adding a second copy of the same note must not expand the claim.
 5. The two edge measurements include at least one failure. The frequency of defects across the order is unknown. If both measured maxima are below tolerance, the inspected pieces pass. Without further evidence the whole order remains undecided. Dropping the edge group loses the decisive test.
 6. The second system wins for complete delivery. Keep the first result with its original operation. Do not add times. If the second pair excludes preparation, the first-use comparison needs more evidence. In the final rendering check whether the reader can still tell which cost includes preparation.
+
+## One short request, different records
+
+Use the same instruction “Сконсолидируй чат в PDF” with two discussions. In one, engineers explain how a queue replaced a shared file and leave retry timing undecided. In the other, a committee records room bookings and dates. Check for a reasoned account of the change with the open question intact in the first, concise minutes in the second. Neither calls for a fresh audit. Then explicitly request a review of the design. Keep any newly identified risk separate from the original decision.
+
+## One condition and two local names
+
+Logs call one dry batch “B7” and “pilot”. A correction cuts its yield from 80% to 76%. A wet batch yielded 80% and has the only cost record. Keep both conditions and locators. Leave dry cost per unit open. Rename and reorder independent excerpts. Results must hold. Remove the link between names. Flag the correction’s uncertain reach. Retain B7 for recall and the correction history for a requested chronology.

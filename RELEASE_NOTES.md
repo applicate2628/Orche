@@ -5,7 +5,50 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-30
+
+- Consolidation preserves which results belong to the same case.
+  Scientific explanations check joint outcomes from common inputs and
+  catch swapped roles across figures and text even when totals agree.
+
+- Consolidation now distinguishes conditions that affect a result from
+  labels used to look it up. Scientific reports follow the reader's task
+  across sections. Checking transitions with headings hidden catches
+  missing reasoning even when each answer reads well on its own.
+
+- Scientific document reviews now check the first chapter with the cover
+  hidden and keep working diagrams beside the setup. Follow a term into
+  later examples to catch changed assumptions and missing selection
+  rules. Check spacing on dense pages without shrinking the text.
+
+- A short request to consolidate a chat into a PDF now uses the discussion
+  to distinguish an engineering explanation from minutes. An account of
+  past decisions stays separate from any newly requested design or review.
+  Explanations introduce the practical question in plain language and
+  check whether readers can interpret the first formula and each change
+  of representation without looking ahead.
+
+- Scientific explanations of changes to an existing procedure now start
+  where readers need the result. Reviewers check whether each route
+  actually produces the input used there and distinguish the general
+  procedure from assumptions made for an example.
+
 ## 2026-12-29
+
+- Distribution now qualifies the exact compiled MSI byte payload against the
+  authored detached seal. The fixed read-only database owner derives cabinet
+  member identity, order and size from qualified file/media rows, then uses
+  the Windows Cabinet decoder to stream each embedded cabinet into an
+  incremental digest receiver. No decoded member is written to disk, and
+  external or continuation cabinet input is not accepted. A successful
+  qualification verifies decoded file content and complete layout, not
+  payload version metadata, publisher identity or installation authority.
+
+- Scientific revisions now follow each argument through its later uses and
+  through the point where alternative approaches rejoin. Readers can check
+  a change of reference or an inference even when a worked example would
+  give the right answer by accident. The exercises show how to find a
+  second gap without lengthening sound explanations.
 
 - Scientific revisions now check whether readers can explain the decisive
   step with the rule and answer hidden. Worked examples show how to replace
