@@ -1,4 +1,6 @@
 //! Pure REF3/REF4 routing of authored UTF-8 spans. No path, host or install authority.
+mod profile;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::{self, Read, Write};
@@ -15,103 +17,135 @@ struct Sources {
     retrieval_only: bool,
     #[serde(default)]
     codex_text: bool,
+    #[serde(default, deserialize_with = "profile::explicit")]
+    rule_profile: Option<profile::Profile>,
 }
 
 // Stable source anchors, never line numbers. None keeps a span in the entry.
-// The trigger is also the lookup key in this source's procedure inventory.
-type Cut = (&'static str, Option<&'static str>);
+// A stable slug identifies each built-in procedure independently of its trigger.
+type Cut = (&'static str, Option<(&'static str, &'static str)>);
 const SHARED: &[Cut] = &[
     ("# Shared Governance", None),
-    ("## Role index", Some("choosing roles or skills")),
+    ("## Role index", Some(("roles", "choosing roles or skills"))),
     ("**No-self-residue.", None),
     (
         "### Assistance and owner-equivalent execution",
-        Some("using or replacing helpers, including manual execution"),
+        Some((
+            "assistance",
+            "using or replacing helpers, including manual execution",
+        )),
     ),
     (
         "## Artifact persistence",
-        Some("saving work or changing its lifecycle"),
+        Some(("artifacts", "saving work or changing its lifecycle")),
     ),
     ("## Core delegation principles", None),
     (
         "**Task-first dispatch economics",
-        Some("selecting model or effort"),
+        Some(("model-choice", "selecting model or effort")),
     ),
     ("`$lead`: Root retains", None),
-    ("- Use needed stages only", Some("choosing stages")),
+    (
+        "- Use needed stages only",
+        Some(("stages", "choosing stages")),
+    ),
     ("- PASS advances;", None),
     (
         "- `quick-fix`:",
-        Some("classification, review, planning, side work or resume"),
+        Some((
+            "workflow",
+            "classification, review, planning, side work or resume",
+        )),
     ),
-    ("## Engineering hygiene", Some("engineering priorities")),
+    (
+        "## Engineering hygiene",
+        Some(("engineering", "engineering priorities")),
+    ),
     // Keep the entire marked external governance block in one span.
     (
         "### Scope and ownership discipline",
-        Some("ownership and cleanup"),
+        Some(("ownership", "ownership and cleanup")),
     ),
     (
         "- **Repository orientation;",
-        Some("repository orientation"),
+        Some(("orientation", "repository orientation")),
     ),
     (
         "### Behavior and contract discipline",
-        Some("contracts, fixes and reuse"),
+        Some(("contracts", "contracts, fixes and reuse")),
     ),
     ("### Verification and decision discipline", None),
     (
         "- **Regression hygiene:",
-        Some("testing or accepting evidence"),
+        Some(("regression", "testing or accepting evidence")),
     ),
     (
         "- **Evidence-based completion:",
-        Some("diagnosis, edits, claims, reports or completion"),
+        Some((
+            "evidence",
+            "diagnosis, edits, claims, reports or completion",
+        )),
     ),
     (
         "### Operational and environment safety",
-        Some("working with files or exclusions"),
+        Some(("environment", "working with files or exclusions")),
     ),
     ("- **Sensitive-data handling", None),
     (
         "- **Resource lifecycle hygiene:",
-        Some("resources, processes, retries or parallel work"),
+        Some((
+            "resources",
+            "resources, processes, retries or parallel work",
+        )),
     ),
     ("- **Worktree safety:", None),
     (
         "### Repo-local concretization",
-        Some("setting project policy"),
+        Some(("project-policy", "setting project policy")),
     ),
     ("## Publication safety", None),
     (
         "- Report verified upstream history",
-        Some("commit, publication or PR delivery"),
+        Some(("publication", "commit, publication or PR delivery")),
     ),
 ];
 const CODEX: &[Cut] = &[
     ("# Codex Platform Rules", None),
     (
         "## Bootstrap ",
-        Some("reasoning, repository actions, edits, commits or resume"),
+        Some((
+            "bootstrap",
+            "reasoning, repository actions, edits, commits or resume",
+        )),
     ),
     ("### Codex hook requirements", None),
     (
         "## Default delegation entry point",
-        Some("agent selection, launch, results, configuration or troubleshooting"),
+        Some((
+            "dispatch",
+            "agent selection, launch, results, configuration or troubleshooting",
+        )),
     ),
     ("## Template routing", None),
-    ("Hook authors must expect", Some("hooks or change review")),
+    (
+        "Hook authors must expect",
+        Some(("hooks", "hooks or change review")),
+    ),
     (
         "## Recovery rule",
-        Some("recovery, continuation or task records"),
+        Some(("recovery", "recovery, continuation or task records")),
     ),
     ("## Role resolution paths", None),
     (
         "`$external-worker` and `$external-reviewer`",
-        Some("external provider selection"),
+        Some(("provider", "external provider selection")),
     ),
     (
         "## Project bootstrap",
-        Some("initializing projects or resolving configuration"),
+        Some((
+            "project",
+            "initializing projects or resolving configuration",
+        )),
     ),
     ("## Publication safety scan", None),
 ];
@@ -119,7 +153,10 @@ const CLAUDE: &[Cut] = &[
     ("@AGENTS.md", None),
     ("## Structural enforcement", None),
     ("## Delegation rule", None),
-    ("`externalProvider:", Some("external provider selection")),
+    (
+        "`externalProvider:",
+        Some(("provider", "external provider selection")),
+    ),
     ("## Slash command routing", None),
 ];
 
@@ -128,6 +165,8 @@ struct Span<'a> {
     anchor: &'static str,
     start: usize,
     end: usize,
+    #[serde(skip)]
+    slug: Option<&'static str>,
     trigger: Option<&'static str>,
     procedure: Option<&'a str>,
 }
@@ -159,9 +198,10 @@ fn partition<'a>(
     let mut entry = String::new();
     let mut spans = Vec::new();
     let mut triggers = HashSet::new();
-    for (&(anchor, trigger), range) in cuts.iter().zip(boundaries.windows(2)) {
+    for (&(anchor, rule), range) in cuts.iter().zip(boundaries.windows(2)) {
         let (start, end) = (range[0], range[1]);
         let body = &source[start..end];
+        let trigger = rule.map(|(_, action)| action);
         if let Some(action) = trigger {
             if action.is_empty() || !triggers.insert(action) {
                 return Err("empty or duplicate procedure key");
@@ -170,10 +210,17 @@ fn partition<'a>(
             // subtitle is not a substitute for the procedure below it.
             let content = if anchor.starts_with('#') {
                 body.split_once('\n').map_or("", |(_, rest)| rest)
+            } else if anchor.trim_start_matches("- ").starts_with("**") {
+                // Closing markup and the next bullet cannot replace the rule.
+                body[anchor.len()..]
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_once("**"))
+                    .map_or("", |(_, rest)| rest)
             } else {
-                &body[anchor.len()..]
+                body[anchor.len()..].lines().next().unwrap_or("")
             };
-            if content.trim().is_empty() {
+            if !content.chars().any(char::is_alphanumeric) {
                 return Err("empty procedure");
             }
             // Leave the notice where a heading or cross-reference would otherwise
@@ -186,6 +233,7 @@ fn partition<'a>(
             anchor,
             start,
             end,
+            slug: rule.map(|(slug, _)| slug),
             trigger,
             procedure: trigger.map(|_| body),
         });
@@ -458,6 +506,12 @@ fn project(
     )
     .map_err(|e| ("adapters/claude/CLAUDE.md", e))?;
     let mut out = serde_json::json!({"shared": shared, "codex": codex, "claude": claude});
+    let catalog = s
+        .rule_profile
+        .as_ref()
+        .map(|input| input.compile([("shared", &shared), ("codex", &codex), ("claude", &claude)]))
+        .transpose()
+        .map_err(|e| ("rule profile", e))?;
     // Pin the full action policy in the reference, even for an unselected
     // projection. A route change must invalidate an old reference.
     let mut routes = serde_json::json!({});
@@ -469,9 +523,17 @@ fn project(
                 return Err(("delivery", "duplicate action"));
             }
             let render = s.codex_text && route == Some((name, action.name));
-            let keys = delivery(&shared, name, client, action, render.then_some(&mut text))
+            let mut keys = delivery(&shared, name, client, action, render.then_some(&mut text))
                 .map_err(|e| ("delivery", e))?;
             covered.extend(keys.iter().cloned());
+            if let Some(ref rules) = catalog {
+                for (id, body) in rules.additional(name, action.name, &keys) {
+                    if render {
+                        text.insert(id.clone(), body.into());
+                    }
+                    keys.push(id);
+                }
+            }
             routes[name][action.name] = keys.into();
         }
         for (key, part) in [("shared", &shared), (name, client)] {
@@ -503,6 +565,9 @@ fn project(
             .get(action)
             .ok_or(("delivery", "unknown action"))?
             .clone();
+    }
+    if let Some(rules) = catalog {
+        out["rule_catalog"] = serde_json::json!(rules);
     }
     out["retrieval_only"] = retrieval_only.into();
     out["routes"] = routes;

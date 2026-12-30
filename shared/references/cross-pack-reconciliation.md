@@ -40,6 +40,15 @@ include shared role restrictions, fallback and file-prompt rules. A
 change in the retrieval-only list invalidates the version 4 reference
 even when every procedure is unchanged.
 
+For [explicit rule profiles](../../native/operations/README.md#rule-profiles-and-options),
+compare the complete version 5 reference including disabled rules and
+inactive choices. Rust owns procedure IDs, option validation and ordered
+selection. Both clients keep every required procedure first. An enabled
+addition requires the same budget and readback checks as the rest of its
+route. Stop on any missing part or changed selection. Restore the reviewed
+pair before retrying. Never infer a profile from a project or pass it to a
+registered hook. Keep version 4 for calls without a profile.
+
 For [Codex text probes](../../native/operations/README.md#staged-codex-retrieval)
 only, Rust marks skill references in the selected procedures as passive.
 The validator checks exact reconstruction against that same inventory.

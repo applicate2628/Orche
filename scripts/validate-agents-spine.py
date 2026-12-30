@@ -446,10 +446,30 @@ def _claude_candidate(inventory: dict, client: str | None = None, shared: str | 
     return "".join(lines)
 
 
+def _rule_profile(path: Path | None) -> dict:
+    """Read an explicit operator input only. There is no project or home discovery."""
+    from production_installer import _contains_reparse
+    from sdk_execution.contracts import strict_json
+
+    if path is None:
+        return {"version": 1, "rules": []}
+    if ".." in path.parts or _contains_reparse(path.absolute()) or not path.is_file():
+        raise ValueError("expected a regular rule profile")
+    with path.open("rb") as stream:
+        raw = stream.read(1_048_577)
+    if len(raw) > 1_048_576:
+        raise ValueError("rule profile exceeds request limit")
+    profile = strict_json(raw.decode("utf-8"))
+    if not isinstance(profile, dict):
+        raise ValueError("expected a rule profile object")
+    return profile
+
+
 def _project_instructions(root: Path, native: Path, route: list[str] | None = None, *,
                           retrieval_only: bool = False, codex_text: bool = False,
+                          profile: dict | None = None,
                           ) -> tuple[dict, list[str] | None, dict[str, str] | None]:
-    """Read only authored policy. Never forward project content to the dispatcher."""
+    """Only send authored policy and explicit rule data, never observed client layers."""
     from production_installer import (
         _codex_instruction_pack, _render_codex_document,
     )
@@ -461,9 +481,11 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
         sources["retrieval_only"] = True
     if codex_text:
         sources["codex_text"] = True
+    if profile is not None:
+        sources["rule_profile"] = profile
     result = subprocess.run(
         [str(native.resolve(strict=True)), "project-instructions", *(route or ())],
-        input=json.dumps(sources).encode(), capture_output=True, timeout=20,
+        input=json.dumps(sources, ensure_ascii=False).encode(), capture_output=True, timeout=20,
     )
     if result.returncode or result.stderr:
         raise ValueError("native instruction projection refused")
@@ -478,6 +500,9 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     if route and delivery != routes[route[0]][route[1]]:
         raise ValueError("incomplete or mismatched instruction delivery")
     rendered = inventory.pop("codex_text") if codex_text else None
+    catalog = inventory.pop("rule_catalog") if profile is not None else None
+    if profile is not None and (not isinstance(catalog, dict) or catalog["profile"] != profile):
+        raise ValueError("unbound rule profile")
     for key, name in paths.items():
         inventory[key]["source"] = name
     shared, codex = inventory["shared"]["entry"], inventory["codex"]["entry"]
@@ -486,8 +511,11 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
         "AGENTS.md": _render_codex_document(None, pack),
         ".claude/CLAUDE.md": _claude_candidate(inventory),
     }
-    return {"version": 4, "routes": routes, "retrieval_only": restricted,
-            "inventory": inventory, "documents": targets}, delivery, rendered
+    bundle = {"version": 4, "routes": routes, "retrieval_only": restricted,
+              "inventory": inventory, "documents": targets}
+    if catalog is not None:
+        bundle.update(version=5, rule_catalog=catalog)
+    return bundle, delivery, rendered
 
 
 def _delivers_action_text(args) -> bool:
@@ -851,10 +879,16 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         root, args.native_projection, args.for_action,
         retrieval_only=args.launch_action is None and not (args.hook or args.check_hook_settings),
         codex_text=args.stage_action == "codex_text",
+        profile=_rule_profile(args.rule_profile) if args.rule_profile or args.list_rules else None,
     )
     procedures = {key + ":" + span["trigger"]: span["procedure"]
                   for key, part in bundle["inventory"].items()
                   for span in part["spans"] if span["trigger"]}
+    if "rule_catalog" in bundle:
+        extra = bundle["rule_catalog"]["effective"]
+        if not isinstance(extra, dict) or any(not key.startswith("user.") for key in extra):
+            raise ValueError("invalid supplemental rule keys")
+        procedures.update(extra)
     if delivery is not None and any(not procedures.get(key, "").strip() for key in delivery):
         raise ValueError("unknown or empty delivery procedure")
     selected: bytes | tuple[bytes, ...] = b""
@@ -961,6 +995,8 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
     if args.project is not None:
         existing.update(_check_codex_chain(args, sizes["AGENTS.md"], report=report))
     # Canonical bytes, including all deferred text, import, fences and source map.
+    if args.list_rules:
+        bundle = {key: bundle[key] for key in ("rule_catalog", "routes", "retrieval_only")}
     encoded = (json.dumps(bundle, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
     if args.check_projection:
         with args.check_projection.open("rb") as stream:
@@ -1010,7 +1046,7 @@ def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None
         sys.stdout.buffer.write(selected)
     elif delivery is not None:
         sys.stdout.buffer.write(json.dumps(delivery).encode())
-    elif args.emit_projection:
+    elif args.emit_projection or args.list_rules:
         sys.stdout.buffer.write(encoded)
     return 0
 
@@ -1044,10 +1080,14 @@ def main(argv: list[str] | None = None) -> int:
                         help="Count layers through this working directory. Required for explicit project delivery.")
     parser.add_argument("--native-projection", type=Path, metavar="BINARY",
                         help="Check both candidate layouts with an explicit source-built dispatcher. No install.")
+    parser.add_argument("--rule-profile", type=Path, metavar="FILE",
+                        help="Explicit additive rules and switch selections. Review the version 5 projection.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--emit-projection", action="store_true", help="Emit the clean source bundle as UTF-8 JSON.")
     mode.add_argument("--check-projection", type=Path, metavar="FILE", help="Reject drift from current sources.")
     output = parser.add_mutually_exclusive_group()
+    output.add_argument("--list-rules", action="store_true",
+                        help="Preview required IDs, extra rules, choices and effective routes as JSON.")
     output.add_argument("--procedure", metavar="SOURCE:ACTION", help="Read one procedure from the current projection.")
     output.add_argument("--deliver-action", action="store_true",
                         help="Emit all verified --for-action procedures in order, separated by two LF bytes.")
@@ -1087,6 +1127,11 @@ def main(argv: list[str] | None = None) -> int:
     )):
         parser.error("--check-hook-settings requires default budgets and instruction layers")
     hook_mode = args.hook or args.check_hook_settings
+    if args.list_rules and (not args.native_projection or args.emit_projection or args.check_projection
+                            or args.for_action):
+        parser.error("--list-rules is a standalone native preview")
+    if args.rule_profile and (hook_mode or not (args.list_rules or args.emit_projection or args.check_projection)):
+        parser.error("--rule-profile requires preview, emission or a checked non-hook projection")
     if args.hook_run_dir is not None and not (hook_mode and args.project):
         parser.error("--hook-run-dir requires a project and a hook")
     if (args.deliver_action or hook_mode or args.launch_action is not None) and not args.for_action:
@@ -1131,7 +1176,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         except (OSError, ValueError, subprocess.TimeoutExpired, KeyError, TypeError, RecursionError) as error:
             # Only source diagnostics may include detail. Never relay project text or interpreter errors.
-            public = type(error) is ValueError and args.project is None and args.launch_action is None
+            public = (type(error) is ValueError and args.project is None and args.launch_action is None
+                      and args.rule_profile is None)
             detail = str(error) if public else type(error).__name__
             print(f"FAIL: instruction projection: {detail}", file=sys.stderr)
             return 1

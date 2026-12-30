@@ -256,7 +256,18 @@ def test_native_instructions_keep_one_review_owner_and_reject_damaged_sources() 
     codex = inputs["codex"]
     heading_end = codex.index("\n", codex.index("## Bootstrap "))
     empty_bootstrap = codex[:heading_end] + "\n\n" + codex[codex.index("### Codex hook requirements"):]
+
+    def label_only(key, anchor):
+        source = inputs[key]
+        start = source.index(anchor)
+        end = source.index("\n", start)
+        return {key: source[:start] + anchor + source[end:]}
+
     for damaged in (
+        {"rule_profile": None},
+        label_only("shared", "- **Resource lifecycle hygiene:**"),
+        label_only("shared", "- `quick-fix`:"),
+        label_only("codex", "Hook authors must expect"),
         {"codex": empty_bootstrap},
         {"shared": inputs["shared"].replace("### Scope and ownership discipline", "### Missing scope")},
         {"shared": inputs["shared"] + "\n- **Repository orientation; duplicate"},
@@ -961,6 +972,125 @@ def test_managed_delivery_rechecks_after_capture(tmp_path, monkeypatch, capsysbi
     assert started == [client]
 
 
+def test_rule_profile_extends_only_selected_routes_and_pins_switches(tmp_path, monkeypatch, capsysbinary):
+    import io
+
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    validator = load_module(VALIDATOR, "rule_profile")
+    source = ["--native-projection", _dispatcher()]
+    path, reference = tmp_path / "input.json", tmp_path / "reviewed.json"
+    options = ["--rule-profile", str(path)]
+    checked = ["--check-projection", str(reference), "--for-action", "claude", "review"]
+
+    def invoke(*args, status=0):
+        assert validator.main([*source, *args]) == status
+        output = capsysbinary.readouterr().out
+        assert not status or not output
+        return output
+
+    switch = dict(id="detail", selected="short", choices=[
+        dict(id="short", text="One line."), dict(id="full", text="All details.")])
+    tests = dict(id="tests", selected="yes", choices=[dict(id="yes", text="List tests.")])
+    attached = dict(id="user.summary", title="Итог", enabled=True, text="Report.",
+                    scope=dict(kind="procedure", id="shared.regression"), options=[switch, tests])
+    local = dict(id="user.note", title="Note", enabled=True, text="Local note.", options=[],
+                 scope=dict(kind="routes", clients=["claude"], actions=["review"]))
+    profile = dict(version=1, rules=[attached, local])
+
+    def save():
+        path.write_text(json.dumps(profile), encoding="utf-8")
+
+    save()
+    base = json.loads(invoke("--emit-projection"))
+    preview = json.loads(invoke(*options, "--list-rules"))
+    data = invoke(*options, "--emit-projection")
+    bundle = json.loads(data)
+    reference.write_bytes(data)
+    assert bundle["version"] == 5 and bundle["documents"] == base["documents"]
+    assert preview == {k: bundle[k] for k in ("rule_catalog", "routes", "retrieval_only")}
+    catalog = preview["rule_catalog"]
+    assert catalog["profile"] == profile and len(catalog["required"]) == 23
+    assert preview["retrieval_only"] == base["retrieval_only"]
+    for client, routes in base["routes"].items():
+        for action, keys in routes.items():
+            expected = keys.copy()
+            if catalog["required"]["shared.regression"] in keys:
+                expected.append("user.summary")
+            if (client, action) == ("claude", "review"):
+                expected.append("user.note")
+            assert bundle["routes"][client][action] == expected
+    body = invoke(*options, *checked, "--deliver-action")
+    assert body.endswith(b"\n\nReport.\nOne line.\nList tests.\n\nLocal note.") and b"All details." not in body
+    total = len(bundle["documents"][".claude/CLAUDE.md"].encode()) + len(body)
+    invoke(*options, *checked, "--deliver-action", "--claude-budget", str(total - 1), status=1)
+    invoke(*checked, "--deliver-action", status=1)
+    # Inactive text is reviewed too, even when the delivered bytes would be identical.
+    switch["choices"][1]["text"] = "Changed while inactive."
+    save()
+    invoke(*options, *checked, "--deliver-action", status=1)
+    switch["choices"][1]["text"] = "All details."
+    switch["selected"], tests["selected"], local["enabled"] = "full", None, False
+    save()
+    invoke(*options, *checked, "--deliver-action", status=1)
+    reference.write_bytes(invoke(*options, "--emit-projection"))
+    assert invoke(*options, *checked, "--procedure", "user.summary") == b"Report.\nAll details."
+    invoke(*options, *checked, "--procedure", "user.note", status=1)
+    invoke(*options, *checked[:-2], "codex", "dispatch", "--procedure", "user.summary", status=1)
+
+    # A replacement profile and matching new reference during the task read
+    # cannot change the selection under an already admitted launch.
+    import provider_prompt
+    monkeypatch.setattr(provider_prompt, "launch", lambda *a, **k: pytest.fail("unexpected client"))
+    project = tmp_path / "project"
+    (project / ".claude").mkdir(parents=True)
+    (project / ".claude/CLAUDE.md").write_bytes(bundle["documents"][".claude/CLAUDE.md"].encode())
+    monkeypatch.chdir(project)
+    receipt = tmp_path / "result"
+    launch = [*options, *checked, "--project", str(project), "--launch-action", "test",
+              "--terminal-receipt", str(receipt)]
+    previous = reference.read_bytes()
+    reference.write_bytes(data)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"private task")))
+    invoke(*launch, status=1)
+    assert sys.stdin.buffer.tell() == 0 and not receipt.exists()
+    reference.write_bytes(previous)
+
+    class Replace(io.BytesIO):
+        def read(self, limit):
+            switch["selected"], tests["selected"], local["enabled"] = "short", "yes", True
+            save()
+            reference.write_bytes(data)
+            return super().read(limit)
+
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(Replace(b"private task")))
+    invoke(*launch, status=1)
+    assert sys.stdin.buffer.tell() and not receipt.exists()
+
+
+def test_invalid_rule_profiles_never_release_text(tmp_path, monkeypatch, capsysbinary):
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    validator = load_module(VALIDATOR, "invalid_profiles")
+    path = tmp_path / "profile.json"
+    args = ["--native-projection", _dispatcher(), "--rule-profile", str(path)]
+    choice = dict(id="on", text="Show observations.")
+    setting = dict(id="details", selected=None, choices=[choice])
+    scope = dict(kind="routes", clients=["codex"], actions=["testing"])
+    rule = dict(id="user.check", title="Check", scope=scope, enabled=False, text="Report.", options=[setting])
+    for edits in (
+        dict(id="shared.regression"), dict(enabled="false"), dict(text="$lead"), dict(allow=True),
+        dict(scope=dict(kind="procedure", id="user.check")), dict(scope=scope | dict(actions=["missing"])),
+        dict(scope=scope | dict(clients=[])), dict(scope=scope | dict(clients=["codex", "codex"])),
+        dict(options=[setting, setting]), dict(options=[setting | dict(selected="maybe")]),
+        dict(options=[setting | dict(choices=[choice, choice])]), dict(options=[dict(id="x", choices=[choice])]),
+    ):
+        path.write_text(json.dumps(dict(version=1, rules=[rule | edits])))
+        assert validator.main([*args, "--emit-projection"]) == 1 and not capsysbinary.readouterr().out
+    for raw in ('{"version":1,"rules":[],"rules":[]}', json.dumps(dict(version=1, rules=[rule, rule])),
+                '{"version":1,"rules":[]}'.ljust(1_048_577) + "trailing"):
+        path.write_text(raw)
+        assert validator.main([*args, "--list-rules"]) == 1 and not capsysbinary.readouterr().out
+
+
 def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monkeypatch, capsysbinary):
     import io
 
@@ -1044,6 +1174,20 @@ def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monke
     assert exchange("review") == (1, [])
     reference.write_bytes(data)
     assert exchange("review")[0] == 0
+
+    # A missing last optional frame must also invalidate an otherwise complete exchange.
+    rule = dict(id="user.outcome", title="Outcome", enabled=True, text="Report.",
+                scope=dict(kind="procedure", id="shared.regression"),
+                options=[dict(id="detail", selected="short", choices=[dict(id="short", text="Briefly.")])])
+    path = tmp_path / "options.json"
+    path.write_text(json.dumps(dict(version=1, rules=[rule])))
+    source.extend(["--rule-profile", str(path)])
+    reference.write_bytes(subprocess.check_output([sys.executable, "-B", VALIDATOR, *source, "--emit-projection"]))
+    mode = "--stage-codex-text"
+    status, frames = exchange("review", mode=mode)
+    assert status == 0 and len(frames) == len(bundle["routes"]["codex"]["review"]) + 1
+    assert json.loads(frames[-1])["codex_text"] == "Report.\nBriefly."
+    assert exchange("review", lambda rows: b"" if len(rows) == len(frames) else rows[-1], mode=mode)[0] == 1
 
 
 def test_isolated_claude_settings_require_both_exact_hooks_before_launch(tmp_path: Path) -> None:

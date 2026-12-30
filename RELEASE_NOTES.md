@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- Preview rule IDs with `--list-rules`. An explicit
+  [rule profile](native/operations/README.md#rule-profiles-and-options)
+  can add instructions to selected routes, toggle each addition and
+  choose its individual options. Changes require a new reviewed reference.
+  Mandatory controls and installed files stay in place. A procedure
+  reduced to a label now fails even if the next bullet has text.
 - Maintainers can use `--stage-codex-text` to test procedure delivery
   without asking Codex to activate every skill named in the rules.
   The validator checks that the original text can be recovered exactly.

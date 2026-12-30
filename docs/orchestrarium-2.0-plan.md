@@ -985,6 +985,38 @@ evidence. Retain the full installer and existing publication controls.
 No new work item or acceptance credit. The combined QA1 and REF3/4 scope
 remains 41 tasks and 187–346 person-days, including 11–21 for REF3/4.
 
+**31 December · Rule management within REF3 and REF4.** The
+[profile contract and example](../native/operations/README.md#rule-profiles-and-options)
+add a version 1 operator input to the existing source candidate. G owns
+23 stable required procedure IDs (16 shared, six Codex, one Claude).
+F implements selection once in Rust. A verifies effective delivery,
+limits, refusal and recovery. B can use the same preview in a future
+editor. Only the input profile is editable. The editor must show inherited
+routes, required procedures and the resulting text before a change.
+No separate editor, installer change or new work row in this slice.
+
+Each additional rule has an on/off switch, a target and ordered options.
+A choice can be off or one of the declared values. Retain selections
+when disabling the parent. Include the full profile in the version 5
+reference so even an inactive edit requires review. Mandatory procedures
+remain first. The action table, hook registration and admission rights
+stay with their existing owners. The no-profile path retains version 4.
+Review the meaning of extra text separately from structural validation.
+
+**Delivery evidence.** In fresh nested Windows projects, Codex 0.180.0
+used staged text and Claude Code 2.1.310 loaded the managed sections
+and received checked action text. Both sent synthetic requests to local
+recorders with scripted responses. Brief plus checks and detailed without
+checks each carried the chosen text once. Disabling the addition restored
+four Codex and three Claude review procedures. Codex used five turns
+when enabled, with at most 27,939 bytes for entry and one frame. Claude
+used one request with four procedures, at most 37,389 bytes for entry and
+delivery. A profile replacement after the first Codex frame and a changed
+Claude project entry each produced zero client requests. Fresh runs
+restored the brief selection. The unprofiled reference matched all
+145,430 previous bytes. This checks transport and refusal only. It does
+not establish model compliance or installed automatic delivery.
+
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder, including interruption during a live request and
 a hard stop during receipt commit. Verify trusted hook registration, missing handlers,

@@ -79,10 +79,10 @@ Claude files contribute to the measured size. Neither file is written.
 
 Rust checks section boundaries, shared control markers, distinct client
 entry points and an 8 KiB ceiling per component. The dispatcher accepts at
-most 1 MiB of JSON for these three policy inputs including escaping. The
+most 1 MiB of JSON including escaping and any explicit profile. The
 validator applies the 16 KiB clean design target after installer formatting.
 `--project` also measures retained text locally, checks the Codex 32 KiB
-project budget by default and never includes user text in emitted JSON.
+project budget by default and excludes observed local layers from emitted JSON.
 To preflight a particular Codex session, add both
 `--codex-home HOME_DIR --codex-cwd PROJECT_SUBDIR` to the third command.
 Use the actual Codex configuration directory and a working directory inside
@@ -103,6 +103,74 @@ isolated fixture. Keep private prompts out of logs and review artifacts.
 
 Select a separate Claude budget only when applicable. None of these checks
 proves that a client loaded the documents or followed a procedure.
+
+### Rule profiles and options
+
+Run `--native-projection BINARY --list-rules` on the validator above to
+inspect the built-in IDs and routes. An explicit profile adds instructions
+without editing an entry. For example, use this UTF-8 JSON as `PROFILE`:
+
+```json
+{
+  "version": 1,
+  "rules": [{
+    "id": "user.review-summary",
+    "title": "Review outcome",
+    "enabled": true,
+    "scope": {"kind": "procedure", "id": "shared.regression"},
+    "text": "Include the review outcome.",
+    "options": [
+      {"id": "detail", "selected": "brief", "choices": [
+        {"id": "brief", "text": "Use a concise summary."},
+        {"id": "full", "text": "Explain each observation."}
+      ]},
+      {"id": "checks", "selected": "on", "choices": [
+        {"id": "on", "text": "List the checks that ran."}
+      ]}
+    ]
+  }]
+}
+```
+
+Use `"selected": null` to turn off one option. Select `"full"` to change
+detail independently. Set `"enabled": false` to omit the whole addition
+and keep its selections. The example follows the mandatory regression
+procedure on both review and testing. To narrow it to Codex review, use
+`{"kind":"routes","clients":["codex"],"actions":["review"]}` instead.
+Each chosen client gets each chosen action. Add a rule by appending an
+object with its own `user.` ID. Use `"options": []` for fixed text.
+
+```sh
+python -B scripts/validate-agents-spine.py --native-projection BINARY --rule-profile PROFILE --list-rules
+python -B scripts/validate-agents-spine.py --native-projection BINARY --rule-profile PROFILE --emit-projection
+python -B scripts/validate-agents-spine.py --native-projection BINARY --rule-profile PROFILE --check-projection FILE --for-action claude review --deliver-action
+```
+
+1. Preview locally. Only `rule_catalog.profile` is editable input.
+   `required` maps stable procedure IDs to existing keys. `effective` shows
+   enabled additions. Read `routes` for ordered membership and
+   `retrieval_only` for actions excluded from managed launch.
+2. Review the complete version 5 bundle from the second command, including
+   inactive alternatives, before retaining it as `FILE`. Keep both inputs
+   private. Repeat review after changing any setting or text.
+3. Check with the same profile and reference. The third command returns
+   source text only. Project, budget, readback and admission checks below
+   still apply. On drift, restore the reviewed pair and restart the check.
+
+Rust appends enabled rules in profile order after every required procedure.
+Each rule emits its base text followed by the selected texts in option
+order, separated by line feeds. ID suffixes, option IDs and choice IDs
+start with a lowercase ASCII letter followed by lowercase letters, digits
+or hyphens. IDs are unique within their respective lists. Include all
+fields, even when disabled. Unknown fields, duplicate IDs, missing
+selections and unknown choices fail. Text is literal. Dollar signs,
+backticks immediately followed by `skill:`, carriage returns and NUL
+are refused in delivered fields. The complete native input must fit 1 MiB.
+
+Profiles cannot remove built-ins, change the action table or grant
+execution. The operator supplies a reviewed regular file explicitly.
+No project discovery, installed hook support or persistent writes.
+Without a profile, projection and delivery still use version 4.
 
 ### Select procedures for a client action
 
@@ -235,7 +303,9 @@ Neither mode measures accumulated model context or admits execution.
 
 ### Automatic delivery for one admitted action
 
-Use the same trusted source, dispatcher and reviewed version 4 reference.
+Use the same trusted source, dispatcher and reviewed reference. Use
+version 4 by default. An explicit non-hook launch with a rule profile
+needs its matching version 5 reference. Registered hooks require version 4.
 The calling owner fixes the client and action. Never infer either from
 a prompt. Managed delivery still covers only publication, review and resume
 for the two clients, subject to the existing limits. A missing,
