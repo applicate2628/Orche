@@ -357,6 +357,25 @@ callback invocation need not repeat reviewer work. A lost process cannot
 reconstruct material from a witness. After an uncertain write, inspect
 the original case separately. Do not clear the slot or recapture to retry.
 
+The optional [source callback](../scripts/maintenance/private_review.py)
+binds a prequalified native dispatcher, a trusted in-process session
+and an independent receiving owner before the first send. This is a
+source fixture boundary. It installs no provider and changes no hook.
+The session must enforce local-only execution, bounded context, deadline,
+cancellation and no content logging. Its admission check covers each
+half-open occurrence interval and the whole packet before receiving.
+The recipient verifies the exact assembled bytes and supplies both
+references. The callback cannot mint references or apply a decision.
+
+Keep the same callback and custody together. A refusal before sending
+the next window preserves the verified prefix. A timeout, interruption
+during submission or uncertain receipt requires reconciliation outside
+this callback. Never rebind to clear that uncertainty. A completed callback
+may return its exact review only to the same capture. Scanner reconciliation
+and policy preview still run. Windows coverage uses a synthetic session
+and synthetic receiving references with real assembly and policy checks.
+Do not send live history until those independent owners are qualified.
+
 The display cap does not limit binary inspection. Binary objects with no
 detected finding are outside the text packet. A binary finding stops the
 private handoff with stage `binary-finding`. Other unavailable stages

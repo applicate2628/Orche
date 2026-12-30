@@ -17,6 +17,7 @@ Selectors are case sensitive and checked before any input is read:
   other write or flush errors propagate. Other output keeps the advisory
   write and gets no pipe-specific flush or close. Other platforms reject
   this selector without claiming success.
+- [`assemble-review`](#complete-review-preview) checks the coverage of returned decisions.
 - Missing, unknown or extra arguments return 2 with a usage message on
   stderr and nothing on stdout.
 
@@ -32,6 +33,62 @@ Compare the executable's reminder output with a fresh canonical emission.
 Record source, payload, executable, dependency and notice identities together.
 This does not register or trust a hook. Requalify the separate journal
 against the final native source and lockfile before packaging.
+
+## Complete review preview
+
+The optional dispatcher accepts a single UTF-8 JSON object (at most 1 MiB)
+on stdin. The caller keeps the original scanner packet and the raw JSON
+responses in order. Use the existing policy module's canonical ASCII
+encoding `C` and keep the same packet for the eventual receiver.
+
+| Field | Input |
+| --- | --- |
+| `packetId` | Original scanner packet ID |
+| `packetBody` | String containing `C(packet without packetId)` decoded as ASCII |
+| `windowSize` | Positive number of occurrences per request, except the final shorter request |
+| `windows` | Array of strings containing the original JSON replies in request order, starting at the first occurrence |
+| `savedPrefix` | Optional object with positive `windowCount` and lowercase `sha256` from the caller's retained receipt |
+| `resumeAt` | Optional positive occurrence offset from the last verified progress report. Requires `savedPrefix`. |
+
+Pass each raw response without parsing or repairing it first. The dispatcher
+rejects duplicate keys and extra text in each reply. Keep the original
+window size and packet fixed on recovery.
+
+The command `orche-native assemble-review` checks the packet digest,
+per-window ID sets, decisions and shared removal condition. A complete
+result exits 0 and writes one review object in the receiver's format.
+Assembly restores packet order within each window. Reordering the same
+decisions during a retry leaves the receiver's input byte-identical.
+After a clean interruption, an intact prefix exits 3 with
+`incomplete-review verified=N` on stderr and no result. Resume at the
+zero-based occurrence offset N, retain the validated prefix and submit
+all windows again for assembly. A malformed or incomplete window, extra
+window or changed packet exits 2 without a result or resume offset.
+
+For crash recovery, keep a separate receipt for the last verified nonempty
+prefix. Compute it **before** the interruption, from the original packet ID,
+window size and raw reply strings for just those windows. For example,
+
+```python
+data = json.dumps([packet_id, window_size, prefix], ensure_ascii=False, separators=(",", ":"))
+saved = {"windowCount": len(prefix), "sha256": hashlib.sha256(data.encode("utf-8")).hexdigest()}
+```
+
+Keep the last reported `verified=N` independently of the saved replies and
+receipt. After restart, pass N as `resumeAt` with this same `savedPrefix`,
+the recovered windows and any new replies. Rust checks the occurrence count
+at the end of the saved windows. An older valid receipt with matching replies
+cannot satisfy a newer offset, even if new replies complete the packet.
+Only an incomplete prefix has a resume offset. Omitting `resumeAt` leaves
+the original receipt-only check in place. A missing or modified saved reply,
+including formatting changes, fails before returning progress or a result.
+All windows still undergo normal validation. Without a separately retained receipt the
+ordinary coverage check cannot detect a changed but well-formed verdict.
+Never infer approval, source authenticity or permission to retry from
+these checks. Only the trusted receiving owner may call
+`finalize_received_review` with the original packet and the actual
+received evidence. Use `apply=False` for preview. Existing partial
+reviews, publication checks and policy writes are unchanged.
 
 ## Publication tree walk
 

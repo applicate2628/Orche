@@ -7,8 +7,10 @@ import copy
 from dataclasses import replace
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -777,6 +779,116 @@ class PolicyIOContractTests(unittest.TestCase):
             self.assertEqual((revoked_used["status"], revoked_used["reason"]), ("invalid", "used-record-revoked"))
             empty_used = policy.verify_used(initial.snapshot, self.repository, [])
             self.assertEqual((empty_used["status"], empty_used["reason"]), ("invalid", "used-record-missing"))
+
+    @unittest.skipUnless(os.environ.get("ORCHE_TEST_DISPATCHER"), "requires the source-built native dispatcher")
+    def test_complete_review_resumes_only_after_intact_windows_and_previews(self) -> None:
+        binary = Path(os.environ["ORCHE_TEST_DISPATCHER"])
+        self.assertTrue(binary.is_absolute() and binary.is_file())
+        record = _record(repository=self.repository)
+        packet = {k: record[k] for k in ("repository", "modes", "rangeScope")}
+        rows = []
+        for index in range(188):
+            row = dict(record["occurrences"][0])
+            del row["id"]
+            row["rawPathBase64"] = base64.b64encode(f"case-{index}.txt".encode()).decode("ascii")
+            rows.append(dict(row, id=policy.review_candidate_id(row)))
+        packet["occurrences"] = sorted(rows, key=lambda row: row["id"])
+        original = policy.C(packet).decode("ascii")
+        packet["packetId"] = policy.candidate_packet_id(packet)
+        decisions = [dict(id=row["id"], verdict="reject" if i % 2 else "approve", reason=f"пример {i}")
+                     for i, row in enumerate(packet["occurrences"])]
+        expected = dict(packetId=packet["packetId"], decisions=decisions, removalCondition="end of test")
+        windows = [dict(expected, decisions=decisions[i:i + 12]) for i in range(0, len(rows), 12)]
+
+        def assemble(parts, transform=lambda raw: raw, body=original):
+            messages = [transform(json.dumps(part)) for part in parts]
+            return assemble_raw(messages, body)
+
+        def assemble_raw(messages, body=original, window_size=12, **extra):
+            raw = json.dumps(dict(packetId=packet["packetId"], packetBody=body, windowSize=window_size,
+                                  windows=messages, **extra))
+            return subprocess.run([binary, "assemble-review"], input=raw.encode(),
+                                  capture_output=True, timeout=10)
+
+        prefix = [json.dumps(w, ensure_ascii=False) for w in windows[:13]]
+        interrupted = assemble_raw(prefix)
+        self.assertEqual((interrupted.returncode, interrupted.stdout), (3, b""))
+        self.assertIn(b"verified=156", interrupted.stderr)
+        shortened = json.loads(original)
+        shortened["occurrences"] = shortened["occurrences"][:156]
+        drift = assemble(windows[:13], body=policy.C(shortened).decode("ascii"))
+        self.assertEqual((drift.returncode, drift.stdout), (2, b""))
+        self.assertIn(b"packet-drift", drift.stderr)
+        first = windows[0]
+        for bad in (
+            dict(first, packetId="0" * 64), dict(first, removalCondition="different"),
+            dict(first, decisions=decisions[1:12]), dict(first, decisions=decisions[1:13]),
+            dict(first, decisions=[decisions[1]] + decisions[1:12]),
+            dict(first, decisions=[dict(decisions[0], id="unknown")] + decisions[1:12]),
+            dict(first, decisions=[dict(decisions[0], verdict="hold")] + decisions[1:12]),
+            dict(first, decisions=[dict(decisions[0], reason=" ")] + decisions[1:12]),
+            dict(first, extra=True), list(first.values()),
+        ):
+            refused = assemble([bad, *windows[1:]])
+            self.assertEqual((refused.returncode, refused.stdout), (2, b""))
+        for change in (lambda s: s + " trailing", lambda s: s.replace('"reason":', '"reason":"x","reason":', 1)):
+            refused = assemble(windows, change)
+            self.assertEqual((refused.returncode, refused.stdout), (2, b""))
+        complete = assemble(windows)
+        self.assertEqual(complete.returncode, 0, complete.stderr)
+        self.assertEqual(json.loads(complete.stdout), expected)
+        # Retain the receipt outside the failed producer. Only its on-disk
+        # replies survive the abrupt exit, never its in-memory decision list.
+        payload = json.dumps([packet["packetId"], 12, prefix], ensure_ascii=False, separators=(",", ":"))
+        receipt = dict(windowCount=len(prefix), sha256=_sha(payload.encode()))
+        saved = self.base / "raw-windows.json"
+        producer = subprocess.run(
+            [sys.executable, "-I", "-B", "-c",
+             "import os, pathlib, sys; pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read()); os._exit(23)",
+             saved], input=json.dumps(prefix).encode(), capture_output=True, timeout=10,
+        )
+        self.assertEqual((producer.returncode, producer.stdout, producer.stderr), (23, b"", b""))
+        recovered = json.loads(saved.read_bytes())
+        offset = int(interrupted.stderr.split(b"verified=")[1])
+        check = assemble_raw(recovered, savedPrefix=receipt, resumeAt=offset)
+        self.assertEqual((check.returncode, check.stdout, check.stderr), (3, b"", interrupted.stderr))
+        suffix = [json.dumps(dict(w, decisions=w["decisions"][::-1])) for w in windows[13:]]
+        changed = [recovered[0].replace('"approve"', '"reject"', 1), *recovered[1:]]
+        for replies, proof, reason in (
+            (changed + suffix, receipt, b"prefix-drift"),
+            (recovered[:-1], receipt, b"missing-prefix"),
+            (recovered, dict(receipt, windowCount=0), b"invalid-review"),
+            (recovered, None, b"invalid-review"),
+        ):
+            refused = assemble_raw(replies, savedPrefix=proof)
+            self.assertEqual((refused.returncode, refused.stdout, refused.stderr.strip()), (2, b"", reason))
+        resized = assemble_raw(recovered, window_size=13, savedPrefix=receipt)
+        self.assertEqual((resized.returncode, resized.stdout, resized.stderr.strip()), (2, b"", b"prefix-drift"))
+        # A stale reply set can come with a perfectly matching stale receipt.
+        # Even a complete replay must honor the separately recorded progress.
+        complete_replay = recovered + suffix
+        self.assertEqual(assemble_raw(complete_replay, savedPrefix=receipt).stdout, complete.stdout)
+        full = json.dumps([packet["packetId"], 12, complete_replay], ensure_ascii=False, separators=(",", ":"))
+        final_receipt = dict(windowCount=len(complete_replay), sha256=_sha(full.encode()))
+        for extra, reason in (
+            (dict(resumeAt=len(rows), savedPrefix=final_receipt), b"progress-drift"),
+            (dict(resumeAt=offset), b"missing-prefix"),
+            (dict(resumeAt=offset + 12, savedPrefix=receipt), b"progress-drift"),
+            (dict(resumeAt=offset - 1, savedPrefix=receipt), b"progress-drift"),
+            (dict(resumeAt=None, savedPrefix=receipt), b"invalid-review"),
+            (dict(resumeAt=0, savedPrefix=receipt), b"invalid-review"),
+        ):
+            refused = assemble_raw(complete_replay, **extra)
+            self.assertEqual((refused.returncode, refused.stdout, refused.stderr.strip()), (2, b"", reason))
+        resumed = assemble_raw(complete_replay, savedPrefix=receipt, resumeAt=offset)
+        self.assertEqual((resumed.returncode, resumed.stdout, resumed.stderr), (0, complete.stdout, b""))
+        with patch.object(policy.Path, "home", return_value=self.home):
+            preview = policy.finalize_received_review(
+                policy.resolve_trusted_origin(), packet, resumed.stdout,
+                receiving_reference="synthetic-run", review_artifact_reference="synthetic-result", apply=False,
+            )
+        self.assertEqual((preview["kind"], preview["effect"]), ("preview", "not-applied"))
+        self.assertFalse(self.policy_leaf.exists())
 
     def test_positive_apply_preview_idempotence_and_forward_revocation(self) -> None:
         record = _record(repository=self.repository)

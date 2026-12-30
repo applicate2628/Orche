@@ -102,8 +102,9 @@ CLAUSES = {
     )),
     "provider-boundaries": ("Role resolution paths", "`$external-worker` and", (
         "`$external-worker` and `$external-reviewer` are bidirectional adapters, not Consultant aliases",
-        "Both use `auto | codex | claude | kimi | grok`",
+        "Configuration-driven selection uses `auto | codex | claude | kimi | grok`",
         "production `auto` uses only Codex/Claude, Kimi is explicit-only through fixed `kimi-code/k3`, results stay independently verified and nonauthorizing, and Grok is unavailable in 1.x",
+        "For separately selected SDK routes and required bindings, use `$lead`'s `external-dispatch.md`",
     )),
     "worker-capabilities": ("Role resolution paths", "Worker:", (
         "eligible non-owner, non-review roles",
