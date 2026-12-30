@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Synchronize selected Lead source projection hashes with the integrated four
+  fixes so the source describes the exact combined tree. Existing admitted
+  origins and role pairs are unchanged; this does not qualify or install a bundle.
+
 - Installer lifecycle previews report each selected client's result even when
   another client's preview fails. The first failure remains the operation's
   status; operations that may apply changes still stop on failure.
