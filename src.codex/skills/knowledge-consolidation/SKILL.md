@@ -15,7 +15,7 @@ Read the relevant history in order, including replies, corrections and attachmen
 
 ## Resolve one claim at a time
 
-Keep a working map only as detailed as needed. For each consequential claim track its subject and scope, source and location, time of effect, basis, status and what depends on it. Split mixed statements. For a decisive number keep together the operation, input set and coverage, measure and denominator, reference, conditions, cost and source location where applicable. Distinguish new calculations from recovered measurements. Do not promote a sample maximum to a guarantee when the protocol is missing. Check distinct mechanisms, examples and objections even in otherwise repetitive passages.
+Track consequential claims by subject, scope, source location, effective time, basis, status and dependencies. Split mixed statements. Keep each decisive number with its operation, inputs, coverage, measure, denominator, reference, conditions and cost as applicable. Separate recorded settings from reconstruction choices. Preserve a failed attempt and the change that made a retry work when they affect interpretation. Sample maxima cannot certify untested cases. Check distinct mechanisms, examples and objections even in repetitive passages.
 
 - **Intent.** A clear later instruction from the responsible person changes the overlapping requirement. Retain the rest, including temporary limits and future work. A question, hypothetical, suggestion or silence alone changes nothing.
 - **Evidence.** Check facts and calculations against the relevant original. Match definitions, units, inputs, population, version and conditions. A later assertion or many copies of one source add no independent support. Separate planned, authorized, attempted, observed and verified outcomes.
@@ -42,7 +42,7 @@ For a short request such as “Сконсолидируй чат в PDF”, infe
 
 ## Verify both directions
 
-Read from the output back to the evidence. Can every important result, decision and qualification be justified at that scope? Read from the records forward. Where did each unique requirement, useful explanation and objection end up? For consequential items record a destination, an equivalent replacement or a reason for exclusion in the working map. Separate unseen material from deliberate cuts. An unexplained omission calls for repair. In a blind comparison, freeze the first pass before consulting the reference, then locate differences without attributing every gap to summarization. Search for obsolete values and meanings, including in captions and summaries.
+Trace conclusions and qualifications back to evidence at the claimed scope. Trace unique requirements, explanations and objections forward. Record where they survive, their equivalents or reasons for exclusion. Separate unseen material from cuts. Repair unexplained omissions. In blind comparisons freeze inputs, choices and first results before opening external solutions. Identify shared steps and visible answers. Locate differences without assuming summarization caused them. Check captions and summaries for obsolete meanings and values.
 
 Have a reader use the result without the chat when feasible. Ask them to explain why the choice follows and what would change it. Repair the earliest gap and reread downstream. On new material, update the affected claims and their dependents, then recheck the whole conclusion. Try a repeated stale summary and a narrow correction. The first should add no support. The second should update all and only the affected conclusions.
 

@@ -85,7 +85,7 @@ Where a split or a change of representation is difficult to follow, draw it besi
 
 Follow the same case to the same downstream use wherever domains overlap. For a combination, show why each part is needed, what passes between them, what remains and where overlap is resolved. Show on a worked example how to detect a missing or duplicated contribution when that risk exists. Identify costs that remain.
 
-For repeatable work, start with a hand-checkable case. If it supplies a decisive choice, add the smallest case that derives it. Compare applicable methods on common inputs. For a joint outcome, follow one case to all promised outputs. Separate local checks cannot establish their combination. Label a simplified demonstration and state up front what the actual application still needs.
+For repeatable work, start with a hand-checkable case. If it supplies a decisive choice, add the smallest case deriving it. Compare methods on common inputs. Follow one case to every joint output. Label simplifications and missing application data up front. Change one feature that made an operation invisible. Show where it reappears and what fails if omitted.
 
 - Follow one quantity through the hardest change of representation to the final observation. Track the actual value, units, scale, location, order and sign as applicable.
 - Give inputs, preparation, operations, checkable intermediate results, outputs and use. For algorithms include relevant dimensions and indices, decision rules, stopping and failure behavior. Show a calculation or precise pseudocode. Map symbols to real functions when available. Keep technical detail proportionate.
@@ -95,7 +95,7 @@ For repeatable work, start with a hand-checkable case. If it supplies a decisive
 
 Trace selection, transformation and interpretation against records, settings, manual steps, fallbacks and any reference data supplied. Vary only the disputed step where feasible. Explain which errors each check could miss, especially when methods share an assumption or operation.
 
-When independence matters, compute before consulting the reference. Disclose prior exposure. Separate proposals, implemented procedures, expected results and observed checks. Claim validation only within the tested scope.
+When independence matters, compute before opening external solutions. Disclose exposure and shared operations. Separate proposed, implemented, expected and observed results. Agreement checks only differences. Test a shared assumption with a separate observation. Limit claims to what ran.
 
 ## Compare the same quantity
 
@@ -180,9 +180,9 @@ Trace the value, meaning or decision at the point of use back to its origin. Car
 
 At the first formula or other formal statement and each change of representation, cover everything that follows. Can the reader explain every new part from the preceding text or its immediate definition, including a change relative to a baseline, a sign, an index or a decorated symbol? Can they say why these parts may be combined? If an operand requires a later construction, move the expression or supply that construction here. A glossary or forward link cannot supply a missing premise. Repeat at the first use inside exhibits.
 
-At a later use, check whether the familiar name still means what the reader learned. Ask the reader to complete one operation using only the earlier definition. If it now needs a different reference, direction, selection rule, approximation or source of data, mark that change where it starts. Distinguish an example supplied for practice from a value computed from the preceding setup. When moving from a derivation to instructions, show how to make the decisive choice without assuming the result is already known. If evidence is missing, state what cannot be selected or reproduced. Return to the opening question in its original quantities and distinguish a procedure from a measured answer.
+Try the earlier definition at the next use. Mark changes in reference, direction, selection, approximation or data where they start. Separate given examples from computed values. Show how to decide without knowing the answer. State what missing evidence prevents. Return to the opening quantities and distinguish procedure from measurement.
 
-Where practical give a fresh reader only the task, prerequisites and standalone output. Withhold reference answers and external implementations. Record prior exposure, guesses and unchecked steps. Retry repairs on changed data. Test short works only on what they promise.
+For a repeatability claim, have a fresh reader use only the task, prerequisites and standalone work when feasible. Withhold outside solutions. Record guesses and unchecked steps. Run each route through its own last step before comparing on common inputs. Check that a shared helper does not supply a missing result. If defaults disagree, locate the first differing decision, specify its scope and retry on changed data. Test short works only on their promises.
 
 ## Review and repair
 
