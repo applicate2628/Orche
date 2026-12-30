@@ -311,6 +311,9 @@ def unique_json_object(pairs):
 
 def json_projection(payload: bytes | None, prior: dict | None, desired: dict | None) -> bytes:
     """Merge/remove only receipt-bound named members and discovery entries."""
+    def entries_for_path(entries, path):
+        return [entry for entry in entries if type(entry) is dict and entry.get("path") == path]
+
     data = {} if payload is None else json.loads(payload.decode("utf-8"), object_pairs_hook=unique_json_object)
     if type(data) is not dict:
         raise ValueError("JSON configuration must be an object")
@@ -323,9 +326,12 @@ def json_projection(payload: bytes | None, prior: dict | None, desired: dict | N
         if type(entries) is not list:
             raise ValueError("Invalid discovery entries")
         for entry in prior["entries"]:
-            if entries.count(entry) > 1:
+            matched = entries_for_path(entries, entry["path"])
+            if len(matched) > 1:
                 raise ValueError("Ambiguous owned discovery entry")
-            if entry in entries:
+            if matched:
+                if matched[0] != entry:
+                    raise ValueError("Modified owned discovery entry preserved")
                 entries.remove(entry)
         if "entries" in data:
             data["entries"] = entries
@@ -339,7 +345,7 @@ def json_projection(payload: bytes | None, prior: dict | None, desired: dict | N
             if type(entries) is not list:
                 raise ValueError("Invalid discovery entries")
             for entry in desired["entries"]:
-                if entry in entries:
+                if entries_for_path(entries, entry["path"]):
                     raise ValueError("Unowned discovery entry preserved")
                 entries.append(entry)
     return (json.dumps(data, ensure_ascii=True, indent=2) + "\n").encode("utf-8")

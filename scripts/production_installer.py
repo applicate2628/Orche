@@ -17316,7 +17316,7 @@ def _update_owned_skill_bound(root, name, home, target, authority, skills, sourc
     return 0
 
 def _finish_install_result(provider, target, dry_run, applied, primary, cleanup_error, *,
-                           held_documents=(), held_payloads=()) -> int:
+                           held_documents=(), held_payloads=(), operation_name="Installation") -> int:
     """Receive terminal status after cleanup; no storage or rollback operation."""
     # Unhandled/interrupt outcomes retain their type, original explicit cause,
     # and private secondary references. Never chain a handled sensitive error.
@@ -17329,7 +17329,7 @@ def _finish_install_result(provider, target, dry_run, applied, primary, cleanup_
         if applied == "commit-requested":
             postcommit_notice = (
                 "FAIL: E_INSTALL_POSTCOMMIT_UNRESOLVED: transaction commit requested; "
-                "commit settlement incomplete. Installation may be applied. Do not retry blindly.")
+                f"commit settlement incomplete. {operation_name} may be applied. Do not retry blindly.")
         elif applied:
             postcommit_notice = (
                 "FAIL: E_INSTALL_POSTCOMMIT_UNRESOLVED: installation applied; "
@@ -17859,11 +17859,23 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             print(f"FAIL: legacy materialization: {_installer_failure_text(exc)}", file=sys.stderr)
             return 1
     if args.uninstall:
+        removal_transaction = None
+
+        def commit_removal(transaction):
+            nonlocal removal_transaction
+            removal_transaction = transaction
+            transaction.commit()
+
         try:
             root = _repo_root(Path(__file__))
             operation = _load_module_from_path("orche_provider_uninstall", root / "scripts/installation/uninstall.py")
-            return operation.run(sys.modules[__name__], root, provider, args)
-        except (OSError, RuntimeError, ValueError) as exc:
+            return operation.run(sys.modules[__name__], root, provider, args, commit_removal=commit_removal)
+        except BaseException as exc:
+            if removal_transaction is not None and removal_transaction.committed:
+                return _finish_install_result(provider, None, not args.apply or args.dry_run,
+                                              "commit-requested", exc, None, operation_name="Uninstall")
+            if not isinstance(exc, (OSError, RuntimeError, ValueError)):
+                raise
             print(f"FAIL: uninstall preserved unverified state: {_installer_failure_text(exc)}", file=sys.stderr)
             return 1
     if provider == "antigravity":

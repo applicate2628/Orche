@@ -278,11 +278,24 @@ def test_menu_failed_batch_preview_never_prompts_or_applies(installer, monkeypat
     assert calls == [("codex", ["--global", "--dry-run"]), ("claude", ["--global", "--dry-run"])]
 
 
-def test_implicit_lifecycle_preview_keeps_existing_stop_order(installer, monkeypatch):
+@pytest.mark.parametrize("operation", ["--uninstall", "--materialize-legacy-skills"])
+@pytest.mark.parametrize("second_status", [0, 9])
+def test_implicit_lifecycle_preview_collects_each_client_result(installer, monkeypatch, capsys, operation, second_status):
     module, calls = installer
-    monkeypatch.setattr(module, "_run_production", lambda name, args: calls.append((name, list(args))) or 2)
-    assert module.main(["--clients", "codex", "claude", "--uninstall"]) == 2
-    assert calls == [("codex", ["--uninstall"])]
+    forwarded = ["--global", operation]
+    monkeypatch.setattr(
+        module, "_run_production",
+        lambda name, args: calls.append((name, list(args))) or (7 if name == "codex" else second_status),
+    )
+    assert module.main(["--clients", "codex", "claude", *forwarded]) == 7
+    assert calls == [("codex", forwarded), ("claude", forwarded)]
+    output = capsys.readouterr().out
+    assert "codex: STOPPED (7)" in output
+    if second_status:
+        assert f"claude: STOPPED ({second_status})" in output
+    else:
+        assert "claude: PREVIEW COMPLETE (0)" in output
+    assert "NOT ATTEMPTED" not in output
 
 
 def test_new_client_preserves_existing_menu_order_and_is_selectable(installer, monkeypatch):
