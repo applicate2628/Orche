@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Consolidation distinguishes recovered settings from assumptions in a
+  successful retry. Scientific reviews now check whether each method
+  reaches its own result before comparing outputs, and whether simple
+  examples or shared calculations hide a missing step.
+
 - The source projection digest now matches the narrow Windows process runner
   correction. This consistency check does not grant provider authorization
   or qualify an installed runtime.
