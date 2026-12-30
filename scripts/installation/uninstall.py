@@ -149,7 +149,7 @@ def _assert_role_plugin_retirement(owner, plan, effect):
     transaction._assert_readonly_parents(parents)
 
 
-def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) -> int:
+def _run_owned_copies(backend, root: Path, provider: str, args, writer_check, commit_removal) -> int:
     mode, target, project = backend._target(provider, args)
     backend._require_provider_copy_isolation(root, provider, mode, target, project, removing=True)
     scope = "global" if mode == "global" else "project"
@@ -362,7 +362,7 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
         writer_check()
         if plugin_plan is not None and not plugin_held:
             _assert_role_plugin_retirement(owner, plugin_plan, plugin_effect)
-        transaction.commit()
+        commit_removal(transaction)
     if preserve or residual_configs or plugin_held:
         print("RESULT: partial uninstall; modified content preserved")
         return 2
@@ -370,7 +370,7 @@ def _run_owned_copies(backend, root: Path, provider: str, args, writer_check) ->
     return 0
 
 
-def _run_selected_current(backend, root: Path, provider: str, args, writer_check) -> int:
+def _run_selected_current(backend, root: Path, provider: str, args, writer_check, commit_removal) -> int:
     mode, target, project = backend._target(provider, args)
     scope = "global" if mode == "global" else "project"
     anchor = backend._resolve_global_home() if project is None else project
@@ -556,12 +556,12 @@ def _run_selected_current(backend, root: Path, provider: str, args, writer_check
             backend._assert_global_claude_linked_subroot_authority(root, authority)
         assert_control_state()
         writer_check()
-        transaction.commit()
+        commit_removal(transaction)
     print("RESULT: selected current content removed; unrecorded data retained")
     return 2 if preserve else 0
 
 
-def run(backend, root: Path, provider: str, args) -> int:
+def run(backend, root: Path, provider: str, args, *, commit_removal) -> int:
     """Route by the existing receipt layout without granting migration authority."""
     mode, target, project = backend._target(provider, args)
     scope = "global" if mode == "global" else "project"
@@ -584,7 +584,7 @@ def run(backend, root: Path, provider: str, args) -> int:
             raise ValueError("Current-selection token does not authorize copy-layout uninstall")
         with backend._install_receipt_writers(root, (receipt,), dry_run=not args.apply or args.dry_run,
                                               fresh_allowed=True) as check:
-            return _run_owned_copies(backend, root, provider, args, check)
+            return _run_owned_copies(backend, root, provider, args, check, commit_removal)
     raw = backend._read_owned_text(receipt, reader, preserve_newlines=True)
     if raw is None:
         print("RESULT: no ownership record; existing files preserved")
@@ -600,7 +600,7 @@ def run(backend, root: Path, provider: str, args) -> int:
     else:
         raise ValueError("Selected-current uninstall is qualified only for Claude")
     if not args.apply or args.dry_run:
-        return remove(backend, root, provider, args, lambda: None)
+        return remove(backend, root, provider, args, lambda: None, commit_removal)
 
     # Same physical receipt slots as ordinary installation and selected updates.
     # The first decode only chooses a receiver; bind and reread before acting.
@@ -620,4 +620,4 @@ def run(backend, root: Path, provider: str, args) -> int:
         writer_check()
         if backend._read_owned_text(receipt, reader, preserve_newlines=True) != raw:
             raise ValueError("E_UNINSTALL_RECEIPT_DRIFT")
-        return remove(backend, root, provider, args, writer_check)
+        return remove(backend, root, provider, args, writer_check, commit_removal)

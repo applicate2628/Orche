@@ -1,5 +1,6 @@
 """Exact native candidate publication at the public ledger boundary."""
 import contextlib
+import errno
 import importlib.util
 import json
 import os
@@ -490,19 +491,81 @@ def test_owner_import_refusal_leaves_no_writer_lock(ledger_item, monkeypatch):
     assert not (item / 'agent-runs.jsonl.lock').exists()
 
 
-def test_append_reuses_held_lifecycle_transaction_without_new_lock(ledger_item, monkeypatch):
+@pytest.mark.parametrize('preimage', ['ordinary', 'bounded-before-open', 'disappeared-before-open'])
+def test_append_reuses_held_lifecycle_transaction_without_new_lock(ledger_item, monkeypatch, preimage):
     writer, item = ledger_item; validator, owner = pin_validator(writer, monkeypatch)
     assert invoke(writer, item, append_args('nested-seed')) == 0
+    ledger = item / 'agent-runs.jsonl'
+    previous = ledger.read_bytes()
+    original_identity = owner._lifecycle_file_identity(ledger.stat())
+    ordinary = preimage == 'ordinary'
+    over_budget = preimage == 'bounded-before-open'
+    budget = None if ordinary else validator.LedgerResourceBudgetV1(32, len(previous) - int(over_budget))
     root = item.parents[2]
-    with owner.LifecycleTransaction(root) as transaction:
+    with owner.LifecycleTransaction(root, ledger_resource_budget=budget) as transaction:
         token = owner._CURRENT_LIFECYCLE_TRANSACTION.set(transaction)
         try:
             validator = owner._validator_module()
             monkeypatch.setattr(writer, 'load_validator', lambda: validator)
-            assert writer._append_event_transaction(item, validator, lambda previous: event_for(writer, validator, item, 'nested-next'))
+            if ordinary:
+                assert writer._append_event_transaction(item, validator, lambda previous: event_for(writer, validator, item, 'nested-next'))
+            else:
+                open_readonly = owner._open_readonly_nofollow
+
+                def guarded_open(path):
+                    assert path != ledger, 'refused preimage reached descriptor acquisition'
+                    return open_readonly(path)
+
+                with monkeypatch.context() as scoped:
+                    scoped.setattr(owner, '_open_readonly_nofollow', guarded_open)
+                    missing = None
+                    expected = 'WI-LEDGER-RESOURCE-INCOMPLETE'
+                    if not over_budget:
+                        missing = FileNotFoundError(errno.ENOENT, 'fixture ledger disappeared', str(ledger))
+                        expected = 'WI-LEDGER-RESOURCE-DRIFT'
+                        lstat = type(ledger).lstat
+
+                        def disappear(path, *args, **kwargs):
+                            if path == ledger:
+                                raise missing
+                            return lstat(path, *args, **kwargs)
+
+                        scoped.setattr(type(ledger), 'lstat', disappear)
+                    with pytest.raises(ValueError, match=expected) as refused:
+                        writer._append_event_transaction(
+                            item, validator, lambda _: pytest.fail('refused preimage reached its event factory'),
+                        )
+                    if missing is not None:
+                        assert refused.value.__cause__ is missing
             transaction.verify()
         finally: owner._CURRENT_LIFECYCLE_TRANSACTION.reset(token)
     assert not (item / 'agent-runs.jsonl.lock').exists()
+    if not ordinary:
+        assert ledger.read_bytes() == previous
+        assert owner._lifecycle_file_identity(ledger.stat()) == original_identity
+        assert not ledger.with_suffix('.jsonl.tmp').exists()
+
+
+def test_inaccessible_preimage_is_not_absent(ledger_item, monkeypatch):
+    writer, item = ledger_item; validator, owner = pin_validator(writer, monkeypatch)
+    assert invoke(writer, item, append_args('inaccessible-seed')) == 0
+    ledger = item / 'agent-runs.jsonl'
+    previous = ledger.read_bytes()
+    original = os.lstat
+    unavailable = PermissionError(errno.EACCES, 'fixture metadata unavailable')
+
+    def inspect(path, *args, **kwargs):
+        if path == ledger:
+            raise unavailable
+        return original(path, *args, **kwargs)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(writer.os, 'lstat', inspect)
+        with pytest.raises(ValueError, match='WI-LEDGER-RESOURCE-DRIFT') as refused:
+            writer._capture_ledger_preimage(ledger, validator)
+        assert refused.value.__cause__ is unavailable
+    assert ledger.read_bytes() == previous
+    assert not ledger.with_suffix('.jsonl.tmp').exists()
 
 
 def test_invalid_exact_replay_still_refuses_existing_state(ledger_item, monkeypatch):

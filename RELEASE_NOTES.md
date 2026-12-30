@@ -7,6 +7,22 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Installer lifecycle previews report each selected client's result even when
+  another client's preview fails. The first failure remains the operation's
+  status; operations that may apply changes still stop on failure.
+
+- If an uninstall reports an error after its removal transaction requests commit,
+  Orche distinguishes uncertain settlement from a refusal before removal. Inspect
+  the actual result before retrying; ownership and preservation checks are unchanged.
+
+- Ledger recovery previews and exact replays validate captured journal
+  bytes without creating a parse-only staging file. Existing staging is
+  still qualified and rechecked before a receipt is reconstructed.
+  Legacy obligation migration and revocation validate in memory before
+  atomic publication, preserving unrelated sibling files. Ledger append
+  applies the inherited byte limit before acquisition and continues to
+  reject inaccessible or changed input.
+
 - Consolidation preserves which results belong to the same case.
   Scientific explanations check joint outcomes from common inputs and
   catch swapped roles across figures and text even when totals agree.
@@ -32,6 +48,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   where readers need the result. Reviewers check whether each route
   actually produces the input used there and distinguish the general
   procedure from assumptions made for an example.
+
+- Antigravity discovery installation and refresh now preserve existing user
+  filters at the same skill or rule path rather than creating an unfiltered
+  duplicate. Removal also refuses a modified or ambiguous owned registration
+  before changing its configuration or managed payload.
 
 ## 2026-12-29
 
