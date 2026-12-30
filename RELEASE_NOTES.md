@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Same-release retained native reminder replacement preserves unrelated admitted
+  sibling hook registrations, including equivalent event spellings. Complete
+  catalog, inventory, predecessor and ownership checks remain unchanged.
+
+- Source-derived selected Lead tree hashes now match the same-release native
+  reminder correction; admitted origins and role pairs remain unchanged.
+
 - Consolidation distinguishes recovered settings from assumptions in a
   successful retry. Scientific reviews now check whether each method
   reaches its own result before comparing outputs, and whether simple
@@ -128,6 +135,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Desktop keeps the last verified overview if a journal summary lacks
   a count. Offline admission checks cover reversed quality reports.
   Migration and rollback checks cover changed writers and replaced folders.
+
+- Managed Codex and Claude action delivery now rechecks instructions after
+  setup. A late change stops the launch and settles the existing receipt.
+- Cancelled child sessions keep completed work without returning a stale
+  reply. Desktop retains the verified snapshot on inconsistent scan results.
+- Transport tests use the adapter's own installed ledger. Native reminder
+  checks cover both a linked registration file and a linked profile.
 
 ## 2026-12-29
 

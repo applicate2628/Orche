@@ -548,6 +548,14 @@ class ChildLeadCoordinator:
         return encoded
 
     async def run(self):
+        _check_cancellation()
+        result = await self._run_child()
+        # A synchronous close can finish after its caller disconnects.
+        # Withhold the reply without revoking an already archived child.
+        _check_cancellation()
+        return result
+
+    async def _run_child(self):
         from .runtime import SdkCoordinationWorker, SdkReviewExecutor, RuntimeBindingError
         from .coordination import validate_intent, validate_child_choice
         from .contracts import strict_json
@@ -560,6 +568,7 @@ class ChildLeadCoordinator:
         try:
             while True:
                 projection = self._projection(assignment)
+                _check_cancellation()
                 state = validate_child_choice(projection)
                 completed_ids = set(state["completed_request_ids"])
                 unavailable_ids = {row["request_id"] for row in state["unavailable_results"]}
@@ -575,6 +584,7 @@ class ChildLeadCoordinator:
                     return {"status": "needs-reconciliation", "child_id": assignment.child_id,
                             "unavailable_results": state["unavailable_results"]}
                 self._current(assignment, "child_decision_prepare")
+                _check_cancellation()
                 worker = self._factory(assignment, projection)
                 if type(worker) is not SdkCoordinationWorker:
                     raise CoordinatorBindingError("actual coordination worker required")
@@ -584,6 +594,7 @@ class ChildLeadCoordinator:
                     # The candidate factory is effect-free. Recover canonical
                     # received intent before spending another inference call.
                     intent = recover(assignment, worker, projection)
+                    _check_cancellation()
                     if isinstance(intent, dict) and intent.get("status") == "needs-reconciliation":
                         return {**intent, "child_id": assignment.child_id}
                 if intent is None:
@@ -593,14 +604,15 @@ class ChildLeadCoordinator:
                         raise CoordinatorBindingError("decision does not bind current child projection")
                     if self._authority.validate_decision(assignment, decision_request, projection) is not None:
                         raise CoordinatorBindingError("decision authority must return None")
+                    _check_cancellation()
                     self.active_executor = worker
                     self.decisions.append(worker)
                     observation = await worker(decision_request)
-                    if asyncio.current_task().cancelling():
-                        raise asyncio.CancelledError()
                     self.active_executor = None
+                    _check_cancellation()
                     intent = strict_json(validate_intent(observation.result.intent_json, decision_request))
                 self._current(assignment, "child_decision_received")
+                _check_cancellation()
                 if intent["action"] == "propose":
                     # This is data, not delegation or lifecycle authority. The
                     # owner verifies the actual received source and records its
@@ -608,6 +620,7 @@ class ChildLeadCoordinator:
                     self._authority.submit_child_proposal(assignment, worker, intent["proposal"])
                     continue
                 current_projection = self._projection(assignment)
+                _check_cancellation()
                 if current_projection != projection:
                     previous_state = strict_json(projection)
                     current_state = strict_json(current_projection)
@@ -640,11 +653,11 @@ class ChildLeadCoordinator:
                 if executor.validate_request() != request:
                     raise CoordinatorBindingError("child executor binding mismatch")
                 self._current(assignment, "child_delegate")
+                _check_cancellation()
                 self.active_executor = executor
                 try:
                     result = await executor.execute(request)
-                    if asyncio.current_task().cancelling():
-                        raise asyncio.CancelledError()
+                    _check_cancellation()
                 except Exception as failure:
                     # A canonical attempted operation remains unavailable, never
                     # replayed. Its failure need not stop independent ready tasks.

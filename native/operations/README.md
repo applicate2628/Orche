@@ -208,7 +208,13 @@ a prompt. The route table covers all six combinations above. A missing,
 reordered, partial or stale selection stops the handoff before task input.
 Both automatic paths check again after reading input. Replacing the
 reference and its sources together still fails if the projection differs
-from the one checked before the read. On a submit hook, inspect the
+from the one checked before the read. Managed CLI delivery also rechecks
+the same inputs after provider preflight, prompt capture and any launch
+ledger admission, immediately before requesting the client process.
+Late refusal closes the existing reservation without attempting the
+provider. Check its blocked receipt and cleanup status. Restore the
+reviewed inputs and use a fresh receipt for a new attempt. This check
+does not monitor changes after the process starts. On a submit hook, inspect the
 observed request and block reason. The outer CLI may exit successfully
 after the handler blocks a prompt.
 

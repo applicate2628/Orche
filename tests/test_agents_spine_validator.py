@@ -24,6 +24,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from _module_loading_support import load_module
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -826,6 +828,66 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
         assert layer.read_bytes().startswith(b"X") and not calls
         assert not output.out and b"private-" not in output.err
     assert not (tmp_path / "unused.receipt").exists()
+
+
+@pytest.mark.parametrize("client", ["codex", "claude"])
+def test_managed_delivery_rechecks_after_capture(tmp_path, monkeypatch, capsysbinary, client):
+    import io
+
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    import provider_prompt as owner
+
+    validator = load_module(VALIDATOR, "spine_capture")
+    source = ["--native-projection", _dispatcher()]
+    data = subprocess.check_output([sys.executable, "-B", VALIDATOR, *source, "--emit-projection"])
+    reference = tmp_path / "reference.json"
+    reference.write_bytes(data)
+    project, home = tmp_path / "project", tmp_path / "home"
+    home.mkdir()
+    (project / ".claude").mkdir(parents=True)
+    (project / ".git").mkdir()
+    for path, text in json.loads(data)["documents"].items():
+        (project / path).write_bytes(text.encode())
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.setenv(client.upper() + "_PROMPTS_DIR", str(tmp_path / "captures"))
+    scope = ["--codex-home", str(home), "--codex-cwd", str(project)] if client == "codex" else []
+    args = [*source, "--project", str(project), *scope, "--check-projection", str(reference),
+            "--for-action", client, "publication", "--launch-action", "test", "--terminal-receipt"]
+    executable = Path(sys.executable).resolve()
+    monkeypatch.setattr(owner, "resolve_provider_command", lambda _: owner.ResolvedProviderCommand(
+        (str(executable), "--version"), executable, "explicit-absolute-binding"))
+    monkeypatch.setattr(owner, "resolve_provider_auth_configuration", lambda _: owner.ProviderAuthConfiguration(
+        "codex-api-key" if client == "codex" else "claude-bedrock", {}, (), "environment-exact"))
+    monkeypatch.setattr(owner, "require_codex_hook_trust", lambda *a, **kw: 0)
+    initialize = owner.RunCaptureLifecycle.initialize
+    started = []
+
+    def change_during_setup(lifecycle, body):
+        initialize(lifecycle, body)
+        reference.unlink()
+
+    def intercept(*a, **kw):
+        started.append(client)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(owner, "run_provider_process", intercept)
+    monkeypatch.setattr(owner.RunCaptureLifecycle, "initialize", change_during_setup)
+    receipt = tmp_path / "blocked.receipt"
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"private task")))
+    capsysbinary.readouterr()
+    code = validator.main([*args, str(receipt)])
+    assert not reference.exists() and not started
+    output = capsysbinary.readouterr()
+    assert code == 1 and output.out == receipt.read_bytes() and b"private task" not in output.out + output.err
+    result = owner.parse_provider_result(output.out.decode())
+    assert result["status"] == "blocked" and not result["authorizing"] and result["cleanupStatus"] == "complete"
+    assert b"E_EXTERNAL_PROVIDER_OUTPUT_SCAN_UNAVAILABLE" not in output.out
+    reference.write_bytes(data)
+    monkeypatch.setattr(owner.RunCaptureLifecycle, "initialize", initialize)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"private task")))
+    assert validator.main([*args, str(tmp_path / "fresh.receipt")]) == 130
+    assert started == [client]
 
 
 def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monkeypatch, capsysbinary):

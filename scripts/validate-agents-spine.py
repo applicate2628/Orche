@@ -807,7 +807,7 @@ def _launch_action(client: str, options: list[str], selected: bytes, recheck: Ca
     # Python process could be killed by its parent on Ctrl+C before the
     # reserved terminal receipt is committed.
     return launch(client, options, runtime_namespace=Path(__file__).resolve().parent,
-                  stdin_snapshot=prefix + task)
+                  stdin_snapshot=prefix + task, recheck_snapshot=recheck)
 
 
 def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None]) -> None:

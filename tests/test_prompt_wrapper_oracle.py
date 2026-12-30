@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 import pytest
-from tests.fixtures.codex_hook_fixture import prepare_codex_home
+from tests.fixtures.codex_hook_fixture import prepare_codex_home, stage_lead_package
 from tests.fixtures.provider_prompt_projection import materialize_provider_prompt_runtime
 
 
@@ -265,7 +265,7 @@ def _resolved_command(*command: str):
 
 
 def _projected_entrypoint(tmp_path: Path, provider: str) -> Path:
-    scripts = tmp_path / "claude-projection" / "agents" / "scripts"
+    scripts = tmp_path / ".claude" / "agents" / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     projection_shared = scripts.parents[1] / "shared"
     projection_shared.mkdir()
@@ -289,15 +289,9 @@ def _projected_entrypoint(tmp_path: Path, provider: str) -> Path:
     )
     entrypoint = scripts / ENTRYPOINTS[provider].name
     entrypoint.write_bytes(ENTRYPOINTS[provider].read_bytes())
-    support = tmp_path / "scripts"
-    support.mkdir(exist_ok=True)
-    for name in ("check-hook-health.py", "universal_hooks_manifest.py", "agent-run-ledger.py"):
-        (support / name).write_bytes((ROOT / "scripts" / name).read_bytes())
-    shared = tmp_path / "shared"
-    shared.mkdir(exist_ok=True)
-    (shared / "AGENTS.shared.md").write_bytes(
-        (ROOT / "shared" / "AGENTS.shared.md").read_bytes()
-    )
+    # Both thin launchers here belong to the Claude adapter. The ledger
+    # must come from its own installed Lead, even when invoking Codex.
+    stage_lead_package(scripts.parents[1] / "skills" / "lead")
     return entrypoint
 
 

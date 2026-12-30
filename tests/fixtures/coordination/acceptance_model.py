@@ -1,5 +1,5 @@
 """Offline model of proposed coordination criteria. No adapter, process, account or network."""
-from itertools import permutations
+from itertools import permutations, product
 from copy import deepcopy
 
 def wake(order, cancel=False, consumed=False):
@@ -78,6 +78,10 @@ class SyntheticPool:
     def held(self):
         return {i for i, x in self.rights.items() if x not in ('settled', 'unused')}
 
+    def unsettled_launches(self):
+        # A disconnect retains the launch. A reservation alone has no outcome.
+        return self.held().intersection(self.started)
+
     def verify(self):
         held = self.held()
         assert self.actual <= held
@@ -151,11 +155,10 @@ class SyntheticPool:
         self.verify()
         return True
 
-    def record(self, window, attempts, step, *, historical=False):
+    def record(self, window, attempts, step, *, quality_pending=False):
         self.window = window
         self.sample = {(key, self.started[key]) for key in attempts}
-        # A neutral rate report carries no quality verdict. A measured hour does.
-        self.revisable_step = step if step > 0 or (historical and step == 0) else None
+        self.revisable_step = step if step > 0 or (quality_pending and step == 0) else None
         self.target = max(1, self.target + step)
 
     def feedback(self, window, rates, *, rejection=None, issuer=1):
@@ -169,11 +172,10 @@ class SyntheticPool:
                     self.previous = None
                 self.record(window, (), -1)
             return
-        # A lost connection leaves the original launch and its right outstanding.
-        unsettled = self.held().intersection(self.started)
+        unsettled = self.unsettled_launches()
         if rejection is not None:
             if rejection in {(key, self.started[key]) for key in unsettled}:
-                self.record(window, unsettled, -1)
+                self.record(window, (), -1)
             return
         running = {key for key, state in self.rights.items() if state == 'running'}
         level = self.target
@@ -183,7 +185,7 @@ class SyntheticPool:
                 step = -1
             elif self.can_grow() and level + 1 in rates and rates[level + 1] > rates[level]:
                 step = 1
-        self.record(window, unsettled, step, historical=True)
+        self.record(window, unsettled, step, quality_pending=True)
 
     def comparable(self):
         return (self.fresh and self.all_gated and not self.external
@@ -194,7 +196,8 @@ class SyntheticPool:
 
     def observe(self, window, cohort, loads, outcomes, requests, issuer=1):
         """One synthetic hour. One attempt per original task, matched within cohort."""
-        if self.authority is None or issuer != self.authority or window <= self.window:
+        if (self.authority is None or issuer != self.authority
+                or window < self.window or window < self.next_observation):
             return
         level = self.target
         # Only an observation closes a measured hour. Historical feedback
@@ -207,11 +210,15 @@ class SyntheticPool:
         for key in settled:
             if self.observed.get(key) is None:
                 self.observed[key] = outcomes.get(key)
+        if window == self.window:
+            # Feedback already decided this window. Retire its settlements once.
+            return
         if (gap or not self.comparable() or loads != [level] * 6 or len(new) < 6
                 or requests != outcomes.keys()
                 or any(outcomes.get(key) is None for key in new)
                 or not outcomes.items() <= self.observed.items()):
-            self.record(window, (), 0)
+            # No rate credit. Either a reachable or lost launch may still be refused.
+            self.record(window, self.unsettled_launches(), 0, quality_pending=True)
             return
         accepted = sum(outcomes[key] for key in new)
         step = 0
@@ -613,6 +620,31 @@ def measured_replay():
                                      requests[index], issuer=2)
                     assert restored.target == 2 and not restored.sample
             if index == 0 and hour == 3:
+                # Lose one launch while another is still reachable. Either can
+                # receive a refusal, but a reservation has no result to reject.
+                interrupted = deepcopy(pool)
+                lost, = interrupted.actual
+                assert interrupted.grant('peer') and interrupted.begin('peer')
+                assert interrupted.grant('pending')
+                interrupted.lose(lost)
+                interrupted.authority = 2
+                for rejected, order in product((lost, 'peer'), permutations(('measure', 'reject'))):
+                    restored = deepcopy(interrupted)
+                    for event in order:
+                        if event == 'measure':
+                            restored.observe(hour, cohort, loads[index], outcomes[index],
+                                             requests[index], issuer=2)
+                        else:
+                            restored.feedback(hour, {}, rejection=('pending', 1), issuer=2)
+                            restored.feedback(hour, {}, rejection=(rejected, 2), issuer=2)
+                            assert restored.target == 4
+                            restored.feedback(hour, {}, rejection=(rejected, 1), issuer=2)
+                    assert restored.target == 3 and restored.next_observation == hour + 1
+                    assert outcomes[index].items() <= restored.observed.items()
+                    restored.feedback(hour, {}, rejection=(rejected, 1), issuer=2)
+                    assert restored.target == 3 and restored.held() == {lost, 'peer', 'pending'}
+                    assert not restored.grant('next', 2)
+                    assert restored.finish(lost, 2) and restored.grant('next', 2)
                 # The first plateau has 18 fresh results at both loads. An old
                 # pair delivered again after handoff cannot make that 19.
                 for repeated, expected in ((True, 3), (False, 4)):

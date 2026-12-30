@@ -827,11 +827,38 @@ other instructions and the task require separate accounting.
   cannot be created, retire the previous binding by rename. Restoring its
   bytes alone fails. The launcher must discard the run on any failure,
   including inability to write or rename.
-- Both isolated stock wrappers still returned blocked, non-authorizing
-  receipts. Separately, read-only checking of the installed Codex profile
-  refused the linked inventory even with its explicit package root.
-  Reconcile the registration with its installer-owned inventory before
-  claiming trusted automatic delivery. Keep provider admission unchanged.
+- Both isolated stock wrappers returned blocked, non-authorizing receipts.
+  At 11ddf09d the separate Codex inventory check selected the ordinary
+  Lead copy. The linked registration belongs to a retained release.
+
+**30 December · registration and final handoff.** Read-only verification
+against the registered e1e84612 release and its interpreter reported all
+12 declared Codex handlers trusted on each of two Windows hosts. One
+additional check returned a general hook health failure on the first
+host. A repeat passed. The transient cause is unresolved. With the source
+checker, changing only the interpreter still refused the inventory.
+Explicitly selecting the registered release's Lead root succeeded with
+both interpreters. This is diagnostic evidence only. Never infer authority
+from hook command text. The candidate is absent from the registration.
+No hook, configuration, trust decision or provider grant was changed.
+
+The action reference could disappear during capture after input was
+accepted. Both clients then reached the intercepted process handoff.
+The wrapper now repeats the full projection check after setup and ledger
+admission. Both late withdrawals produced a single blocked receipt,
+complete cleanup and zero process calls. Both restored inputs reached
+the intercept once with fresh receipts. This exercises the wrapper with
+synthetic dependencies. Separately, Windows CLI loopback replay confirmed
+interruption and fresh delivery in Codex and Claude. The isolated managed
+paths still stopped on hook trust and provider admission respectively.
+
+**Installer integration with [#249](https://github.com/applicate2628/Orche/pull/249).**
+The same-release reminder preview now also exercises a Windows directory
+junction for a linked profile. With the previous installer it changed
+another registration. The combined installer preserved every sibling,
+planned only the selected reminder and left settings and inventory
+unchanged on disk. The original file-link case remains separate and
+skipped on this token (Windows error 1314).
 
 **Parallel verification.** RUN3 refuses an already cancelled caller before
 consuming the attempt and drains the worker after late cancellation without
@@ -851,6 +878,17 @@ This covers directory replacement only. It cannot qualify file symlinks
 or the frozen installer. No row changed acceptance state. QA1 plus the
 two refactors remains 41 tasks, 187–346 person-days. REF3 and REF4
 account for 11–21 of those days, including review and checks.
+
+**30 December · concurrent work.** RUN3 now checks cancellation before
+delegation, proposal and closure. A completed archive survives caller
+loss without replying again. No second decision follows a cancelled
+lost reply. The projected transport test now stages the Claude adapter's
+own complete Lead ledger package for both CLI entry points. ADM1 offline
+replay counts settlements once even when a refusal arrives before the
+hourly observation. In a disconnected window the same refusal from a
+running or disconnected attempt gives the same target in either order.
+GUI1 rejects a failed or changed directory scan that claims a final
+count. It keeps the previous good selection through refresh.
 
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder, including interruption during a live request and

@@ -425,6 +425,28 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
     observe(&mut view, changed_only.to_string().as_bytes());
     assert_eq!(view.selection().current.unwrap().total_runs, Some(1));
 
+    // An interrupted scan cannot reuse a previous count, even if the
+    // visible rows alone would explain the same state. Preserve a queued retry.
+    for (rows, cause) in [
+        (&data, "source-read-failed"),
+        (&changed_only, "active-directory-changed"),
+    ] {
+        let mut scan = rows.clone();
+        scan["cause"] = json!(cause);
+        let read = view.refresh().unwrap();
+        assert!(view.refresh().is_none());
+        let bytes = serde_json::to_vec(&scan).unwrap();
+        let retry = view.receive(read.finish(Ok(&bytes))).unwrap();
+        assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+        assert!(view.selection().current.is_none());
+        assert_eq!(view.selection().stale.unwrap().total_runs, Some(1));
+        scan["itemCount"] = Value::Null;
+        let bytes = serde_json::to_vec(&scan).unwrap();
+        assert!(view.receive(retry.finish(Ok(&bytes))).is_none());
+        assert_eq!(view.selection().current.unwrap().total_runs, Some(1));
+        assert!(view.selection().stale.is_none());
+    }
+
     // A supposedly complete row with a read failure cannot mask old evidence.
     let mut conflicting = data.clone();
     conflicting["items"][0]["cause"] = json!("source-read-failed");

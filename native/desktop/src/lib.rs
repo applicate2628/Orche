@@ -232,6 +232,14 @@ impl Snapshot {
                     Some("one-or-more-items-unavailable" | "one-or-more-items-changed")
                 );
             }
+            // The ledger clears the count on either directory scan failure,
+            // even when individual journals also failed.
+            if matches!(
+                self.cause.as_deref(),
+                Some("source-read-failed" | "active-directory-changed")
+            ) {
+                return false;
+            }
             if self
                 .items
                 .iter()

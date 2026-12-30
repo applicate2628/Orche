@@ -8274,12 +8274,14 @@ def launch(
     native_parser_contract: WindowsParserContractV1 | None = None,
     operation: KimiOperationBindingV1 | None = None,
     stdin_snapshot: bytes | None = None,
+    recheck_snapshot: Callable[[], None] | None = None,
     runtime_namespace: Path | None = None,
 ) -> int:
     """Project the owned launch result onto the existing public process contract."""
     outcome = _launch_with_setup_outcome(
         provider, argv, native_parser_contract=native_parser_contract, operation=operation,
         runtime_namespace=runtime_namespace, stdin_snapshot=stdin_snapshot,
+        recheck_snapshot=recheck_snapshot,
     )
     return outcome if isinstance(outcome, int) else fail(str(outcome))
 
@@ -8291,6 +8293,7 @@ def _launch_with_setup_outcome(
     native_parser_contract: WindowsParserContractV1 | None = None,
     operation: KimiOperationBindingV1 | None = None,
     stdin_snapshot: bytes | None = None,
+    recheck_snapshot: Callable[[], None] | None = None,
     runtime_namespace: Path | None = None,
 ) -> int | CopilotSdkInstallRequired:
     """Own the requested launch; preserve the settled exact-missing SDK observation.
@@ -8301,6 +8304,8 @@ def _launch_with_setup_outcome(
     """
 
     try:
+        if recheck_snapshot is not None and (stdin_snapshot is None or not callable(recheck_snapshot)):
+            raise ValueError("E_EXTERNAL_PROMPT_INVALID")
         if stdin_snapshot is not None and (
             provider not in {"claude", "codex"} or operation is not None or type(stdin_snapshot) is not bytes
         ):
@@ -8414,6 +8419,7 @@ def _launch_with_setup_outcome(
                     reserved_run=reserved_run,
                     kimi_observed_budget=kimi_observed_budget,
                     native_parser_contract=native_parser_contract,
+                    recheck_snapshot=recheck_snapshot,
                 )
         except KeyboardInterrupt:
             if receipt.commit_started:
@@ -8548,6 +8554,7 @@ def _launch_with_runner(
     reserved_run: ReservedExternalRunV1,
     kimi_observed_budget: int | None = None,
     native_parser_contract: WindowsParserContractV1 | None = None,
+    recheck_snapshot: Callable[[], None] | None = None,
 ) -> int:
     control = prevalidated.control
     operation = reserved_run.operation
@@ -8858,6 +8865,10 @@ def _launch_with_runner(
     try:
         if operation is not None:
             operation.require_current("kimi_process_start")
+        # Trust queries, capture and ledger admission can block after the
+        # input read. Keep the existing receipt owner on a late refusal.
+        if recheck_snapshot is not None:
+            recheck_snapshot()
         reserved_run._attempted = True
         process_result, raw_stdout, raw_stderr = run_provider_process(
             runner,
@@ -8901,7 +8912,8 @@ def _launch_with_runner(
         launch_error = f"{provider} process supervision cancelled"
         exit_code = 130
     except Exception as exc:
-        launch_error = f"{provider} launch failed: {type(exc).__name__}"
+        launch_error = ("E_EXTERNAL_PROMPT_INVALID" if recheck_snapshot is not None and not reserved_run._attempted
+                        else f"{provider} launch failed: {type(exc).__name__}")
         exit_code = 1
     if stream_result is not None and stream_result.issues:
         detail = "; ".join(stream_result.issues)[:512]
@@ -8925,7 +8937,6 @@ def _launch_with_runner(
         credential_needles=credential_needles,
         auth_output_scan_disposition=auth_configuration.output_scan_disposition,
         output_context=output_context,
-        attempted=True,
         role_provenance=role_provenance,
         provenance=provenance,
         raw_stdout=raw_stdout,
