@@ -36,6 +36,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType, ModuleType
 from typing import Iterable, Literal, Mapping
+from urllib.parse import quote
 
 
 _LIFECYCLE_MODULE_ORIGIN = sys.modules.get(__name__)
@@ -4914,7 +4915,9 @@ class SettledWorkItemHistoryInputV1:
     def file_snapshot(self, path, *, maximum_bytes=None, require_single_link=False, failure_id="WI-LEGACY-COMPLETION-HISTORY"):
         snapshot = self.current_snapshot(path)
         if maximum_bytes is not None and snapshot.length > maximum_bytes:
-            raise LifecycleError(failure_id, "current custody exceeds owner byte limit")
+            raise LifecycleError(failure_id, "current custody exceeds owner byte limit",
+                detail=LifecycleDiagnosticDetail("captured-file-over-bound",
+                    (("observedBytes", snapshot.length), ("permittedBytes", maximum_bytes))))
         _verify_captured_file(replace(snapshot, require_single_link=require_single_link or snapshot.require_single_link),
                               "WI-LEGACY-COMPLETION-DRIFT")
         return snapshot
@@ -5446,7 +5449,9 @@ class AcquiredWorkItemInputV1:
                 raise FileNotFoundError(str(path))
             raise LifecycleError("WI-LEGACY-COMPLETION-HISTORY", "exact original file bytes were not acquired")
         if maximum_bytes is not None and row.original.length > maximum_bytes:
-            raise LifecycleError(failure_id, "acquired file exceeds owner byte limit")
+            raise LifecycleError(failure_id, "acquired file exceeds owner byte limit",
+                detail=LifecycleDiagnosticDetail("captured-file-over-bound",
+                    (("observedBytes", row.original.length), ("permittedBytes", maximum_bytes))))
         metadata = self.metadata(path)
         if require_single_link and metadata.st_nlink != 1:
             raise LifecycleError("WI-LEGACY-COMPLETION-CUSTODY", "original file is not singly owned")
@@ -6001,7 +6006,7 @@ def _read_selected_reference_at(work_items: Path, selected_reference: tuple[str,
     _validate_slug(slug)
     evidence = []
     if category.current_kind == "work-item":
-        rows, _directories, _absent, observed = _archive_entity_rows_at(work_items)
+        rows, _directories, _absent, observed = _archive_entity_rows_at(work_items, selected_slug=slug)
         evidence.extend(observed)
         locations = _category_locations_at(work_items, category, slug, archive_rows=rows, binding_evidence=evidence, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
         legacy = _legacy_backlog_source_at(work_items, slug, binding_evidence=evidence)
@@ -9721,7 +9726,11 @@ def _canonical_category(reference: str) -> tuple[Category, str]:
     return category, slug
 
 
-def _archive_entity_rows_at(work_items: Path) -> tuple:
+def _archive_entity_rows_at(work_items: Path, *, selected_slug: str | None = None,
+                            named_slots_only: bool = False) -> tuple:
+    """Full catalogue, selected resolution (including aliases), or positive named slots."""
+    if named_slots_only:
+        _validate_slug(selected_slug)
     archive = work_items / "archive"
     evidence = []
     if _observe_project_path_at(archive, "directory", evidence, "WI-ARCHIVE-ENTITY-UNBOUND") is None:
@@ -9753,6 +9762,9 @@ def _archive_entity_rows_at(work_items: Path) -> tuple:
 
     for container in children(archive):
         if not container.is_dir():
+            if selected_slug is not None:
+                evidence.append(("non-directory", container))
+                continue
             evidence.append(("node", _capture_structural_node(container, "WI-ARCHIVE-ENTITY-UNBOUND")))
             rows.append((container, "archive-metadata", None, (container,)))
             continue
@@ -9762,15 +9774,37 @@ def _archive_entity_rows_at(work_items: Path) -> tuple:
             canonical_month = False
         else:
             canonical_month = month.strftime("%Y-%m") == container.name
-        for item in children(container):
+        if named_slots_only:
+            slot = container / selected_slug
+            items = (slot,) if _category_archive_slot_is_directory(slot, "WI-ARCHIVE-ENTITY-UNBOUND") else ()
+        else:
+            items = children(container)
+        for item in items:
             if not item.is_dir():
+                if selected_slug is not None:
+                    if canonical_month or item.name == selected_slug:
+                        evidence.append(("non-directory", item))
+                    continue
                 if canonical_month:
                     evidence.append(("node", _capture_structural_node(item, "WI-ARCHIVE-ENTITY-UNBOUND")))
                     rows.append((item, "archive-metadata", None, (item,)))
                 continue
+            foreign = selected_slug is not None and item.name != selected_slug
+            # Outside canonical months only the directory name can own a work item.
+            if foreign and not canonical_month:
+                continue
             leaves = children(item, lexical_only=not canonical_month)
             owned = owned_inputs.intersection(path.name for path in leaves)
-            if _legacy_completion_recognized(item):
+            # A sibling directory cannot own the selected name. Only a leaf alias
+            # in an unclassified flat collection can still collide with it.
+            if foreign and owned:
+                continue
+            if foreign and not any(path.stem == selected_slug for path in leaves) and all(path.is_file() for path in leaves):
+                # Shape, not contents, excludes these aliases. A mixed unknown
+                # collection still needs classification, including after a replacement.
+                evidence.extend(("non-directory", path) for path in leaves)
+                continue
+            if not (named_slots_only and owned) and _legacy_completion_recognized(item):
                 owned.add(LEGACY_COMPLETION_METADATA)
             if not canonical_month and not owned:
                 continue
@@ -9780,11 +9814,26 @@ def _archive_entity_rows_at(work_items: Path) -> tuple:
             elif leaves:
                 if any(not path.is_file() for path in leaves):
                     raise LifecycleError("WI-ARCHIVE-ENTITY-UNBOUND", f"unsupported mixed archive collection: {item}")
-                for path in leaves:
-                    evidence.append(("node", _capture_structural_node(path, "WI-ARCHIVE-ENTITY-UNBOUND")))
+                if selected_slug is None:
+                    for path in leaves:
+                        evidence.append(("node", _capture_structural_node(path, "WI-ARCHIVE-ENTITY-UNBOUND")))
                 rows.append((item, "unbound-flat-container", None, leaves))
     _verify_project_binding_evidence(tuple(evidence), "WI-ARCHIVE-ENTITY-UNBOUND")
     return tuple(rows), tuple(directories), None, tuple(evidence)
+
+
+def has_existing_work_item_placement(work_items: Path, slug: str) -> bool:
+    """Positive physical occupancy for compatibility creation, not terminal acceptance or a graph census."""
+    if not is_valid_slug(slug):
+        return False  # A legacy-only name cannot identify a canonical work item.
+    if (_category_locations_at(work_items, CATEGORIES["work-item"], slug, archive_rows=())
+            or _legacy_backlog_source_at(work_items, slug) is not None):
+        return True
+    rows, _, _, _ = _archive_entity_rows_at(work_items, selected_slug=slug, named_slots_only=True)
+    for row in rows:
+        if _archive_row_matches_unbound(row, slug=slug):
+            raise LifecycleError("WI-ARCHIVE-ENTITY-UNBOUND", f"selected identity has unresolved archive data: {row[0]}")
+    return any(reference == f"work-item:{slug}" for _, _, reference, _ in rows)
 
 
 def _archive_entity_inventory_at(work_items: Path) -> ArchiveEntityInventory:
@@ -9877,10 +9926,14 @@ def _category_locations_at(work_items: Path, category: Category, slug: str, *,
     failure_id = "WI-ARCHIVE-ENTITY-UNBOUND"
     if category.current_kind == "work-item":
         if archive_rows is None:
-            inventory = archive_inventory if archive_inventory is not None else _archive_entity_inventory_at(work_items)
-            archive_rows = _inventory_archive_rows(inventory)
-            if binding_evidence is not None:
-                evidence.append(("archive", inventory))
+            if archive_inventory is None:
+                archive_rows, _directories, _absent, observed = _archive_entity_rows_at(work_items, selected_slug=slug)
+                if binding_evidence is not None:
+                    evidence.extend(observed)
+            else:
+                archive_rows = _inventory_archive_rows(archive_inventory)
+                if binding_evidence is not None:
+                    evidence.append(("archive", archive_inventory))
         for row in archive_rows:
             if _archive_row_matches_unbound(row, slug=slug):
                 raise LifecycleError(failure_id, f"selected identity has unresolved archive data: {row[0]}")
@@ -10705,6 +10758,8 @@ def _board_source_instants(fields: Mapping[str, str]) -> tuple[str, ...]:
 
 def _canonical_timestamp(entries: Iterable[ReadmeEntry], *, prepared_terminal=None) -> str:
     instants: list[str] = []
+    # A shared epic or roadmap contributes once to this projection, not once per row.
+    seen_paths: set[Path] = set()
     for entry in entries:
         if entry.status_metadata_unreadable:
             continue
@@ -10718,6 +10773,9 @@ def _canonical_timestamp(entries: Iterable[ReadmeEntry], *, prepared_terminal=No
         if entry.classification in {"WI-ARCHIVE-ENTITY-UNBOUND", "WI-ARCHIVE-METADATA", "WI-CATEGORY-SCHEMA-INVALID"}:
             continue
         for path in entry.source_paths:
+            if path in seen_paths:
+                continue
+            seen_paths.add(path)
             if path.name == LEGACY_RETIREMENT_FILE:
                 try:
                     raw = _readme_input_bytes(
@@ -10859,7 +10917,8 @@ transition_resource_budget=None) -> bytes:
         lines.extend((f"## {section}", ""))
         for entry in sorted(by_section[section], key=lambda row: row.logical_reference):
             marker = "x" if entry.checked else " "
-            link = _relative_link(work_items, entry.link)
+            # Encode only the visible destination, not the source path used by identity and digest.
+            link = quote(_relative_link(work_items, entry.link), safe="/")
             if entry.section == "Recently completed" and entry.link.name == "closure.md":
                 label = entry.logical_reference.removeprefix("work-item:")
                 detail_parts = [entry.classification] if entry.classification else []
@@ -10869,6 +10928,8 @@ transition_resource_budget=None) -> bytes:
                     part for part in (entry.detail, entry.classification) if part
                 ]
             detail = f" — {' — '.join(detail_parts)}" if detail_parts else ""
+            # Keep the label text literal when delimiters or backslashes are part of it.
+            label = label.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
             if section in README_OPTIONAL_SECTIONS:
                 lines.append(f"- [{label}]({link}){detail}")
             else:
@@ -14025,9 +14086,78 @@ def _prepare_evidence_retention(
     return tuple(plans)
 
 
-def _context_bug_files(root: Path, slug: str, *, ledger_resource_budget=None) -> dict[str, Path]:
+def _new_current_bug_context(data: bytes, slug: str) -> str:
+    """Read one authoritative association for a newly filed open bug."""
+    if type(data) is not bytes:
+        raise LifecycleError("WI-BUG-SOURCE-INVALID", "bug source must be bytes")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise LifecycleError("WI-BUG-SOURCE-INVALID", "bug source must be UTF-8") from exc
+    values = {field: [] for field in ("id", "context", "status")}
+    for _, field, value, _ in _authoritative_field_occurrences(text):
+        if field in values:
+            values[field].append(value)
+    if values["id"] != [slug] or len(values["context"]) != 1 or values["status"] != ["open"]:
+        raise LifecycleError("WI-BUG-SOURCE-INVALID", "a new bug requires its exact identity, one Context and open status")
+    context = values["context"][0]
+    if not is_valid_slug(context):
+        raise LifecycleError("WI-BUG-SOURCE-INVALID", "bug Context is invalid")
+    return context
+
+
+@functools.partial(_lifecycle_participant, subject_parameters=("category-slug", "bug", "slug"))
+def create_current_bug_record(
+    root: Path, slug: str, record_data: bytes, *, ledger_resource_budget=None,
+) -> dict:
+    """Create one declared bug source through the existing physical lifecycle owner.
+
+    Native no-replace creation is valid even with independently authorized direct
+    writers. This does not authorize replacement or prove a complete inventory.
+    """
+    after_context = _new_current_bug_context(record_data, slug)
+    owner = _CURRENT_LIFECYCLE_TRANSACTION.get()
+    work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget)
+    source = work_items / CATEGORIES["bug"].current_root / f"{slug}.md"
+    evidence = []
+    locations = _category_locations(root, CATEGORIES["bug"], slug,
+        binding_evidence=evidence, ledger_resource_budget=ledger_resource_budget)
+    # The selected-reference participant holds source/location facts in its
+    # effect-projectable binding, not immutable consumer absence evidence.
+    _verify_project_binding_evidence(owner.current_binding_evidence, "WI-BUG-SOURCE-DRIFT")
+    if locations:
+        raise LifecycleError("WI-BUG-SOURCE-DRIFT", "bug identity is already occupied; creation cannot replace it")
+    owner.verify()
+    with _admit_lifecycle_write_target(source, failure_id="WI-BUG-SOURCE-DRIFT",
+            _operation_owner=owner) as target:
+        image = target.stage_create(record_data)
+        # No-replace is a native effect, not simply a prior absence check. On
+        # an uncertain promotion preserve the actual source and any stage.
+        try:
+            target.promote_create(image)
+        except BaseException as exc:
+            BaseException.add_note(exc, "create-only stage locator for reconciliation; promotion outcome unconfirmed: "
+                + Path(image["stagePath"]).name)
+            raise
+    owner.verify()
+    return {
+        "schemaVersion": 1,
+        "state": "created",
+        "bug": slug,
+        "beforeContext": None,
+        "beforeSha256": None,
+        "afterContext": after_context,
+        "afterSha256": _sha256_bytes(record_data),
+        "boardProjection": "not-refreshed",
+        "completeContextInventory": False,
+    }
+
+
+def _context_bug_files(root: Path, slug: str, *, selected_placeholders: frozenset[str],
+                       ledger_resource_budget=None) -> dict[str, tuple[Path, str]]:
+    """Select exact contexts and explicitly named placeholders from one pass."""
     bug_root = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES["bug"].current_root
-    result: dict[str, Path] = {}
+    result: dict[str, tuple[Path, str]] = {}
     if not bug_root.is_dir():
         return result
     for path in sorted(bug_root.glob("*.md")):
@@ -14041,7 +14171,9 @@ def _context_bug_files(root: Path, slug: str, *, ledger_resource_budget=None) ->
                 f"current bug record is not readable UTF-8: {path.name}",
             ) from exc
         fields = _parse_fields(text)
-        if fields.get("context") != slug:
+        context = fields.get("context")
+        if context != slug and not (path.stem in selected_placeholders
+                                    and context in BUG_DISPOSITION_PLACEHOLDER_CONTEXTS):
             continue
         _validate_slug(path.stem)
         if path.stem in result:
@@ -14049,7 +14181,7 @@ def _context_bug_files(root: Path, slug: str, *, ledger_resource_budget=None) ->
                 "WI-BUG-DISPOSITIONS-INCOMPLETE",
                 f"duplicate context-linked bug identity: {path.stem}",
             )
-        result[path.stem] = path
+        result[path.stem] = path, context
     return result
 
 
@@ -14155,7 +14287,6 @@ def _prepare_bug_dispositions(
             "WI-BUG-DISPOSITIONS-INVALID",
             "bug disposition schema version 2 is admitted only by close_item",
         )
-    linked = _context_bug_files(root, slug, ledger_resource_budget=ledger_resource_budget)
     rows = payload["bugs"]
     ids = [row.get("id") for row in rows if isinstance(row, dict)]
     if (
@@ -14167,24 +14298,10 @@ def _prepare_bug_dispositions(
             "WI-BUG-DISPOSITIONS-INVALID",
             "bug disposition ids must be unique canonical slugs",
         )
-    selected = dict(linked)
-    if schema_version == 2:
-        bug_root = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES["bug"].current_root
-        for bug_id in set(ids) - set(linked):
-            source = bug_root / f"{bug_id}.md"
-            if source.is_symlink() or not source.is_file():
-                continue
-            try:
-                fields = _parse_fields(source.read_text(encoding="utf-8"))
-            except (OSError, UnicodeError) as exc:
-                raise _bug_disposition_fail(
-                    "WI-BUG-DISPOSITIONS-INVALID",
-                    f"selected placeholder bug is not readable UTF-8: {bug_id}",
-                ) from exc
-            if fields.get("context") in BUG_DISPOSITION_PLACEHOLDER_CONTEXTS:
-                selected[bug_id] = source
+    selected = _context_bug_files(root, slug, selected_placeholders=frozenset(ids) if schema_version == 2 else frozenset(),
+                                  ledger_resource_budget=ledger_resource_budget)
     if set(ids) != set(selected):
-        missing = sorted(set(linked) - set(ids))
+        missing = sorted(set(selected) - set(ids))
         extra = sorted(set(ids) - set(selected))
         raise _bug_disposition_fail(
             "WI-BUG-DISPOSITIONS-INCOMPLETE",
@@ -14212,7 +14329,7 @@ def _prepare_bug_dispositions(
                 "WI-BUG-DISPOSITIONS-INVALID",
                 f"bug disposition fields differ: {bug_id}",
             )
-        source = selected[bug_id]
+        source, selected_context = selected[bug_id]
         before = source.read_bytes()
         digest = row.get("inputSha256")
         if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
@@ -14231,6 +14348,10 @@ def _prepare_bug_dispositions(
                 "WI-BUG-DISPOSITIONS-INVALID",
                 f"current bug record is not UTF-8: {bug_id}",
             ) from exc
+        if fields.get("context") != selected_context:
+            raise _bug_disposition_fail(
+                "WI-BUG-DISPOSITIONS-DRIFT", f"selected bug context changed: {bug_id}",
+            )
         current_status = fields.get("status", "")
         if not _bug_disposition_before_status_eligible(action, current_status):
             raise _bug_disposition_fail(
@@ -14923,10 +15044,17 @@ def _plan_parent_archive_links(
     work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget)
     target_after_images = target_after_images or {}
     retained_trees = {}
+    # This scan excludes the selected item. Its inferred allowance is not an
+    # operator ceiling on the other items that supply attachment evidence.
+    transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+    incoming_ceiling = (transaction._caller_ledger_resource_ceiling
+                        if transaction is not None and ledger_resource_budget is transaction.ledger_resource_budget
+                        else ledger_resource_budget)
     incoming = _incoming_link_result(
         root, {source}, f"work-item:{source.name}",
         mutable_consumers_only=True, strict_consumer_reads=True,
-        retained_trees=retained_trees, ledger_resource_budget=ledger_resource_budget
+        retained_trees=retained_trees, ledger_resource_budget=incoming_ceiling,
+        retained_relocation=(source.relative_to(work_items).as_posix(), target.relative_to(work_items).as_posix()),
     )
     images = {plan.source: plan for plan in bug_plans}
     links = _physical_archive_link_plans(
@@ -15076,9 +15204,7 @@ def _close_item_directory(
             transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
             validator = _validator_module()
             data = snapshot.data
-            lines = data.count(b"\n") + data.count(b"\r") - data.count(b"\r\n")
-            if data and data[-1:] not in (b"\r", b"\n"):
-                lines += 1
+            lines = _ledger_physical_line_count(data)
             demand = validator.LedgerResourceDemandV1(
                 str(snapshot.path), _sha256_bytes(data), lines, len(data), lines, len(data))
             held_budget = transaction.ledger_resource_budget
@@ -19670,6 +19796,82 @@ def _safe_refresh_readme(root: Path, *, ledger_resource_budget=None) -> str:
     return digest
 
 
+def _copy_successor_readme_shadow(
+    work_items: Path, shadow_work_items: Path, active: Path,
+    plans: tuple[BugDispositionPlan, ...], links: list[dict] | None,
+) -> tuple[CapturedFileSnapshot, ...]:
+    """Copy the existing forecast view, except unrelated ordinary active payloads.
+
+    The board reads an active leaf through its status.md and category relations;
+    selected and non-status planned sources, archive classification and unknown
+    structure still use the original complete shadow. This is only a forecast.
+    """
+    active_root = work_items / "active"
+    changes = tuple(path for plan in plans for path in (plan.source, plan.target) if path is not None)
+    changes += tuple(row["path"] for row in links or ())
+    if (active.parent != active_root or any(
+            not isinstance(path, Path) or not path.is_absolute() or ".." in path.parts
+            or not path.is_relative_to(work_items) for path in changes)):
+        shutil.copytree(work_items, shadow_work_items, symlinks=True)
+        return ()
+
+    captured: dict[str, CapturedFileSnapshot] = {}
+
+    def ordinary(info: os.stat_result, mode) -> bool:
+        return mode(info.st_mode) and not bool(
+            getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        )
+
+    def ignore(directory, names):
+        if Path(directory) != active_root:
+            return ()
+        try:
+            root_info = active_root.lstat()
+        except OSError:
+            return ()  # Leave the original copy/renderer responsible for uncertain shape.
+        if not ordinary(root_info, stat.S_ISDIR):
+            return ()
+        for name in names:
+            item = active_root / name
+            status = item / "status.md"
+            if item == active or any(path != status and path.is_relative_to(item) for path in changes):
+                continue
+            try:
+                item_info = item.lstat()
+                if not ordinary(item_info, stat.S_ISDIR):
+                    continue  # Never inspect a child through an unqualified leaf.
+                status_info = status.lstat()
+            except OSError:
+                continue  # Missing/inaccessible inputs retain the existing strict path.
+            if not ordinary(status_info, stat.S_ISREG):
+                continue
+            snapshot = _capture_file_snapshot(
+                status, failure_id="WI-README-STALE", maximum_bytes=LEDGER_LOCATION_PROOF_BYTE_CAP,
+            )
+            try:
+                current = status.lstat()
+            except OSError as exc:
+                raise LifecycleError("WI-README-STALE", "forecast status no longer available") from exc
+            if (snapshot.parent_chain.participants[-2:] != (
+                    (active_root, _lifecycle_file_identity(root_info)),
+                    (item, _lifecycle_file_identity(item_info)))
+                    or snapshot.identity != _lifecycle_file_identity(status_info)
+                    or snapshot.length != status_info.st_size
+                    or _lifecycle_file_snapshot_key(status_info) != _lifecycle_file_snapshot_key(current)):
+                raise LifecycleError("WI-README-STALE", "forecast status changed during selection")
+            captured[name] = snapshot
+        return tuple(captured)
+
+    # Ignore whole qualified leaves at their parent, before copying or walking
+    # their attachments. The real lifecycle/link checks are not part of this view.
+    shutil.copytree(work_items, shadow_work_items, symlinks=True, ignore=ignore)
+    for snapshot in captured.values():
+        target = shadow_work_items / snapshot.path.relative_to(work_items)
+        target.parent.mkdir()
+        _atomic_write(target, snapshot.data)
+    return tuple(captured.values())
+
+
 def _precompute_transition_readme_sha256(
     root: Path,
     active: Path,
@@ -19689,7 +19891,9 @@ def _precompute_transition_readme_sha256(
         with tempfile.TemporaryDirectory(prefix="work-items-transition-readme-") as directory:
             shadow_root = Path(directory)
             shadow_work_items = shadow_root / "work-items"
-            shutil.copytree(work_items, shadow_work_items, symlinks=True)
+            captured_statuses = _copy_successor_readme_shadow(
+                work_items, shadow_work_items, active, plans, links,
+            )
 
             def shadow(path: Path) -> Path:
                 return shadow_work_items / path.relative_to(work_items)
@@ -19715,6 +19919,8 @@ def _precompute_transition_readme_sha256(
             rendered = render_readme_bytes(
                 shadow_root, static_guide_override=static_guide, ledger_resource_budget=ledger_resource_budget
             )
+            for snapshot in captured_statuses:
+                _verify_captured_file(snapshot, "WI-README-STALE")
         return _sha256_bytes(rendered)
     finally:
         _CURRENT_LIFECYCLE_OUTCOME_COMPOSER.reset(composer_token)
@@ -21636,6 +21842,134 @@ def _payload_digest(
     return MIGRATION_DIGEST_ALGORITHMS["directory"], digest.hexdigest()
 
 
+def _retained_manifest_sha256(manifest):
+    return _sha256_bytes(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+
+
+def retained_attachment_inventory(
+    item: Path, directory: str, *, max_entries: int | None = None, max_bytes: int | None = None,
+    _inspect_member=None, _expected_members=None,
+) -> dict:
+    """Capture identity; only registration supplies previously reviewed member identities."""
+    failure_id = "WI-RETAINED-ATTACHMENT-INVENTORY"
+    parts = _legacy_projection_path_parts(directory, (), failure_id)
+    if os.name == "nt" and any(p.endswith((" ", ".")) for p in parts):
+        raise ValueError(f"{failure_id}: directory must name its exact ordinary Windows path")
+    if any(type(v) is not int or v < 0 for v in (max_entries, max_bytes) if v is not None):
+        raise ValueError(f"{failure_id}: limits must be nonnegative integers")
+    item = _lifecycle_unresolved_absolute(item)
+    if (item.parent.name != "active" or item.parent.parent.name != "work-items"
+            or not is_valid_slug(item.name)):
+        raise ValueError(f"{failure_id}: an active work item is required")
+    _lifecycle_reject_unreduced_reparse(item, failure_id=failure_id, message="owner crosses a link")
+    selected = item.joinpath(*parts)
+    captures = []
+    members = []
+    issues = []
+    pending = [selected]
+    entry_count = identity_bytes = 0
+    unknown_remainder = False
+
+    def observe_file(path, advertised, expected_sha=None):
+        nonlocal identity_bytes
+        chain, observed, fd, opened = _capture_file_identity_prefix(
+            path, failure_id=failure_id, maximum_bytes=advertised.st_size)
+        try:
+            key = _lifecycle_file_snapshot_key
+            if key(advertised) != key(observed):
+                raise LifecycleError(failure_id, "file changed since enumeration")
+            digest = hashlib.sha256()
+            remaining = advertised.st_size
+            while remaining:
+                block = os.read(fd, min(1024 * 1024, remaining))
+                if not block:
+                    raise LifecycleError(failure_id, "file shortened during read")
+                digest.update(block)
+                remaining -= len(block)
+                identity_bytes += len(block)
+            content_sha = digest.hexdigest()
+            if expected_sha is not None and content_sha != expected_sha:
+                raise LifecycleError(failure_id, "file digest differs from reviewed inventory")
+            if _inspect_member is not None:
+                _inspect_member(path.relative_to(item).as_posix(), fd)
+            if key(opened) != key(os.fstat(fd)) or key(observed) != key(path.lstat()):
+                raise LifecycleError(failure_id, "file changed during read")
+            _verify_captured_parent_chain(chain, failure_id)
+            return content_sha
+        finally:
+            os.close(fd)
+
+    def issue(ref, cause):
+        issues.append({"ref": ref, "cause": cause})
+
+    while pending:
+        path = pending.pop()
+        ref = path.relative_to(item).as_posix()
+        try:
+            snapshot = _capture_owned_directory_snapshot(path, failure_id=failure_id,
+                maximum_entries=None if max_entries is None else max_entries - entry_count)
+        except (OSError, LifecycleError) as exc:
+            limited = getattr(exc, "failure_id", None) == "WI-LIFECYCLE-RESOURCE-INCOMPLETE"
+            issue(ref, "entry-limit" if limited else "directory-unavailable")
+            unknown_remainder = True
+            continue
+        entry_count += len(snapshot.members)
+        captures.append(snapshot)
+        subdirs = []
+        for name, metadata in snapshot.members:
+            leaf = path / name
+            relative = leaf.relative_to(item).as_posix()
+            if (stat.S_ISLNK(metadata.st_mode) or getattr(metadata, "st_file_attributes", 0)
+                    & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)):
+                issue(relative, "nonordinary-entry")
+            elif stat.S_ISDIR(metadata.st_mode):
+                subdirs.append(leaf)
+            elif not stat.S_ISREG(metadata.st_mode):
+                issue(relative, "nonordinary-entry")
+            elif _expected_members is not None and relative not in _expected_members:
+                issue(relative, "unexpected-member")
+            elif (_expected_members is not None and
+                  metadata.st_size != _expected_members[relative][0]):
+                issue(relative, "member-size-changed")
+            elif max_bytes is not None and metadata.st_size > max_bytes - identity_bytes:
+                issue(relative, "byte-limit")
+            else:
+                expected_sha = None if _expected_members is None else _expected_members[relative][1]
+                try:
+                    digest = observe_file(leaf, metadata, expected_sha)
+                except (OSError, LifecycleError):
+                    issue(relative, "file-unavailable-or-changed")
+                else:
+                    members.append({"ref": relative, "byteCount": metadata.st_size, "sha256": digest})
+        pending.extend(reversed(subdirs))
+
+    # A complete traversal attests membership only through the end of this observation,
+    # never a later close. Retain unaffected rows when a directory becomes unstable.
+    changed = []
+    for snapshot in reversed(captures):
+        try:
+            _verify_owned_directory_snapshot(snapshot, failure_id)
+        except (OSError, LifecycleError):
+            ref = snapshot.path.relative_to(item).as_posix()
+            changed.append(ref + "/")
+            issue(ref, "directory-changed")
+            unknown_remainder = True
+    if changed:
+        prefixes = tuple(changed)
+        members = [row for row in members if not row["ref"].startswith(prefixes)]
+    manifest = {
+        "schemaVersion": 1, "kind": "retained-work-attachment-inventory",
+        "owner": item.relative_to(item.parent.parent).as_posix(), "directory": directory,
+        "selection": "all-ordinary-files-recursive",
+        "members": sorted(members, key=lambda row: row["ref"]),
+    }
+    return {**manifest, "complete": not issues,
+        "manifestSha256": None if issues else _retained_manifest_sha256(manifest),
+        "identityBytesRead": identity_bytes, "unknownRemainder": unknown_remainder,
+        "unresolved": sorted(issues, key=lambda row: (row["ref"], row["cause"])),
+        "relationshipAssessment": "not-performed"}
+
+
 def _selected_migration_records(root: Path, *, ledger_resource_budget=None) -> list[tuple[Category, str, Path]]:
     work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget)
     selected: list[tuple[Category, str, Path]] = []
@@ -21777,6 +22111,19 @@ class _IncomingFormat:
     cause: Exception | None = None
 
 
+def _incoming_zip_stream_kind(stream, local_header: bool) -> _IncomingFormat:
+    """Use the same directory classifier for in-memory navigation and streamed receipt."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(stream) as package:
+            names = set(package.namelist())
+    except (zipfile.BadZipFile, UnicodeError, NotImplementedError) as exc:
+        return _IncomingFormat("zip", cause=exc)
+    if local_header and {"[Content_Types].xml", "_rels/.rels", "word/document.xml"} <= names:
+        return _IncomingFormat("word-ooxml", "word-ooxml")
+    return _IncomingFormat("zip")
+
+
 def _incoming_attachment_kind(data: bytes) -> _IncomingFormat:
     """Observe format identity separately from the existing opaque admission."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -21800,14 +22147,7 @@ def _incoming_attachment_kind(data: bytes) -> _IncomingFormat:
     import zipfile
     local_header = data.startswith(b"PK\x03\x04")
     if local_header or zipfile.is_zipfile(io.BytesIO(data)):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as package:
-                names = set(package.namelist())
-        except (zipfile.BadZipFile, UnicodeError, NotImplementedError) as exc:
-            return _IncomingFormat("zip", cause=exc)
-        if local_header and {"[Content_Types].xml", "_rels/.rels", "word/document.xml"} <= names:
-            return _IncomingFormat("word-ooxml", "word-ooxml")
-        return _IncomingFormat("zip")
+        return _incoming_zip_stream_kind(io.BytesIO(data), local_header)
     return _IncomingFormat(None)
 
 
@@ -21887,17 +22227,27 @@ class _IncomingConsumerImage:
         return self._bytes(result)
 
 
+def _ledger_physical_line_count(data: bytes) -> int:
+    """A finite row ceiling including blank lines, independent of newline convention."""
+    return (data.count(b"\n") + data.count(b"\r") - data.count(b"\r\n")
+            + int(bool(data) and data[-1:] not in (b"\r", b"\n")))
+
+
 class _RetainedConsumerScanPreparation:
     """Invocation-owned validator and captured/decoded inputs, never admission."""
     def __init__(self, acquired_input=None, *, retained_trees=None, ledger_resource_budget=None) -> None:
-        self.ledger_resource_budget = ledger_resource_budget
+        transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        self.ledger_resource_budget = (transaction._caller_ledger_resource_ceiling
+            if transaction is not None and ledger_resource_budget is None else ledger_resource_budget)
         self.retained_trees = retained_trees
         self._validator: object | None = None
         self.acquired_input = acquired_input
+        self._ledger_images = {}  # Captured bytes and owner allowance, before semantic decoding.
         self._items: dict[Path, tuple[CapturedFileSnapshot, list[dict], list[dict[str, object]], tuple[str, ...]] | None | Exception] = {}
         self._retained_claim_targets: dict[Path, frozenset[str] | None] = {}
-        self._current_attachment_events: dict[Path, dict[str, int]] = {}
-        self.current_attachment_consumers: dict[Path, Literal["unqualified", "verified-nonpositive"]] = {}
+        self._observed_claim_indices: set[Path] = set()
+        self._current_attachment_events: dict[Path, dict[str, list[int]]] = {}
+        self.current_attachment_consumers: dict[Path, str] = {}
 
     def validator(self):
         if self._validator is None:
@@ -21908,15 +22258,31 @@ class _RetainedConsumerScanPreparation:
         if item not in self._items:
             ledger_path = item / "agent-runs.jsonl"
             try:
-                if (ledger_path.exists() if self.acquired_input is None else _input_exists(ledger_path, self.acquired_input)):
+                if _input_exists(ledger_path, self.acquired_input):
                     validator = self.validator()
-                    carrier = _capture_file_snapshot(ledger_path, failure_id="WI-CATEGORY-MIGRATION-INVENTORY",
-                                                     maximum_bytes=None,
-                                                     ledger_resource_budget=self.ledger_resource_budget,
-                                                     acquired_input=self.acquired_input)
+                    settled = _settled_history_input(self.acquired_input)
+                    if settled is not None:
+                        size = _call_acquired_input(settled, "current_snapshot", ledger_path).length
+                    else:
+                        size = _input_metadata(ledger_path, self.acquired_input).st_size
+                    ceiling = self.ledger_resource_budget
+                    if ceiling is not None and size > ceiling.max_ledger_bytes:
+                        raise self._insufficient(ceiling, size, None, "ledger exceeds admitted byte allowance")
+                    carrier = _capture_file_snapshot(ledger_path, failure_id="WI-LEDGER-RESOURCE-DRIFT",
+                                                     maximum_bytes=size, acquired_input=self.acquired_input)
+                    raw = carrier.data
+                    budget = ceiling if ceiling is not None else validator.resolve_ledger_resource_budget(
+                        max(1, _ledger_physical_line_count(raw)), max(1, len(raw)))
+                    self._ledger_images[item] = (carrier, budget)
                     diagnostics: list[str] = []
                     metadata: list[dict[str, object]] = []
-                    events = validator.load_jsonl(ledger_path, diagnostics, metadata, carrier.data, ledger_resource_budget=self.ledger_resource_budget)
+                    events = validator.load_jsonl(ledger_path, diagnostics, metadata, raw, ledger_resource_budget=budget)
+                    if any(error.startswith("WI-LEDGER-RESOURCE-INCOMPLETE:") for error in diagnostics):
+                        # Census only bytes already admitted and captured. Do not
+                        # acquire an over-limit file just to compute its row count.
+                        census_cap = validator.resolve_ledger_resource_budget(max(1, len(raw)), max(1, len(raw)))
+                        demand = validator.inspect_ledger_resource_demand(ledger_path, census_cap, source_bytes=raw)
+                        raise self._insufficient(budget, len(raw), demand.required_events, "ledger exceeds bounded event count")
                     self._items[item] = (carrier, events, metadata, tuple(diagnostics))
                 else:
                     # A cached None means acquisition proved the ledger absent.
@@ -21930,6 +22296,77 @@ class _RetainedConsumerScanPreparation:
         if isinstance(prepared, Exception):
             raise prepared
         return prepared
+
+    @staticmethod
+    def _insufficient(ceiling, size, rows, reason):
+        return LifecycleError("WI-LEDGER-RESOURCE-INCOMPLETE", reason,
+            detail=LifecycleDiagnosticDetail("ledger-demand", (
+                ("requiredBytes", size), ("allowedBytes", ceiling.max_ledger_bytes),
+                ("requiredEvents", rows), ("allowedEvents", ceiling.max_events))))
+
+    def require_readable_ledger(self, item: Path, work_items: Path, *, navigation_bytes=False):
+        """Report an unread owner at the point its ledger is actually required."""
+        ledger = (item / "agent-runs.jsonl").relative_to(work_items).as_posix()
+        try:
+            if navigation_bytes and item in self._ledger_images:
+                carrier = self._ledger_images[item][0]
+                _verify_captured_file(carrier, "WI-LEDGER-RESOURCE-DRIFT", acquired_input=self.acquired_input)
+                return carrier.data
+            prepared = self.item(item)
+            if prepared is not None:
+                if navigation_bytes:
+                    return prepared[0].data
+                if prepared[3]:
+                    raise LifecycleError("WI-INCOMING-OWNER-LEDGER-READ", "ledger contains unreadable records")
+            if not navigation_bytes:
+                self._observed_claim_indices.add(item)
+        except (OSError, ValueError, LifecycleError) as exc:
+            code = getattr(exc, "failure_id", "WI-INCOMING-OWNER-LEDGER-READ")
+            detail = getattr(exc, "detail", None)
+            fields = detail.fields if detail is not None and detail.kind == "ledger-demand" else ()
+            cause = exc.args[0] if isinstance(exc, LifecycleError) else type(exc).__name__
+            # Here the selected role is a single journal. Preserve genuine
+            # topology failures; a failed metadata read of that journal alone
+            # is not an H1 artifact-set topology violation.
+            if (code == "WI-LEDGER-COMPAT-SET-TOPOLOGY"
+                    and cause == "H1 artifact-set path cannot be inspected"
+                    and isinstance(exc.__cause__, OSError)):
+                code = "WI-INCOMING-OWNER-LEDGER-READ"
+                cause = type(exc.__cause__).__name__
+            raise LifecycleError(code, f"cannot classify live incoming-link consumer: owner ledger {ledger}: {cause}",
+                detail=LifecycleDiagnosticDetail("incoming-owner-ledger", (
+                    ("phase", "ledger-read"), ("ledger", ledger), ("cause", code), *fields))) from exc
+        return None
+
+    def verify_observed_claim_indices(self, work_items: Path) -> None:
+        """Receive one current witness per owner before reporting an absence-based result."""
+        transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        for item in sorted(self._observed_claim_indices):
+            path = item / "agent-runs.jsonl"
+            image = self._ledger_images.get(item)
+            try:
+                if image is None:
+                    if _input_exists(path, self.acquired_input):
+                        raise LifecycleError("WI-LEDGER-RESOURCE-DRIFT", "previously absent journal appeared")
+                    if transaction is not None and self.acquired_input is None:
+                        transaction.observe_retained_inputs((), absent_paths=(path,))
+                else:
+                    carrier = image[0]
+                    if self.acquired_input is None and transaction is not None:
+                        transaction.observe_retained_inputs((carrier,))
+                    else:
+                        _verify_captured_file(carrier, "WI-LEDGER-RESOURCE-DRIFT", acquired_input=self.acquired_input)
+                        if transaction is not None:
+                            current = (_call_acquired_input(self.acquired_input, "current_capture", carrier)
+                                if _settled_history_input(self.acquired_input) is not None
+                                else self.acquired_input.files[carrier.path].current)
+                            transaction.observe_retained_inputs((current,))
+            except (OSError, LifecycleError) as exc:
+                ledger = path.relative_to(work_items).as_posix()
+                raise LifecycleError("WI-LEDGER-RESOURCE-DRIFT", f"owner journal selection changed: {ledger}",
+                    detail=LifecycleDiagnosticDetail("incoming-owner-ledger", (("phase", "ledger-read"),
+                        ("ledger", ledger), ("cause", getattr(exc, "failure_id", type(exc).__name__)),
+                        ("scanComplete", False)))) from exc
 
     def retained_claim_targets(self, item: Path) -> frozenset[str] | None:
         """Recognize addressed claims; the validator remains the admission authority."""
@@ -21961,19 +22398,21 @@ class _RetainedConsumerScanPreparation:
                             if (profile.get("purpose") == "retained-work-attachment"
                                     and event.get("scope") == [ref]
                                     and self.validator().retained_stewardship_event(event)):
-                                # Addressed assessments have a ledger order. The
-                                # last candidate still requires full authority,
-                                # current identity and relationship verification.
-                                self._current_attachment_events[item][ref] = ordinal
+                                # Keep ledger order. Only a fully qualified assessment of
+                                # another move may be passed over for a previous candidate.
+                                self._current_attachment_events[item].setdefault(ref, []).append(ordinal)
                         provenance = profile.get("provenance")
                         if isinstance(provenance, dict) and isinstance(provenance.get("snapshot"), str):
                             targets.add(provenance["snapshot"])
-                self._retained_claim_targets[item] = frozenset(targets)
+                # Valid addressed records can qualify individually; an unread
+                # record prevents the set from proving that a target is absent.
+                if not _diagnostics:
+                    self._retained_claim_targets[item] = frozenset(targets)
         return self._retained_claim_targets[item]
 
-    def current_attachment_event(self, item: Path, relative: str) -> int | None:
+    def attachment_event_ordinals(self, item: Path, relative: str) -> list[int]:
         self.retained_claim_targets(item)
-        return self._current_attachment_events.get(item, {}).get(relative)
+        return self._current_attachment_events.get(item, {}).get(relative, [])
 
 
 def _owned_work_item_leaf_location(
@@ -22000,7 +22439,8 @@ def _owned_work_item_leaf_location(
 
 
 def _retained_preimage_consumer(
-    consumer: Path, work_items: Path, *, scan_preparation: _RetainedConsumerScanPreparation | None = None, ledger_resource_budget=None,
+    consumer: Path, work_items: Path, *, scan_preparation: _RetainedConsumerScanPreparation | None = None,
+    ledger_resource_budget=None, retained_relocation: tuple[str, str] | None = None,
 ) -> bool:
     """Select only one bound payload or its exact provenance snapshot."""
     parts = consumer.relative_to(work_items).parts
@@ -22016,8 +22456,8 @@ def _retained_preimage_consumer(
     acquired_input = preparation.acquired_input
     selected_item = item if acquired_input is None else _call_acquired_input(acquired_input, "validator_path", item, validator)
     try:
-        current_attachment = preparation.current_attachment_event(item, relative)
-        if current_attachment is not None:
+        addressed = preparation.attachment_event_ordinals(item, relative)
+        if addressed:
             preparation.current_attachment_consumers[consumer] = "unqualified"
         elif trees is not None:
             for tree, (_, members) in trees.items():
@@ -22027,22 +22467,39 @@ def _retained_preimage_consumer(
         if prepared is None:
             return False
         carrier, events, metadata, _diagnostics = prepared
-        for ordinal, (event, identity) in enumerate(zip(events, metadata)):
-            if current_attachment is not None and ordinal != current_attachment:
-                continue
+        targets = preparation.retained_claim_targets(item)
+        if (targets is not None and relative not in targets
+                and (trees is None or all(parent.as_posix() not in targets
+                                          for parent in PurePosixPath(relative).parents))):
+            # Not an addressed payload/snapshot or member of a claimed tree.
+            # Ordinary navigation checks still run; only profile decoding is skipped.
+            preparation._observed_claim_indices.add(item)
+            return False
+        if addressed and (_diagnostics or len(metadata) != len(events)):
+            # A historical payload can be proved independently from one row;
+            # the *current* attachment decision cannot omit unparsed later rows.
+            preparation.current_attachment_consumers[consumer] = "ledger-unread"
+            return False
+        candidates = ((events[i], metadata[i]) for i in reversed(addressed)) if addressed else zip(events, metadata)
+        for event, identity in candidates:
             profile_errors: list[str] = []
             profiles = validator.retained_preimage_profiles(event, selected_item, profile_errors)
             if profile_errors:
+                if addressed:
+                    return False
                 continue
-            if current_attachment is not None:
+            if addressed:
                 profiles = [(entry, profile) for entry, profile in profiles
                             if entry["ref"] == relative and profile["purpose"] == "retained-work-attachment"]
                 if len(profiles) != 1:
                     return False
             for entry, profile in profiles:
+                if profile["purpose"] == validator._RETAINED_GROUP:
+                    # One report does not exempt a directory, report or custody path.
+                    continue
                 tree = profile["purpose"] == "legacy-package-tree"
                 if (profile["purpose"] == "retained-work-attachment" and relative == entry["ref"]
-                        and current_attachment is None):
+                        and not addressed):
                     continue
                 if tree:
                     if (trees is None or acquired_input is not None
@@ -22053,28 +22510,41 @@ def _retained_preimage_consumer(
                 run_id = event.get("runId")
                 if not isinstance(run_id, str) or sum(isinstance(row.get("runId"), str)
                     and row["runId"].casefold() == run_id.casefold() for row in events) != 1:
+                    if addressed:
+                        return False
                     continue
                 association_key = f"review-artifact-custody/historical-pass/{identity['sha256']}.json"
                 association = _capture_file_snapshot(item / association_key, failure_id="WI-CATEGORY-MIGRATION-INVENTORY",
                                                      maximum_bytes=validator.MAX_LEDGER_LINE_BYTES, acquired_input=acquired_input)
                 provenance = _capture_file_snapshot(item / profile["provenance"]["snapshot"],
                                                      failure_id="WI-CATEGORY-MIGRATION-INVENTORY", acquired_input=acquired_input)
-                payload = validator.capture_retained_preimage_payload(
-                    selected_item, entry, profile, report_data=provenance.data
-                )
                 # Resolve exactly the captured association/snapshot; unrelated
                 # declarations and legacy rows cannot become a new veto.
                 custody, custody_errors = validator.resolve_historical_pass_custody(
                     selected_item, carrier.data, events, metadata, selected_association=association_key,
                     candidate_blobs={association_key: association.data,
-                                     profile["provenance"]["snapshot"]: provenance.data}, ledger_resource_budget=ledger_resource_budget
+                                     profile["provenance"]["snapshot"]: provenance.data},
+                    ledger_resource_budget=preparation._ledger_images[item][1],
                 )
                 locator = custody.get((identity["line"], identity["sha256"], run_id, event.get("artifact")))
                 if custody_errors or locator != profile["provenance"]["snapshot"]:
+                    if addressed:
+                        return False
                     continue
+                try:
+                    payload = validator.capture_retained_preimage_payload(
+                        selected_item, entry, profile, report_data=provenance.data
+                    )
+                except validator.RetainedAttachmentContentMismatch:
+                    if addressed:
+                        preparation.current_attachment_consumers[consumer] = "content-mismatch"
+                        return False
+                    raise
                 record_errors: list[str] = []
                 if not validator._validate_event(event, selected_item, set(), record_errors,
                     historical_pass_snapshot=locator, retained_payloads={entry["ref"]: payload}) or record_errors:
+                    if addressed:
+                        return False
                     continue
                 captures = (carrier, association, provenance) if tree else (carrier, association, provenance, payload)
                 for snapshot in captures:
@@ -22090,11 +22560,14 @@ def _retained_preimage_consumer(
                     if consumer.relative_to(payload.path).as_posix() not in members:
                         continue
                     trees[payload.path] = (payload, members)
-                if current_attachment is not None:
-                    if not validator.retained_work_attachment_body_non_applicable(provenance.data):
-                        # This exact current assessment and payload are already
-                        # qualified, but their relationship result is not positive.
-                        preparation.current_attachment_consumers[consumer] = "verified-nonpositive"
+                if addressed:
+                    relationship = validator.retained_attachment_relationship(provenance.data, retained_relocation)
+                    if relationship != "non-applicable":
+                        preparation.current_attachment_consumers[consumer] = relationship
+                        if relationship == "scope-mismatch":
+                            # A verified decision confined to another move neither
+                            # approves nor revokes a decision for the current move.
+                            continue
                         return False
                 return True
     except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
@@ -22226,6 +22699,36 @@ def _incoming_consumer_failure_message(consumer_rel: str, phase: str) -> str:
     return message + guidance
 
 
+# Limits refusal reporting only; successful verification has no new limit.
+_INCOMING_OBSTACLE_REPORT_LIMIT = 512
+
+
+def _live_mutable_incoming_paths(work_items: Path) -> Iterable[Path]:
+    """Prune registered immutable archives before walking the live navigation candidates."""
+    archive_parents = {work_items / category.current_root for category in CATEGORIES.values()}
+    pending = [work_items]
+    while pending:
+        parent = pending.pop()
+        try:
+            with os.scandir(parent) as entries:
+                for entry in entries:
+                    if entry.name == "archive":
+                        continue
+                    child = Path(entry.path)
+                    yield child
+                    # Match the ordinary recursive glob's no-symlink-descent policy.
+                    if entry.is_dir(follow_symlinks=False):
+                        if child in archive_parents:
+                            pending.append(child)
+                        else:
+                            yield from _input_descendants(child)
+        except OSError as exc:
+            raise LifecycleError(
+                "WI-CATEGORY-MIGRATION-INVENTORY",
+                f"unable to enumerate current navigation sources: {parent.relative_to(work_items).as_posix()}",
+            ) from exc
+
+
 def _incoming_link_result(
     root: Path,
     owned_paths: Iterable[Path],
@@ -22236,6 +22739,7 @@ def _incoming_link_result(
     scan_markdown_links: bool = True,
     strict_consumer_reads: bool = False,
     acquired_input=None, retained_trees=None, ledger_resource_budget=None,
+    retained_relocation: tuple[str, str] | None = None,
 ) -> dict:
     work_items = _work_items_root(root, acquired_input=acquired_input, ledger_resource_budget=ledger_resource_budget)
     physical: list[dict[str, str]] = []
@@ -22272,19 +22776,8 @@ def _incoming_link_result(
     )
     work_items_resolved = _input_resolve(work_items, acquired_input)
 
-    for consumer in sorted(path for path in _input_descendants(work_items, acquired_input) if _input_is_file(path, acquired_input)):
-        if consumer.name in {"README.md", "index.md"}:
-            continue
-        consumer_resolved = _input_resolve(consumer, acquired_input)
-        if belongs_to_owned(consumer_resolved):
-            continue
-        consumer_rel = consumer.relative_to(work_items).as_posix()
-        if mutable_consumers_only and "archive" in Path(consumer_rel).parts:
-            continue
+    def inspect_consumer(consumer: Path, consumer_rel: str, leaf_location: tuple[Path, str] | None) -> None:
         ordinary_input_without_claim = False
-        leaf_location = _owned_work_item_leaf_location(
-            consumer_rel, consumer_resolved, work_items, work_items_resolved,
-        )
         if leaf_location is not None and leaf_location[1].startswith("inputs/"):
             input_item, input_ref = leaf_location
             try:
@@ -22293,29 +22786,59 @@ def _incoming_link_result(
                     preparation.validator().load_lifecycle_owner().LifecycleError):
                 claim_targets = None
             if claim_targets is not None and input_ref not in claim_targets:
+                preparation._observed_claim_indices.add(input_item)
                 ordinary_input_without_claim = True
-        if _retained_preimage_consumer(consumer, work_items, scan_preparation=preparation, ledger_resource_budget=ledger_resource_budget):
-            continue
+        if _retained_preimage_consumer(consumer, work_items, scan_preparation=preparation,
+                                      ledger_resource_budget=ledger_resource_budget, retained_relocation=retained_relocation):
+            return
         current_assessment = preparation.current_attachment_consumers.get(consumer)
         phase = "read"
         try:
-            relationship_pending = current_assessment == "verified-nonpositive"
+            relationship_pending = current_assessment in {
+                "verified-nonpositive", "scope-unbound", "scope-mismatch", "content-mismatch", "ledger-unread",
+            }
             if not relationship_pending:
-                consumer_bytes = _input_bytes(consumer, acquired_input)
+                if leaf_location is not None and leaf_location[1] == "agent-runs.jsonl":
+                    # Never reread a refused ledger without its byte ceiling.
+                    try:
+                        consumer_bytes = preparation.require_readable_ledger(
+                            leaf_location[0], work_items, navigation_bytes=True)
+                    except LifecycleError:
+                        if strict_consumer_reads:
+                            raise
+                        unverified_consumers.append({"consumer": consumer_rel, "phase": "ledger-read"})
+                        return
+                    if consumer_bytes is None:
+                        raise OSError("ledger no longer available")
+                else:
+                    consumer_bytes = _input_bytes(consumer, acquired_input)
                 if ordinary_input_without_claim and not current_assessment:
-                    continue
+                    return
                 phase = "decode"
                 classify_attachment = current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}
                 if classify_attachment or strict_consumer_reads:
                     observed = _incoming_attachment_kind(consumer_bytes)
                     relationship_pending = current_assessment is not None and observed.identity is not None
                     if classify_attachment and not current_assessment and observed.admitted is not None:
-                        continue
+                        # Word, unlike the other native opaque formats here,
+                        # supports a retained current attachment assessment.
+                        # Its ordinary admission is conditional on the owner's
+                        # current, readable claim inventory, including absence.
+                        if observed.admitted == "word-ooxml" and leaf_location is not None:
+                            try:
+                                preparation.require_readable_ledger(leaf_location[0], work_items)
+                            except LifecycleError:
+                                if strict_consumer_reads:
+                                    raise
+                                unverified_consumers.append({"consumer": consumer_rel, "phase": "ledger-read"})
+                        return
                     if strict_consumer_reads and observed.identity == "zip" and observed.cause is None:
                         relationship_pending = True
             if not relationship_pending:
                 text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
         except LifecycleError as exc:
+            if exc.detail is not None and exc.detail.kind == "incoming-owner-ledger":
+                raise
             raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY", f"incoming consumer {consumer_rel}: {exc}") from exc
         except (OSError, UnicodeError) as exc:
             if strict_consumer_reads:
@@ -22326,12 +22849,28 @@ def _incoming_link_result(
                 ) from exc
             if current_assessment:
                 unverified_consumers.append({"consumer": consumer_rel, "phase": phase})
-            continue
+            return
         if relationship_pending:
             if strict_consumer_reads:
+                if leaf_location is not None:
+                    preparation.require_readable_ledger(leaf_location[0], work_items)
                 reason = "current attachment relationship verification is incomplete"
                 detail = (("phase", "relationship"),)
-                if not current_assessment:
+                if current_assessment in {"scope-unbound", "scope-mismatch", "content-mismatch"}:
+                    if current_assessment == "content-mismatch":
+                        reason = "current attachment byte count or digest differs from the retained owner's pinned record"
+                    else:
+                        reason = ("registered attachment assessment has no machine-bound relationship scope"
+                                  if current_assessment == "scope-unbound" else
+                                  "verified attachment assessment covers another relocation")
+                        requested = " -> ".join(retained_relocation) if retained_relocation else reference
+                        reason += (f"; scope does not establish {requested}. Preserve its receipt; "
+                                   "use the owner's evidence for this exact move or the whole body's navigation role")
+                    detail += (("cause", "attachment-" + current_assessment),)
+                    if leaf_location is not None:
+                        detail += (("owner", leaf_location[0].relative_to(work_items).as_posix()),
+                                   ("attachmentRef", leaf_location[1]))
+                elif not current_assessment:
                     reason = "unsupported zip as a navigation document; verify the body's live relationships"
                     if leaf_location is not None:
                         owner = leaf_location[0].relative_to(work_items).as_posix()
@@ -22352,7 +22891,7 @@ def _incoming_link_result(
                 raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY", f"incoming consumer {consumer_rel}: {reason}",
                                      detail=LifecycleDiagnosticDetail("incoming-consumer", detail))
             unverified_consumers.append({"consumer": consumer_rel, "phase": "relationship"})
-            continue
+            return
         if reference in text:
             logical.append(
                 {"consumer": consumer_rel, "kind": "logical", "value": reference}
@@ -22382,6 +22921,71 @@ def _incoming_link_result(
                         "value": literal_path,
                     }
                 )
+
+    # Keep one actionable row per attachment or unreadable owner ledger; retain
+    # the legacy singleton refusal including its precise cause/remediation.
+    obstacles: dict[tuple[str, str], LifecycleDiagnosticDetail] = {}
+    first_failure: LifecycleError | None = None
+    scan_complete = True
+    paths = (_live_mutable_incoming_paths(work_items)
+             if mutable_consumers_only and strict_consumer_reads and acquired_input is None
+             else _input_descendants(work_items, acquired_input))
+    for consumer in sorted(path for path in paths if _input_is_file(path, acquired_input)):
+        if consumer.name in {"README.md", "index.md"}:
+            continue
+        consumer_resolved = _input_resolve(consumer, acquired_input)
+        if belongs_to_owned(consumer_resolved):
+            continue
+        consumer_rel = consumer.relative_to(work_items).as_posix()
+        if mutable_consumers_only and "archive" in Path(consumer_rel).parts:
+            continue
+        if len(obstacles) >= _INCOMING_OBSTACLE_REPORT_LIMIT:
+            scan_complete = False
+            break
+        leaf_location = _owned_work_item_leaf_location(
+            consumer_rel, consumer_resolved, work_items, work_items_resolved,
+        )
+        try:
+            inspect_consumer(consumer, consumer_rel, leaf_location)
+        except LifecycleError as exc:
+            if not strict_consumer_reads:
+                raise
+            detail = exc.detail
+            kind = detail.kind if detail is not None else None
+            local_refusal = kind in {"incoming-consumer", "incoming-owner-ledger"}
+            if not local_refusal and not obstacles:
+                raise
+            owner = leaf_location[0].relative_to(work_items).as_posix() if leaf_location else None
+            key = ("ledger", owner) if kind == "incoming-owner-ledger" and owner else ("consumer", consumer_rel)
+            if key not in obstacles:
+                obstacles[key] = LifecycleDiagnosticDetail(
+                    "incoming-obstacle",
+                    (("owner", owner), ("consumer", consumer_rel), ("failureId", exc.failure_id)),
+                    (detail,) if detail is not None else (),
+                )
+            if first_failure is None:
+                first_failure = exc
+            if not local_refusal:
+                # An unexpected/structural failure is not a resumable attachment
+                # observation. Keep the root failure as primary; do not scan on.
+                first_failure = exc
+                scan_complete = False
+                break
+    preparation.verify_observed_claim_indices(work_items)
+    if first_failure is not None:
+        if len(obstacles) == 1 and scan_complete:
+            raise first_failure
+        count = len(obstacles)
+        raise LifecycleError(
+            first_failure.failure_id,
+            f"{first_failure.args[0]}; unresolved incoming-link obstacles listed by owner",
+            detail=LifecycleDiagnosticDetail(
+                "incoming-consumer-obstacles",
+                (("scanComplete", scan_complete), ("reportedCount", count),
+                 ("totalObservedObstacles", count if scan_complete else None)),
+                tuple(obstacles.values()),
+            ),
+        ) from first_failure
     references = sorted(
         {tuple(sorted(row.items())): row for row in physical + logical}.values(),
         key=lambda item: (item["consumer"], item["kind"], item["value"]),
@@ -32539,6 +33143,11 @@ def build_parser() -> argparse.ArgumentParser:
     archive_successor.add_argument(
         "--inject-failure-at", choices=tuple(f"T{i}" for i in range(10)), help=argparse.SUPPRESS
     )
+    bug_source = sub.add_parser("create-current-bug-record")
+    _add_root(bug_source)
+    bug_source.add_argument("--slug", required=True)
+    bug_source.add_argument("--record-file", required=True)
+    bug_source.add_argument("--apply", action="store_true", required=True)
     supersede_bug = sub.add_parser("supersede-current-bug")
     _add_root(supersede_bug)
     supersede_bug.add_argument("--slug", required=True)
@@ -33079,6 +33688,14 @@ def main(argv: list[str]) -> int:
                 "WI-LIFECYCLE-TRANSITION-COMMITTED "
                 f"operation={result['operationId']} readme={result['readmeSha256']}"
             )
+        elif args.command == "create-current-bug-record":
+            result = create_current_bug_record(
+                root, args.slug, _read_arg_file(args.record_file),
+                ledger_resource_budget=ledger_resource_budget,
+                transition_resource_budget=transition_resource_budget, transition_output_ceiling=transition_output_ceiling,
+                transition_read_admission=transition_read_admission,
+            )
+            print(json.dumps(result, sort_keys=True))
         elif args.command == "supersede-current-bug":
             result = supersede_current_bug(
                 root,

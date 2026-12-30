@@ -178,7 +178,8 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                 lines = ["/".join(("C:", "Use" + "rs", f"inert-fixture-{i}", "sample.txt"))
                          for i in range(35)]
                 (repo / "fixture.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
-                git(repo, "add", "fixture.txt")
+                (repo / "clean.bin").write_bytes(b"\0inert graphics")
+                git(repo, "add", "fixture.txt", "clean.bin")
                 git(repo, "commit", "-qm", "inert history")
                 head = git(repo, "rev-parse", "HEAD")
                 nonce = "9" * 32
@@ -245,6 +246,94 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                     self.assertEqual(receive()["status"], "unavailable")
                 self.assertEqual(out.getvalue(), "")
                 self.assertEqual(err.getvalue(), "")
+
+    def test_private_preview_binds_whole_mixed_range_and_never_replays(self):
+        s = self.scanner
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo, home, receiver = root / "repo", root / "home", root / "receiver.git"
+            repo.mkdir()
+            (home / ".agents" / "publication").mkdir(parents=True)
+            env = {"HOME": str(home), "USERPROFILE": str(home),
+                   "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            with mock.patch.dict(os.environ, env), contextlib.chdir(repo):
+                git(repo, "init", "-q", "-b", "candidate")
+                git(repo, "commit", "--allow-empty", "-qm", "seed")
+                base = git(repo, "rev-parse", "HEAD")
+                git(repo, "branch", "main")
+                git(repo, "clone", "-q", "--bare", str(repo), str(receiver))
+                git(repo, "remote", "add", "origin", str(receiver))
+                lines = ["/".join(("C:", "Use" + "rs", f"inert-fixture-{i}", "sample.txt"))
+                         for i in range(188)]
+                (repo / "a.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
+                binary = repo / "z.bin"
+                binary.write_bytes(b"\0inert")
+                git(repo, "add", ".")
+                git(repo, "commit", "-qm", "mixed history")
+                head = git(repo, "rev-parse", "HEAD")
+                args = root, repo, head, base, "8" * 32
+                refs = dict(remote="origin", destination="main", source="candidate")
+                retained = []
+
+                def receive(material):
+                    retained.append(material)
+                    packet = material["packet"]
+                    decisions = [dict(id=row["id"], verdict="approve" if i < 135 else "reject",
+                                      reason="synthetic fixture") for i, row in enumerate(packet["occurrences"])]
+                    wire = json.dumps(dict(packetId=packet["packetId"], decisions=decisions,
+                                           removalCondition="fixture expires")).encode()
+                    return wire, "inert-run", "inert-artifact"
+
+                with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                    custody = s.PrivateReviewCustody()
+                    def resume(callback):
+                        return s.preview_private_history_review(*args, receive=callback, custody=custody, **refs)
+
+                    untouched = mock.Mock()
+                    with mock.patch.object(s, "read_private_history_capture", side_effect=KeyboardInterrupt):
+                        self.assertEqual(resume(untouched)["stage"], "before-review")
+                    untouched.assert_not_called()
+                    self.assertNotIn("rawBase64", repr(custody))
+                    self.assertIsNotNone(custody.material)
+                    with mock.patch.object(s, "capture_history_review") as no_replay:
+                        result = resume(receive)
+                        no_replay.assert_not_called()
+                    self.assertEqual(result, dict(status="preview", effect="not-applied",
+                                                  publicationAuthority=False, occurrences=188, rejected=53))
+                    self.assertEqual(len(retained), 1)
+                    self.assertEqual(len(retained[0]["content"]), 1)
+                    self.assertFalse(any(home.rglob("*.json")))
+                    def incomplete(material):
+                        wire, run, reference = receive(material)
+                        body = json.loads(wire)
+                        body["decisions"].pop()
+                        return json.dumps(body).encode(), run, reference
+                    def interrupted(material):
+                        raise KeyboardInterrupt
+                    with mock.patch.object(s, "capture_history_review") as no_replay:
+                        self.assertEqual(resume(incomplete)["stage"], "preview")
+                        self.assertEqual(resume(interrupted)["stage"], "review")
+                        self.assertEqual(resume(receive), result)
+                        def advance(material):
+                            git(repo, "commit", "--allow-empty", "-qm", "changed source")
+                            return receive(material)
+                        self.assertEqual(resume(advance)["stage"], "after-review")
+                        self.assertEqual(resume(untouched)["stage"], "before-review")
+                        untouched.assert_not_called()
+                        no_replay.assert_not_called()
+                    # The ordinary display filled on a.txt. A later binary finding
+                    # must still prevent review, without printing its contents.
+                    binary.write_bytes(b"\0" + lines[0].encode("ascii") + b"\0")
+                    git(repo, "commit", "-qam", "unsupported binary")
+                    other = root / "next"
+                    other.mkdir()
+                    blocked = s.preview_private_history_review(
+                        other, repo, git(repo, "rev-parse", "HEAD"), base, "7" * 32,
+                        custody=s.PrivateReviewCustody(), receive=untouched, **refs)
+                    self.assertEqual(blocked, dict(status="unavailable", publicationAuthority=False,
+                                                   stage="binary-finding"))
+                    untouched.assert_not_called()
+                self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
 
     def test_optional_preflight_cannot_consume_the_ordinary_scan_budget(self):
         from types import SimpleNamespace as Bag

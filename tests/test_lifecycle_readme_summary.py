@@ -299,3 +299,26 @@ def test_readme_refresh_accepts_exact_byte_cap_without_losing_operator_tail(tmp_
     assert result == hashlib.sha256(expected).hexdigest()
     assert readme.read_bytes() == expected
     assert module.render_readme_bytes(tmp_path) == expected
+
+
+def test_board_timestamp_reads_shared_declared_source_once(tmp_path, monkeypatch):
+    module = load_module()
+    shared = tmp_path / "epic.md"
+    write(shared, "Updated: 2026-12-28T14:30:00Z\n")
+    rows = []
+    for slug in ("alpha", "beta"):
+        own = tmp_path / slug / "status.md"
+        write(own, "Updated: 2026-12-28T09:00:00Z\n")
+        rows.append(module.ReadmeEntry("Current focus", f"work-item:{slug}", slug, own, False,
+                                      source_paths=[own, shared]))
+    reads = []
+    capture = module._capture_file_snapshot
+
+    def count(path, **kwargs):
+        reads.append(path)
+        return capture(path, **kwargs)
+
+    monkeypatch.setattr(module, "_capture_file_snapshot", count)
+    assert module._canonical_timestamp(rows) == "2026-12-28T14:30:00Z"
+    assert reads.count(shared) == 1
+    assert sorted(reads) == sorted((shared, *(row.link for row in rows)))

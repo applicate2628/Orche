@@ -248,6 +248,35 @@ class SkillWorkflowProbeTests(unittest.TestCase):
             saved = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(saved["arms"]["workflow"]["verdict"], "ungraded")
 
+    def test_evolving_chats_and_adjacent_skills_remain_discoverable(self):
+        rows, _ = probe.pack_catalog()
+        for query, skill in (
+            ("актуальный остаток", "knowledge-consolidation"),
+            ("reconcile chat edits", "knowledge-consolidation"),
+            ("consolidate notes and drafts", "knowledge-consolidation"),
+            ("work-items archive moves", "knowledge-archivist"),
+            ("semantic-currency reconciliation", "knowledge-archivist"),
+            ("port triplet aggregate lane", "vcpkg-builder"),
+            ("receiving-side runtime proof", "vcpkg-builder"),
+        ):
+            with self.subTest(query=query):
+                offered = probe.resolve(["--skill-query", query], rows)["skills"]
+                self.assertIn("pack:" + skill, {row["id"] for row in offered})
+        target = "pack:knowledge-consolidation"
+        worker = probe.resolve(probe.RESOLVE_ARGS + ["--worker-skill-id", target], rows)
+        self.assertEqual(worker["invocation"]["taskSkill"]["id"], target)
+
+    def test_scientific_pdf_from_conversation_offers_both_skills(self):
+        rows, _ = probe.pack_catalog()
+        for query, required in (
+            ("сконсолидируй всё в научный PDF", {"knowledge-consolidation", "scientific-exposition"}),
+            ("примени консолидацию чата", {"knowledge-consolidation"}),
+            ("консолидация", {"knowledge-consolidation"}),
+        ):
+            with self.subTest(query=query):
+                offered = probe.resolve(["--skill-query", query], rows)["skills"]
+                self.assertLessEqual({"pack:" + name for name in required}, {row["id"] for row in offered})
+
     def test_scientific_cases_are_offered_by_the_live_catalog(self):
         cases = probe.load_cases()
         rows, _ = probe.pack_catalog()

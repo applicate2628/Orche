@@ -19,7 +19,8 @@ Common-skill index (installed names):
 - `$manual-repo-transfer` — knowledge-style. Prepare a Git repository for an offline machine transfer by inventorying dirty, ignored, recovery, and runtime state; create and validate a selected byte-only transfer bundle; and produce preview-only cleanup evidence. Actual transfer waits for current tasks and pull-request gates to pass; it never authorizes deletion, wipe, or publication.
 - `$explain-simply` — knowledge-style. Turn concepts, code paths, results, decisions, or learner notes into reader-tailored plain-language explanations with analogies, explicit assumptions, and term definitions.
 - `$implementation-to-theory` — knowledge-style. Reconstruct the theory, numerical algorithms, and derivation behind existing scientific code with equation-to-implementation traceability, explicit conventions and limitations, and verified technical illustrations; it does not authorize solver changes, expensive computations, or publication.
-- `$scientific-exposition` — knowledge-style. Write, typeset, audit or adapt scientific arguments, equations and tables across disciplines and formats. Preserve evidence, reasoning, scope and checks when changing the presentation.
+- `$knowledge-consolidation` — knowledge-style. Reconcile evolving notes, drafts and conversations into a current account. Trace corrections through dependent results and retain useful explanations and open questions. Works alone or before scientific exposition. For scientific PDFs pass the retained evidence, decisive examples and any style requirements to the latter.
+- `$scientific-exposition` — knowledge-style. Write, typeset, audit or adapt scientific arguments, equations and tables across disciplines and formats. Preserve evidence, reasoning, scope and checks when changing the presentation. Owns the default print profile for new scientific PDFs.
 
 ## Terms and Abbreviations
 

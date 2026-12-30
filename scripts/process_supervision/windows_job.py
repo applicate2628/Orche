@@ -7,6 +7,7 @@ descriptor only after ``take_*_fd`` transfers it. No PID-based operation exists.
 from __future__ import annotations
 
 import ctypes
+from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass
 from functools import cmp_to_key
@@ -15,7 +16,7 @@ import os
 import subprocess
 import threading
 import time
-from typing import Callable, Literal, Mapping, Sequence
+from typing import Callable, Iterator, Literal, Mapping, Sequence
 
 
 WINDOWS_JOB_MODULE_CONTRACT_V1 = "orchestrarium.windows-job.module.v1"
@@ -28,6 +29,28 @@ class WindowsJobError(RuntimeError):
         super().__init__(f"{failure_id}:{stage}")
         self.failure_id = failure_id
         self.stage = stage
+
+
+def _launch_time_left(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise WindowsJobError("WJOB-DEADLINE", "launch")
+    return remaining
+
+
+@contextmanager
+def _lock_before_deadline(lock: threading.Lock, deadline: float) -> Iterator[None]:
+    while True:
+        remaining = _launch_time_left(deadline)
+        wait = min(remaining, threading.TIMEOUT_MAX)
+        if lock.acquire(timeout=wait):
+            try:
+                yield
+            finally:
+                lock.release()
+            return
+        if wait == remaining:
+            raise WindowsJobError("WJOB-DEADLINE", "launch")
 
 
 class WindowsInheritanceCoordinatorV1:
@@ -424,7 +447,11 @@ class WindowsJobProcessV1:
             assert handle is not None
             # An open-ended interactive wait still returns to Python to handle
             # cancellation. A slice is not a deadline for the owned process.
-            wait_ms = 250 if remaining is None else max(1, min(0xFFFFFFFE, int(remaining * 1000)))
+            wait_ms = 250 if remaining is None else int(min(0xFFFFFFFE, remaining * 1000))
+            # A zero-duration poll above already checked for an observed exit.
+            # A finite sub-millisecond remainder cannot fund a native wait.
+            if wait_ms == 0:
+                return None
             result = self._api.k32.WaitForSingleObject(handle, wait_ms)
             if result not in (self._api.WAIT_OBJECT_0, self._api.WAIT_TIMEOUT):
                 raise WindowsJobError("WJOB-DIRECT-WAIT", "execution")
@@ -516,10 +543,11 @@ class WindowsJobProcessV1:
                         if self._record_grace and self.grace_observation is None:
                             self.grace_observation = (time.monotonic(), active)
                         self.terminate_job()
-                if now >= deadline:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     self._issues.append("WJOB-JOB-NONEMPTY")
                     break
-                time.sleep(min(0.01, max(0.0, deadline - now)))
+                time.sleep(min(0.01, remaining))
         except WindowsJobError as exc:
             self._issues.append(exc.failure_id)
             self.terminate_job()
@@ -603,7 +631,13 @@ class WindowsJobOwnerV1:
         api: WindowsKernelV1 | None = None,
         job_memory_limit_bytes: int | None = None,
         no_console: bool = False,
+        deadline: float | None = None,
     ) -> WindowsJobProcessV1:
+        """Optionally bound launch and owner-side rollback by one monotonic deadline.
+
+        A synchronous OS call or caller callback cannot itself be preempted.
+        Once custody transfers, the caller continues to own settlement.
+        """
         if os.name != "nt":
             raise WindowsJobError("WJOB-UNAVAILABLE", "launch")
         import msvcrt
@@ -618,6 +652,10 @@ class WindowsJobOwnerV1:
         if custody is not None and custody.owner is not None:
             raise WindowsJobError("WJOB-REQUEST", "launch")
         validate_job_memory_limit(job_memory_limit_bytes)
+        if deadline is not None:
+            if not math.isfinite(deadline):
+                raise WindowsJobError("WJOB-DEADLINE", "launch")
+            _launch_time_left(deadline)
         if coordinator is None:
             coordinator = WindowsInheritanceCoordinatorV1()
         if coordinator.poisoned:
@@ -700,7 +738,8 @@ class WindowsJobOwnerV1:
                 )
                 env_block = ctypes.create_unicode_buffer(block_text)
             child_names = () if inherit_stdio else ("stdin_child", "stdout_child", "stderr_child")
-            with coordinator.lock:
+            lock = coordinator.lock
+            with (lock if deadline is None else _lock_before_deadline(lock, deadline)):
                 if coordinator.poisoned:
                     raise WindowsJobError("WJOB-INHERITANCE-POISONED", "handle-preparation")
                 enabled: list[str] = []
@@ -721,6 +760,8 @@ class WindowsJobOwnerV1:
                         nonlocal created_once, pending_creation
                         if created_once:
                             raise WindowsJobError("WJOB-CREATE-REENTRY", "process-create")
+                        if deadline is not None:
+                            _launch_time_left(deadline)
                         created_once = True
                         pending_creation = PROCESS_INFORMATION()
                         created = bool(k.CreateProcessW(
@@ -736,6 +777,8 @@ class WindowsJobOwnerV1:
                         pending_creation = None
                         return created
 
+                    if create_gate is not None and deadline is not None:
+                        _launch_time_left(deadline)
                     created = create_once() if create_gate is None else create_gate(create_once)
                     if not created_once or not created:
                         raise WindowsJobError("WJOB-PROCESS-CREATE", "process-create")
@@ -774,7 +817,11 @@ class WindowsJobOwnerV1:
                 except OSError as exc:
                     raise WindowsJobError("WJOB-FD-TRANSFER", "handle-preparation") from exc
             if before_resume is not None:
+                if deadline is not None:
+                    _launch_time_left(deadline)
                 before_resume()
+            if deadline is not None:
+                _launch_time_left(deadline)
             if custody is not None:
                 # Transfer cleanup responsibility before the target can run.
                 custody.owner = process
@@ -798,7 +845,10 @@ class WindowsJobOwnerV1:
                 process._adopt_created_process(pending_creation)
             closure = None
             try:
-                closure = process.close()
+                if deadline is None:
+                    closure = process.close()
+                else:
+                    closure = process.settle(deadline, terminate=True)
             except BaseException as cleanup:
                 # Keep the original launch exception; no further close is safe
                 # when the first settlement attempt did not report its outcome.

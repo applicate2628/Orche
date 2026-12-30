@@ -4243,7 +4243,7 @@ class TestPublicationReviewedExceptionGateR2(unittest.TestCase):
             with self.assertRaises(module.PrRouteDenied) as caught:
                 module._run_authoritative_scan(native, "unused", "unused")
         self.assertEqual(caught.exception.failure_id, "PGG-SCAN-PROVENANCE")
-        self.assertEqual(module._format_scanner_refusal(caught.exception), " Capture step: scanner-source.")
+        self.assertEqual(module._format_scanner_refusal(caught.exception), " Capture step: scanner-source. The scanner child for this scan was not launched.")
 
     def test_native_source_diagnostic_attribute_read_cannot_replace_denial(self) -> None:
         module = self._module()
@@ -4258,7 +4258,7 @@ class TestPublicationReviewedExceptionGateR2(unittest.TestCase):
             with self.assertRaises(module.PrRouteDenied) as caught:
                 module._run_authoritative_scan(native, "unused", "unused")
         self.assertEqual(caught.exception.failure_id, "PGG-SCAN-PROVENANCE")
-        self.assertEqual(module._format_scanner_refusal(caught.exception), " Capture step: scanner-source.")
+        self.assertEqual(module._format_scanner_refusal(caught.exception), " Capture step: scanner-source. The scanner child for this scan was not launched.")
 
     @unittest.skipUnless(os.name == "nt", "Windows source-open code")
     def test_native_source_windows_open_error_keeps_win32_code(self) -> None:

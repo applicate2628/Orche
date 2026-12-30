@@ -5,13 +5,289 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-30
+
+- Consolidation preserves which results belong to the same case.
+  Scientific explanations check joint outcomes from common inputs and
+  catch swapped roles across figures and text even when totals agree.
+
+- Consolidation now distinguishes conditions that affect a result from
+  labels used to look it up. Scientific reports follow the reader's task
+  across sections. Checking transitions with headings hidden catches
+  missing reasoning even when each answer reads well on its own.
+
+- Scientific document reviews now check the first chapter with the cover
+  hidden and keep working diagrams beside the setup. Follow a term into
+  later examples to catch changed assumptions and missing selection
+  rules. Check spacing on dense pages without shrinking the text.
+
+- A short request to consolidate a chat into a PDF now uses the discussion
+  to distinguish an engineering explanation from minutes. An account of
+  past decisions stays separate from any newly requested design or review.
+  Explanations introduce the practical question in plain language and
+  check whether readers can interpret the first formula and each change
+  of representation without looking ahead.
+
+- Scientific explanations of changes to an existing procedure now start
+  where readers need the result. Reviewers check whether each route
+  actually produces the input used there and distinguish the general
+  procedure from assumptions made for an example.
+
 ## 2026-12-29
+
+- Distribution now qualifies the exact compiled MSI byte payload against the
+  authored detached seal. The fixed read-only database owner derives cabinet
+  member identity, order and size from qualified file/media rows, then uses
+  the Windows Cabinet decoder to stream each embedded cabinet into an
+  incremental digest receiver. No decoded member is written to disk, and
+  external or continuation cabinet input is not accepted. A successful
+  qualification verifies decoded file content and complete layout, not
+  payload version metadata, publisher identity or installation authority.
+
+- Scientific revisions now follow each argument through its later uses and
+  through the point where alternative approaches rejoin. Readers can check
+  a change of reference or an inference even when a worked example would
+  give the right answer by accident. The exercises show how to find a
+  second gap without lengthening sound explanations.
+
+- Scientific revisions now check whether readers can explain the decisive
+  step with the rule and answer hidden. Worked examples show how to replace
+  repetition with the missing reasoning within the same space and how to
+  recognize a question the evidence leaves open.
+
+- Scientific explanations now introduce and answer the question at each
+  level. A reader can interpret a subsection before reading ahead and see
+  how its findings support the larger conclusion. Short explanations can
+  do this without extra headings or repeated summaries.
+
+- The source distribution tooling now checks the authored compiled MSI data
+  table layout on the held artifact using its previously observed metadata and
+  independent recipe/seal pins. It checks the standard destination roots,
+  the retained feature's local-install settings and the relative order of
+  standard actions, regardless of row order or gaps in sequence numbers.
+  The effective compressed-source type is checked against the package default
+  and file flags. File names and key-path version declarations cannot substitute
+  directory source-name syntax or companion-file references.
+  This verifies structural declarations, not actual payload versions, CAB
+  content, other summary flags, release authenticity or installation.
+
+- The distribution source tooling can read the exact independently pinned
+  MSI product, package, version and target metadata from a held ordinary file
+  without launching the installer. This is metadata observation only, not CAB
+  or payload qualification, release authentication or deployment authority.
+
+- Review loops now reject a new Git commit with the same committed tree as
+  the preceding reviewed artifact, including delta review rounds. Unchanged
+  content no longer spends a round or alters prior evidence; a changed tree
+  still starts the next review.
+
+- Archive-with-successor board prediction now uses exact status snapshots for
+  unrelated ordinary active tasks instead of copying their attachment trees.
+  Selected, uncertain and other planned sources retain the existing shadow;
+  the actual lifecycle/link checks and final README digest are unchanged.
+
+- Scientific documents connect each question to its solution and conclusion.
+  Readers see why a concept enters, which related cases change the answer,
+  and how the options compare in diagrams, tables and supported estimates.
+  Consolidation preserves standalone alternatives and their dependencies.
+  Review now checks each promised output even when methods share a step.
+
+- The distribution source tooling now correlates a qualified GitHub release
+  verification result with the independently selected tag, source and exact
+  manifest and named asset digests. This adds no release acquisition, runtime
+  authority or installer execution.
+
+- The Windows distribution source tooling now binds exact release artifact
+  metadata to the verified candidate, complete detached seal and independently
+  observed MSI identifiers and digests. The receiver checks independent pins
+  before parsing seal data. This adds no runtime installation or activation route.
+
+- Knowledge consolidation keeps the cases that change a decision with the
+  evidence behind it. Scientific exposition carries those cases into a
+  worked check and looks for errors that a correct total can hide. New
+  scientific PDFs use consistent typography and blue and terracotta accents
+  by default, with explicit publication styles taking precedence.
+
+- Generated work-item boards now link to the exact archived evidence file even
+  when its name contains spaces, parentheses, a hash, or a literal percent.
+  Only the displayed Markdown destination is encoded; owner and input-digest
+  paths remain unchanged.
+
+- Escape bracket delimiters and literal backslashes in generated board link
+  labels. Archive filenames and work-item titles retain their visible text
+  and navigate to the intended entry without changing source ownership.
+
+- The MiMo ACP receiver now preserves already received partial text when an
+  ordinary correlated prompt error arrives before its notification callback
+  settles. The error remains incomplete, with no false terminal acceptance
+  or new live route.
+
+- Canonical current bug records can now be created through the existing
+  lifecycle owner with native no-replace publication. The result identifies
+  the new declared Context and byte revision without reading unrelated bug
+  bodies. Existing records are not edited or rebound by this producer; the
+  direct-write, status-transition and close paths and existing board checks
+  remain unchanged.
+
+- The distribution source owner can now describe one sealed Windows candidate
+  in a declarative MSI data recipe with a fixed per-candidate Program Files
+  leaf and explicit payload members. This is source authoring only, with no
+  package build, deployment authorization, installation or activation.
+- The MSI display label now fits Windows Installer's ProductName limit while
+  retaining the complete candidate identity. A future deployment must establish
+  a fresh product registration as well as a fresh retained directory.
+
+- Data-only receiving now distinguishes definite absence from an unavailable
+  filesystem observation at its fixed attempt, destination and receipt paths.
+  Unknown effects are preserved rather than repeated or reported as complete.
+
+- The trusted distribution owner now has one typed internal receiving entry
+  for fresh data-only staging and retention, or exact recovery after a lost
+  response. It reuses the existing fixed destination and custody checks,
+  preserves uncertain attempts, and does not authenticate a handoff or
+  activate a release.
+
+- Windows receiving promotion and read-only recovery now bind the existing
+  native volume, file index and creation-time generation of the directory.
+  An unavailable witness cannot confirm the attempt, even when its bytes
+  match the payload seal.
+
+- A trusted distribution owner can assemble an exact staged candidate without
+  executing the received builder. The Windows receiving operation verifies
+  its original payload seal, moves a fresh same-parent generation without
+  replacement, and verifies the retained copy again. Its exact promotion
+  receipt supports read-only recovery; no activation or receiver trust is
+  implied.
+
+- The distribution owner can now stage an exact received candidate as inert
+  data in its already controlled store, independently verifying the original
+  and copied payloads without starting candidate code. Exact attempt recovery
+  is read-only and partial attempts remain separate. This does not activate
+  a release or establish a protected receiver.
+
+- Before reviewing a group of retained attachments, owners can now obtain one
+  read-only inventory with the paths, byte sizes and hashes of every ordinary
+  file in their selected directory. Incomplete reads name the affected scope;
+  neither the inventory nor a shared directory constitutes a review verdict.
+
+- A steward who has independently examined an explicitly listed group can
+  now register that one assessment through the existing ledger append,
+  without creating a separate PASS for every ZIP. The complete inventory
+  and scoped review are bound to one immutable report; merely inventorying
+  the files or recognizing their format supplies no review authority. The same
+  immutable report receipt can be recovered after a lost response. Registration
+  rejects members with unexpected paths or sizes before reading their bodies,
+  and verifies each exact digest before ZIP classification. This adds registration
+  and receipt recovery, not ordinary close authority for the group.
+
+- Maintainers can refresh selected Lead successor tree hashes once from the
+  composed source before review. Previously reviewed origin and role-pair
+  decisions remain unchanged, so unrelated managed helper edits do not
+  require manual hash recalculation. The exact committed candidate and its
+  explicit bundle target/profile determine the selected application input;
+  the generator emits a separate review artifact and does not
+  overwrite source. Installation and release checks keep
+  their existing exact source, ownership and receipt requirements.
+
+- Private history review can now prepare text findings in a mixed range
+  after checking binary content. A binary finding still blocks handoff
+  even after the display fills. The receiving owner can retry a failed
+  identity check with the original material in memory and preview a
+  complete review without applying it. Ordinary push checks are unchanged.
+
+- Windows Job callers can pass an absolute `time.monotonic()` deadline to
+  `WindowsJobOwnerV1.launch`. A rejected launch no longer gets another five
+  seconds to wait for cleanup when the caller supplies a deadline. The original
+  launch error and any unresolved cleanup remain visible. Leaving the deadline
+  out keeps the previous behavior.
+- Finite Windows Job waits now recalculate the remaining budget after native
+  settlement operations and do not round up a sub-millisecond wait. A caller
+  with no wait budget left receives the observed result or unresolved status.
+
+- A scanner-source capture refusal now reports that the failing scan's child
+  was not launched. It makes no claim about other scans in the same publication
+  request or earlier attempts, and does not change any publication checks.
+
+
+- During MiniMax ACP setup, a confirmed model that changes and changes back
+  no longer permits a prompt. During a prompt, the adapter keeps partial text
+  and reports an invalid stop reason from typed SDK replies without hiding an
+  earlier profile error. This does not enable live MiniMax dispatch.
+
+- Legacy `agent-run-ledger init` now uses the same project transaction as task
+  closure before creating an active item or changing its status and ledger.
+  If that project is busy, initialization leaves those files untouched and can
+  be retried after the operation finishes. Other projects remain independent.
+
+- Retrying compatibility initialization after a task was archived no longer
+  recreates it as active. Unclassified archived data named for that task also
+  prevents a duplicate identity. A free identity remains available for
+  manual recovery.
+
+
+- The retained-assessment writer can now emit or recover a material-source
+  receipt for the exact immutable historical evidence copy it created.
+  Recovery verifies the selected producer row and custody association,
+  without reopening the original evidence, report or a neighboring owner.
+  This receipt does not establish roles for other material or authorize closing
+  a work item.
+
+- When closing a task, incoming-link discovery now skips the registered
+  immutable archive directories before traversal. Live documents and unknown
+  active attachments still receive the same checks; full-history scans do not
+  use this shortcut.
+
+- Looking up one work item's location now checks the names and kinds of possible
+  archive matches instead of opening unrelated archived payloads. An unresolved
+  name collision or mixed collection is still reported. Full archive audits and
+  board verification remain separate and retain their content checks.
+
+- Closing a work item no longer takes a bug whose declared Context changes
+  between selection and preparation, even if a disposition names the new file
+  hash. Explicitly selected placeholder bugs use the same discovery pass.
+  Board timestamps read a shared epic or roadmap once per timestamp calculation.
+
+- Closing a task reads each neighboring attachment owner's journal against its
+  own captured size and row count. Explicit limits still apply; an incomplete
+  read names the journal and its budget rather than asking the owner to register
+  an existing assessment again. Unaddressed attachments no longer cause a full
+  repeat search through all records of a completely read journal.
+
+- A ZIP review for one task's archive move no longer excuses another task's
+  move. The archiver distinguishes an exact move from a review of the full
+  attachment body, keeps earlier review evidence intact, and reports when an
+  existing review does not establish the requested scope. It can identify a
+  changed recorded size without reopening unrelated evidence. One strict pass
+  lists observed obstacles and their owners, marks incomplete lists, and never
+  treats an unresolved relationship as permission to move the task.
+
+- A current retained attachment decision must come from a complete owner
+  journal. Ordinary Word admission also receives a current owner claim check;
+  an unread journal or a newly appeared claim cannot become permission to
+  archive. Earlier reviews with broken custody no longer erase the confirmed
+  scope of a later, valid review.
 
 - Authors adapting a clear explanation into a report can now check whether a
   reader can follow the same example and reach the key inference unaided.
   The scientific exposition exercises show how an omitted premise changes
   the answer and when a shorter presentation still works. Both pack checks
   now recognize the revised shared text.
+
+- The new `knowledge-consolidation` skill turns revised conversations and
+  drafts into one current account. It follows a correction through calculations,
+  captions and decisions while preserving the explanations that still work.
+  Readers can distinguish a revised assessment from what someone actually
+  decided. Use it alone or before scientific exposition. Russian searches
+  for an article audit now find scientific exposition again. A shorter
+  vcpkg builder description keeps the catalog within its limit. The installer
+  recognizes the previous stock copies of both edited skills while still
+  protecting local changes.
+
+- For a full derivation, the scientific exposition guide now leads from the
+  problem to the requirements that determine each method. Authors can test
+  each route with the answers and supplements hidden, then change an input
+  to expose missing decisions. A worked example shows how an explanation
+  can fail this check even when both final answers are correct.
 
 - Goal observation now distinguishes admitted work from other active records
   in the same root and reports whether their declared epic actually resolves

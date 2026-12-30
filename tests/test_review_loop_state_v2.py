@@ -1128,6 +1128,74 @@ def test_next_round_rejects_unchanged_artifact_after_revise(
     assert _tree_bytes(repo / ".scratch" / "reviews") == before
 
 
+@pytest.mark.parametrize("affected_lanes", ((), ("surgical",)), ids=["full", "delta"])
+def test_next_round_rejects_distinct_git_commit_with_identical_tree(
+    tmp_path: Path, affected_lanes: tuple[str, ...],
+) -> None:
+    repo = _repo(tmp_path)
+    prior_commit = _git_revision(repo)
+    state = repo / ".scratch" / "reviews" / "loop-a" / "state.json"
+    begin_args = _begin_arguments(repo, state)
+    begin_args[-2:] = ["--git-revision", prior_commit]
+    begun = _run(repo, *begin_args)
+    assert begun.returncode == 0, begun.stderr
+    first = json.loads(begun.stdout)
+    _complete_initial_revise(repo, state, first)
+    initial = json.loads(state.read_text(encoding="utf-8"))["rounds"][0]
+
+    def commit(message: str, *, allow_empty: bool = False) -> str:
+        args = [
+            "git", "-C", str(repo), "-c", "user.name=Review Loop Test",
+            "-c", "user.email=review-loop@example.invalid", "commit", "-q", "-m", message,
+        ]
+        if allow_empty:
+            args.append("--allow-empty")
+        subprocess.run(args, check=True)
+        return subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+    def tree_oid(commit_oid: str) -> str:
+        return subprocess.check_output(
+            ["git", "-C", str(repo), "rev-parse", "--verify", f"{commit_oid}^{{tree}}"],
+            text=True,
+        ).strip()
+
+    unchanged = commit("metadata-only follow-up", allow_empty=True)
+    assert unchanged != prior_commit
+    assert tree_oid(unchanged) == tree_oid(prior_commit)
+
+    diff = _text(repo / ".scratch" / "git-diff.txt", "claimed correction\n")
+    unproven = _text(state.parent / "artifacts" / "round-9-unproven.snapshot", "prior candidate\n")
+    unproven_before = unproven.read_bytes()
+    previous = _tree_bytes(repo / ".scratch" / "reviews")
+    args = [
+        "next-round", "--state", state, "--operation-id", "round-2",
+        "--diff-file", diff, "--git-revision", unchanged,
+    ]
+    for lane in affected_lanes:
+        args.extend(("--affected-lane", lane))
+
+    refused = _run(repo, *args)
+
+    assert refused.returncode == 1, refused.stdout
+    assert refused.stdout == ""
+    assert "identical Git tree" in refused.stderr
+    assert _tree_bytes(repo / ".scratch" / "reviews") == previous
+
+    _text(repo / "artifact.md", "corrected artifact contents\n")
+    subprocess.run(["git", "-C", str(repo), "add", "artifact.md"], check=True)
+    changed = commit("substantive artifact correction")
+    assert tree_oid(changed) != tree_oid(prior_commit)
+    args[args.index("--git-revision") + 1] = changed
+    accepted = _run(repo, *args)
+    assert accepted.returncode == 0, accepted.stderr
+    second = json.loads(accepted.stdout)
+    assert second["round"] == 2
+    assert second["artifact_revision"] == f"git:{changed}"
+    persisted = json.loads(state.read_text(encoding="utf-8"))
+    assert len(persisted["rounds"]) == 2 and persisted["rounds"][0] == initial
+    assert unproven.read_bytes() == unproven_before
+
+
 def test_next_round_accepts_new_frozen_revision_after_revise(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     state, receipt = _begin(repo)

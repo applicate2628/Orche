@@ -68,6 +68,16 @@ Use the helper only when migrating a legacy work item that already has `status.m
 or when a manual recovery requires compatibility initialization before the first ledger event.
 Canonical staged starts already have their admission event; the undelegated
 quick-fix path remains ledger-free until real delegated work needs a ledger.
+Compatibility initialization shares the selected project's lifecycle transaction.
+If a close or other lifecycle operation holds it, `init` reports
+`WI-LIFECYCLE-LOCK-HELD` without creating an item or changing its status or
+ledger. Retry when that project is free; another project's work is independent.
+Before creating a missing active directory, initialization checks the selected
+work-item identity. A backlog or archived item cannot be recreated at the
+active address by retrying `init`; use the existing lifecycle location instead.
+An unresolved archive directory named for this identity also prevents creation.
+An unoccupied identity remains available for manual recovery.
+This coordinates Orche writers, not editors writing directly to the filesystem.
 
 ```bash
 python scripts/agent-run-ledger.py --work-item work-items/active/<slug> init --primary-task "Implement accepted plan" --stage "Plan"
@@ -626,6 +636,40 @@ python scripts/mutate-work-item.py --root . revoke-legacy-ledger-obligation --sl
 
 `WI-LEDGER-MIGRATION-REVOKED` restores the original invalid diagnostic in the
 effective view; it never deletes the apply anchor or the source line.
+
+### Create one current bug source through the lifecycle owner
+
+The existing physical lifecycle owner provides an opt-in, create-only producer
+for the canonical `work-items/bugs/<slug>.md` registry. It creates a new
+open bug under the same owner used by close and archive operations, without
+scanning other bug bodies. Provide the complete proposed UTF-8 record:
+
+```shell
+python scripts/mutate-work-item.py create-current-bug-record --root . --slug <bug-slug> --record-file <proposed-markdown> --apply
+```
+
+The initial publication requires an unoccupied current and archived identity and
+one authoritative identity, Context and open status. Native create-only
+publication does not replace a destination, including one that appeared outside
+the lifecycle lock. The physical record is the sole source of the declared
+association; the result describes the absence before creation and the actual
+Context and SHA-256 after creation. An occupied identity, including an exact
+matching record, does not represent a new creation or grant replacement. On
+interruption or a lost result, inspect the actual source revision; a temporary
+locator (which may have moved) is not evidence of a completed effect.
+
+This is a producer slice, not the complete declared-source model. It does not
+disable independently authorized direct writers, edit or rebind an existing
+record, rename or remove a record, perform status transitions, grant close
+authority, or claim a complete Context inventory. A cooperative lifecycle lock
+does not exclude separate direct writers of the same current record. An observed
+byte revision is not an atomic compare-and-replace authorization; updates and
+Context reassignment need an actual unified selected-record writer contract
+before they can be admitted here. The existing board projection still requires
+its normal refresh and verification; the result reports
+`boardProjection=not-refreshed`. The current complete-input digest requires a
+separate board-owner contract before an incremental projection is possible.
+Ordinary close retains its existing association and freshness checks.
 
 ### Close with current-bug dispositions
 
@@ -1248,6 +1292,42 @@ The public writer captures the unchanged payload and accepted report, validates 
 
 For an existing package at a legacy item-relative leaf under artifacts/, the same custody contract accepts purpose legacy-opaque-artifact. An actual new stewardship review must bind the exact package size and SHA-256 and its provenance report; never backdate a run or infer admission from a release log. ZIP and gzip-compressed tar representations are recognized without extracting or validating members. The package stays at its original path. Unreviewed siblings, text mislabeled as an archive, and changed files retain ordinary navigation checks.
 
+To prepare a local, read-only manifest before reviewing a set of retained attachments:
+
+```text
+python agent-run-ledger.py --work-item work-items/active/example inventory-retained-attachments --directory retained-fixtures
+```
+
+The directory is relative to that work item. All ordinary files below it are
+inventoried, including non-ZIP files. The report contains relative paths,
+byte counts and SHA-256 values; it neither opens archive members nor infers
+their role or permissions. The optional `--max-entries` and `--max-bytes`
+bound the captured members and the file bytes read for identity. An incomplete
+observation returns status 1, identifies unread paths or subtrees, and has no
+complete-manifest digest. A successful observation returns 0 but does not
+change a ledger, establish an assessment, or authorize an archive move.
+
+The same `append --retained-work-attachment-assessment` command can receive
+one genuine independent assessment covering multiple exact ZIP or Word Open
+XML members. Use one report, the actual steward run, and one scope naming
+the inventoried owner-relative directory. The report embeds the complete
+inventory above, the explicitly reviewed refs and observed representations,
+their shared role and reading evidence, the relationship target, the outcome
+and the accepted reviewer run ID. Use basis `independent-review` and
+relationship contract `incoming-consumer-body-v1`. A producer assertion, file
+extension or central directory is not an independent content reading.
+Registration checks each current member against the recorded path and size
+before reading its body, and checks its exact digest before the format reader.
+Group ZIP qualification uses the same local-header requirement as single
+attachment qualification. It uses the ordinary historical publication
+transaction to retain one immutable
+report and one journal event. It never registers a PASS for each file.
+The existing optional material-source receipt and its recovery command describe
+only this immutable report copy, not the inventoried members or their roles.
+Do not place the review inside the inventoried directory: that would change
+the inventory it describes. Registration by itself is not a receipt for
+closing or moving any task.
+
 An independently assessed ordinary retained work attachment can remain at its
 original ordinary item-relative leaf, whether direct or nested. Its positive
 qualification uses the same actual internal stewardship record and immutable
@@ -1261,10 +1341,13 @@ role; current documents linking to an attachment, all other applicable
 relationships, and the ordinary lifecycle requirements retain their checks.
 A completed stewardship assessment may truthfully report applicable or unresolved
 navigation, or incomplete applicable reading, without itself being a positive
-qualification. For the addressed attachment body, use the latest assessment in
-the selected current owner ledger and verify its actual authority, exact
-identity and outcome. An unavailable or incompatible latest assessment never
-inherits an earlier qualification. Historical reports and bytes remain intact.
+qualification. For the addressed attachment body, start with the latest assessment in
+the selected current owner ledger and verify its complete readable record, actual authority, exact
+identity and outcome. Only a fully verified assessment confined to a different
+relocation can be skipped when selecting the latest decision that covers this
+one. An unreadable, unverified or unscoped latest assessment never inherits
+an earlier qualification; a negative decision for this move remains negative.
+Historical reports and bytes remain intact.
 A later substantiated current assessment can restore the ordinary supported
 path; this does not settle any other obligation. When tolerant incoming-link
 inventory encounters an addressed current assessment whose relationship
@@ -1277,15 +1360,45 @@ codec does not replace that assessment. An unverified consumer is not a claimed
 physical link and cannot qualify a legacy transition or physical relocation;
 the prior tolerance of unrelated ordinary materials is unchanged.
 
-The accepted JSON assessment has schemaVersion 1, kind
+The JSON assessment has kind
 `retained-work-attachment-assessment`, workItem, ref, byteCount and sha256
 matching the exact retained descriptor, the observed supported representation,
 role `retained-work-attachment`, and relationshipScope
 `incoming-consumer-body`. The relationshipApplicability values distinguish
 `non-applicable`, `applicable` and `unresolved`; applicableReading distinguishes
 `complete` and `incomplete`. Only current confirmed non-applicability with
-complete applicable reading qualifies the retained body. The roleEvidence,
-relationshipEvidence and readingEvidence are the steward's
+complete applicable reading qualifies the retained body **within the assessed
+relationship target**. In schemaVersion 2 the steward names that target in
+`relationshipTarget`: `"whole-body"` only when the complete body was assessed
+independently of any move, or an exact pair such as
+`{"source":"active/example","destination":"archive/2026-10/example"}` when
+the conclusion is limited to that move. Both paths refer to the local work-items
+directory; neither names the owner of the reviewed attachment. Another task,
+month or operation does not acquire that move's qualification.
+
+The archiver reads each attachment owner's ledger using that owner's observed
+size and event count, subject to any explicit operator limits. A refused read
+identifies that ledger and the applicable bounds; the number of events is
+unknown if the bytes could not be read. It is not a missing assessment.
+When the strict scan finds several obstacles it lists them by owner, counting
+an unavailable ledger once rather than treating every attachment as missing a
+review. A truncated or interrupted scan reports no total. These are read-only
+findings, not a receipt for moving or closing either task.
+
+SchemaVersion 1 remains a valid historical assessment with its original
+receipt and exact bytes. Its scope field identifies the attachment body, not
+whether the conclusion covered one move or every move. A reviewer naming
+another task in prose is not a machine-readable grant. When that distinction
+is missing, keep the existing receipt and resolve only the missing scope:
+reuse the pinned prior run, report digest and content-reading evidence for a
+genuine scoped clarification through the same owner and writer. Record the
+actual new clarification, not a second copy of the prior run or fictitious
+timestamps. Do not reopen unchanged ZIP members merely to label an existing
+decision, and do not broaden a conclusion the prior evidence does not support.
+A proven mismatch against the current registered byte count or digest is
+reported separately from missing custody, a missing assessment, or a different
+relationship target. An unavailable input is not proof that its bytes changed.
+The roleEvidence, relationshipEvidence and readingEvidence are the steward's
 actual inspected evidence and findings, not standalone claims or proof from
 the file name. The single addressed assessment does not cover other members
 of the same directory. The existing owner recognizes the supported archive
@@ -1319,6 +1432,23 @@ agent-run-ledger.py --work-item work-items/active/<attachment-owner> append \
   --scope <owner-relative-attachment> --artifact <received-report-ref> \
   --artifact-revision <accepted-report-sha256> --retained-work-attachment-assessment
 ```
+
+A writer integrating its material catalogue can add `--material-source-receipt`
+to the retained-assessment append. Only after the ledger and custody commit
+succeeds, the writer emits one `MATERIAL_SOURCE` JSON line for the immutable
+copy it placed in `review-artifact-custody/<sha256>`, tied to its physical
+ledger record. For this producer the copy preserves historical evidence, not
+live navigation. The original report and reviewed files belong to their own
+writers. The receipt does not describe their roles, the present state of a
+whole item, or a decision to close another item. If the command output was
+lost, `describe-retained-copy --raw-line-sha256 <digest>` on that same
+`--work-item` reconstructs this receipt from its complete current ledger,
+existing association and exact immutable copy. It does not reopen the
+original artifacts. Missing or inconsistent custody returns no receipt.
+This is an owner-side read for importing or repairing a material catalogue,
+not a prerequisite on each ordinary close or a signature on foreign files.
+Owner and source names are local to the independently selected repository;
+never accept pasted receipt JSON as proof for a different owner or root.
 
 The report must already have been received and accepted as the actual
 stewardship output, at its existing ordinary item-relative or repository-relative

@@ -38,6 +38,8 @@ STATUS_SECTIONS = {
 APPEND_SUCCESS_MARKER = "RESULT: PASS append"
 SOURCE_OBSERVATION_ROLE = "source-observation"
 SOURCE_OBSERVATION_RECORDED_MARKER = "RESULT: RECORDED source-observation"
+# Matches the retained writer's original ordinary file-capture ceiling.
+RETAINED_STEWARDSHIP_REPORT_MAX_BYTES = 4 * 1024 * 1024
 _SOURCE_OBSERVATION_LABEL = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 _SOURCE_OBSERVATION_NOTE = re.compile(
     rf"{SOURCE_OBSERVATION_ROLE}: source=({_SOURCE_OBSERVATION_LABEL}); "
@@ -1571,19 +1573,31 @@ def command_recover_noncanonical_history(args: argparse.Namespace, *, ledger_res
         return 1
 
 
-def command_init(args: argparse.Namespace) -> int:
+def command_init(args: argparse.Namespace, *, validator=None) -> int:
     item = active_work_item(args, "init")
     if item is None:
         return 1
-    item.mkdir(parents=True, exist_ok=True)
-    validator = load_validator()
-    errors = ensure_status_sections(item, args, validator)
-    if errors:
-        for error in errors:
-            print(f"FAIL: {error}", file=sys.stderr)
-        print(f"RESULT: FAIL ({len(errors)} errors)", file=sys.stderr)
-        return 1
-    (item / "agent-runs.jsonl").touch(exist_ok=True)
+    validator = load_validator() if validator is None else validator
+    lifecycle = validator.load_lifecycle_owner()
+    # Compatibility init may create a live item or change its navigation document.
+    # Serialize those effects with the selected project's close, not with other projects.
+    with lifecycle.LifecycleTransaction(item.parent.parent, input_role="work-items-root"):
+        if active_work_item(args, "init") != item:
+            raise lifecycle.LifecycleError("WI-LIFECYCLE-LOCK-IDENTITY", "selected active item changed")
+        # init may repair a legacy directory. It must not re-create a logical
+        # item already placed elsewhere by the lifecycle owner (including on retry).
+        slug = os.path.normcase(item.name)
+        if not item.exists() and lifecycle.has_existing_work_item_placement(item.parent.parent, slug):
+            raise lifecycle.LifecycleError("WI-CATEGORY-DUAL-LOCATION",
+                f"cannot create active work-item:{slug}: this identity already has a lifecycle placement")
+        item.mkdir(parents=True, exist_ok=True)
+        errors = ensure_status_sections(item, args, validator)
+        if errors:
+            for error in errors:
+                print(f"FAIL: {error}", file=sys.stderr)
+            print(f"RESULT: FAIL ({len(errors)} errors)", file=sys.stderr)
+            return 1
+        (item / "agent-runs.jsonl").touch(exist_ok=True)
     print(f"RESULT: PASS init ({item})")
     return 0
 
@@ -1991,7 +2005,8 @@ def _capture_retained_stewardship_report(item: Path, validator: Any, ref: str):
         report_path = root / ref
     owner = validator.load_lifecycle_owner()
     try:
-        return owner._capture_file_snapshot(report_path, failure_id="WI-RETAINED-PREIMAGE")
+        return owner._capture_file_snapshot(report_path, failure_id="WI-RETAINED-PREIMAGE",
+                                           maximum_bytes=RETAINED_STEWARDSHIP_REPORT_MAX_BYTES)
     except (OSError, owner.LifecycleError) as exc:
         raise ValueError("WI-RETAINED-PREIMAGE: assessment report is unavailable or cannot be captured") from exc
 
@@ -2010,14 +2025,19 @@ def _receive_retained_attachment_assessment(item: Path, validator: Any, event: d
     assessment = validator.decode_json_object(
         report.data, source="received retained attachment assessment",
         maximum_bytes=len(report.data))
-    if (assessment.get("kind") != "retained-work-attachment-assessment"
-            or assessment.get("workItem") != item.name
-            or event.get("scope") != [assessment.get("ref")]):
+    grouped = assessment.get("kind") == validator._RETAINED_GROUP + "-assessment"
+    if grouped:
+        inventory, _members = validator.retained_attachment_group_assessment(item, assessment, run_id=event["runId"])
+        ref, byte_count, content_sha = inventory["directory"], inventory["identityBytesRead"], inventory["manifestSha256"]
+    else:
+        ref, byte_count, content_sha = assessment.get("ref"), assessment.get("byteCount"), assessment.get("sha256")
+    if ((not grouped and assessment.get("kind") != "retained-work-attachment-assessment")
+            or assessment.get("workItem") != item.name or event.get("scope") != [ref]):
         raise ValueError("WI-RETAINED-PREIMAGE: assessment owner or exact attachment scope differs")
     descriptor = {
         "schemaVersion": 1, "kind": "retained-preimage", "workItem": item.name,
-        "purpose": "retained-work-attachment",
-        "byteCount": assessment.get("byteCount"), "sha256": assessment.get("sha256"),
+        "purpose": validator._RETAINED_GROUP if grouped else "retained-work-attachment",
+        "byteCount": byte_count, "sha256": content_sha,
         "provenance": {"ref": event["artifact"], "sha256": digest,
                        "snapshot": f"review-artifact-custody/{digest}"},
     }
@@ -2025,19 +2045,32 @@ def _receive_retained_attachment_assessment(item: Path, validator: Any, event: d
     report_evidence = {"kind": "artifact", "ref": event["artifact"]}
     if report_evidence not in evidence:
         evidence.append(report_evidence)
-    evidence.append({"kind": "artifact", "ref": assessment.get("ref"),
+    evidence.append({"kind": "artifact", "ref": ref,
                      "result": json.dumps(descriptor)})
 
 
-def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any], profiles: list[tuple[dict, dict]], *, ledger_resource_budget=None, transition_resource_budget=None) -> bool:
+def _retained_copy_fact(item: Path, event: dict, digest: str, raw_sha: str) -> dict:
+    """Describe the immutable evidence copy this producer emitted, not its inputs."""
+    return {"schemaVersion": 1, "kind": "material-source-receipt",
+            "owner": f"work-item:{item.name}", "producer": "orche/retained-assessment-writer",
+            "source": f"review-artifact-custody/{digest}", "sourceRevision": digest,
+            "role": "historical-evidence-copy", "outgoingNavigation": [],
+            "coverage": "one-emitted-revision", "runId": event["runId"],
+            "association": f"review-artifact-custody/historical-pass/{raw_sha}.json"}
+
+
+def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any], profiles: list[tuple[dict, dict]], *, ledger_resource_budget=None, transition_resource_budget=None, material_sources_out=None) -> bool:
     """Extend the existing append/custody transaction, never the retained payload."""
     owner = validator.load_lifecycle_owner()
     blobs: dict[str, bytes] = {}
     created_files: list[tuple[Path, bytes, tuple[int, int, int, int]]] = []
     created_directories: list[Path] = []
     captures: list[Any] = []
+    # Retain these identifiers locally during preparation; do not emit until commit.
+    copy_fact = None
 
     def prepare(previous: str) -> dict[str, Any]:
+        nonlocal copy_fact
         report_ref = profiles[0][1]["provenance"]["ref"]
         report = _capture_retained_stewardship_report(item, validator, report_ref)
         digest = hashlib.sha256(report.data).hexdigest()
@@ -2053,6 +2086,8 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
         association = owner._historical_pass_association(candidate, event, ordinal, raw_sha, digest)
         blobs[f"review-artifact-custody/{digest}"] = report.data
         blobs[f"review-artifact-custody/historical-pass/{raw_sha}.json"] = validator._canonical_projection_bytes(association)
+        if material_sources_out is not None:
+            copy_fact = _retained_copy_fact(item, event, digest, raw_sha)
         return event
 
     def publish() -> None:
@@ -2095,8 +2130,12 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
         if not clean:
             raise ValueError("WI-RETAINED-PREIMAGE: changed or ambiguous owned append residue preserved")
 
-    return _append_event_transaction(item, validator, prepare, on_abort=abort,
-                                     candidate_custody_blobs=blobs, before_replace=publish, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
+    placed = _append_event_transaction(item, validator, prepare, on_abort=abort,
+        candidate_custody_blobs=blobs, before_replace=publish, ledger_resource_budget=ledger_resource_budget,
+        transition_resource_budget=transition_resource_budget)
+    if placed and material_sources_out is not None and copy_fact is not None:
+        material_sources_out.append(copy_fact)
+    return placed
 
 
 def _valid_source_observation_scope(scopes: object) -> bool:
@@ -2160,6 +2199,9 @@ def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, tra
     try:
         event = _build_source_observation(args, item) if observation else build_event(args, validator)
         receive_attachment = getattr(args, "retained_work_attachment_assessment", False)
+        material_sources = [] if getattr(args, "material_source_receipt", False) else None
+        if material_sources is not None and not receive_attachment:
+            raise ValueError("--material-source-receipt requires the retained-assessment writer")
         if receive_attachment:
             _receive_retained_attachment_assessment(item, validator, event, args)
         retained_errors: list[str] = []
@@ -2175,7 +2217,9 @@ def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, tra
         if retained_profiles and custody_requested:
             raise ValueError("WI-RETAINED-PREIMAGE: retained stewardship cannot claim a linked review closer")
         if retained_profiles:
-            _append_retained_preimage(item, validator, event, retained_profiles, ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget)
+            _append_retained_preimage(item, validator, event, retained_profiles,
+                ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget,
+                material_sources_out=material_sources)
         elif custody_requested:
             if any(getattr(args, name, None) is None for name in (
                 "source_worktree", "expected_source_worktree_id", "expected_reviewed_sha256",
@@ -2217,6 +2261,8 @@ def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, tra
         print(SOURCE_OBSERVATION_RECORDED_MARKER)
     else:
         print(f"{APPEND_SUCCESS_MARKER} ({item / 'agent-runs.jsonl'})")
+    for fact in material_sources or ():
+        print("MATERIAL_SOURCE " + json.dumps(fact, separators=(",", ":")))
     return 0
 
 
@@ -2862,6 +2908,61 @@ def command_overview(args: argparse.Namespace, *, ledger_resource_budget=None,
     return 0
 
 
+def command_describe_retained_copy(args, *, ledger_resource_budget=None, transition_resource_budget=None):
+    """Rebuild one producer receipt from durable, current custody; never called by close."""
+    item = active_work_item(args, "describe-retained-copy")
+    if item is None:
+        return 1
+    raw_sha = args.raw_line_sha256
+    if not isinstance(raw_sha, str) or re.fullmatch(r"[0-9a-f]{64}", raw_sha) is None:
+        raise ValueError("expected the exact lowercase raw ledger line SHA-256")
+    validator = load_validator()
+    ledger = item / "agent-runs.jsonl"
+    owner, carrier, raw = _capture_ledger_preimage(ledger, validator, ledger_resource_budget)
+    if carrier is None:
+        raise ValueError("material source unresolved: no producer ledger")
+    demand = validator.inspect_ledger_resource_demand(ledger, ledger_resource_budget, source_bytes=raw)
+    budget = validator.resolve_ledger_resource_budget(
+        ledger_resource_budget.max_events if ledger_resource_budget is not None else None,
+        ledger_resource_budget.max_ledger_bytes if ledger_resource_budget is not None else None, demand=demand)
+    errors, metadata = [], []
+    events = validator.load_jsonl(ledger, errors, metadata, raw, ledger_resource_budget=budget)
+    if errors or len(events) != len(metadata):
+        raise ValueError("material source unresolved: producer ledger not fully readable")
+    match = [(event, meta) for event, meta in zip(events, metadata) if meta["sha256"] == raw_sha]
+    if len(match) != 1:
+        raise ValueError("material source unresolved: missing or ambiguous physical record")
+    event, meta = match[0]
+    profiles = validator.retained_preimage_profiles(event, item, errors)
+    if (event.get("workItem") != item.name or errors or len(profiles) != 1
+            or profiles[0][1]["purpose"] not in ("retained-work-attachment", validator._RETAINED_GROUP)):
+        raise ValueError("material source unresolved: not a qualified retained attachment receipt")
+    digest = profiles[0][1]["provenance"]["sha256"]
+    fact = _retained_copy_fact(item, event, digest, raw_sha)
+    # Selected physical association and its immutable copy only. Never supply candidate
+    # blobs or inspect the mutable original report, reviewed scope, or another owner.
+    locators, failures = validator.resolve_historical_pass_custody(
+        item, raw, events, metadata, selected_association=fact["association"], ledger_resource_budget=budget,
+        native_snapshot_max_bytes=RETAINED_STEWARDSHIP_REPORT_MAX_BYTES)
+    identity = (meta["line"], raw_sha, event["runId"], event["artifact"])
+    if failures or locators.get(identity) != fact["source"]:
+        raise ValueError("material source unresolved: durable custody absent, incomplete, or changed")
+    owner._verify_captured_file(carrier, "WI-LEDGER-RESOURCE-DRIFT")
+    print("MATERIAL_SOURCE " + json.dumps(fact, separators=(",", ":")))
+    return 0
+
+
+def command_inventory_retained_attachments(args, *, ledger_resource_budget=None, transition_resource_budget=None):
+    """Print an observation only; no journal reads, registrations or lifecycle effects."""
+    if args.work_item is None:
+        raise ValueError("inventory-retained-attachments requires --work-item")
+    lifecycle = load_validator().load_lifecycle_owner()
+    result = lifecycle.retained_attachment_inventory(
+        args.work_item, args.directory, max_entries=args.max_entries, max_bytes=args.max_bytes)
+    print(json.dumps(result, separators=(",", ":")))
+    return 0 if result["complete"] else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Initialize, append, observe, and roll up Orchestrarium agent-run ledger events.")
     parser.add_argument(
@@ -2870,6 +2971,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to one work-items/active/<item> directory. Required for init, append, and observe-source; optional for rollup (omit to roll up all active items via --root).",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    describe_copy = subparsers.add_parser("describe-retained-copy",
+        help="Recover one historical-copy producer receipt without reacquiring the original inputs.")
+    describe_copy.add_argument("--raw-line-sha256", required=True, help="Digest of the exact physical producer row.")
+    describe_copy.set_defaults(func=command_describe_retained_copy)
+
+    inventory = subparsers.add_parser("inventory-retained-attachments",
+        help="Observe exact owner-relative files; do not assess, register or authorize them.")
+    inventory.add_argument("--directory", required=True, help="One ordinary owner-relative directory, recursively.")
+    inventory.add_argument("--max-entries", type=int, help="Optional ceiling on enumerated file and directory members.")
+    inventory.add_argument("--max-bytes", type=int, help="Optional ceiling on total file bytes read for identity.")
+    inventory.set_defaults(func=command_inventory_retained_attachments)
 
     init = subparsers.add_parser("init", help="Create missing status sections and an empty agent-runs.jsonl")
     init.add_argument("--primary-task", default="Unspecified.", help="Primary task text for a new or migrated status.md")
@@ -2904,6 +3017,9 @@ def build_parser() -> argparse.ArgumentParser:
              "--artifact-revision, --scope, --run-id, --started-at and --updated-at. "
              "Derives retained evidence; it does not accept the review or waive custody verification.",
     )
+    append.add_argument("--material-source-receipt", action="store_true",
+        help="After a retained assessment commit, print the role of the precise immutable copy written; "
+             "never declares the original report, its inputs, or an entire work item.")
     append.add_argument(
         "--scratch-evidence-json",
         action="append",
@@ -3073,7 +3189,7 @@ def main(argv: list[str], *, settlement_output=None) -> int:
         parser.error(str(exc))
     try:
         if args.command == "init":
-            return args.func(args)
+            return args.func(args, validator=validator)
         if "-" in (getattr(args, "evidence_json", None) or ()):
             args._cli_evidence = _read_cli_evidence(args, validator, ledger_resource_budget)
         transition_inputs = None
@@ -3095,7 +3211,8 @@ def main(argv: list[str], *, settlement_output=None) -> int:
             transition_inputs.verify()
         return result
     except (ValueError, LedgerNoncanonicalRecoveryError, lifecycle.LifecycleError) as exc:
-        print(f"FAIL: {exc}", file=sys.stderr)
+        code = f"{exc.failure_id}: " if args.command == "init" and isinstance(exc, lifecycle.LifecycleError) else ""
+        print(f"FAIL: {code}{exc}", file=sys.stderr)
         for note in getattr(exc, "__notes__", ()):
             print(f"FAIL: {note}", file=sys.stderr)
         return 1

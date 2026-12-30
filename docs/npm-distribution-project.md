@@ -111,6 +111,86 @@ qualification are not established here. No automatic elevation, change to OS
 policy or trust, alternative authorization or fallback around a refusal is
 permitted. Current installed releases are not modified by this plan.
 
+### Declarative Windows Installer data recipe
+
+The distribution source owner can render a deterministic WiX (Windows
+Installer XML) v5-or-newer recipe using
+`scripts/distribution/wix_data_recipe.py` and an exact controlled prepared
+candidate. It consumes independently selected source, target, release,
+candidate ID, complete detached seal and MSI product-version pins. The
+product version is supplied by release metadata, not guessed from a
+development label. The authoring API emits XML and its exact candidate/profile
+identity only. It has no public command, tool installation or package build.
+
+The source-only release artifact owner in `scripts/distribution/release_manifest.py`
+can create a canonical record from the independently verified recipe, selected Git
+tag, complete detached seal bytes and independently observed MSI metadata. It binds
+the exact source, candidate and target, fixed target-specific asset names, sizes
+and SHA-256 values, MSI product and package codes, version and architecture.
+The receiver checks the independently authenticated manifest digest and exact
+source/tag/target, and checks the detached seal digest and size before decoding
+its existing ordinary member inventory. The actual MSI observations must match.
+Authentication of the manifest and its release provenance, actual MSI table and
+payload qualification, and complete retained-tree verification remain with their
+existing owners. This data record cannot authenticate itself, acquire a release,
+grant deployment authority or start the installer.
+
+For official GitHub release verification, the source-only data consumer
+`scripts/distribution/github_release_binding.py` checks the settled qualified
+`gh release verify` JSON result against independently selected repository, tag,
+tag-ref object, peeled source commit, candidate, target and manifest digest.
+The manifest is named orche-<target>.release-manifest.json; each selected
+manifest, MSI and detached-seal name and digest must be present uniquely in
+the verified release statement. The tag ref and peeled source must already be
+qualified independently: an annotated tag need not be the commit object.
+The existing manifest verifier checks the actual artifact observations.
+This consumer reads the verified result projection, not unverified bundle
+claims. It does not invoke GitHub CLI, authenticate the caller, acquire
+artifacts or grant deployment authority. The official tool version, protected
+execution and publisher/release qualification remain separate prerequisites.
+The observed format is described by [GitHub CLI release verify](https://cli.github.com/manual/gh_release_verify)
+and its [release verifier source](https://github.com/cli/cli/blob/v2.108.0/pkg/cmd/release/verify/verify.go).
+
+The recipe uses the standard 64-bit Program Files directory and a single
+fixed `Orche/releases/<candidate-id>` leaf, per-machine scope, independent
+product/component identities per candidate, no major-upgrade strategy, and
+embedded cabinets. It declares each sealed ordinary file or empty directory
+explicitly, with one named **build-time** payload binding. No harvesting,
+custom actions, services, tasks, shortcuts, ACL rows, user-selected destination
+properties or execution of bundle members are authored. This is one possible
+standard data-delivery implementation of the existing distribution owner, not
+an alternate public installer or activation route.
+
+Windows Installer can install into occupied paths and perform maintenance;
+neither XML nor a matching digest provides a no-replace primitive or grants
+deployment authority. Before any real delivery, a separately authenticated,
+preauthorized managed Windows deployment actor must own a protected fixed
+release root, serialize ownership of the definite fresh candidate leaf, establish
+that the candidate ProductCode has no existing product registration or prior
+installation custody, refuse occupied/uncertain/foreign ownership even with
+equal bytes, and admit the exact source/profile/CID/seal plus authentic final
+MSI and its embedded cabinet. An absent directory alone does not establish a
+fresh MSI product; never use a registered product as a first-time delivery.
+The package producer must use exactly one absolute verified bundle directory
+with a trailing separator for the named build-time `OrchePayload` bind input,
+verify the compiler architecture and final MSI tables against the recipe,
+and reject additional files, transforms, extra actions or path overrides.
+A successful installation return alone is insufficient: verify the exact
+retained directory and original complete payload seal before any trusted
+execution. Do not use repair, upgrade or uninstall on an occupied candidate
+leaf or older release; preserve partial/uncertain effects and use the existing
+runtime lifetime owner. Normal installation/registration stays unchanged until
+its existing acceptance passes.
+
+Source references: [WiX Package](https://docs.firegiant.com/wix/schema/wxs/package/),
+[WiX MediaTemplate](https://docs.firegiant.com/wix/schema/wxs/mediatemplate/),
+[Windows Installer component rules](https://learn.microsoft.com/en-us/windows/win32/msi/organizing-applications-into-components),
+[Windows Installer best practices](https://learn.microsoft.com/en-us/windows/win32/msi/windows-installer-best-practices).
+The source recipe and synthetic tests do not establish a compiler installation,
+MSI artifact, signature, publisher identity, elevated receiver or working
+installation. Native build, authenticated acquisition and actual ordinary
+and elevated acceptance remain open.
+
 ## npm channel
 
 npm distributes the same target-qualified bundle through a thin JavaScript

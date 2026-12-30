@@ -51,6 +51,19 @@ ACCEPTED_CANONICAL_WITH_FROZEN_MIGRATION_WITNESS = {
 }
 
 
+# Migration evidence is frozen. Adding a live skill does not create a past
+# version of it. Keep checking every witness present before that separation.
+HISTORICAL_COMMON_SKILLS = frozenset(ACCEPTED_CANONICAL_WITH_FROZEN_MIGRATION_WITNESS) | {
+    "post-spawn-cleanup", "mathtype-book-page", "manual-repo-transfer",
+    "github-pr-review-bot", "explain-simply", GENERALIZE_SKILL,
+    IMPLEMENTATION_TO_THEORY_SKILL, "scientific-exposition",
+}
+
+
+def _source_packs(name: str) -> tuple[str, ...]:
+    return LIVE_PACKS if name in HISTORICAL_COMMON_SKILLS else ("src.codex",)
+
+
 def _runtime():
     return importlib.import_module("scripts.skill_pack_validator_runtime")
 
@@ -88,7 +101,7 @@ def _live_common_skill_hashes(root: Path = ROOT) -> dict[str, dict[str, str]]:
     result: dict[str, dict[str, str]] = {}
     for name in _common_skills(root):
         hashes: dict[str, str] = {}
-        for pack in LIVE_PACKS:
+        for pack in _source_packs(name):
             path = _skill(root, pack, name)
             assert path.is_file(), f"live common-skill {name} missing from {pack}"
             _assert_frontmatter(path, f"{pack}/{name}")
@@ -149,7 +162,7 @@ def _copy_contract_tree(tmp_path: Path) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
     for name in _common_skills():
-        for pack in LIVE_PACKS:
+        for pack in _source_packs(name):
             source = _skill(ROOT, pack, name)
             target = _skill(root, pack, name)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -174,6 +187,7 @@ def _add_live_name(root: Path, name: str) -> None:
 def test_common_skill_sources_are_present_and_well_formed() -> None:
     hashes = _live_common_skill_hashes()
     assert tuple(hashes) == _common_skills()
+    assert HISTORICAL_COMMON_SKILLS <= hashes.keys()
 
 
 def test_generalize_from_instance_is_registered_on_every_common_surface() -> None:
@@ -240,14 +254,20 @@ def test_implementation_to_theory_import_is_provider_neutral_and_catalogued() ->
 def test_live_add_changes_only_live_membership(tmp_path: Path) -> None:
     root = _copy_contract_tree(tmp_path)
     _add_live_name(root, "fixture-live")
-    for pack in LIVE_PACKS:
-        path = _skill(root, pack, "fixture-live")
-        path.parent.mkdir(parents=True)
-        path.write_text(
-            "---\nname: fixture-live\ndescription: provider-tailored fixture\n---\nbody\n",
-            encoding="utf-8",
-        )
+    path = _skill(root, "src.codex", "fixture-live")
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "---\nname: fixture-live\ndescription: new fixture\n---\nbody\n",
+        encoding="utf-8",
+    )
     assert "fixture-live" in _live_common_skill_hashes(root)
+
+
+def test_missing_historical_witness_is_not_a_new_skill(tmp_path: Path) -> None:
+    root = _copy_contract_tree(tmp_path)
+    _skill(root, "adapters/claude", "explain-simply").unlink()
+    with pytest.raises(AssertionError, match="explain-simply missing from adapters/claude"):
+        _live_common_skill_hashes(root)
 
 
 def _projection_plan(root: Path, target: Path):
