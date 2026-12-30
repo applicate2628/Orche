@@ -1,5 +1,6 @@
 """Converting links alone does not complete a legacy shared-runtime upgrade."""
 from pathlib import Path
+from types import SimpleNamespace
 import errno,hashlib,json,os,stat,subprocess
 import pytest
 from _module_loading_support import load_module
@@ -23,6 +24,12 @@ def check(root):
     return INSTALL._require_provider_copy_isolation(ROOT,'codex','target',root/'.codex',root)
 
 
+@pytest.fixture
+def posix_observer(monkeypatch):
+    # Exercise the POSIX observer without changing pathlib's native path class.
+    monkeypatch.setattr(INSTALL, "os", SimpleNamespace(**(vars(os) | {"name": "posix"})))
+
+
 @pytest.mark.parametrize(("relative", "code"), [
     (None, None),
     (".claude/agents/shared/provider-prompt-projections.v1.json", errno.EACCES),
@@ -30,11 +37,7 @@ def check(root):
     (".claude/skills", errno.EACCES),
     (".claude/agents/shared/provider-prompt-projections.v1.json", errno.ENOENT),
 ])
-def test_posix_peer_namespace_observation(tmp_path, monkeypatch, relative, code):
-    from types import SimpleNamespace
-
-    # Exercise the POSIX observer without changing pathlib's native path class.
-    monkeypatch.setattr(INSTALL, "os", SimpleNamespace(**(vars(os) | {"name": "posix"})))
+def test_posix_peer_namespace_observation(tmp_path, monkeypatch, posix_observer, relative, code):
     if relative is None:
         check(tmp_path)
         return
@@ -186,12 +189,13 @@ def test_public_missing_receipt_field_accepts_only_catalog_peer(tmp_path):
     assert ';errno:2;' in text
 
 
-def test_ambiguous_enoent_after_parent_disappears_does_not_claim_missing_leaf(tmp_path, monkeypatch):
+def test_ambiguous_enoent_after_parent_disappears_does_not_claim_missing_leaf(tmp_path, monkeypatch, posix_observer):
     peer(tmp_path)
     receipt = tmp_path / '.claude/.orche-install.v1.json'
     displaced = tmp_path / 'isolated-moved-peer'
     original_reparse = INSTALL._contains_reparse
     original_stat = Path.stat
+    missing = FileNotFoundError(errno.ENOENT, 'private missing ancestor', str(receipt))
 
     def lose_parent_after_probe(path):
         has_reparse = original_reparse(path)
@@ -203,7 +207,7 @@ def test_ambiguous_enoent_after_parent_disappears_does_not_claim_missing_leaf(tm
     def lookup_after_loss(path, *args, **kwargs):
         if path == receipt and displaced.exists():
             # Unlike WinError 2, bare ENOENT describes ancestor loss as well.
-            raise FileNotFoundError(errno.ENOENT, 'private missing ancestor', str(receipt))
+            raise missing
         return original_stat(path, *args, **kwargs)
 
     monkeypatch.setattr(INSTALL, '_contains_reparse', lose_parent_after_probe)
@@ -212,9 +216,40 @@ def test_ambiguous_enoent_after_parent_disappears_does_not_claim_missing_leaf(tm
         check(tmp_path)
     text = INSTALL._installer_failure_text(caught.value)
     assert displaced.is_dir() and not receipt.parent.exists()
+    assert caught.value.__cause__ is missing
     assert text.startswith('E_SHARED_LAYOUT_MIGRATION_REQUIRED |')
     assert ';errno:2;winerror:unavailable' in text
     assert 'peer-receipt=' not in text and str(receipt) not in text
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows holds the peer through receipt lookup")
+def test_peer_parent_cannot_move_until_windows_observation_ends(tmp_path, monkeypatch):
+    peer(tmp_path)
+    receipt = tmp_path / ".claude/.orche-install.v1.json"
+    displaced = tmp_path / "isolated-moved-peer"
+    probe = INSTALL._contains_reparse
+    denied = []
+
+    def move_held_parent(path):
+        linked = probe(path)
+        if path == receipt:
+            assert not linked
+            with pytest.raises(PermissionError) as blocked:
+                receipt.parent.rename(displaced)
+            denied.append(blocked.value)
+            raise blocked.value
+        return linked
+
+    monkeypatch.setattr(INSTALL, "_contains_reparse", move_held_parent)
+    with pytest.raises(INSTALL._InstallFailure) as caught:
+        check(tmp_path)
+    assert denied == [caught.value.__cause__] and denied[0].winerror in (5, 32)
+    assert receipt.parent.is_dir() and not displaced.exists()
+    text = INSTALL._installer_failure_text(caught.value)
+    assert text.startswith("E_SHARED_LAYOUT_MIGRATION_REQUIRED |")
+    assert "peer-receipt=" not in text and str(receipt.parent) not in text
+    receipt.parent.rename(displaced)
+    assert displaced.is_dir() and not receipt.parent.exists()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="native Windows junction and lookup error")

@@ -105,6 +105,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   and skill changes so that validation uses the current Windows source.
   The role mappings and installation permissions are unchanged.
 
+- Windows migration and installer tests now distinguish a refused rename
+  while a directory is in use from a successful substitution after
+  release. Recovery still has to reject the substituted receipt path
+  and complete once the original directory is restored.
+
 ## 2026-12-29
 
 - Distribution now qualifies the exact compiled MSI byte payload against the

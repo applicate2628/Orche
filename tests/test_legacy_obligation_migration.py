@@ -2951,17 +2951,41 @@ def test_lifecycle_write_boundary_original_public_cases(tmp_path: Path, monkeypa
     if case.endswith("link"):
         output.parent.parent.mkdir(parents=True, exist_ok=True)
         output.parent.symlink_to(outside, target_is_directory=True)
+    held_receipt = case == "receipt-swap" and sys.platform == "win32"
     if case.endswith("swap"):
         output.parent.mkdir(parents=True, exist_ok=True)
         original = module._atomic_write
+        admitted = output.parent.stat()
+        retained = output.parent.with_name("retained-parent")
+        blocked = []
+
+        def substitute():
+            output.parent.rename(retained)
+            output.parent.symlink_to(outside, target_is_directory=True)
+
         def swapped(path, data, **kwargs):
             if path == output:
-                path.parent.rename(path.parent.with_name("retained-parent"))
-                path.parent.symlink_to(outside, target_is_directory=True)
+                if held_receipt:
+                    # The admitted directory denies delete sharing until the call returns.
+                    try:
+                        path.parent.rename(retained)
+                    except PermissionError as exc:
+                        blocked.append(exc.winerror)
+                        raise
+                    pytest.fail("renamed a held Windows write parent")
+                substitute()
             return original(path, data, **kwargs)
         monkeypatch.setattr(module, "_atomic_write", swapped)
     result = module.main(args)
     diagnostic = capsys.readouterr().out
+    if held_receipt:
+        assert blocked == [32] and "WI-IO:" in diagnostic
+        assert output.parent.stat().st_ino == admitted.st_ino and not retained.exists()
+        assert not output.exists()
+    elif case.endswith("swap"):
+        # main also reports failed rename/link creation as an I/O refusal.
+        assert retained.stat().st_ino == admitted.st_ino
+        assert output.parent.is_symlink() and output.parent.samefile(outside)
     assert (outside / "sentinel").read_bytes() == b"outside sentinel"
     assert sorted(path.name for path in outside.iterdir()) == ["sentinel"]
     after = (item / "agent-runs.jsonl").read_bytes()
@@ -2977,6 +3001,10 @@ def test_lifecycle_write_boundary_original_public_cases(tmp_path: Path, monkeypa
         else:
             assert after.startswith(ledger_before) and len(after.splitlines()) == len(ledger_before.splitlines()) + 1
             monkeypatch.setattr(module, "_atomic_write", original)
+            if held_receipt:
+                # Now the handle has closed. Actually substitute the parent before replay.
+                substitute()
+            assert output.parent.is_symlink() and output.parent.samefile(outside)
             assert module.main(args) == 1
             assert "WI-LEDGER-MIGRATION-RECEIPT-MISMATCH" in capsys.readouterr().out
             assert (item / "agent-runs.jsonl").read_bytes() == after
