@@ -5,7 +5,35 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-31
+
+- Source-pack validation binds the exact Codex addendum already accepted in
+  PR #218, including its unpinned Astra latest-version guidance. The existing
+  normalized fingerprint now matches that source; routing, approval and
+  integrity checks are unchanged.
+
+- Regenerated the two selected Lead successor tree digests for the exact
+  checked validator. All 19 admitted origins and both approved companion
+  pairs retain the existing decisions.
+
+- The shared Goal rule distinguishes an ordinary Lead-only wait from stopping
+  already-running bounded specialist assignments. Where the host supports
+  continued execution, they may finish their existing authorized work before
+  the Lead reconciles their results on resume. No new dispatch or expanded
+  effects are admitted; explicit stops, native Goal pauses, authority, resource
+  bounds, custody and host cancellation remain binding.
+
+- Codex routing contract checks now distinguish the existing configuration-driven
+  provider selection from separately selected SDK routes. The test expectations
+  match the accepted SDK clarification; all prior provider boundaries and
+  deletion and negation checks remain in force. Runtime behavior is unchanged.
+
 ## 2026-12-30
+
+- The optional source-only native dispatcher can assemble bounded confidential
+  review windows into a complete preview input for the existing trusted receiving
+  owner. Incomplete, changed or uncertain inputs retain their existing refusals;
+  no reviewer route, publication authority, policy change or installation is granted.
 
 - Same-release retained native reminder replacement preserves unrelated admitted
   sibling hook registrations, including equivalent event spellings. Complete

@@ -57,6 +57,17 @@ CASES = {
         "an unanswered optional question, repeated recovery text or a no-progress counter is not blocker evidence",
         "never manufacture a global stop while independent authorized work is ready",
     ),
+    "ordinary_lead_wait_preserves_only_live_bounded_runs": (
+        "A Lead-only wait is not itself a native Goal pause or cancellation",
+        "only where the host supports it",
+        "let already-started bounded assignments finish within their existing authorized effects, time/cost limits and confirmed custody",
+        "During that wait, do not dispatch, refill, retry or expand scope",
+        "Retain pending identities and reconcile results through existing recovery on resume",
+    ),
+    "lead_wait_never_outlives_authority_or_host_control": (
+        "A current user/native stop or hold, withdrawn authority, expired bounds, uncertain custody or platform cancellation stops affected work",
+        "settle through its owner; never defeat host control",
+    ),
     "real_blocker_is_action_scoped": (
         "Before setting a Goal to blocked",
         "verify current user authority or concrete blockers covering every remaining authorized action",
