@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Same-release retained native reminder replacement preserves unrelated admitted
+  sibling hook registrations, including equivalent event spellings. Complete
+  catalog, inventory, predecessor and ownership checks remain unchanged.
+
 - Consolidation distinguishes recovered settings from assumptions in a
   successful retry. Scientific reviews now check whether each method
   reaches its own result before comparing outputs, and whether simple
