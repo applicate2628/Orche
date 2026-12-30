@@ -909,8 +909,26 @@ def test_caller_cancel_during_status_check_stops_dispatch_or_reply(tmp_path, mon
         assert len(calls) == sdk.calls.count("send") == 1
 
 
-def test_admitted_task_caller_cancel_preserves_receipt_without_reply(tmp_path, monkeypatch):
-    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+def test_pending_caller_cancellation_does_not_consume_direct_execution(tmp_path, monkeypatch):
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch)
+
+    async def cancelled(executor):
+        asyncio.current_task().cancel()
+        await executor.execute(current[0])
+
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(cancelled(executor))
+        assert not calls and "send" not in sdk.calls
+        assert not (item / "agent-runs.jsonl").exists()
+        assert asyncio.run(executor.execute(current[0])).status == "completed"
+    assert len(calls) == sdk.calls.count("send") == 1
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_admitted_task_caller_cancel_preserves_receipt_without_reply(tmp_path, monkeypatch, direct):
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch)
     real_receive = receiving.receive_runtime_run
     release_receiving = Event()
 
@@ -925,15 +943,21 @@ def test_admitted_task_caller_cancel_preserves_receipt_without_reply(tmp_path, m
             return terminal
 
         monkeypatch.setattr(receiving, "receive_runtime_run", receive_and_pause)
-        delivery = asyncio.create_task(executor.dispatch_admitted_task("approved-task"))
+        operation = executor.execute(current[0]) if direct else executor.dispatch_admitted_task("approved-task")
+        delivery = asyncio.create_task(operation)
         try:
             await asyncio.wait_for(received.wait(), 15)
+            delivery.cancel("caller disconnected")
+            await asyncio.sleep(0)
             delivery.cancel()
             await asyncio.sleep(0)
+            assert not delivery.done()
         finally:
             release_receiving.set()
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(asyncio.CancelledError) as caught:
             await asyncio.wait_for(delivery, 15)
+        assert caught.value.args == ("caller disconnected",)
+        assert executor.execution_result.status == "completed"
 
     with ProcessRunnerV1() as process:
         asyncio.run(call_and_cancel(build(process)))

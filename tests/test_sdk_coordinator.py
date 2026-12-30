@@ -885,15 +885,24 @@ def test_concrete_chain_refusal_preserves_execution_boundary(monkeypatch, tmp_pa
 
 
 def test_concrete_chain_resume_pending_tool_uses_current_owner_and_no_extra_model(monkeypatch, tmp_path):
+    from sdk_execution.runtime import RuntimeBindingError
+
     h = composed_harness(monkeypatch, tmp_path)
     try:
         output = json.loads(asyncio.run(h.coordinator.resume("fixture-request", "fixture-snapshot")).final_output)
         assert output["status"] == "completed"
-        assert h.sdk.model_calls == 0
-        assert h.process_calls == len(h.received) == 1
-        assert len(composed_events(h)) == 2
-        with pytest.raises(ValueError, match="RECEIPT_EXISTS"):
+        events = composed_events(h)
+        assert len(events) == 2
+        # The original executor knows the launch before artifact preflight.
+        # A fresh executor must independently refuse the occupied receipt.
+        with pytest.raises(RuntimeBindingError, match="^existing_launch_is_not_replay_authority$"):
             asyncio.run(h.coordinator.resume("fixture-request", "fixture-snapshot"))
+        with pytest.raises(ValueError, match="^E_EXTERNAL_TERMINAL_RECEIPT_EXISTS$"):
+            coordinator.create_review_coordinator(**h.options)
+        assert h.authority.claims == ["fixture-snapshot"]
+        assert h.sdk.model_calls == 0
+        assert h.process_calls == len(h.received) == len(h.sdk.restorations) == 1
+        assert composed_events(h) == events
     finally:
         h.owner.__exit__(None, None, None)
 

@@ -390,17 +390,24 @@ fn a_partial_collection_can_show_good_rows_but_cannot_replace_the_complete_snaps
         assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
         assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
     }
-    // A counted partial collection needs a failed journal. A changed
-    // directory with an unknown count may still contain good observations.
+    // A journal failure needs a failed row. Losing the count cannot turn
+    // that claim into an interrupted directory scan with only good rows.
     let mut inconsistent = data.clone();
     inconsistent["items"].as_array_mut().unwrap().pop();
-    inconsistent["itemCount"] = json!(1);
-    for state in ["incomplete", "stale"] {
+    for (state, cause) in [
+        ("incomplete", "one-or-more-items-unavailable"),
+        ("stale", "one-or-more-items-unavailable"),
+        ("stale", "one-or-more-items-changed"),
+    ] {
         inconsistent["state"] = json!(state);
-        observe(&mut view, inconsistent.to_string().as_bytes());
-        assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
-        assert!(view.selection().current.is_none());
-        assert_eq!(view.selection().stale.unwrap().total_runs, Some(1));
+        inconsistent["cause"] = json!(cause);
+        for count in [json!(1), Value::Null] {
+            inconsistent["itemCount"] = count;
+            observe(&mut view, inconsistent.to_string().as_bytes());
+            assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+            assert!(view.selection().current.is_none());
+            assert_eq!(view.selection().stale.unwrap().total_runs, Some(1));
+        }
     }
     inconsistent["itemCount"] = Value::Null;
     inconsistent["cause"] = json!("active-directory-changed");

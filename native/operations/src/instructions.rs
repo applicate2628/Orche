@@ -176,7 +176,13 @@ fn partition<'a>(
         }
     }
     if key == "shared" {
-        entry.push_str("\nBefore each [source:action] read the complete procedure including references marked below. Run validate-agents-spine.py --native-projection BINARY --procedure 'source:action' on this revision. If missing, stop that action until the selected original is restored.\n");
+        entry.push_str(concat!(
+            "\nRead each [source:action] and its references. For publication, review or resume use ",
+            "validate-agents-spine.py --native-projection BINARY --project ROOT ",
+            "--check-projection FILE --for-action CLIENT ACTION --deliver-action ",
+            "(Codex adds --codex-home DIR --codex-cwd DIR). Keys or one --procedure are ",
+            "insufficient. Stop unless the entire set is verified and delivered.\n"
+        ));
     }
     if entry.len() > 8 * 1024 {
         return Err("entry exceeds 8 KiB");

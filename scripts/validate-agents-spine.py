@@ -619,9 +619,9 @@ def _check_claude_sources(project: Path, cwd: Path, *, isolated: bool) -> None:
             return
         raise ValueError("additional Claude project source")
 
-    tail = cwd.relative_to(project).parts
-    for depth in range(len(tail) + 1):
-        current = project.joinpath(*tail[:depth])
+    # Claude also inherits instructions above a Git root. Check presence
+    # only, without reading another project's instructions or following links.
+    for current in (cwd, *cwd.parents):
         refuse_extra(current / "CLAUDE.md")
         refuse_extra(current / "CLAUDE.local.md")
         folder = current / ".claude"
@@ -631,11 +631,11 @@ def _check_claude_sources(project: Path, cwd: Path, *, isolated: bool) -> None:
             continue
         if not stat.S_ISDIR(info.st_mode) or _is_reparse_metadata(info):
             raise ValueError("ambiguous Claude settings directory")
-        if depth:
+        if current != project:
             refuse_extra(folder / "CLAUDE.md")
         refuse_extra(folder / "CLAUDE.local.md")
         refuse_extra(folder / "rules")
-        if isolated:
+        if isolated and current.is_relative_to(project):
             refuse_extra(folder / "settings.json")
             refuse_extra(folder / "settings.local.json")
 
@@ -650,12 +650,34 @@ def _reserve_startup(args):
     marker = directory / "orche-start.sha256"
     if any(directory.iterdir()) and not marker.exists():
         raise ValueError("fresh directory required")
+
+    def revoke() -> None:
+        _, current = _hook_directory(args)
+        if not os.path.samestat(original, current):
+            raise ValueError("startup directory replaced")
+        try:
+            with (directory / "orche-restarted").open("xb"):
+                pass
+        except FileExistsError:
+            return
+        except OSError:
+            # No space for a second file. Retain the old record under an
+            # inert name in the same private directory, never truncate it.
+            from production_installer import _is_reparse_metadata
+
+            info = marker.lstat()
+            if not stat.S_ISREG(info.st_mode) or _is_reparse_metadata(info):
+                raise ValueError("invalid startup record") from None
+            marker.rename(directory / ("orche-revoked-" + secrets.token_hex(16)))
+
     try:
         stream = marker.open("xb")
-    except FileExistsError:
-        with (directory / "orche-restarted").open("xb"):
-            pass
-        raise ValueError("reused hook directory") from None
+    except OSError:
+        # Windows can deny exclusive creation before reporting a collision.
+        if marker.exists():
+            revoke()
+        raise
+
     def unchanged() -> bool:
         _, current = _hook_directory(args)
         return os.path.samestat(original, current) and os.path.samestat(reservation, marker.lstat())
@@ -673,8 +695,7 @@ def _reserve_startup(args):
     except BaseException:
         # Close may flush a complete fingerprint even on interruption.
         if reservation is not None and unchanged():
-            with (directory / "orche-restarted").open("xb"):
-                pass
+            revoke()
         raise
 
 
@@ -759,9 +780,8 @@ def _prompt_hook(args, selected: bytes, encoded: bytes, recheck: Callable[[], No
             bind(fingerprint)
             return
         # Restoring a file does not repair instructions cached at startup.
-        inputs = _project_preimages(marker.parent, {marker.name: "", "orche-restarted": ""})
-        if (inputs[marker] != fingerprint
-                or inputs[marker.with_name("orche-restarted")] is not None):
+        inputs = _project_preimages(marker.parent, {marker.name: ""})
+        if inputs[marker] != fingerprint or list(marker.parent.iterdir()) != [marker]:
             raise ValueError("missing or changed startup binding")
     context = {"hookEventName": "UserPromptSubmit", "additionalContext": selected.decode()}
     sys.stdout.buffer.write(json.dumps({"hookSpecificOutput": context}).encode())
@@ -865,6 +885,10 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             entry = codex_entry if args.for_action[0] == "codex" else claude_entry
             if not entry or not entry.strip():
                 raise ValueError("missing project entry for action delivery")
+            if args.for_action[0] == "claude":
+                root, cwd = args.project.absolute(), Path.cwd()
+                # From outside a project only its root and ancestors are in scope.
+                _check_claude_sources(root, cwd if cwd.is_relative_to(root) else root, isolated=False)
         if args.stage_action or args.hook or args.check_hook_settings or args.launch_action is not None:
             cwd = Path.cwd()
             if not cwd.is_relative_to(args.project.absolute()) or _contains_reparse(cwd):

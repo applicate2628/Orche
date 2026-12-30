@@ -1720,6 +1720,7 @@ class SdkReviewExecutor:
         return status
 
     async def _execute_operation(self, request):
+        _require_active_task_caller()
         with self._lock:
             # Observing a pinned launch never gives this Host cancellation rights,
             # including when the original ledger is temporarily unavailable.
@@ -1747,7 +1748,8 @@ class SdkReviewExecutor:
             if task.cancelled():
                 raise
             try:
-                return await drain_owned(task)
+                # Keep the worker's receipt without answering a cancelled caller.
+                await drain_owned(task)
             except (Exception, asyncio.CancelledError, InterruptedRuntime) as settlement:
                 # A receiver can lose its reply after committing the ledger.
                 # Keep the original cancellation and avoid exposing raw output.

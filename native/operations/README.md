@@ -133,6 +133,11 @@ the current managed entry. A Claude project can supply the exact expanded
 document or both current managed layers with retained local content.
 A preview that would insert or repair those layers cannot supply them.
 Only the exact expanded form qualifies for automatic Claude startup.
+For Claude, both project-bound lookup and complete delivery check for
+extra instruction files up to the filesystem root, even above a Git
+checkout. Invoke from the intended directory. From outside the project
+the check covers the project root and its ancestors only. A list of keys
+or an individual lookup cannot attest to complete delivery.
 For a multi-key action, retrieving one key never completes the action.
 
 For explicit Codex delivery with `--project`, both `--deliver-action`
@@ -262,19 +267,23 @@ installer templates separately.
   The preflight and both handlers refuse additional `.claude/settings.json`
   or `.claude/settings.local.json` from project root through the working
   directory. Both this pair and managed Claude launch refuse additional
-  project instruction sources along that path, including CLAUDE.md
-  outside the required root .claude/CLAUDE.md, local entries and
-  .claude/rules. The launcher must independently exclude other sources and
+  instruction sources from the working directory through every ancestor,
+  including CLAUDE.md outside the required root .claude/CLAUDE.md,
+  local entries and .claude/rules. The launcher must exclude other sources and
   verify actual delivery. A missing handler cannot report its absence.
   The first handler consumes an empty directory before validation. A
-  failed start leaves no usable binding even after the inputs return.
+  failed start requires the launcher to retire that run even if the
+  filesystem prevents recording the failure.
   Discard that run on any interruption or missing handler. It binds the
   session, project, working directory, route and reviewed bundle to the
   absolute path and file identity of that directory. A missing stable
   identifier, a rename or a replacement with a different identity blocks
   delivery. Start fresh after upgrading an older marker.
   The second rechecks them before releasing any procedure. A repeated
-  startup marks the directory unusable. Never reuse it after failure.
+  startup marks the directory unusable. If writing the restart record
+  fails, the handler tries to rename the old binding in place. Only a
+  directory containing exactly the current binding qualifies. Never reuse
+  a run after failure, including a failure to persist either change.
   Restore the reviewed inputs and restart with a fresh directory if
   startup failed. The launcher retires the directory after the client exits.
 - The submit handler adds the publication procedure as additional

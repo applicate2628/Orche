@@ -226,7 +226,11 @@ impl Snapshot {
             // valid rows. With a confirmed count, the journals themselves
             // must explain the partial state, in the ledger's priority order.
             if self.item_count.is_none() {
-                return true;
+                // Both journal summaries require a completed enumeration.
+                return !matches!(
+                    self.cause.as_deref(),
+                    Some("one-or-more-items-unavailable" | "one-or-more-items-changed")
+                );
             }
             if self
                 .items

@@ -120,6 +120,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Bind the provider transport manifest to the updated SDK task runtime so
   installer verification accepts its exact bytes and rejects drift.
 
+- The optional instruction preview now requests complete action delivery.
+  Claude checks inherited instructions above a Git root and refuses stale
+  startup records after a failed restart. Installed rules stay in place.
+- Cancelling an SDK call before dispatch preserves the attempt. A late
+  cancellation retains the worker receipt without replying to that caller.
+- Desktop keeps the last verified overview if a journal summary lacks
+  a count. Offline admission checks cover reversed quality reports.
+  Migration and rollback checks cover changed writers and replaced folders.
+
 ## 2026-12-29
 
 - Distribution now qualifies the exact compiled MSI byte payload against the

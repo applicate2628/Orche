@@ -382,6 +382,10 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path, monke
     prior = {f: f.read_bytes() for f in (adapter, layer)}
     assert measured_bytes() == total
     check_claude(True)
+    extra = tmp_path / "CLAUDE.md"
+    extra.write_bytes(b"private project policy")
+    check_claude(False)
+    extra.unlink()
     for path in (adapter, layer):
         changed = prior[path].replace(b"MANAGED -->\n", b"MANAGED -->\nX", 1)
         assert changed != prior[path]
@@ -748,13 +752,15 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
             return super().read(size)
 
     # Start a real binding before replacing a layer during the submit read.
-    hook_scope = ["--project", str(project), "--hook-run-dir", str(home),
+    run = tmp_path / "hook-run"
+    run.mkdir()
+    hook_scope = ["--project", str(project), "--hook-run-dir", str(run),
                   *command, "claude", "publication"]
     session = dict(session_id="test-run", cwd=str(child))
     startup = json.dumps(dict(session, hook_event_name="SessionStart", source="startup")).encode()
     interrupted = tmp_path / "interrupted"
     interrupted.mkdir()
-    scope = [str(interrupted) if value == str(home) else value for value in hook_scope]
+    scope = [str(interrupted) if value == str(run) else value for value in hook_scope]
     original = validator._prompt_hook
 
     def stop_after_binding(*args):
@@ -771,6 +777,38 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
     capsysbinary.readouterr()
     assert validator.main([*scope, "--prompt-hook"]) == 2
     assert not capsysbinary.readouterr().out
+
+    # An existing marker can return access denied instead of file exists.
+    # Failure to create the restart record must not leave a usable binding,
+    # even if the same session retries and the original bytes are restored.
+    failed = tmp_path / "no-space"
+    failed.mkdir()
+    scope = [str(failed) if value == str(run) else value for value in hook_scope]
+    marker = failed / "orche-start.sha256"
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(startup)))
+    assert validator.main([*scope, "--session-start-hook"]) == 0
+    saved = marker.read_bytes()
+    original_open = Path.open
+
+    def no_space(path, *args, **kwargs):
+        if path == marker and args == ("xb",):
+            raise PermissionError("existing marker cannot be opened for writing")
+        if path == failed / "orche-restarted":
+            raise OSError("no space for a new file")
+        return original_open(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", no_space)
+        patch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(startup)))
+        assert validator.main([*scope, "--session-start-hook"]) == 2
+    for restore in (False, True):
+        if restore:
+            marker.write_bytes(saved)
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(submit)))
+        capsysbinary.readouterr()
+        assert validator.main([*scope, "--prompt-hook"]) == 2
+        assert not capsysbinary.readouterr().out
+
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(startup)))
     assert validator.main([*hook_scope, "--session-start-hook"]) == 0
     for layer, args, payload, code in (
@@ -906,7 +944,8 @@ def test_isolated_claude_settings_require_both_exact_hooks_before_launch(tmp_pat
         result = check()
         assert result.returncode == 2 and not result.stdout and b"private project" not in result.stderr
     settings.write_bytes(valid)
-    for source in (project / "CLAUDE.md", project / "CLAUDE.local.md", work / "CLAUDE.md",
+    for source in (tmp_path / "CLAUDE.md", tmp_path / ".claude/rules", tmp_path / ".claude/CLAUDE.md",
+                   project / "CLAUDE.md", project / "CLAUDE.local.md", work / "CLAUDE.md",
                    work / "CLAUDE.local.md", work / ".claude/CLAUDE.md", entry.parent / "rules",
                    work / ".claude/rules", entry.parent / "settings.json", work / ".claude/settings.local.json"):
         source.parent.mkdir(exist_ok=True)

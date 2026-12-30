@@ -789,6 +789,69 @@ while retaining verified partial reads. Live provider settlement, two-node
 admission and window acceptance stay open. The register still has 39 open
 QA1 tasks or 41 with REF3 and REF4, 187–346 person-days including checks.
 
+**30 December · REF3 and REF4, one shared edit.** G owns the shared
+rule and limits. F generates the entries in Rust. A checks the selected
+inputs before handing them to the client. The short entry now calls for
+the entire action set. Listing keys or retrieving one procedure cannot
+stand in for full delivery. Keep full installed policy in place.
+
+**Table B.4. Current clean inputs in UTF-8 bytes, replacing the sizes
+in B.1 and B.2 for this candidate**
+
+| Client | Entry | Publication | Review | Resume |
+| --- | ---: | ---: | ---: | ---: |
+| Codex | 15,005 | 24,230 | 37,566 (blocked) | 42,633 (blocked) |
+| Claude | 15,715 | 18,859 | 37,380 | 34,334 |
+
+Totals include the entry, complete procedure bodies and their separators.
+The shared entry uses 8,150 of 8,192 bytes. These are clean source sizes.
+The managed Claude prefix also includes a two-byte separator. Framing,
+other instructions and the task require separate accounting.
+
+- In an isolated checkout, adding one 12-byte label to the shared review
+  rule changed both entries by 12 bytes and left the routes unchanged.
+  All six actions rejected the old reference with empty stdout. In actual
+  Windows CLI requests to loopback, the label and the review escalation
+  appeared exactly once per request before interruption and after a fresh
+  start in both clients. The first Codex probe expected a Claude-only Lead
+  sentence. Checking the shared Root rule in Codex and the native Lead
+  rule in Claude verified the distinction. No model acted on the rules.
+- On the unmodified candidate Codex 0.180.0 delivered publication before
+  and after interruption. Buffered review delivered 4/4 and resume 5/5.
+  The largest single frame plus entry was 27,997 bytes. Changed inputs
+  after frame one stopped both sequences before any client request.
+- Claude Code 2.1.310 included an ancestor CLAUDE.md above a Git root in
+  both requests. The corrected preflight blocked that case with zero
+  sends. Root and nested publication each recovered in a fresh process.
+  Explicit project delivery checks ancestors too. If the restart record
+  cannot be created, retire the previous binding by rename. Restoring its
+  bytes alone fails. The launcher must discard the run on any failure,
+  including inability to write or rename.
+- Both isolated stock wrappers still returned blocked, non-authorizing
+  receipts. Separately, read-only checking of the installed Codex profile
+  refused the linked inventory even with its explicit package root.
+  Reconcile the registration with its installer-owned inventory before
+  claiming trusted automatic delivery. Keep provider admission unchanged.
+
+**Parallel verification.** RUN3 refuses an already cancelled caller before
+consuming the attempt and drains the worker after late cancellation without
+delivering a reply to that caller. On resume the original executor rejects
+replay of its launch. A fresh one rejects the occupied receipt. Neither
+repeats the work. In the offline ADM1 model a matching quality refusal and
+neutral rate report now lower the target once in either order, with the
+disconnected grant still held. GUI1 rejects journal summary causes without
+a confirmed count and retains the last verified snapshot. Live settlement,
+ROU2 dispatch binding, two-node admission and window acceptance remain open.
+
+The SDK migration checks again use the client registry and exercise a
+writer change before commit. Directory rollback now reaches the real
+replacement check on Windows without link creation rights by using a
+junction only after error 1314. The outside file survived the refusal.
+This covers directory replacement only. It cannot qualify file symlinks
+or the frozen installer. No row changed acceptance state. QA1 plus the
+two refactors remains 41 tasks, 187–346 person-days. REF3 and REF4
+account for 11–21 of those days, including review and checks.
+
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder, including interruption during a live request and
 a hard stop during receipt commit. Verify trusted hook registration, missing handlers,
