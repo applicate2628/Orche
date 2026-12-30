@@ -131,11 +131,11 @@ class SyntheticPool:
         self.rights[key] = 'unknown'
         self.verify()
 
-    def return_unused(self, key, generation, disposition, issuer=1):
+    def return_unused(self, key, evidence, issuer=1):
         """Reconcile non-delivery for the original grant under the current issuer."""
         if (self.authority is None or issuer != self.authority
                 or self.rights.get(key) not in ('reserved', 'unknown')
-                or self.issued[key] != generation or disposition != 'proven-unused'
+                or evidence != ('proven-unused', 1, (key, self.issued[key]))
                 or key in self.started or key in self.external):
             return False
         self.rights[key] = 'unused'  # Fence delayed starts without recording a completion.
@@ -384,14 +384,15 @@ def preferred(candidates, eligible=lambda key: True):
         return None
     return min(permitted, key=lambda p: (not candidates[p[0]][1], p[0]))[1]
 
-def route(active, bounded, transferred, reported):
+def route(grant, active, bounded, transferred, reported):
+    """Report the disposition and number of dispatch attempts for the original grant."""
     if not active or not bounded:
-        return ('hold', 0)
+        return ('hold', 0, grant)
     if transferred == 0 and reported == 0:
-        return ('proven-unused', 1)
+        return ('proven-unused', 1, grant)
     if transferred != 1 or reported != 1:
-        return ('unknown-reconcile', 1)
-    return ('ack-only', 1)
+        return ('unknown-reconcile', 1, grant)
+    return ('ack-only', 1, grant)
 
 def adaptive(held, external, target, hard_limit=None):
     occupied = len(set(held).union(external))
@@ -472,27 +473,43 @@ def admission_replay():
     assert pool.grant_next(queue) == 'manual'
     pool.lose('manual')
     pool = deepcopy(pool)
-    unused, _ = route(True, True, False, False)
+    unused = route(('manual', 1), True, True, False, False)
     pool.authority = None
-    assert not pool.return_unused('manual', 1, unused, None)
+    assert not pool.return_unused('manual', unused, None)
     pool.authority = 2
-    assert not pool.return_unused('manual', 1, unused, 1)
-    assert not pool.return_unused('manual', 2, unused, 2)
+    assert not pool.return_unused('manual', unused, 1)
+    newer = route(('manual', 2), True, True, False, False)
+    assert not pool.return_unused('manual', newer, 2)
     for transfer, reported in ((None, False), (True, False), (False, None), (False, True)):
-        uncertain, _ = route(True, True, transfer, reported)
-        assert uncertain == 'unknown-reconcile'
-        assert not pool.return_unused('manual', 1, uncertain, 2)
+        uncertain = route(('manual', 1), True, True, transfer, reported)
+        assert uncertain == ('unknown-reconcile', 1, ('manual', 1))
+        assert not pool.return_unused('manual', uncertain, 2)
     assert pool.grant_next(queue, 2) is None
     pool.external.add('manual')
-    assert not pool.return_unused('manual', 1, unused, 2)
+    assert not pool.return_unused('manual', unused, 2)
     pool.external.remove('manual')
-    assert pool.return_unused('manual', 1, unused, 2)
-    assert not pool.return_unused('manual', 1, unused, 2)
+    assert pool.return_unused('manual', unused, 2)
+    assert not pool.return_unused('manual', unused, 2)
     assert pool.grant('manual', 2) and not pool.begin('manual', 2)
     assert pool.grant_next(queue, 2) == 'auto' and pool.begin('auto', 2)
     pool.lose('auto')
-    assert not pool.return_unused('auto', 2, unused, 2)
+    after_start = route(('auto', 2), True, True, False, False)
+    assert not pool.return_unused('auto', after_start, 2)
     assert pool.held() == {'auto'} and pool.finish('auto', 2)
+
+    # Two lost replies under one issuer. One confirmed non-delivery frees only its own right.
+    pool = SyntheticPool(target=2)
+    for key in ('first', 'second'):
+        assert pool.grant(key)
+        pool.lose(key)
+    pool.authority = 2
+    proof = route(('first', 1), True, True, False, False)
+    assert not pool.return_unused('first', 'proven-unused', 2)
+    assert not pool.return_unused('second', proof, 2)
+    assert pool.held() == {'first', 'second'} and not pool.grant('next', 2)
+    assert pool.return_unused('first', proof, 2) and not pool.return_unused('first', proof, 2)
+    assert pool.held() == {'second'} and not pool.begin('second', 2)
+    assert pool.grant('next', 2) and not pool.grant('extra', 2)
 
     pool = SyntheticPool(target=2)
     pool.external.add('manual')
@@ -838,7 +855,11 @@ if __name__ == '__main__':
     assert adaptive(held + [4], external, 6) == (0, 1)
     candidates[1] = ('human', True, True, True)
     assert choose(candidates, held, external, True, True, 6) == 'auto'
-    assert [route(*s) for s in [(0, 1, 0, 0), (1, 0, 0, 0), (1, 1, 0, 0), (1, 1, 1, 0), (1, 1, 1, 1)]] == [('hold', 0), ('hold', 0), ('proven-unused', 1), ('unknown-reconcile', 1), ('ack-only', 1)]
+    grant = ('dispatch', 1)
+    cases = [(0, 1, 0, 0), (1, 0, 0, 0), (1, 1, 0, 0), (1, 1, 1, 0), (1, 1, 1, 1)]
+    assert [route(grant, *s) for s in cases] == [
+        ('hold', 0, grant), ('hold', 0, grant), ('proven-unused', 1, grant),
+        ('unknown-reconcile', 1, grant), ('ack-only', 1, grant)]
     print('manual and external 5, adaptive 3, dispatch cases 5')
     for host in ('A', 'B'):
         for majority in (False, True):

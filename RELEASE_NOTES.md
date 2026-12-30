@@ -110,6 +110,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   release. Recovery still has to reject the substituted receipt path
   and complete once the original directory is restored.
 
+- Check the Codex repository boundary and refuse unmeasured descendant
+  fallbacks. Include the verified Claude project entry in user-only managed
+  input. Reject unqualified project instructions and retire failed hook
+  starts before retry. Keep installed rules and provider checks unchanged.
+- Stop SDK task dispatch and replies after caller cancellation. Bind unused
+  dispatch evidence to one grant in the offline coordination model. Reject
+  desktop rows for unavailable active directories and retain verified partial reads.
+
 ## 2026-12-29
 
 - Distribution now qualifies the exact compiled MSI byte payload against the

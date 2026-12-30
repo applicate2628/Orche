@@ -375,6 +375,9 @@ struct Chain {
     budget: u64,
     // Only delivery below the entry directory requires nearest-root evidence.
     delivery_roots: Option<Vec<bool>>,
+    // The observer never opens arbitrary filenames supplied by a project.
+    #[serde(default)]
+    fallback_configured: bool,
 }
 
 impl Chain {
@@ -391,6 +394,16 @@ impl Chain {
         }
         if self.project.base == 0 {
             return Err("missing-project-proposal");
+        }
+        // A zero base can mean either missing or blank. Without a known
+        // primary file we cannot bound which fallback the client will load.
+        if self.fallback_configured
+            && self
+                .descendants
+                .iter()
+                .any(|d| d.base == 0 && d.replacement.is_none())
+        {
+            return Err("unmeasured-project-fallback");
         }
         // Only the global loader falls back on a blank override.
         let global = self

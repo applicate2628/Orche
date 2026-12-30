@@ -50,6 +50,7 @@ import sys
 import tomllib
 from collections import defaultdict
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 
 # The extract lists only current spine cards, so parity needs no compatibility
@@ -560,14 +561,22 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
             if raw is None:
                 continue
             settings = tomllib.loads(raw)
-            if folders and settings.get("project_root_markers", [".git"]) != [".git"]:
+            if settings.get("project_root_markers", [".git"]) != [".git"]:
                 raise ValueError("unverified Codex project root markers")
+            fallbacks = settings.get("project_doc_fallback_filenames", [])
+            if not isinstance(fallbacks, list) or any(not isinstance(s, str) for s in fallbacks):
+                raise ValueError("invalid Codex fallback filenames")
+            if folders and fallbacks:
+                request["fallback_configured"] = True
             limit = settings.get("project_doc_max_bytes", 32768)
             if type(limit) is not int or limit <= 0:
                 raise ValueError("invalid Codex instruction limit")
             budget = min(budget, limit)
         if folders:
             request["delivery_roots"] = [_git_marker(path) for path in [project, *folders]]
+        elif not _git_marker(project) and any(_git_marker(parent) for parent in project.parents):
+            # Even cwd == project can inherit an unmeasured ancestor entry.
+            raise ValueError("Codex project is below the selected repository root")
     request["budget"] = budget
     result = subprocess.run(
         [str(args.native_projection.resolve(strict=True)), "check-codex-chain"],
@@ -576,7 +585,7 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
     if result.returncode or result.stderr or not result.stdout.strip().isdigit():
         reason = result.stderr.strip()
         if reason in (b"project-override-hides-proposal", b"combined-instructions-over-budget",
-                      b"project-root-mismatch"):
+                      b"project-root-mismatch", b"unmeasured-project-fallback"):
             print(f"FAIL: {reason.decode()}", file=sys.stderr)
         raise ValueError("Codex chain refused")
     if report:
@@ -599,26 +608,74 @@ def _hook_directory(args) -> tuple[Path, os.stat_result]:
     return directory, info
 
 
-def _check_hook_sources(project: Path, cwd: Path) -> None:
-    """The isolated pair cannot qualify settings merged from the project."""
+def _check_claude_sources(project: Path, cwd: Path, *, isolated: bool) -> None:
+    """Only the expanded project entry has been accounted for."""
     from production_installer import _is_reparse_metadata
+
+    def refuse_extra(path: Path) -> None:
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return
+        raise ValueError("additional Claude project source")
 
     tail = cwd.relative_to(project).parts
     for depth in range(len(tail) + 1):
-        folder = project.joinpath(*tail[:depth], ".claude")
+        current = project.joinpath(*tail[:depth])
+        refuse_extra(current / "CLAUDE.md")
+        refuse_extra(current / "CLAUDE.local.md")
+        folder = current / ".claude"
         try:
             info = folder.lstat()
         except FileNotFoundError:
             continue
         if not stat.S_ISDIR(info.st_mode) or _is_reparse_metadata(info):
             raise ValueError("ambiguous Claude settings directory")
-        # Do not open local settings. Even an empty file is another source.
-        for name in ("settings.json", "settings.local.json"):
-            try:
-                (folder / name).lstat()
-            except FileNotFoundError:
-                continue
-            raise ValueError("additional Claude settings source")
+        if depth:
+            refuse_extra(folder / "CLAUDE.md")
+        refuse_extra(folder / "CLAUDE.local.md")
+        refuse_extra(folder / "rules")
+        if isolated:
+            refuse_extra(folder / "settings.json")
+            refuse_extra(folder / "settings.local.json")
+
+
+@contextmanager
+def _reserve_startup(args):
+    """Consume a fresh run before validation, even if the client ignores a failed start."""
+    if args.hook != "SessionStart":
+        yield None
+        return
+    directory, original = _hook_directory(args)
+    marker = directory / "orche-start.sha256"
+    if any(directory.iterdir()) and not marker.exists():
+        raise ValueError("fresh directory required")
+    try:
+        stream = marker.open("xb")
+    except FileExistsError:
+        with (directory / "orche-restarted").open("xb"):
+            pass
+        raise ValueError("reused hook directory") from None
+    def unchanged() -> bool:
+        _, current = _hook_directory(args)
+        return os.path.samestat(original, current) and os.path.samestat(reservation, marker.lstat())
+
+    def bind(fingerprint: str) -> None:
+        if not unchanged() or list(directory.iterdir()) != [marker]:
+            raise ValueError("startup reservation changed")
+        stream.write(fingerprint.encode("ascii"))
+
+    reservation = None
+    try:
+        with stream:
+            reservation = os.fstat(stream.fileno())
+            yield bind
+    except BaseException:
+        # Close may flush a complete fingerprint even on interruption.
+        if reservation is not None and unchanged():
+            with (directory / "orche-restarted").open("xb"):
+                pass
+        raise
 
 
 def _hook_binding(args, event: dict, encoded: bytes) -> tuple[Path, str]:
@@ -668,7 +725,8 @@ def _check_hook_settings(args) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _prompt_hook(args, selected: bytes, encoded: bytes, recheck: Callable[[], None]) -> None:
+def _prompt_hook(args, selected: bytes, encoded: bytes, recheck: Callable[[], None],
+                 bind: Callable[[str], None] | None) -> None:
     from sdk_execution.contracts import strict_json
 
     # Qualify the transport separately from source/entry budgets. Claude
@@ -696,10 +754,9 @@ def _prompt_hook(args, selected: bytes, encoded: bytes, recheck: Callable[[], No
     else:
         marker, fingerprint = _hook_binding(args, event, encoded)
         if args.hook == "SessionStart":
-            if event.get("source") != "startup" or any(marker.parent.iterdir()):
+            if event.get("source") != "startup" or bind is None:
                 raise ValueError("fresh session required")
-            with marker.open("xb") as stream:
-                stream.write(fingerprint.encode("ascii"))
+            bind(fingerprint)
             return
         # Restoring a file does not repair instructions cached at startup.
         inputs = _project_preimages(marker.parent, {marker.name: "", "orche-restarted": ""})
@@ -819,8 +876,8 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
                     raise ValueError("unbound Codex instruction chain")
             elif not expanded:
                 raise ValueError("missing or changed project entry")
-            elif args.hook or args.check_hook_settings:
-                _check_hook_sources(args.project.absolute(), cwd)
+            else:
+                _check_claude_sources(args.project.absolute(), cwd, isolated=args.launch_action is None)
         codex = _render_codex_document(codex_entry, docs["AGENTS.md"])
         if delivering and args.for_action[0] == "codex":
             # Rendering can repair a damaged block for measurement. The client
@@ -837,6 +894,11 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         entry = "AGENTS.md" if args.for_action[0] == "codex" else ".claude/CLAUDE.md"
         # Separate retrievals must each fit, including the entire wire frame.
         sizes[entry] += max(map(len, selected)) if isinstance(selected, tuple) else len(selected)
+        if args.launch_action is not None and args.for_action[0] == "claude":
+            # The fixed --setting-sources user profile omits the project
+            # entry. Carry the verified expansion once in the same snapshot.
+            selected = docs[entry].encode() + b"\n\n" + selected
+            sizes[entry] = len(selected)
     for client, total, budget in (
         ("codex", sizes["AGENTS.md"], 32768 if args.codex_budget is None else args.codex_budget),
         ("claude", sizes[".claude/CLAUDE.md"], args.claude_budget),
@@ -871,7 +933,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
     return encoded, delivery, selected, existing
 
 
-def _validate_projection(args, root: Path) -> int:
+def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None = None) -> int:
     nonces = defaultdict(lambda: secrets.token_hex(16))
     checked = _checked_projection(args, root, report=True, nonces=nonces)
     encoded, delivery, selected, _ = checked
@@ -891,7 +953,7 @@ def _validate_projection(args, root: Path) -> int:
             print("Interrupted: incomplete stage readback", file=sys.stderr)
             return 130
     elif args.hook or args.check_hook_settings:
-        _prompt_hook(args, selected, encoded, recheck)
+        _prompt_hook(args, selected, encoded, recheck, bind)
     elif args.launch_action is not None:
         return _launch_action(args.for_action[0], args.launch_action, selected, recheck)
     elif args.deliver_action or args.procedure is not None:
@@ -992,17 +1054,10 @@ def main(argv: list[str] | None = None) -> int:
         # Clients can treat a generic exit 1 as advisory. Include preflight,
         # imports and protocol errors in the blocking boundary.
         try:
-            if args.hook == "SessionStart":
-                directory, _ = _hook_directory(args)
-                # A client can ignore a failed restart. Invalidate a prior
-                # binding before checking the new inputs, even on a resume.
-                if (directory / "orche-start.sha256").exists():
-                    with (directory / "orche-restarted").open("xb"):
-                        pass
-                    raise ValueError("reused hook directory")
-            ok, _ = validate(args.spine, args.size_cap)
-            if ok:
-                return _validate_projection(args, repo_root)
+            with _reserve_startup(args) as bind:
+                ok, _ = validate(args.spine, args.size_cap)
+                if ok:
+                    return _validate_projection(args, repo_root, bind=bind)
         except (Exception, KeyboardInterrupt):
             pass
         print("Blocked: mandatory Orche procedures unavailable", file=sys.stderr)

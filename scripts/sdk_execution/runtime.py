@@ -1325,6 +1325,13 @@ class AdmittedTaskStatus:
         return False
 
 
+def _require_active_task_caller() -> None:
+    # Synchronous Host callbacks can cancel the caller before its next await.
+    caller = asyncio.current_task()
+    if caller is not None and caller.cancelling():
+        raise asyncio.CancelledError()
+
+
 class SdkReviewExecutor:
     """One concrete coordinator tool: owned execution, receiving and ledger readback.
 
@@ -1562,10 +1569,9 @@ class SdkReviewExecutor:
     def _admitted_task_readback(
         self, request: ExecutionRequest, *, retained: RuntimeRun | None = None,
     ) -> AdmittedTaskStatus | None:
-        caller = asyncio.current_task()
-        if caller is not None and caller.cancelling():
-            raise asyncio.CancelledError()
+        _require_active_task_caller()
         self._current(request, "executor_result")
+        _require_active_task_caller()
         selection, artifact = self._selection, self._artifact
         # Bind a replacement Host on its first verified read. An explicit
         # launch pin also constrains that first read.
@@ -1645,6 +1651,7 @@ class SdkReviewExecutor:
         _events(selection, qualify_receipt=qualify_receipt)
         if launch_digest is not None:
             self._bind_attempt(launch_digest, terminal_digest)
+        _require_active_task_caller()
         return status
 
     def _admitted_task_request(self, request_id: str) -> ExecutionRequest:
@@ -1677,9 +1684,9 @@ class SdkReviewExecutor:
         if status is None or status.status != "completed":
             raise RuntimeBindingError("admitted_task_result_unavailable")
         self._current(request, "executor_result")
-        caller = asyncio.current_task()
-        if self._cancelled() or (caller is not None and caller.cancelling()):
+        if self._cancelled():
             raise asyncio.CancelledError()
+        _require_active_task_caller()
         return result.task
 
     async def dispatch_admitted_task(self, request_id: str) -> AdmittedTaskStatus:
@@ -1706,13 +1713,10 @@ class SdkReviewExecutor:
                     raise
             else:
                 status = self._admitted_task_readback(request)
-        caller = asyncio.current_task()
-        if caller is not None and caller.cancelling():
-            # Draining owns the evidence, not permission to reply to a cancelled caller.
-            raise asyncio.CancelledError()
         if status is None:
             raise RuntimeBindingError("admitted_task_launch_not_recorded")
         self._current(request, "executor_result")
+        _require_active_task_caller()
         return status
 
     async def _execute_operation(self, request):

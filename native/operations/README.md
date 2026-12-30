@@ -148,8 +148,14 @@ checks `config.toml` under the supplied home and `.codex/config.toml`
 from project root through the selected directory. Below the project
 directory, delivery currently supports the default `.git` marker only.
 Rust requires the nearest marker at the supplied project, including a
-worktree marker file. A missing root, intervening repository or unverified
-marker setting stops delivery. Source previews can still measure files
+worktree marker file. A missing root for nested delivery, intervening
+repository or unverified marker setting stops delivery. Even at the
+selected directory itself, refuse an unmarked subdirectory of another
+repository. A parent document can consume the budget first.
+When any observed configuration selects fallback filenames, Rust refuses
+a descendant with neither an override nor a nonblank base. The observer
+does not open arbitrary fallback paths or assume their size is zero.
+Source previews can still measure files
 without a checkout. This conservative
 estimate includes the procedure. It does not resolve client profiles,
 system policy or command-line overrides. Verify actual input separately.
@@ -229,7 +235,12 @@ installer templates separately.
   launch function as the thin client commands. The process reserving
   the terminal receipt owns cancellation and settlement. Explicit Claude
   profiles must include `-p` and use plain text. An empty profile uses
-  the standard noninteractive defaults. Managed Codex launch refuses
+  the standard noninteractive defaults. Claude's fixed user-only settings
+  profile can omit the project entry. For this launch only, include the
+  exact expanded entry and two LF bytes before the selected procedures
+  in the verified input. Count that entry once. Keep the outer governance
+  frame and the independent provider checks. This proves neither the
+  priority of the instructions nor authorization. Managed Codex launch refuses
   budgets over 32,768 bytes even if a larger diagnostic measurement
   is possible. Keep the wrapper's governance
   frame intact and include it in the transport size check.
@@ -250,9 +261,14 @@ installer templates separately.
   settings bytes supplied to Claude. Pass the verified snapshot inline.
   The preflight and both handlers refuse additional `.claude/settings.json`
   or `.claude/settings.local.json` from project root through the working
-  directory. The launcher must independently exclude other sources and
+  directory. Both this pair and managed Claude launch refuse additional
+  project instruction sources along that path, including CLAUDE.md
+  outside the required root .claude/CLAUDE.md, local entries and
+  .claude/rules. The launcher must independently exclude other sources and
   verify actual delivery. A missing handler cannot report its absence.
-  The first handler requires an empty directory at startup. It binds the
+  The first handler consumes an empty directory before validation. A
+  failed start leaves no usable binding even after the inputs return.
+  Discard that run on any interruption or missing handler. It binds the
   session, project, working directory, route and reviewed bundle to the
   absolute path and file identity of that directory. A missing stable
   identifier, a rename or a replacement with a different identity blocks

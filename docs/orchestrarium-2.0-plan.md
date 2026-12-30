@@ -764,6 +764,31 @@ until settlement. GUI1 shows a
 queued refresh during cancellation and a second Escape drops that refresh.
 Window and two-PC checks remain open. No task changed acceptance state.
 
+**30 December · REF3 and REF4 client input.** G owns the source and
+Rust budget check. A owns delivery and recovery. All requests below
+used synthetic tasks and a loopback recorder. The installed rules,
+trust, provider settings and limits stay unchanged.
+
+| Client and path | Failure seen before correction | Verified after correction |
+| --- | --- | --- |
+| Codex 0.180.0, explicit publication | A fallback file over 11,000 bytes reached both requests outside the 24,131-byte estimate. In a second case an ancestor consumed the budget and the project entry was absent. | Both configurations refused with zero sends. A measured child entry excluded the fallback before interruption and on a fresh thread. A separate project marker restored the full entry without the ancestor. Each of the three requests had one entry, procedure set and task. |
+| Claude Code 2.1.310, isolated publication hooks | Four extra project sources reached one request despite a valid settings pair. | Nine extra-source checks across root and nested working directories refused before launch. Both clean requests contained each managed block, procedure and task once. In both directories removing the reference after preflight produced no request even with outer exit zero. Reuse refused after restoration. Two fresh starts succeeded. |
+| Claude Code 2.1.310, user-only settings | The project entry disappeared at both depths while the publication procedure arrived. | Capture the verified input before the wrapper, apply its governance frame and present it to the real CLI. Publication, review and resume at both depths gave six complete inputs, each exactly once. Framed synthetic inputs were 32,838, 51,359 and 48,313 bytes respectively. No claim about instruction precedence, live authorization or model behavior. |
+
+Separately, both unmodified wrappers refused missing projects and changed
+entries before creating receipts. With restored inputs the isolated
+profiles returned non-authorizing blocked receipts for Codex hook trust
+and Claude provider authorization. No request went out. The direct Claude
+hook remains limited to the qualified publication payload.
+
+**Other work in parallel.** RUN3 checks caller cancellation again after
+synchronous permission checks and ledger readback. In the ROU2 and ADM1
+offline model one unused dispatch releases only its original attempt and
+generation. GUI1 rejects rows for a missing or unqualified active directory
+while retaining verified partial reads. Live provider settlement, two-node
+admission and window acceptance stay open. The register still has 39 open
+QA1 tasks or 41 with REF3 and REF4, 187–346 person-days including checks.
+
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder, including interruption during a live request and
 a hard stop during receipt commit. Verify trusted hook registration, missing handlers,

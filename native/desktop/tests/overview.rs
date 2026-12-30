@@ -319,25 +319,48 @@ fn undated_observations_cannot_confirm_removal_or_replace_current_evidence() {
 }
 
 #[test]
-fn a_missing_project_cannot_present_rows_as_current_during_recovery() {
+fn an_unavailable_directory_cannot_present_rows_as_current_during_recovery() {
     let mut view = Overview::new(project());
     observe(&mut view, SAMPLE);
     assert!(view.select("ledger-helper"));
     let mut data: Value = serde_json::from_slice(SAMPLE).unwrap();
-    data["state"] = json!("missing");
-    data["cause"] = json!("active-directory-missing");
     for field in ["itemCount", "totalRuns", "withEvidence"] {
         data[field] = Value::Null;
     }
-    observe(&mut view, data.to_string().as_bytes());
-    assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
-    assert_eq!(view.navigate(Navigation::Next, None), None);
-    assert!(view.selection().current.is_none());
-    assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
+    for (state, cause) in [
+        ("missing", "active-directory-missing"),
+        ("incomplete", "active-directory-missing"),
+        ("incomplete", "unqualified-active-directory"),
+    ] {
+        data["state"] = json!(state);
+        data["cause"] = json!(cause);
+        let read = view.refresh().unwrap();
+        assert!(view.refresh().is_none());
+        let bytes = serde_json::to_vec(&data).unwrap();
+        let retry = view.receive(read.finish(Ok(&bytes))).unwrap();
+        assert!(matches!(view.latest(), Some(Err(Failure::InvalidResponse))));
+        assert_eq!(view.navigate(Navigation::Next, None), None);
+        assert!(view.selection().current.is_none());
+        assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
 
+        // A real interruption during enumeration can preserve qualified rows.
+        data["state"] = json!("incomplete");
+        data["cause"] = json!("source-read-failed");
+        let partial = serde_json::to_vec(&data).unwrap();
+        assert!(view.receive(retry.finish(Ok(&partial))).is_none());
+        assert_eq!(view.selection().current.unwrap().work_item, "ledger-helper");
+        assert!(view.selection().stale.is_none());
+    }
+
+    data["items"] = json!([]);
+    data["cause"] = json!("unqualified-active-directory");
+    observe(&mut view, data.to_string().as_bytes());
+    assert_eq!(view.latest().unwrap().unwrap().state, State::Incomplete);
+    assert_eq!(view.selection().stale.unwrap().work_item, "ledger-helper");
     observe(&mut view, SAMPLE);
     assert_eq!(view.selection().current.unwrap().work_item, "ledger-helper");
     assert!(view.selection().stale.is_none());
+    assert!(view.stale().is_none());
 }
 
 #[test]

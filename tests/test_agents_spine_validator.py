@@ -513,7 +513,14 @@ def test_codex_delivery_checks_actual_managed_bytes_and_local_limits(tmp_path: P
     target.write_bytes(entry + b"\nprivate fixture\n")
     marker.rmdir()
     check()  # Without a marker, Codex starts at the nested working directory.
+    index = command.index("--codex-cwd") + 1
+    command[index] = project
+    outer = tmp_path / ".git"
+    outer.mkdir()
+    check()  # A parent checkout can exhaust the budget before the entry.
     marker.mkdir()
+    check(True)
+    command[index] = child
     check(True)
     nested = child / ".git"
     nested.write_bytes(b"gitdir: private fixture")
@@ -537,6 +544,19 @@ def test_codex_delivery_checks_actual_managed_bytes_and_local_limits(tmp_path: P
     check()
     local.unlink()
     check(True)
+    extra = child / "NOTES.md"
+    extra.write_bytes(b"private fixture" * 1024)
+    for config in (local, cfg):
+        config.write_bytes(b'project_doc_fallback_filenames = ["NOTES.md"]\n')
+        check()  # No bounded instruction file in the working directory.
+        preferred = child / "AGENTS.md"
+        preferred.write_bytes(b"local instructions")
+        check(True)
+        preferred.unlink()
+        config.write_bytes(b'project_doc_fallback_filenames = "private fixture"\n')
+        check()
+        config.write_bytes(b"project_doc_fallback_filenames = []\n")
+        check(True)
 
 
 def test_codex_refuses_linked_home_before_reading_its_settings(tmp_path, monkeypatch):
@@ -630,6 +650,15 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
         assert validator.main([*request, *options]) == 1
         assert sys.stdin.buffer.tell() == 0 and not calls and not receipt.exists()
         request = [*(scoped if client == "codex" else project_only), *request]
+        if client == "claude":
+            expected = (project / ".claude/CLAUDE.md").read_bytes() + b"\n\n" + expected
+            assert validator.main([*request, "--claude-budget", str(len(expected) - 1), *options]) == 1
+            assert sys.stdin.buffer.tell() == 0 and not calls and not receipt.exists()
+            extra = child / "CLAUDE.md"
+            extra.write_bytes(b"private fixture")
+            assert validator.main([*request, *options]) == 1
+            assert sys.stdin.buffer.tell() == 0 and not calls and not receipt.exists()
+            extra.unlink()
         assert validator.main([*request, *options]) == 130
         actual, argv, body = calls.pop()
         assert actual == client and argv == options[1:]
@@ -723,6 +752,25 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
                   *command, "claude", "publication"]
     session = dict(session_id="test-run", cwd=str(child))
     startup = json.dumps(dict(session, hook_event_name="SessionStart", source="startup")).encode()
+    interrupted = tmp_path / "interrupted"
+    interrupted.mkdir()
+    scope = [str(interrupted) if value == str(home) else value for value in hook_scope]
+    original = validator._prompt_hook
+
+    def stop_after_binding(*args):
+        original(*args)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(validator, "_prompt_hook", stop_after_binding)
+        patch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(startup)))
+        assert validator.main([*scope, "--session-start-hook"]) == 2
+    assert (interrupted / "orche-start.sha256").stat().st_size == 64
+    submit = json.dumps(dict(session, hook_event_name="UserPromptSubmit")).encode()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(submit)))
+    capsysbinary.readouterr()
+    assert validator.main([*scope, "--prompt-hook"]) == 2
+    assert not capsysbinary.readouterr().out
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(startup)))
     assert validator.main([*hook_scope, "--session-start-hook"]) == 0
     for layer, args, payload, code in (
@@ -858,13 +906,21 @@ def test_isolated_claude_settings_require_both_exact_hooks_before_launch(tmp_pat
         result = check()
         assert result.returncode == 2 and not result.stdout and b"private project" not in result.stderr
     settings.write_bytes(valid)
-    for source in (entry.parent / "settings.json", work / ".claude/settings.local.json"):
+    for source in (project / "CLAUDE.md", project / "CLAUDE.local.md", work / "CLAUDE.md",
+                   work / "CLAUDE.local.md", work / ".claude/CLAUDE.md", entry.parent / "rules",
+                   work / ".claude/rules", entry.parent / "settings.json", work / ".claude/settings.local.json"):
         source.parent.mkdir(exist_ok=True)
-        source.write_bytes(b'{"disableAllHooks":true}')
+        if source.name == "rules":
+            source.mkdir()
+        else:
+            source.write_bytes(b'{"disableAllHooks":true}')
         refused = check()
         assert refused.returncode == 2 and not refused.stdout and b"private project" not in refused.stderr
-        assert source.read_bytes() == b'{"disableAllHooks":true}'
-        source.unlink()
+        if source.name == "rules":
+            source.rmdir()
+        else:
+            assert source.read_bytes() == b'{"disableAllHooks":true}'
+            source.unlink()
     result = check()
     assert result.returncode == 0 and result.stdout.splitlines() == [hashlib.sha256(valid).hexdigest().encode()]
     for option, value in (("--codex-budget", "65536"), ("--claude-budget", "65536"),
@@ -914,18 +970,31 @@ def test_prompt_hook_uses_verified_command_scope_and_blocks_missing_reference(tm
     entry.write_bytes(json.loads(reference.read_bytes())["documents"][".claude/CLAUDE.md"].encode())
     # The client could still have no entry cached after restoration.
     assert hook(scoped).returncode == 2
+    assert (run / "orche-start.sha256").read_bytes() == b""
+    assert hook(start, "--session-start-hook").returncode == 2
+    assert hook(scoped).returncode == 2
+    run.rename(tmp_path / "failed")
+    run.mkdir()
     assert hook(json.dumps(dict(startup, source="resume")).encode(), "--session-start-hook").returncode == 2
-    assert not list(run.iterdir())
+    run.rename(tmp_path / "resumed")
+    run.mkdir()
     settings = directory / "settings.local.json"
     settings.write_bytes(b"{}")
-    assert hook(start, "--session-start-hook").returncode == 2 and not list(run.iterdir())
+    assert hook(start, "--session-start-hook").returncode == 2
     settings.unlink()
+    assert hook(scoped).returncode == 2
+    run.rename(tmp_path / "settings")
+    run.mkdir()
     bound = hook(start, "--session-start-hook")
     assert bound.returncode == 0 and not bound.stdout
     settings.write_bytes(b"{}")
     refused = hook(scoped)
     assert refused.returncode == 2 and not refused.stdout
     settings.unlink()
+    extra_entry = project / "CLAUDE.local.md"
+    extra_entry.write_bytes(b"private")
+    assert hook(scoped).returncode == 2
+    extra_entry.unlink()
     assert hook(json.dumps(dict(json.loads(scoped), session_id="second")).encode()).returncode == 2
     assert hook(scoped).stdout == result.stdout
     assert hook(event).returncode == 2

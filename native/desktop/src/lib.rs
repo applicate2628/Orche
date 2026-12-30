@@ -165,8 +165,15 @@ impl Snapshot {
     // A partial collection can still have complete rows. Only complete
     // observations may supply totals or invalidate a previous selection.
     fn consistent(&self) -> bool {
-        // In a project read, missing means the active directory itself was absent.
-        if self.state == State::Missing && !self.items.is_empty() {
+        // The ledger cannot enumerate an absent or unqualified active directory.
+        // A failure during enumeration can still leave individually verified rows.
+        if !self.items.is_empty()
+            && (self.state == State::Missing
+                || matches!(
+                    self.cause.as_deref(),
+                    Some("active-directory-missing" | "unqualified-active-directory")
+                ))
+        {
             return false;
         }
         let size_ok = match self.item_count {

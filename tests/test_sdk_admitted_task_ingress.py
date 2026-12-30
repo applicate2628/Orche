@@ -877,6 +877,38 @@ def test_live_prompt_only_result_requires_current_owner_and_unchanged_receipt(tm
         assert len(calls) == sdk.calls.count("send") == 1
 
 
+@pytest.mark.parametrize("replay", [False, True])
+def test_caller_cancel_during_status_check_stops_dispatch_or_reply(tmp_path, monkeypatch, replay):
+    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+    ledger = item / "agent-runs.jsonl"
+    with ProcessRunnerV1() as process:
+        if replay:
+            asyncio.run(build(process).dispatch_admitted_task("approved-task"))
+        before = ledger.read_bytes() if replay else None
+        executor = build(process)
+        current = executor._authority.assert_current
+        replies = []
+
+        def cancel_at_boundary(request, effect):
+            current(request, effect)
+            if effect == "executor_result" and (not replay or executor._bound_launch_sha256 is not None):
+                asyncio.current_task().cancel()
+
+        async def consume():
+            # Code in the same task could act on a reply before the next await.
+            replies.append(await executor.dispatch_admitted_task("approved-task"))
+
+        with monkeypatch.context() as patch:
+            patch.setattr(executor._authority, "assert_current", cancel_at_boundary)
+            with pytest.raises(asyncio.CancelledError):
+                asyncio.run(consume())
+        assert not replies
+        assert (ledger.read_bytes() if ledger.exists() else None) == before
+        assert len(calls) == sdk.calls.count("send") == int(replay)
+        assert asyncio.run(executor.dispatch_admitted_task("approved-task")).status == "completed"
+        assert len(calls) == sdk.calls.count("send") == 1
+
+
 def test_admitted_task_caller_cancel_preserves_receipt_without_reply(tmp_path, monkeypatch):
     build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
     real_receive = receiving.receive_runtime_run
