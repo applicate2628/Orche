@@ -341,10 +341,10 @@ that request before inference. Verify trusted hook registration and
 pre-launch refusal, stale sessions, the assistant path, installed replay
 and rollback before changing defaults. Preserve all full instructions.
 
-**Automatic delivery trials, December 29.** The source-only
-[version 3 protocol](../native/operations/README.md#automatic-delivery-for-one-admitted-action)
-binds the complete Rust route table to the reviewed reference. The
-caller selects one client and action. A missing, partial, reordered or
+**Automatic delivery trials, December 29.** The source-only version 3
+protocol bound the complete Rust route table to the reviewed reference.
+See [current automatic delivery instructions](../native/operations/README.md#automatic-delivery-for-one-admitted-action).
+The caller selects one client and action. A missing, partial, reordered or
 stale procedure set stops that action before the managed wrapper starts.
 The caller still owns action selection and authorization.
 
@@ -795,8 +795,7 @@ inputs before handing them to the client. The short entry now calls for
 the entire action set. Listing keys or retrieving one procedure cannot
 stand in for full delivery. Keep full installed policy in place.
 
-**Table B.4. Current clean inputs in UTF-8 bytes, replacing the sizes
-in B.1 and B.2 for this candidate**
+**Table B.4. Version 3 clean inputs in UTF-8 bytes at 6c4dd136.**
 
 | Client | Entry | Publication | Review | Resume |
 | --- | ---: | ---: | ---: | ---: |
@@ -889,6 +888,67 @@ hourly observation. In a disconnected window the same refusal from a
 running or disconnected attempt gives the same target in either order.
 GUI1 rejects a failed or changed directory scan that claims a final
 count. It keeps the previous good selection through refresh.
+
+##### Addressed procedures and admission
+
+**30 December · REF3 and REF4.** In the previous candidate a single
+24,783-byte engineering span and the 15,005-byte Codex entry needed
+39,788 bytes before any task. Rust now splits the same source at priorities,
+scope, repository orientation and contracts (1,021 + 13,942 + 3,465 +
+6,355 bytes). Concatenating the four spans restores every original byte,
+including the entire external governance block within the second span.
+
+G owns the full policy, F the [Rust selections](../native/operations/src/instructions.rs)
+and A the [delivery check](../scripts/validate-agents-spine.py). Source coverage
+increases from 9 of 20 procedures to all 23 (16 shared, 6 Codex, 1 Claude).
+Each client can select its own overlay plus every shared procedure.
+The seven new actions below are retrieval only. The owner still selects
+the action explicitly. Combine obligations for mixed work. No classifier
+or model verdict can grant execution authority.
+
+**Table B.5. Version 4 clean instruction sizes in UTF-8 bytes.** Supersedes
+B.4. Single-request sizes include the entry and all selected procedures.
+The last column is the entry plus the largest individual Codex readback
+frame. These independent measurements exclude the user's task, local
+additions, runtime framing and accumulated conversation.
+
+| Action | Codex together | Claude together | Codex staged peak |
+| --- | ---: | ---: | ---: |
+| Entry | 14,936 | 15,646 | — |
+| Publication | 24,161 | 18,790 | Not eligible |
+| Review | 37,497 | 37,311 | 27,928 |
+| Resume | 42,564 | 34,265 | 27,928 |
+| Engineering | 45,806 | 40,435 | 29,056 |
+| Diagnosis | 37,421 | 32,050 | 21,717 |
+| Testing | 29,893 | 24,522 | 21,715 |
+| Cleanup | 42,692 | 37,321 | 29,052 |
+| Dispatch | 42,210 | 37,193 | 27,930 |
+| Provider | 33,811 | 33,868 | 27,930 |
+| Project | 27,804 | 21,309 | 21,233 |
+
+Seven Codex selections exceed 32,768 bytes in one request. Refuse those
+requests. A staged readback proves local retrieval only. Do not concatenate
+frames or treat the peak as total context. The shared entry still takes
+8,081 of 8,192 bytes. Keep the 4–6 KiB common core, 2–4 KiB client layer and
+1–2 KiB routing guidance as optimization targets within REF3 and REF4.
+Retire text only when every applicable caller demonstrably enforces the
+same obligation, including recovery and direct clients.
+
+**Observed boundary on Windows.** An isolated Codex 0.180.0 thread
+received all five engineering procedures in order after local readback.
+Changing a child override after the first frame discarded the buffer
+before any client request. In the successful run the last synthetic
+request body was 93,982 bytes, including history and transport data.
+The 29,056-byte peak above limits one retrieval. It cannot establish
+the model's context use or its compliance. The receiver was local and
+returned synthetic responses without inference.
+
+Use the [version 4 instructions](../native/operations/README.md#instruction-projections)
+with matching source and dispatcher. Re-review the reference after a
+change to membership, order or admission. Version 3 lacks admission
+evidence. Retain the full installer and existing publication controls.
+No new work item or acceptance credit. The combined QA1 and REF3/4 scope
+remains 41 tasks and 187–346 person-days, including 11–21 for REF3/4.
 
 **Remaining acceptance.** Qualify the entire managed wrapper path
 without a recorder, including interruption during a live request and

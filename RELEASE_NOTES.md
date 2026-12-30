@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- Maintainers can retrieve engineering, diagnosis, testing, cleanup,
+  dispatch, provider and project procedures for Codex and Claude Code.
+  The Rust selector splits the large engineering section into four intact
+  parts. Instruction bundle v4 records which routes allow retrieval only.
+  Rebuild and review the reference before use. Installed rules, launch
+  permissions, publishing checks and client budgets stay unchanged.
+
 - Same-release retained native reminder replacement preserves unrelated admitted
   sibling hook registrations, including equivalent event spellings. Complete
   catalog, inventory, predecessor and ownership checks remain unchanged.

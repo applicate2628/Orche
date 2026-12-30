@@ -225,6 +225,12 @@ def test_native_instructions_keep_one_review_owner_and_reject_damaged_sources() 
 
     # A shared change reaches both clients once without changing native routing.
     original = json.loads(project().stdout)
+    # A legacy caller knows nothing about diagnostic-only selection.
+    for client in ("codex", "claude"):
+        for action in original["retrieval_only"]:
+            result = subprocess.run([binary, "project-instructions", client, action],
+                                    input=json.dumps(inputs).encode(), capture_output=True, timeout=10)
+            assert result.returncode == 2 and not result.stdout and b"source retrieval only" in result.stderr
     changed = inputs["shared"].replace("Settle phases;", "Review fixture. Settle phases;")
     response = project(shared=changed)
     assert response.returncode == 0, response.stderr
@@ -239,6 +245,9 @@ def test_native_instructions_keep_one_review_owner_and_reject_damaged_sources() 
     empty_bootstrap = codex[:heading_end] + "\n\n" + codex[codex.index("### Codex hook requirements"):]
     for damaged in (
         {"codex": empty_bootstrap},
+        {"shared": inputs["shared"].replace("### Scope and ownership discipline", "### Missing scope")},
+        {"shared": inputs["shared"] + "\n- **Repository orientation; duplicate"},
+        {"shared": inputs["shared"].replace("### Behavior and contract discipline", "### Missing contract")},
         {"claude": inputs["claude"].replace("@AGENTS.md", "@AGENTS.mdX")},
         {"codex": inputs["codex"] + "\n## Template routing\n"},
         {"shared": inputs["shared"].replace("or an unreviewed delta", "or a change")},
@@ -266,7 +275,7 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path, monke
     assert second.returncode == 0 and first.stdout == second.stdout
     bundle = json.loads(first.stdout)
     docs = bundle["documents"]
-    assert bundle["version"] == 3 and set(docs) == {"AGENTS.md", ".claude/CLAUDE.md"}
+    assert bundle["version"] == 4 and set(docs) == {"AGENTS.md", ".claude/CLAUDE.md"}
     assert "@AGENTS.md" not in docs[".claude/CLAUDE.md"]
     assert docs[".claude/CLAUDE.md"].count(bundle["inventory"]["shared"]["entry"]) == 1
     for name in docs:
@@ -300,6 +309,49 @@ def test_projection_reproduces_all_spans_and_refuses_drift(tmp_path: Path, monke
         return invoke("--check-projection", saved, "--for-action", client, action, *extra)
 
     publication_key = "shared:commit, publication or PR delivery"
+    # Freeze order by obligation, independently of the dispatcher's generated keys.
+    anchors = {key + ":" + s["trigger"]: s["anchor"]
+               for key, part in bundle["inventory"].items() for s in part["spans"] if s["trigger"]}
+    source = (REPO_ROOT / "shared/AGENTS.shared.md").read_text(encoding="utf-8")
+    engineering = source[source.index("## Engineering hygiene"):source.index("### Verification and decision discipline")]
+    scope, repo = "### Scope and ownership discipline", "- **Repository orientation;"
+    contract = "### Behavior and contract discipline"
+    roles, assistance = "## Role index", "### Assistance and owner-equivalent execution"
+    economy = "**Task-first dispatch economics"
+    files, resources = "### Operational and environment safety", "- **Resource lifecycle hygiene:"
+    tests, evidence = "- **Regression hygiene:", "- **Evidence-based completion:"
+    bootstrap = "## Bootstrap "
+    expected_routes = {
+        "publication": (["- Report verified upstream history"], [bootstrap]),
+        "review": (["- `quick-fix`:", tests, evidence], ["Hook authors must expect"]),
+        "resume": (["- `quick-fix`:", "## Artifact persistence", resources], [bootstrap, "## Recovery rule"]),
+        "engineering": (["## Engineering hygiene", scope, repo, contract], [bootstrap]),
+        "diagnosis": ([repo, contract, evidence], [bootstrap]),
+        "testing": ([tests, evidence], [bootstrap]),
+        "cleanup": ([scope, "## Artifact persistence", files, resources], [bootstrap]),
+        "dispatch": ([roles, "- `quick-fix`:", assistance, economy, "- Use needed stages only", resources],
+                     ["## Default delegation entry point"]),
+        "provider": (["- `quick-fix`:", assistance, economy], ["`$external-worker` and `$external-reviewer`"]),
+        "project": ([repo, files, "### Repo-local concretization"], [bootstrap, "## Project bootstrap"]),
+    }
+    assert set(bundle["retrieval_only"]) == set(expected_routes) - {"publication", "review", "resume"}
+    for client, routes in bundle["routes"].items():
+        assert routes.keys() == expected_routes.keys()
+        assert {key for keys in routes.values() for key in keys} == {
+            key for key in procedures if key.startswith(("shared:", client + ":"))}
+        for action, (shared, codex) in expected_routes.items():
+            overlay = codex if client == "codex" else (["`externalProvider:"] if action == "provider" else [])
+            assert [anchors[k] for k in routes[action]] == shared + overlay
+        spans = [procedures[k] for k in routes["engineering"] if k.startswith("shared:")]
+        assert b"".join(spans) == engineering.encode()
+        for action in ("provider", "dispatch"):
+            result = deliver(client, action, "--deliver-action", f"--{client}-budget", "65536")
+            assert result.returncode == 0
+            assert result.stdout == b"\n\n".join(procedures[k] for k in routes[action])
+            for rule in (b"External-worker excludes review", b"no inferred fallback", b"file-based prompt"):
+                assert rule in result.stdout
+    refused = deliver("codex", "engineering", "--deliver-action")
+    assert refused.returncode == 1 and not refused.stdout and b"exceeds budget" in refused.stderr
     for client in ("codex", "claude"):
         entry = docs["AGENTS.md" if client == "codex" else ".claude/CLAUDE.md"].encode()
         for action, count in (("publication", 1), ("review", 3), ("resume", 3)):
@@ -656,6 +708,9 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
         assert validator.main([*request, *options]) == 1
         assert sys.stdin.buffer.tell() == 0 and not calls and not receipt.exists()
         request = [*(scoped if client == "codex" else project_only), *request]
+        # Small source routes fit the budget. That must never admit a provider launch.
+        assert validator.main([*request[:-1], "project", *options]) == 1
+        assert sys.stdin.buffer.tell() == 0 and not calls and not receipt.exists()
         if client == "claude":
             expected = (project / ".claude/CLAUDE.md").read_bytes() + b"\n\n" + expected
             assert validator.main([*request, "--claude-budget", str(len(expected) - 1), *options]) == 1
@@ -701,13 +756,16 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
     stale = json.loads(data)
     stale["routes"]["codex"]["publication"].pop()
     changed = (json.dumps(stale, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
-    for fixture in (changed, None):
+    scope = json.loads(data)
+    scope["retrieval_only"].remove("provider")
+    widened = (json.dumps(scope, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    for fixture in (changed, widened, None):
         if fixture:
             reference.write_bytes(fixture)
         else:
             reference.unlink()
         assert validator.main([*request, *options]) == 1
-        assert sys.stdin.buffer.tell() == 0 and not calls
+        assert sys.stdin.buffer.tell() == 0 and not calls and not Path(options[-1]).exists()
 
     class RevokedInput(io.BytesIO):
         def read(self, size):
@@ -921,7 +979,7 @@ def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monke
         assert not capsysbinary.readouterr().out
         return status, frames
 
-    for action in ("resume", "review"):
+    for action in ("engineering", "diagnosis", "cleanup", "dispatch", "provider", "resume", "review"):
         status, frames = exchange(action)
         keys = bundle["routes"]["codex"][action]
         assert status == 0 and len(frames) == len(keys)

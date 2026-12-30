@@ -446,7 +446,8 @@ def _claude_candidate(inventory: dict, client: str | None = None, shared: str | 
     return "".join(lines)
 
 
-def _project_instructions(root: Path, native: Path, route: list[str] | None = None) -> tuple[dict, list[str] | None]:
+def _project_instructions(root: Path, native: Path, route: list[str] | None = None, *,
+                          retrieval_only: bool = False) -> tuple[dict, list[str] | None]:
     """Read only authored policy. Never forward project content to the dispatcher."""
     from production_installer import (
         _codex_instruction_pack, _render_codex_document,
@@ -455,6 +456,8 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     paths = {"shared": "shared/AGENTS.shared.md", "codex": "src.codex/AGENTS.codex.md",
              "claude": "adapters/claude/CLAUDE.md"}
     sources = {key: (root / name).read_text(encoding="utf-8") for key, name in paths.items()}
+    if route and retrieval_only:
+        sources["retrieval_only"] = True
     result = subprocess.run(
         [str(native.resolve(strict=True)), "project-instructions", *(route or ())],
         input=json.dumps(sources).encode(), capture_output=True, timeout=20,
@@ -463,6 +466,9 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
         raise ValueError("native instruction projection refused")
     inventory = json.loads(result.stdout)
     routes = inventory.pop("routes")
+    restricted = inventory.pop("retrieval_only")
+    if route and not retrieval_only and route[1] in restricted:
+        raise ValueError("source retrieval only")
     delivery = inventory.pop("delivery") if route else None
     if route and (not isinstance(delivery, list) or not delivery or len(set(delivery)) != len(delivery)):
         raise ValueError("empty instruction delivery")
@@ -476,7 +482,8 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
         "AGENTS.md": _render_codex_document(None, pack),
         ".claude/CLAUDE.md": _claude_candidate(inventory),
     }
-    return {"version": 3, "routes": routes, "inventory": inventory, "documents": targets}, delivery
+    return {"version": 4, "routes": routes, "retrieval_only": restricted,
+            "inventory": inventory, "documents": targets}, delivery
 
 
 def _delivers_action_text(args) -> bool:
@@ -835,7 +842,11 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             and args.codex_budget is not None and args.codex_budget > 32768):
         raise ValueError("managed launch cannot raise the Codex budget")
 
-    bundle, delivery = _project_instructions(root, args.native_projection, args.for_action)
+    # Never opt a real client or a hook into diagnostic routes.
+    bundle, delivery = _project_instructions(
+        root, args.native_projection, args.for_action,
+        retrieval_only=args.launch_action is None and not (args.hook or args.check_hook_settings),
+    )
     procedures = {key + ":" + span["trigger"]: span["procedure"]
                   for key, part in bundle["inventory"].items()
                   for span in part["spans"] if span["trigger"]}
@@ -1026,7 +1037,7 @@ def main(argv: list[str] | None = None) -> int:
     output.add_argument("--deliver-action", action="store_true",
                         help="Emit all verified --for-action procedures in order, separated by two LF bytes.")
     output.add_argument("--stage-action", action="store_true",
-                        help="Check complete Codex review/resume retrieval. Echo each JSON line on stdin, then EOF.")
+                        help="Check staged Codex retrieval except publication. Echo each JSON line on stdin, then EOF.")
     output.add_argument("--prompt-hook", action="store_const", dest="hook", const="UserPromptSubmit",
                         help="Serve UserPromptSubmit on stdin. Block on any projection failure.")
     output.add_argument("--session-start-hook", action="store_const", dest="hook", const="SessionStart",
@@ -1049,8 +1060,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("-- requires --launch-action")
         args.launch_action.extend(argv[separator:])
     if args.stage_action:
-        if args.for_action not in (["codex", "review"], ["codex", "resume"]):
-            parser.error("staged retrieval requires --for-action codex review or resume")
+        if not args.for_action or args.for_action[0] != "codex" or args.for_action[1] == "publication":
+            parser.error("staged retrieval requires a non-publication Codex route")
         if args.codex_budget is not None and args.codex_budget > 32768:
             parser.error("staged retrieval cannot raise the Codex budget")
     # The two registered commands run with default budgets and instruction layers.

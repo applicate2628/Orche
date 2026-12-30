@@ -1,5 +1,6 @@
 //! Pure REF3/REF4 routing of authored UTF-8 spans. No path, host or install authority.
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
@@ -9,6 +10,9 @@ struct Sources {
     shared: String,
     codex: String,
     claude: String,
+    // Older callers may pass any selected procedure set straight to a launcher.
+    #[serde(default)]
+    retrieval_only: bool,
 }
 
 // Stable source anchors, never line numbers. None keeps a span in the entry.
@@ -38,9 +42,19 @@ const SHARED: &[Cut] = &[
         "- `quick-fix`:",
         Some("classification, review, planning, side work or resume"),
     ),
+    ("## Engineering hygiene", Some("engineering priorities")),
+    // Keep the entire marked external governance block in one span.
     (
-        "## Engineering hygiene",
-        Some("conflicts, repository work, reuse, design, fixes or cleanup"),
+        "### Scope and ownership discipline",
+        Some("ownership and cleanup"),
+    ),
+    (
+        "- **Repository orientation;",
+        Some("repository orientation"),
+    ),
+    (
+        "### Behavior and contract discipline",
+        Some("contracts, fixes and reuse"),
     ),
     ("### Verification and decision discipline", None),
     (
@@ -142,10 +156,14 @@ fn partition<'a>(
     boundaries.push(source.len());
     let mut entry = String::new();
     let mut spans = Vec::new();
+    let mut triggers = HashSet::new();
     for (&(anchor, trigger), range) in cuts.iter().zip(boundaries.windows(2)) {
         let (start, end) = (range[0], range[1]);
         let body = &source[start..end];
         if let Some(action) = trigger {
+            if action.is_empty() || !triggers.insert(action) {
+                return Err("empty or duplicate procedure key");
+            }
             // A Markdown anchor can be only a prefix of the heading. Its
             // subtitle is not a substitute for the procedure below it.
             let content = if anchor.starts_with('#') {
@@ -177,11 +195,9 @@ fn partition<'a>(
     }
     if key == "shared" {
         entry.push_str(concat!(
-            "\nRead each [source:action] and its references. For publication, review or resume use ",
-            "validate-agents-spine.py --native-projection BINARY --project ROOT ",
-            "--check-projection FILE --for-action CLIENT ACTION --deliver-action ",
-            "(Codex adds --codex-home DIR --codex-cwd DIR). Keys or one --procedure are ",
-            "insufficient. Stop unless the entire set is verified and delivered.\n"
+            "\nRead each applicable [source:action] and its references. Require the full verified ",
+            "set for every action in this project. Keys or one lookup are insufficient. ",
+            "Stop on missing or stale delivery. Retrieval grants no permission.\n"
         ));
     }
     if entry.len() > 8 * 1024 {
@@ -192,45 +208,137 @@ fn partition<'a>(
 
 // Use the same spans as the entry notices. Missing or newly ambiguous
 // procedures must stop the entire handoff, including the client part.
-type Action = (
-    &'static str,
-    &'static [&'static str],
-    &'static [&'static str],
-);
+struct Action {
+    name: &'static str,
+    common: &'static [&'static str],
+    codex: &'static [&'static str],
+    claude: &'static [&'static str],
+    retrieval_only: bool,
+}
+
 const ACTIONS: &[Action] = &[
-    (
-        "publication",
-        &["- Report verified upstream history"],
-        &["## Bootstrap "],
-    ),
-    (
-        "review",
-        &[
+    Action {
+        name: "publication",
+        common: &["- Report verified upstream history"],
+        codex: &["## Bootstrap "],
+        claude: &[],
+        retrieval_only: false,
+    },
+    Action {
+        name: "review",
+        common: &[
             "- `quick-fix`:",
             "- **Regression hygiene:",
             "- **Evidence-based completion:",
         ],
-        &["Hook authors must expect"],
-    ),
-    (
-        "resume",
-        &[
+        codex: &["Hook authors must expect"],
+        claude: &[],
+        retrieval_only: false,
+    },
+    Action {
+        name: "resume",
+        common: &[
             "- `quick-fix`:",
             "## Artifact persistence",
             "- **Resource lifecycle hygiene:",
         ],
-        &["## Bootstrap ", "## Recovery rule"],
-    ),
+        codex: &["## Bootstrap ", "## Recovery rule"],
+        claude: &[],
+        retrieval_only: false,
+    },
+    Action {
+        name: "engineering",
+        common: &[
+            "## Engineering hygiene",
+            "### Scope and ownership discipline",
+            "- **Repository orientation;",
+            "### Behavior and contract discipline",
+        ],
+        codex: &["## Bootstrap "],
+        claude: &[],
+        retrieval_only: true,
+    },
+    Action {
+        name: "diagnosis",
+        common: &[
+            "- **Repository orientation;",
+            "### Behavior and contract discipline",
+            "- **Evidence-based completion:",
+        ],
+        codex: &["## Bootstrap "],
+        claude: &[],
+        retrieval_only: true,
+    },
+    Action {
+        name: "testing",
+        common: &["- **Regression hygiene:", "- **Evidence-based completion:"],
+        codex: &["## Bootstrap "],
+        claude: &[],
+        retrieval_only: true,
+    },
+    Action {
+        name: "cleanup",
+        common: &[
+            "### Scope and ownership discipline",
+            "## Artifact persistence",
+            "### Operational and environment safety",
+            "- **Resource lifecycle hygiene:",
+        ],
+        codex: &["## Bootstrap "],
+        claude: &[],
+        retrieval_only: true,
+    },
+    Action {
+        name: "dispatch",
+        common: &[
+            "## Role index",
+            "- `quick-fix`:",
+            "### Assistance and owner-equivalent execution",
+            "**Task-first dispatch economics",
+            "- Use needed stages only",
+            "- **Resource lifecycle hygiene:",
+        ],
+        codex: &["## Default delegation entry point"],
+        claude: &[],
+        retrieval_only: true,
+    },
+    Action {
+        name: "provider",
+        common: &[
+            "- `quick-fix`:",
+            "### Assistance and owner-equivalent execution",
+            "**Task-first dispatch economics",
+        ],
+        codex: &["`$external-worker` and `$external-reviewer`"],
+        claude: &["`externalProvider:"],
+        retrieval_only: true,
+    },
+    Action {
+        name: "project",
+        common: &[
+            "- **Repository orientation;",
+            "### Operational and environment safety",
+            "### Repo-local concretization",
+        ],
+        codex: &["## Bootstrap ", "## Project bootstrap"],
+        claude: &[],
+        retrieval_only: true,
+    },
 ];
 
 fn delivery(
     shared: &Projection<'_>,
+    name: &str,
     client: &Projection<'_>,
-    common: &[&str],
-    overlay: &[&str],
+    action: &Action,
 ) -> Result<Vec<String>, &'static str> {
     let mut selected = Vec::new();
-    for (key, part, anchors) in [("shared", shared, common), ("codex", client, overlay)] {
+    let overlay = match name {
+        "codex" => action.codex,
+        "claude" => action.claude,
+        _ => return Err("unknown client"),
+    };
+    for (key, part, anchors) in [("shared", shared, action.common), (name, client, overlay)] {
         for anchor in anchors {
             let mut hits = part.spans.iter().filter(|s| s.anchor == *anchor);
             let trigger = hits
@@ -242,6 +350,9 @@ fn delivery(
             }
             selected.push(format!("{key}:{trigger}"));
         }
+    }
+    if selected.is_empty() || selected.iter().collect::<HashSet<_>>().len() != selected.len() {
+        return Err("empty or repeated selection");
     }
     Ok(selected)
 }
@@ -315,20 +426,40 @@ fn project(
     // projection. A route change must invalidate an old reference.
     let mut routes = serde_json::json!({});
     for (name, client) in [("codex", &codex), ("claude", &claude)] {
-        for &(action, common, overlay) in ACTIONS {
-            let extra = if name == "codex" { overlay } else { &[] };
-            routes[name][action] = delivery(&shared, client, common, extra)
-                .map_err(|e| ("delivery", e))?
-                .into();
+        let mut covered = HashSet::new();
+        for action in ACTIONS {
+            if routes[name].get(action.name).is_some() {
+                return Err(("delivery", "duplicate action"));
+            }
+            let keys = delivery(&shared, name, client, action).map_err(|e| ("delivery", e))?;
+            covered.extend(keys.iter().cloned());
+            routes[name][action.name] = keys.into();
+        }
+        for (key, part) in [("shared", &shared), (name, client)] {
+            for trigger in part.spans.iter().filter_map(|s| s.trigger) {
+                if !covered.contains(&format!("{key}:{trigger}")) {
+                    return Err(("delivery", "unrouted procedure"));
+                }
+            }
         }
     }
+    // A change in admission alone must also invalidate a reviewed reference.
+    let retrieval_only: Vec<_> = ACTIONS
+        .iter()
+        .filter(|a| a.retrieval_only)
+        .map(|a| a.name)
+        .collect();
     if let Some((name, action)) = route {
+        if !s.retrieval_only && retrieval_only.contains(&action) {
+            return Err(("delivery", "source retrieval only"));
+        }
         let client = routes.get(name).ok_or(("delivery", "unknown client"))?;
         out["delivery"] = client
             .get(action)
             .ok_or(("delivery", "unknown action"))?
             .clone();
     }
+    out["retrieval_only"] = retrieval_only.into();
     out["routes"] = routes;
     Ok(out)
 }

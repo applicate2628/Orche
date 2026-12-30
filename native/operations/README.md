@@ -67,7 +67,11 @@ procedures before acting. If retrieval fails, restore the full selected
 instructions before continuing. The bundle is a source review artifact.
 Do not install it or inject it wholesale into a conversation.
 
-Bundle version 3 retains the authored Claude import in the inventory and
+Bundle version 4 binds the ordered routes and the Rust `retrieval_only`
+list to the reviewed bytes. Rebuild the dispatcher, regenerate from reviewed
+sources and review the new reference together with the matching validator.
+A version 3 reference cannot attest to this policy. Version 4 retains
+the authored Claude import in the inventory and
 expands it once inside the candidate `.claude/CLAUDE.md`. Nested sessions
 can then read shared controls without resolving a parent import. Regenerate
 older bundles from reviewed sources before use. With `--project`, both local
@@ -113,11 +117,25 @@ python -B scripts/validate-agents-spine.py --native-projection BINARY --check-pr
 python -B scripts/validate-agents-spine.py --native-projection BINARY --check-projection FILE --for-action codex publication --deliver-action
 ```
 
-| Action | Shared procedures | Additional Codex procedures |
+| Action | Shared procedures | Client additions |
 | --- | --- | --- |
-| `publication` | Publication and delivery | Bootstrap |
-| `review` | Classification, regression checks and evidence | Hook review |
-| `resume` | Classification, artifact persistence and resources | Bootstrap and recovery |
+| `publication` | Publication and delivery | Codex bootstrap |
+| `review` | Classification, regression checks and evidence | Codex hook review |
+| `resume` | Classification, artifact persistence and resources | Codex bootstrap and recovery |
+| `engineering` | Priorities, scope and ownership, repository orientation, contracts | Codex bootstrap |
+| `diagnosis` | Orientation, contracts and evidence | Codex bootstrap |
+| `testing` | Regression checks and evidence | Codex bootstrap |
+| `cleanup` | Scope and ownership, artifact persistence, files and resources | Codex bootstrap |
+| `dispatch` | Roles, classification, assistance, model choice, stages and resources | Codex delegation |
+| `provider` | Classification, assistance and model choice | Each client's own provider procedure |
+| `project` | Orientation, files and project policy | Codex bootstrap and project setup |
+
+Only the first three routes can proceed to existing managed launch checks.
+The remaining seven support source retrieval only. The validator explicitly
+requests this mode for inspection. Launchers, hook handlers and callers
+without this opt-in cannot use those routes. A source selection describes
+one operation. If a task includes more operations, check each applicable
+set before relying on it. No route authorizes execution.
 
 The second command retrieves one key. Repeat for every other key in the
 first command's JSON array. The third command emits every selected procedure
@@ -182,8 +200,8 @@ does not establish recovery. This source check does not install a client hook.
 ### Staged Codex retrieval
 
 For a source-only transport check, use the same dispatcher and reviewed
-file with `--for-action codex review --stage-action` or
-`--for-action codex resume --stage-action`. Supply the explicit project,
+file with e.g. `--for-action codex engineering --stage-action`.
+Staging supports Codex actions other than publication. Supply the explicit project,
 home and working directory described below when testing local layers.
 Keep the complete installed instructions and managed launch limits.
 
@@ -202,9 +220,10 @@ It issues no receipt, selects no provider and authorizes no action.
 
 ### Automatic delivery for one admitted action
 
-Use the same trusted source, dispatcher and reviewed version 3 reference.
+Use the same trusted source, dispatcher and reviewed version 4 reference.
 The calling owner fixes the client and action. Never infer either from
-a prompt. The route table covers all six combinations above. A missing,
+a prompt. Managed delivery still covers only publication, review and resume
+for the two clients, subject to the existing limits. A missing,
 reordered, partial or stale selection stops the handoff before task input.
 Both automatic paths check again after reading input. Replacing the
 reference and its sources together still fails if the projection differs
