@@ -135,6 +135,10 @@ A lab reports 90 successful runs out of 100. A training table then lists 8 of 10
 
 ### A sequence of correct answers without an argument
 
-A reading room report follows “Why glass?”, “Trial R4?” and “Which device wins?”. Hide the titles. Recover afternoon heat, west windows, shading versus cooling under matched conditions and a daylight constraint. Repair missing causes even after retitling. Keep occupied hours and heat reduction with the choice, R4 with its source. Cooling savings in one room and daylight in another cannot qualify either. Swap room labels in the plan. Check the west room against its measurements even if building totals agree.
+Hide “Why glass?”, “Trial R4?” and “Which device wins?”. Recover afternoon heat, west windows, shading versus cooling under matched conditions and daylight constraints. Restore causes despite retitling. Keep heat reduction and occupied hours with the choice, R4 with its source. Savings and daylight from different rooms cannot qualify either. Check swapped labels against west room readings despite equal totals.
 
-Independent accounts may trade places if both lead to the dispute and its limits. Keep requested question banks with self-contained entries.
+Independent accounts can trade places if dispute and limits survive. Keep requested question banks self-contained.
+
+### A hidden step
+
+Two routes average speeds over equal times. Try unequal times. Withhold the shared weighting sheet. Can each recover total distance divided by elapsed time?
