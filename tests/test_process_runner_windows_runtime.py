@@ -528,22 +528,43 @@ def test_supervisor_parent_death_kills_job_descendant(tmp_path: Path) -> None:
 )
 def test_creation_fault_matrix_denies_before_target_marker(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     api_name: str,
     occurrence: int,
     fake: int,
     failure_id: str,
     poisoned: bool,
 ) -> None:
-    """Every Windows creation edge settles acquired resources without target code."""
+    """Every creation fault refuses before target code; uncertainty stays explicit."""
     runner = _load_runner()
     marker = tmp_path / f"fault-{api_name}-{occurrence}.txt"
     api = runner._WindowsKernelV1()
     real_k32 = api.k32
     counts: dict[str, int] = {}
+    poisoned_launches = []
+
+    if poisoned:
+        job = runner._WINDOWS_JOB
+        original_launch = job.WindowsJobOwnerV1.launch
+
+        def observe_launch(*args, **kwargs):
+            try:
+                return original_launch(*args, **kwargs)
+            except job.WindowsJobError as error:
+                poisoned_launches.append((error, kwargs["coordinator"]))
+                raise
+
+        monkeypatch.setattr(job.WindowsJobOwnerV1, "launch", staticmethod(observe_launch))
 
     class Proxy:
         def __getattr__(self, name: str):
             original = getattr(real_k32, name)
+            if poisoned and name == "ResumeThread":
+                def reject_resume(*_args):
+                    counts[name] = counts.get(name, 0) + 1
+                    pytest.fail("poisoned inheritance must not resume a target")
+
+                return reject_resume
             if name != api_name:
                 return original
 
@@ -559,9 +580,37 @@ def test_creation_fault_matrix_denies_before_target_marker(
     request = _request(runner, (sys.executable, str(CHILD), "marker", "--marker", str(marker)))
     result = runner.ProcessRunnerV1(windows_api=api).run(request)
     assert result.failure_id == failure_id
-    assert result.resources_closed is True
     assert result.inheritance_poisoned is poisoned
     assert not marker.exists()
+    if not poisoned:
+        assert result.resources_closed is True
+        return
+
+    # Known native handles can be closed without proving inherited state safe.
+    # Preserve the terminal refusal and retained owner on failed restoration.
+    assert counts.get("ResumeThread", 0) == 0
+    assert result.outcome == "supervisor-failure"
+    assert result.resources_closed is False
+    assert result.cleanup_uncertain is True
+    assert {
+        "PSV1-RESOURCE-CLOSE",
+        "WJOB-INHERITANCE-POISONED",
+        "PSV1-RUNNER-CLOSE-INCOMPLETE",
+    }.issubset(result.cleanup_issues)
+
+    assert len(poisoned_launches) == 1
+    error, coordinator = poisoned_launches[0]
+    assert error.failure_id == "WJOB-INHERITANCE-POISONED"
+    assert coordinator.poisoned is True
+    assert getattr(error, "windows_job_pending_owner", None) is not None
+    closure = getattr(error, "windows_job_closure", None)
+    assert closure is not None and closure.complete is False
+    assert closure.direct_reaped is True
+    assert closure.active_zero is True
+    assert closure.handles_closed is True
+    assert closure.job_handle_closed is True
+    assert closure.primary_thread_closed is True
+    assert closure.issues == ("WJOB-INHERITANCE-POISONED",)
 
 
 def test_wait_failure_is_typed_and_settled() -> None:
@@ -1433,6 +1482,66 @@ def test_windows_hook_spool_cancellation_interrupts_wait_not_flush(tmp_path, mon
                 assert closure.settled_run_token_sha256 == token
                 assert not owner.close().settled_run_token_sha256
         assert work.result() is result
+
+
+@pytest.mark.parametrize("after_return", [False, True])
+@pytest.mark.parametrize("lost_close", [False, True])
+def test_interrupted_job_handoff_settles_transferred_owner_once(monkeypatch, lost_close, after_return):
+    """An interrupted transfer keeps its one cleanup owner, without a real child."""
+    import gc
+    import weakref
+
+    runner = _load_runner()
+    job = runner._WINDOWS_JOB
+    api = runner._WindowsKernelV1()
+    owner = runner.ProcessRunnerV1(windows_api=api)
+    request = _request(runner, (sys.executable, "-c", "pass"))
+    transfers, settlements = [], []
+
+    def forbidden_process(*args, **kwargs):
+        pytest.fail("synthetic launch-custody fixture reached real process creation")
+
+    monkeypatch.setattr(api.k32, "CreateProcessW", forbidden_process)
+    monkeypatch.setattr(runner.subprocess, "Popen", forbidden_process)
+
+    class Acquired(job.WindowsJobProcessV1):
+        def settle(self, deadline, *, terminate=False):
+            settlements.append(terminate)
+            if lost_close:
+                raise OSError("lost settlement acknowledgment")
+            return super().settle(deadline, terminate=terminate)
+
+    def launch(*, custody=None, **_kwargs):
+        acquired = Acquired(None)  # No native handles or real child process.
+        transfers.append(weakref.ref(acquired))
+        if custody is not None:
+            custody.owner = acquired
+        if not after_return:
+            raise KeyboardInterrupt("after transfer, before return")
+        return acquired
+
+    register = runner.RunLifecycleV1.register_resource
+
+    def interrupt_registration(self, name, *args, **kwargs):
+        if name.startswith(("windows-probe-handle:", "windows-handle:")):
+            raise KeyboardInterrupt("after transfer, before registration")
+        return register(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(runner.RunLifecycleV1, "register_resource", interrupt_registration)
+    monkeypatch.setattr(job.WindowsJobOwnerV1, "launch", staticmethod(launch))
+    try:
+        with pytest.raises(KeyboardInterrupt, match="after transfer"):
+            owner.run(request)
+    finally:
+        closed = owner.close()
+        request.capture_sink_binding.close()
+    assert len(transfers) == 1
+    assert settlements == [True]
+    assert closed.outcome == ("failed-unsettled" if lost_close else "closed")
+    if lost_close:
+        gc.collect()
+        assert len(closed.unsettled_run_token_sha256) == 1
+        assert transfers[0]() is not None
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows launch custody")

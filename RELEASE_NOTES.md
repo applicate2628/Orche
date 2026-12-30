@@ -7,6 +7,29 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-30
 
+- The source projection digest now matches the narrow Windows process runner
+  correction. This consistency check does not grant provider authorization
+  or qualify an installed runtime.
+
+- Derived selected Lead tree hashes are synchronized without changing any
+  admitted origin or role pair.
+
+- Interrupted Windows process launch retains its acquired Job in the
+  existing cleanup owner until handle registration completes. Cleanup
+  is attempted once and preserves the original interruption; an uncertain
+  settlement remains explicitly incomplete.
+
+- The Windows Job creation-fault verification now distinguishes observed
+  native resource closure from an incomplete inheritance restoration.
+  The regression requires the existing refusal, retained pending owner,
+  and explicit uncertainty even when known native resources are closed.
+  This verification change does not alter production runtime behavior.
+
+- POSIX installer peer observation distinguishes an absent peer from unreadable
+  or unresolved metadata. An ordinary absent peer remains valid; an incomplete
+  observation reports the existing shared-layout migration requirement without
+  disclosing private paths.
+
 - Synchronize selected Lead source projection hashes with the integrated four
   fixes so the source describes the exact combined tree. Existing admitted
   origins and role pairs are unchanged; this does not qualify or install a bundle.
