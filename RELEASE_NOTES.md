@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- Exact-commit preparation checks the assembled EXE size when binding a
+  detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
+  without shipping the source-evidence file or authorizing a receiver.
+
 - Windows installation checks the native type of its existing receipt writer
   marker and opens it without following or recalling the final entry, before
   checking or locking that same data handle. A cloud or other reparse marker
