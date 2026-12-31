@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- The Windows process contract test now checks the existing optional Job
+  resource measurement flag, including its keyword-only form and disabled
+  default. This keeps the request check aligned with the existing runtime
+  without changing the public result format.
+
 - Windows reviewers can opt into staged Codex review or resume through
   the source validator. Orche checks the complete managed route, verifies
   each procedure and waits for the client before submitting one task.
