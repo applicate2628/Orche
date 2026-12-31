@@ -110,13 +110,13 @@ def test_old_python_without_valid_candidate_fails_stably(
     monkeypatch.setattr(bootstrap.sys, "version_info", (3, 10, 0))
     monkeypatch.setattr(bootstrap.sys, "executable", "/tools/current-python")
     monkeypatch.setattr(bootstrap.shutil, "which", candidates.get)
-    monkeypatch.setattr(
-        bootstrap.subprocess,
-        "run",
-        lambda command, **_kwargs: (
-            probes.append(command[0]) or types.SimpleNamespace(returncode=1)
-        ),
-    )
+
+    def reject_candidate(command, **options):
+        assert options.get("creationflags", 0) == (subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        probes.append(command[0])
+        return types.SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(bootstrap.subprocess, "run", reject_candidate)
     monkeypatch.setattr(
         bootstrap.os,
         "execv",

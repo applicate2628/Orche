@@ -127,9 +127,11 @@ def test_child_reexec_uses_bundle_and_preserves_argument_boundaries(launcher, tm
     monkeypatch.setattr(launcher.sys,'executable',str(exe))
     monkeypatch.setenv('PYTHONHOME','hostile')
     calls=[]
-    monkeypatch.setattr(launcher,'_exec_child',lambda path,args,env:(calls.append((path,args,env)),0)[1])
+    monkeypatch.setattr(launcher,'_exec_child',lambda *values:(calls.append(values),0)[1])
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
     assert launcher.main(['--permanent-runtime','--target','path with spaces','--allow-unsafe-target'])==0
-    path,args,env=calls[0]
+    path,args,env,options=calls[0]
+    assert isinstance(options, dict) if sys.platform == 'win32' else options is None
     assert path==str(exe)
     assert args==[str(exe),'-I','-B',str(root/'app/install.py'),'--target','path with spaces','--allow-unsafe-target']
     assert 'PYTHONHOME' not in env and env['PYTHONNOUSERSITE']=='1'
@@ -149,6 +151,7 @@ def test_explicit_retention_runs_before_reexec(launcher,tmp_path,monkeypatch,int
         return target/'python/bin/python3',target/'launch.py'
     monkeypatch.setattr(launcher,'retain_bundle',retain,raising=False)
     calls=[];monkeypatch.setattr(launcher,'_exec_child',lambda *args:(calls.append(args),0)[1])
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
     assert launcher.main(['--retain-to',str(destination),'--global'])==0
     assert prepared==[(root,destination)]
     assert calls[0][1]==[str(destination/'python/bin/python3'),'-I','-B',str(destination/'launch.py'),'--permanent-runtime','--global']
@@ -377,6 +380,7 @@ def test_bundle_intent_resolves_existing_installer_contract(launcher, monkeypatc
 
 def test_windows_child_waits_and_propagates_failure(launcher, monkeypatch):
     from types import SimpleNamespace
+
     monkeypatch.setattr(launcher.sys, 'platform', 'win32')
     args = ['C:/runtime with spaces/python.exe', '-I', 'C:/app space/install.py', 'value & literal']
     env = {'PATH': 'unchanged'}
@@ -385,8 +389,10 @@ def test_windows_child_waits_and_propagates_failure(launcher, monkeypatch):
         calls.append((argv, kwargs))
         return SimpleNamespace(returncode=23)
     monkeypatch.setattr(launcher.subprocess, 'run', run)
-    assert launcher._exec_child(args[0], args, env) == 23
+    assert launcher._exec_child(args[0], args, env, {}) == 23
     assert calls == [(args, {'env': env})]
+    with pytest.raises(ValueError, match='installer child'):
+        launcher._exec_child(args[0], args, env, None)
 
 
 def test_posix_child_keeps_exec_replacement(launcher, monkeypatch):
@@ -406,7 +412,9 @@ def test_windows_child_preserves_real_argument_boundaries(launcher, tmp_path):
     script.write_text('import json, pathlib, sys\npathlib.Path(sys.argv[1]).write_text(json.dumps(sys.argv[2:]), encoding="utf-8")\nraise SystemExit(23)\n', encoding='utf-8')
     values = ['space value', 'Unicode Ω', 'literal & not-shell', 'quote"inside', '']
     args = [sys.executable, '-I', str(script), str(result), *values]
-    assert launcher._exec_child(sys.executable, args, launcher.child_environment(dict(os.environ))) == 23
+    installer = launcher._distribution_module(PATH.parents[2], "app/install.py", "orche_native_child_owner")
+    assert launcher._exec_child(sys.executable, args, launcher.child_environment(dict(os.environ)),
+                                installer.installer_child_options()) == 23
     assert json.loads(result.read_text(encoding='utf-8')) == values
 
 def test_legacy_manifest_is_not_silently_qualified(launcher, tmp_path):
@@ -458,7 +466,7 @@ def test_preview_executes_real_entry_without_bundle_bytecode(launcher, tmp_path,
     monkeypatch.setattr(launcher.sys, "executable", str(exe))
 
     observed = []
-    def execute(python, argv, env):
+    def execute(python, argv, env, windows_options):
         # The fixture's fake bundled executable is only for manifest resolution.
         # Exercise the actual installer and CPython isolation with unchanged flags.
         assert python == argv[0] == str(exe)

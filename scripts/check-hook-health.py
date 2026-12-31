@@ -535,6 +535,11 @@ def _minimal_codex_env(codex_home: Path) -> dict[str, str]:
     return child
 
 
+def _probe_window_options() -> dict[str, int]:
+    """Captured probes use the running OS, not the registration's target OS."""
+    return {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+
+
 def _codex_hooks_list(
     *,
     codex_command: list[str],
@@ -574,7 +579,7 @@ def _codex_hooks_list(
             stderr=subprocess.PIPE,
             cwd=query_cwd,
             env=_minimal_codex_env(codex_home),
-            **(group_owner.popen_kwargs if group_owner is not None else {}),
+            **(group_owner.popen_kwargs if group_owner is not None else _probe_window_options()),
         )
         if group_owner is not None:
             group_owner.bind_process_group(process.pid)
@@ -1714,6 +1719,7 @@ def verify_config(
                     timeout=15,
                     cwd=foreign_cwd,
                     env=hook_env,
+                    **_probe_window_options(),
                 )
                 if completed.returncode != 0:
                     raise ValueError(

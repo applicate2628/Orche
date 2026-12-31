@@ -69,6 +69,7 @@ def current_head() -> str:
         completed = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             check=False,
             text=True,
         )

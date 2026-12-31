@@ -8,8 +8,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
+from _module_loading_support import load_module
 from tests.fixtures.codex_hook_fixture import (
     FAKE_CODEX_HOOKS_HOST,
     _load_installer,
@@ -63,6 +66,20 @@ def test_nonempty_lastmsg_is_done(tmp_path: Path) -> None:
     result = _watch(tmp_path, "--lastmsg", str(lastmsg))
     assert result.returncode == 0
     assert result.stdout == f"DONE lastmsg={lastmsg.stat().st_size}\n"
+
+
+@pytest.mark.parametrize("platform", ["nt", "posix"])
+def test_commit_probe_respects_windows_console_policy(monkeypatch, platform: str) -> None:
+    watcher = load_module(WATCH, "codex_dispatch_watcher")
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, "abc123\n"))
+    process = SimpleNamespace(run=run, CREATE_NO_WINDOW=0x08000000)
+    monkeypatch.setattr(watcher, "os", SimpleNamespace(name=platform))
+    monkeypatch.setattr(watcher, "subprocess", process)
+
+    assert watcher.current_head() == "abc123"
+    assert run.call_args.kwargs.get("creationflags", 0) == (
+        process.CREATE_NO_WINDOW if platform == "nt" else 0
+    )
 
 
 def test_commit_base_change_is_done(tmp_path: Path) -> None:

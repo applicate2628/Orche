@@ -3,19 +3,28 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 
-def _run(args: list[str], *, text: bool = True) -> subprocess.CompletedProcess:
+def _run(
+    args: list[str], *, text: bool = True, cwd: Path | None = None,
+) -> subprocess.CompletedProcess:
+    windows_options = (
+        {"creationflags": subprocess.CREATE_NO_WINDOW, "stdin": subprocess.DEVNULL}
+        if os.name == "nt" else {}
+    )
     return subprocess.run(
         args,
+        cwd=cwd,
         capture_output=True,
         text=text,
         encoding="utf-8" if text else None,
         errors="replace" if text else None,
+        **windows_options,
     )
 
 
@@ -47,7 +56,21 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(str(exc))
 
     scanner = root / "src.codex" / "skills" / "lead" / "scripts" / "check-publication-safety.py"
-    scan = subprocess.run([sys.executable, str(scanner)], cwd=root)
+    command = [sys.executable, str(scanner)]
+    streams = (sys.stdout, sys.stderr)
+    if os.name == "nt" and not any(
+        stream is not None and stream.isatty() for stream in streams
+    ):
+        # A console-free child needs real I/O handles. Keep the two raw
+        # diagnostic streams distinct, without changing their encoding.
+        scan = _run(command, text=False, cwd=root)
+        for stream, data in zip(streams, (scan.stdout, scan.stderr)):
+            if stream is not None and data:
+                stream.buffer.write(data)
+                stream.flush()
+    else:
+        # A real terminal keeps the scanner's live progress and diagnostics.
+        scan = subprocess.run(command, cwd=root)
     if scan.returncode:
         return scan.returncode
 

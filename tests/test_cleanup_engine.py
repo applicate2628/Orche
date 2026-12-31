@@ -554,6 +554,42 @@ def test_scan_never_mutates_the_tree_in_fallback_mode(no_git, tmp_path: Path):
         assert link.is_symlink()
 
 
+@pytest.mark.parametrize("host", ("nt", "posix"))
+def test_background_cleanup_git_is_console_free_on_windows(monkeypatch, host):
+    from types import SimpleNamespace
+    from unittest.mock import call, patch
+
+    hidden = 0x08000000  # Windows CREATE_NO_WINDOW, also simulated on POSIX.
+    ticks = iter((10.0, 10.25))
+    monkeypatch.setattr(cleanup, "os", SimpleNamespace(name=host, environ={}))
+    monkeypatch.setattr(cleanup, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", hidden, raising=False)
+    leaf = ROOT / "смета.md"
+    oid = "a" * 40
+    hash_payload = json.dumps(str(leaf), ensure_ascii=False) + "\n"
+    oid_payload = oid + "\n"
+    with patch.object(subprocess, "run", side_effect=[
+        subprocess.CompletedProcess([], 0, oid_payload, ""),
+        subprocess.CompletedProcess([], 0, f"{oid} blob 4\n", ""),
+        subprocess.CompletedProcess([], 128, "unusable\n", "refused"),
+        subprocess.TimeoutExpired("hash-object", 60),
+        subprocess.CompletedProcess([], 0, f"{oid} missing\n", ""),
+    ]) as run:
+        assert cleanup._durable_git_unique_paths(ROOT, [leaf]) is None
+        assert cleanup._hash_object_batch(ROOT, [leaf]) is None
+        assert cleanup.inspect_git_object_set(ROOT, {oid}) == {oid}
+
+    flags = {"creationflags": hidden} if host == "nt" else {}
+    prefix = ["git", "-c", "core.longpaths=true", "--no-replace-objects", "--no-lazy-fetch", "-C", str(ROOT)]
+    hash_call = call([*prefix, "hash-object", "--no-filters", "--stdin-paths"],
+                     input=hash_payload, capture_output=True, text=True, encoding="utf-8", timeout=60, **flags)
+    inspect_call = call([*prefix, "cat-file", "--batch-check"],
+                        input=oid_payload, capture_output=True, text=True, timeout=60, **flags)
+    query_call = call([*prefix, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                      stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=59.75, **flags)
+    assert run.call_args_list == [hash_call, inspect_call, query_call, hash_call, inspect_call]
+
+
 def test_scan_never_mutates_the_tree_or_git_object_store_in_git_mode(tmp_path: Path):
     """The git-uniqueness path runs two git subprocesses; both must be
     provably read-only, including the `.git/objects` store itself (a

@@ -47,7 +47,8 @@ def test_shared_hook_runtime_rejects_other_client_selection_before_effects(insta
     assert calls == []
 
 
-def test_noninteractive_without_selection_has_no_effect(installer, monkeypatch):
+@pytest.mark.parametrize("missing_stdin", (False, True))
+def test_noninteractive_without_selection_has_no_effect(installer, monkeypatch, missing_stdin):
     module, calls = installer
     monkeypatch.setattr(module, '_has_menu_terminal', lambda: False)
     assert module.main(['--global']) == 2
@@ -100,17 +101,40 @@ def test_uninstall_menu_requires_confirmation_then_sets_apply(installer, monkeyp
 
 
 @pytest.mark.parametrize("no_bytecode", (False, True))
-def test_every_client_uses_one_command_entrypoint(monkeypatch, no_bytecode):
+@pytest.mark.parametrize("platform, attached, missing", [
+    ("linux", False, ()),
+    ("win32", True, ()),
+    ("win32", False, ()),
+    ("win32", False, ("stdin", "stdout")),
+])
+def test_every_client_uses_one_command_entrypoint(monkeypatch, no_bytecode, platform, attached, missing):
     from types import SimpleNamespace
     spec = importlib.util.spec_from_file_location("common_client_entry_test", ROOT / "install.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     executable = module.sys.executable
-    monkeypatch.setattr(module, "sys", SimpleNamespace(executable=executable, dont_write_bytecode=no_bytecode))
+    streams = {name: None if name in missing else object() for name in ("stdin", "stdout", "stderr")}
+    monkeypatch.setattr(module, "sys", SimpleNamespace(executable=executable,
+                        dont_write_bytecode=no_bytecode, platform=platform, **streams))
+    import python_installer_bootstrap as bootstrap
+    monkeypatch.setattr(bootstrap, "sys", module.sys)
+    monkeypatch.setattr(bootstrap, "_windows_console_attached", lambda: attached)
     calls = []
-    monkeypatch.setattr(module.subprocess, "run", lambda argv, **kw: calls.append(argv) or SimpleNamespace(returncode=0))
+    no_window, null = 0x08000000, object()
+    def run(argv, **options):
+        calls.append(argv)
+        assert options.pop("env", None) is None
+        if platform == "win32" and not attached:
+            expected = {name: null if stream is None else stream for name, stream in streams.items()}
+            assert options == {"creationflags": no_window, **expected}
+        else:
+            assert options == {}
+        return SimpleNamespace(returncode=23)
+    fake_subprocess = SimpleNamespace(run=run, CREATE_NO_WINDOW=no_window, DEVNULL=null)
+    monkeypatch.setattr(module, "subprocess", fake_subprocess)
+    monkeypatch.setattr(bootstrap, "subprocess", fake_subprocess)
     for name, _ in module.CLIENTS:
-        assert module._run_production(name, ["--dry-run"]) == 0
+        assert module._run_production(name, ["--dry-run"]) == 23
     prefix = [executable, "-B"] if no_bytecode else [executable]
     assert calls == [prefix + [str(ROOT / "scripts/install-client.py"), "--client", name, "--dry-run"]
                      for name, _ in module.CLIENTS]

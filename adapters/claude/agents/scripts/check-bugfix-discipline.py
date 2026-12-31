@@ -221,6 +221,7 @@ def _is_repository_exclusion(raw_cwd: object, targets: tuple[str, ...]) -> bool:
              "--git-path", "info/exclude"], cwd=base,
             env={key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")},
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             timeout=2, check=False, encoding="utf-8",
         )
         lines = git.stdout.splitlines()
