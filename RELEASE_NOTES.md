@@ -57,6 +57,30 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   The validator checks that the original text can be recovered exactly.
   Raw retrieval, installed rules, managed launch and publication checks
   stay unchanged.
+- Windows installation checks the native type of its existing receipt writer
+  marker and opens it without following or recalling the final entry, before
+  checking or locking that same data handle. A cloud or other reparse marker
+  is preserved and refused even when ordinary metadata disguises it; ordinary
+  markers keep their existing physical identity and peer writer exclusion.
+
+- The isolated Windows receipt-writer regression also verifies the actual
+  existing-file native open request, including no-follow/no-recall and peer
+  sharing, before exercising refusal without payload access. This is test
+  evidence on an ordinary fixture, not qualification of a synced profile.
+
+- Both QA entrypoints now discover the same optional current-bug creation
+  procedure from the canonical common skill. For a new canonical bug an
+  available installed lifecycle owner is preferred; older helpers and
+  other configured registries retain the existing authorized write route.
+  An attempted or uncertain creation is not retried as a direct write.
+
+- Windows installer security-creation refusals now report bounded node type,
+  construction member ordinal when available, and component equality outcomes.
+  They expose no access-control values or paths and keep exact creation
+  checks, refusal, inheritance handling and rollback unchanged.
+
+- Creation-security diagnostics ignore malformed identity metadata rather than
+  evaluating it, preserving the original refusal and its recovery outcome.
 
 - In-process ledger validation now drops its temporary row snapshots after
   each projection instead of keeping them alive until a later garbage
