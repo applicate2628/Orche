@@ -14233,8 +14233,9 @@ class _SelectedBugContexts:
         return result
 
     def verify(self, retired: Iterable[str] = ()) -> None:
-        # Compare this relationship, not all bytes or all names in the directory:
-        # an edit to an unrelated bug is not a reason to refuse this close.
+        # Compare this relationship, not all bytes or names in the directory:
+        # a stable unrelated edit is allowed; _read may refuse an unreadable or
+        # changing observation before the relationship can be established.
         observed = self._read()
         excluded = frozenset(retired)
         expected = {key: value for key, value in self.initial.items() if key not in excluded}
