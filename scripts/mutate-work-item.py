@@ -22245,6 +22245,8 @@ class _RetainedConsumerScanPreparation:
         self._retained_claim_targets: dict[Path, frozenset[str] | None] = {}
         self._observed_claim_indices: set[Path] = set()
         self._current_attachment_events: dict[Path, dict[str, list[int]]] = {}
+        self._group_events: dict[Path, dict[str, list[int]]] = {}
+        self._group_reports = {}  # Historical membership/decision only, never a live grant.
         self.current_attachment_consumers: dict[Path, str] = {}
 
     def validator(self):
@@ -22372,6 +22374,7 @@ class _RetainedConsumerScanPreparation:
             self._retained_claim_targets[item] = None
             prepared = self.item(item)
             self._current_attachment_events[item] = {}
+            self._group_events[item] = {}
             if prepared is None:
                 self._retained_claim_targets[item] = frozenset()
             else:
@@ -22393,12 +22396,12 @@ class _RetainedConsumerScanPreparation:
                         ref = entry.get("ref")
                         if isinstance(ref, str):
                             targets.add(ref)
-                            if (profile.get("purpose") == "retained-work-attachment"
+                            purpose = profile.get("purpose")
+                            if (purpose in ("retained-work-attachment", self.validator()._RETAINED_GROUP)
                                     and event.get("scope") == [ref]
                                     and self.validator().retained_stewardship_event(event)):
-                                # Keep ledger order. Only a fully qualified assessment of
-                                # another move may be passed over for a previous candidate.
-                                self._current_attachment_events[item].setdefault(ref, []).append(ordinal)
+                                index = self._group_events if purpose == self.validator()._RETAINED_GROUP else self._current_attachment_events
+                                index[item].setdefault(ref, []).append(ordinal)
                         provenance = profile.get("provenance")
                         if isinstance(provenance, dict) and isinstance(provenance.get("snapshot"), str):
                             targets.add(provenance["snapshot"])
@@ -22411,6 +22414,73 @@ class _RetainedConsumerScanPreparation:
     def attachment_event_ordinals(self, item: Path, relative: str) -> list[int]:
         self.retained_claim_targets(item)
         return self._current_attachment_events.get(item, {}).get(relative, [])
+
+    def group_ordinals(self, item, relative):
+        scopes = self._group_events.get(item)
+        if not scopes or self.validator().retained_attachment_has_text_suffix(relative):
+            return []
+        # A directory addresses a report lookup, never a member or a role.
+        return sorted({i for parent in PurePosixPath(relative).parents for i in scopes.get(parent.as_posix(), ())})
+
+    def bound_event(self, item, selected_item, ordinal, profile):
+        carrier, events, metadata, _ = self.item(item)
+        event, identity = events[ordinal], metadata[ordinal]
+        run_id = event.get("runId")
+        if not isinstance(run_id, str) or sum(isinstance(row.get("runId"), str)
+                and row["runId"].casefold() == run_id.casefold() for row in events) != 1:
+            return None
+        key = f"review-artifact-custody/historical-pass/{identity['sha256']}.json"
+        snapshot = profile["provenance"]["snapshot"]
+        validator = self.validator()
+        association = _capture_file_snapshot(item / key, failure_id="WI-CATEGORY-MIGRATION-INVENTORY",
+            maximum_bytes=validator.MAX_LEDGER_LINE_BYTES, acquired_input=self.acquired_input)
+        provenance = _capture_file_snapshot(item / snapshot, failure_id="WI-CATEGORY-MIGRATION-INVENTORY",
+            acquired_input=self.acquired_input)
+        custody, errors = validator.resolve_historical_pass_custody(
+            selected_item, carrier.data, events, metadata, selected_association=key,
+            candidate_blobs={key: association.data, snapshot: provenance.data},
+            ledger_resource_budget=self._ledger_images[item][1])
+        locator = custody.get((identity["line"], identity["sha256"], run_id, event.get("artifact")))
+        return None if errors or locator != snapshot else (association, provenance, locator)
+
+    def observe(self, captures):
+        for snapshot in captures:
+            _verify_captured_file(snapshot, "WI-CATEGORY-MIGRATION-INVENTORY", acquired_input=self.acquired_input)
+        transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        if transaction is not None:
+            transaction.observe_retained_inputs(captures if self.acquired_input is None else
+                tuple(_call_acquired_input(self.acquired_input, "current_capture", snapshot)
+                      if _settled_history_input(self.acquired_input) is not None else self.acquired_input.files[snapshot.path].current
+                      for snapshot in captures))
+
+    def group_relationship(self, item, selected_item, ordinal, relative, relocation):
+        key = (item, ordinal, relocation)
+        validator = self.validator()
+        if key not in self._group_reports:
+            self._observed_claim_indices.add(item)
+            carrier, events, metadata, diagnostics = self.item(item)
+            event = events[ordinal]
+            errors = []
+            profiles = [(entry, profile) for entry, profile in validator.retained_preimage_profiles(event, selected_item, errors)
+                        if profile["purpose"] == validator._RETAINED_GROUP]
+            if diagnostics or len(events) != len(metadata) or errors or len(profiles) != 1:
+                return "group-unqualified"
+            entry, profile = profiles[0]
+            binding = self.bound_event(item, selected_item, ordinal, profile)
+            if binding is None:
+                return "group-unqualified"
+            association, provenance, locator = binding
+            if not validator._validate_event(event, selected_item, set(), errors,
+                    historical_pass_snapshot=locator, retained_payloads={entry["ref"]: None}) or errors:
+                return "group-unqualified"
+            _, _, selected = validator._read_group_assessment(selected_item, entry, profile,
+                provenance.data, run_id=event["runId"])
+            self.observe((carrier, association, provenance))
+            state = validator.retained_attachment_relationship(provenance.data, relocation)
+            # A past positive group does not prove present member or namespace currency.
+            self._group_reports[key] = (frozenset(selected), "group-currentness-unavailable" if state == "non-applicable" else state)
+        selected, state = self._group_reports[key]
+        return state if relative in selected else None
 
 
 def _owned_work_item_leaf_location(
@@ -22455,6 +22525,25 @@ def _retained_preimage_consumer(
     selected_item = item if acquired_input is None else _call_acquired_input(acquired_input, "validator_path", item, validator)
     try:
         addressed = preparation.attachment_event_ordinals(item, relative)
+        groups = preparation.group_ordinals(item, relative)
+
+        def held_by_newer_group(after):
+            while groups and groups[-1] > after:
+                ordinal = groups.pop()
+                # If this candidate cannot be qualified, do not resurrect an older PASS.
+                # A verified report can instead prove non-membership or a different move.
+                try:
+                    state = preparation.group_relationship(item, selected_item, ordinal, relative, retained_relocation)
+                except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
+                    state = "group-unqualified"
+                if state is not None:
+                    preparation.current_attachment_consumers[consumer] = state
+                    if state != "scope-mismatch":
+                        return True
+            return False
+
+        if not addressed and groups and (held_by_newer_group(-1) or consumer in preparation.current_attachment_consumers):
+            return False
         if addressed:
             preparation.current_attachment_consumers[consumer] = "unqualified"
         elif trees is not None:
@@ -22478,8 +22567,11 @@ def _retained_preimage_consumer(
             # the *current* attachment decision cannot omit unparsed later rows.
             preparation.current_attachment_consumers[consumer] = "ledger-unread"
             return False
-        candidates = ((events[i], metadata[i]) for i in reversed(addressed)) if addressed else zip(events, metadata)
-        for event, identity in candidates:
+        candidates = reversed(addressed) if addressed else range(min(len(events), len(metadata)))
+        for ordinal in candidates:
+            if addressed and groups and held_by_newer_group(ordinal):
+                return False
+            event = events[ordinal]
             profile_errors: list[str] = []
             profiles = validator.retained_preimage_profiles(event, selected_item, profile_errors)
             if profile_errors:
@@ -22505,30 +22597,12 @@ def _retained_preimage_consumer(
                         continue
                 elif relative not in {entry["ref"], profile["provenance"]["snapshot"]}:
                     continue
-                run_id = event.get("runId")
-                if not isinstance(run_id, str) or sum(isinstance(row.get("runId"), str)
-                    and row["runId"].casefold() == run_id.casefold() for row in events) != 1:
+                binding = preparation.bound_event(item, selected_item, ordinal, profile)
+                if binding is None:
                     if addressed:
                         return False
                     continue
-                association_key = f"review-artifact-custody/historical-pass/{identity['sha256']}.json"
-                association = _capture_file_snapshot(item / association_key, failure_id="WI-CATEGORY-MIGRATION-INVENTORY",
-                                                     maximum_bytes=validator.MAX_LEDGER_LINE_BYTES, acquired_input=acquired_input)
-                provenance = _capture_file_snapshot(item / profile["provenance"]["snapshot"],
-                                                     failure_id="WI-CATEGORY-MIGRATION-INVENTORY", acquired_input=acquired_input)
-                # Resolve exactly the captured association/snapshot; unrelated
-                # declarations and legacy rows cannot become a new veto.
-                custody, custody_errors = validator.resolve_historical_pass_custody(
-                    selected_item, carrier.data, events, metadata, selected_association=association_key,
-                    candidate_blobs={association_key: association.data,
-                                     profile["provenance"]["snapshot"]: provenance.data},
-                    ledger_resource_budget=preparation._ledger_images[item][1],
-                )
-                locator = custody.get((identity["line"], identity["sha256"], run_id, event.get("artifact")))
-                if custody_errors or locator != profile["provenance"]["snapshot"]:
-                    if addressed:
-                        return False
-                    continue
+                association, provenance, locator = binding
                 try:
                     payload = validator.capture_retained_preimage_payload(
                         selected_item, entry, profile, report_data=provenance.data
@@ -22545,14 +22619,7 @@ def _retained_preimage_consumer(
                         return False
                     continue
                 captures = (carrier, association, provenance) if tree else (carrier, association, provenance, payload)
-                for snapshot in captures:
-                    _verify_captured_file(snapshot, "WI-CATEGORY-MIGRATION-INVENTORY", acquired_input=acquired_input)
-                transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
-                if transaction is not None:
-                    transaction.observe_retained_inputs(captures if acquired_input is None else
-                        tuple(_call_acquired_input(acquired_input, "current_capture", snapshot)
-                              if _settled_history_input(acquired_input) is not None else acquired_input.files[snapshot.path].current
-                              for snapshot in captures))
+                preparation.observe(captures)
                 if tree:
                     members = frozenset(name for name, _ in payload.members)
                     if consumer.relative_to(payload.path).as_posix() not in members:
@@ -22568,6 +22635,8 @@ def _retained_preimage_consumer(
                             continue
                         return False
                 return True
+        if addressed and groups:
+            held_by_newer_group(-1)
     except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
         # Failed admission is not an exemption. The caller retains its existing
         # native/UTF-8/reference checks and strict refusal for unreadable input.
@@ -22794,6 +22863,7 @@ def _incoming_link_result(
         try:
             relationship_pending = current_assessment in {
                 "verified-nonpositive", "scope-unbound", "scope-mismatch", "content-mismatch", "ledger-unread",
+                "group-unqualified", "group-currentness-unavailable",
             }
             if not relationship_pending:
                 if leaf_location is not None and leaf_location[1] == "agent-runs.jsonl":
@@ -22874,6 +22944,10 @@ def _incoming_link_result(
                     if leaf_location is not None:
                         detail += (("owner", leaf_location[0].relative_to(work_items).as_posix()),
                                    ("attachmentRef", leaf_location[1]))
+                elif current_assessment in {"group-unqualified", "group-currentness-unavailable"}:
+                    reason = ("group relationship evidence could not be qualified" if current_assessment == "group-unqualified"
+                              else "historical group relationship does not establish the current member and source inventory")
+                    detail += (("cause", "attachment-" + current_assessment),)
                 elif not current_assessment:
                     reason = "unsupported zip as a navigation document; verify the body's live relationships"
                     if leaf_location is not None:

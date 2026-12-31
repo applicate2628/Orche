@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- Closing a work item now respects newer group reviews of the same retained
+  attachment. An applicable or unresolved finding for the current move cannot
+  be overridden by an older individual approval. A group receipt alone still
+  does not prove that the attachment and its inventory are current.
+
 - Exact-commit preparation checks the assembled EXE size when binding a
   detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
   without shipping the source-evidence file or authorizing a receiver.

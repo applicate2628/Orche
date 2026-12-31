@@ -9,7 +9,7 @@ import pytest
 from test_mutate_work_item import LEDGER, load_module, retained_preimage_cli, seed_active
 
 
-def group_case(tmp_path):
+def group_case(tmp_path, *, names=("a", "b", "other"), reviewed=("a", "b")):
     m = load_module()
     root = tmp_path / "repo"
     seed_active(m, root, "custodian")
@@ -17,7 +17,7 @@ def group_case(tmp_path):
     (item / "agent-runs.jsonl").touch(exist_ok=True)
     fixtures = item / "fixtures"
     fixtures.mkdir()
-    for name in ("a", "b", "other"):
+    for name in names:
         stream = io.BytesIO()
         with ZipFile(stream, "w") as z:
             z.writestr("test-results.txt", name)
@@ -25,12 +25,12 @@ def group_case(tmp_path):
     inv = m.retained_attachment_inventory(item, "fixtures")
     group = {"schemaVersion": 2, "kind": "retained-work-attachment-group-assessment",
         "workItem": "custodian", "basis": "independent-review", "runId": "synthetic-group-a",
-        "inventory": inv, "reviewedMembers": [{"ref": "fixtures/a.zip", "representation": "zip"},
-                                             {"ref": "fixtures/b.zip", "representation": "zip"}],
+        "inventory": inv, "reviewedMembers": [{"ref": f"fixtures/{name}.zip", "representation": "zip"}
+                                             for name in reviewed],
         "memberDependency": "each-member", "role": "retained-work-attachment",
         "relationshipContract": "incoming-consumer-body-v1", "relationshipScope": "incoming-consumer-body",
         "roleEvidence": "Actual synthetic test-export format.",
-        "readingEvidence": "All content of both listed fixtures inspected, not a sample.",
+        "readingEvidence": "All content of the listed fixtures inspected, not a sample.",
         "relationshipEvidence": "The measurement in each listed body contains no resolvable link to alpha.",
         "relationshipTarget": {"source":"active/alpha","destination":"archive/2026-10/alpha"},
         "relationshipApplicability": "non-applicable", "applicableReading": "complete"}
@@ -208,3 +208,101 @@ def test_group_current_identity_precedes_payload_acquisition_or_format_read(tmp_
         assert "a.zip" in opened and "a.zip" not in parsed
     assert not (item / "review-artifact-custody").exists()
     assert (item / "agent-runs.jsonl").read_bytes() == b""
+
+@pytest.mark.parametrize("case, outcome", [
+    ("newer-same", "unresolved"),
+    ("newer-same", "applicable"),
+    ("older-same", "unresolved"),
+    ("newer-other", "unresolved"),
+    ("newer-unreviewed", "unresolved"),
+])
+def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individual(tmp_path, case, outcome):
+    # Group registration, individual registration and the ordinary incoming
+    # relocation preflight all use their actual owners. Both decisions describe
+    # the same immutable synthetic measurement bytes.
+    unreviewed = case == "newer-unreviewed"
+    m, root, item, group, receive = group_case(
+        tmp_path, names=("a", "b") if unreviewed else ("a",),
+        reviewed=("b",) if unreviewed else ("a",),
+    )
+    seed_active(m, root, "alpha")
+    work_items = root / "work-items"
+    source, target = work_items / "active/alpha", work_items / "archive/2026-10/alpha"
+    relocation = ("active/alpha", "archive/2026-10/alpha")
+    payload = item / "fixtures/a.zip"
+    content = payload.read_bytes()
+    individual = {
+        "schemaVersion": 2, "kind": "retained-work-attachment-assessment",
+        "workItem": item.name, "ref": "fixtures/a.zip", "representation": "zip",
+        "byteCount": len(content), "sha256": hashlib.sha256(content).hexdigest(),
+        "role": "retained-work-attachment", "relationshipScope": "incoming-consumer-body",
+        "relationshipTarget": "whole-body", "relationshipApplicability": "non-applicable",
+        "applicableReading": "complete",
+        "roleEvidence": "The producer retains this exact synthetic measurement.",
+        "readingEvidence": "Initial independent review treated the body as a measurement.",
+        "relationshipEvidence": "Initial review found no live navigation in the measurement.",
+    }
+
+    group.update(relationshipApplicability=outcome,
+                 applicableReading="incomplete" if outcome == "unresolved" else "complete",
+                 readingEvidence="Independent reassessment of the listed synthetic fixtures.",
+                 relationshipEvidence="This reassessment does not confirm non-applicability.")
+    if case == "newer-other":
+        group["relationshipTarget"] = {"source": "active/beta", "destination": "archive/2026-10/beta"}
+
+    report = item / "single-assessment.json"
+    report.write_text(json.dumps(individual), encoding="utf-8")
+    digest = hashlib.sha256(report.read_bytes()).hexdigest()
+    ledger = item / "agent-runs.jsonl"
+
+    def register_individual():
+        minute = "01" if case == "older-same" else "00"
+        date = "2026-10-04" if case == "older-same" else "2026-10-03"
+        result = retained_preimage_cli(
+            item, LEDGER, "--work-item", str(item), "append",
+            "--role", "knowledge-archivist", "--execution-role", "internal",
+            "--status", "completed", "--gate", "PASS", "--event-kind", "standalone",
+            "--run-id", "synthetic-individual-a", "--scope", individual["ref"],
+            "--artifact", report.name, "--artifact-revision", digest,
+            "--started-at", f"{date}T00:{minute}:00Z",
+            "--updated-at", f"{date}T00:{minute}:05Z", "--retained-work-attachment-assessment",
+        )
+        assert result.returncode == 0, result.stderr
+        assert (item / "review-artifact-custody" / digest).read_bytes() == report.read_bytes()
+
+    if case == "older-same":
+        result, group_digest = receive(group)
+        assert result.returncode == 0, result.stderr
+        register_individual()
+    else:
+        register_individual()
+        assert m._retained_preimage_consumer(payload, work_items, retained_relocation=relocation)
+        if not unreviewed:
+            m._plan_parent_archive_links(root, source, target)
+        result, group_digest = receive(group)
+        assert result.returncode == 0, result.stderr
+
+    before = ledger.read_bytes()
+    rows = before.splitlines()
+    assert len(rows) == 2
+    order = ("synthetic-group-a", "synthetic-individual-a") if case == "older-same" else (
+        "synthetic-individual-a", "synthetic-group-a")
+    assert tuple(json.loads(row)["runId"] for row in rows) == order
+    assert (item / "review-artifact-custody" / group_digest).read_bytes() == (item / "batch-assessment.json").read_bytes()
+    for row in rows:
+        key = hashlib.sha256(row).hexdigest() + ".json"
+        assert (item / "review-artifact-custody" / "historical-pass" / key).is_file()
+
+    if case == "newer-same":
+        with pytest.raises(m.LifecycleError, match=r"incoming consumer active/custodian/fixtures/a\.zip") as refused:
+            m._plan_parent_archive_links(root, source, target)
+        assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
+        assert refused.value.detail.kind == "incoming-consumer"
+        assert dict(refused.value.detail.fields)["phase"] == "relationship"
+    elif unreviewed:
+        # The group's actual adverse decision for b is not a decision about a.
+        assert m._retained_preimage_consumer(payload, work_items, retained_relocation=relocation)
+    else:
+        m._plan_parent_archive_links(root, source, target)
+    assert payload.read_bytes() == content and ledger.read_bytes() == before
+    assert source.is_dir() and not target.exists()
