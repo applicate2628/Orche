@@ -7,6 +7,42 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- Closing a work item now respects newer group reviews of the same retained
+  attachment. An applicable or unresolved finding for the current move cannot
+  be overridden by an older individual approval. A group receipt alone still
+  does not prove that the attachment and its inventory are current.
+
+- Retained group review distinguishes proven separate namespace entries from
+  ambiguous alternate spellings before reusing an individual decision.
+  A group review of another relocation no longer overrides ordinary native
+  attachment admission and owner-journal verification.
+
+- Retained group closure now checks selected current native address identities
+  without a spelling-only shortlist or sibling inventory. This includes
+  available alternate directory/member spellings, and leaves unresolved
+  address evidence held only for the affected current owner decision.
+
+- A missing historical group member no longer vetoes an independently
+  admitted native format outside the ZIP/Word group review domain. Possible
+  ZIP/Word members and exact individual claims retain their required checks;
+  uncertain overlap does not displace an older confirmed group hold.
+
+- Deferring an unresolved group no longer treats an alternate native
+  spelling of an individual attachment as absence. Proven unrelated
+  native directories remain outside this check.
+
+- Strict incoming-link verification preserves the authoritative UTF-8 codec
+  for live status records even when they contain no links. Malformed status
+  metadata is refused rather than treated as opaque prose; ordinary Markdown
+  keeps its reversible decoding. This preserves the required status guard
+  of the reviewed retained-attachment changes.
+
+- Incoming-link regression coverage now verifies the existing typed refusal
+  for an unreadable owning ledger, including its ledger identity, read phase,
+  and original cause. Invalid attachment payloads remain separately refused;
+  this reconciles the test with the existing operator diagnostic contract
+  without changing production behavior.
+
 - Exact-commit preparation checks the assembled EXE size when binding a
   detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
   without shipping the source-evidence file or authorizing a receiver.
