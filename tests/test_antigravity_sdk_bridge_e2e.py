@@ -13,6 +13,7 @@ import sys
 
 import pytest
 import test_sdk_installed_dispatch as existing
+import _sdk_copilot_support as offline
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -280,3 +281,103 @@ def test_installed_agy_worker_project_wide_control_plane_overlap_is_rejected(pre
     assert not requests and not receipt.exists() and not artifact.exists()
     assert not (item / "agent-runs.jsonl").exists()
     assert "CUSTODY" in output.err or "protected" in output.err
+
+
+def test_installed_agy_copilot_byok_worker_receives_task_once(installed_bridge, monkeypatch, capsys):
+    import runpy
+    from types import SimpleNamespace
+
+    from sdk_execution import copilot, runtime, worker
+
+    project, target, owner = installed_bridge
+    item, receipt, artifact, captures, argv, workspace = worker_source(project, monkeypatch)
+    script = target / "invoke-copilot-prompt.py"
+    assert all(Path(module.__file__).is_relative_to(target) for module in (copilot, runtime, worker))
+    model = "fixture-worker-model"
+    endpoint = "https://worker.example.invalid/v1"
+    key = "fixture-byok-no-real-credential"
+    argv[argv.index("--") + 1:] = ["--model", model, "--effort", "high"]
+    state = project / "copilot-state"
+    state.mkdir()
+    executable = project / "native-runtime" / "synthetic-copilot.exe"
+    (executable.parent / "synthetic-codex.exe").rename(executable)
+    for name, value in {
+        "COPILOT_CLI_PATH": str(executable),
+        "COPILOT_BASE_DIRECTORY": str(state),
+        "COPILOT_PROMPTS_DIR": str(captures),
+        "COPILOT_AUTH_MODE": "byok",
+        "COPILOT_BYOK_BASE_URL": endpoint,
+        "COPILOT_BYOK_API_KEY": key,
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("COPILOT_GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    sdk = offline.FakeSdk()
+    sdk.Tool = SimpleNamespace
+    sdk.profile_model = f"orche-byok/{model}"
+    requests = []
+
+    async def profile(**kwargs):
+        return SimpleNamespace(**(vars(await sdk.get_current(**kwargs)) | {"provider_id": "orche-byok"}))
+
+    async def response():
+        request = requests[-1]
+        sdk.content = json.dumps(dict(run_id=request.external_evidence_run_id,
+            artifact_id=request.artifact_id, role=request.role, content="Bounded synthetic task."))
+
+    sdk.rpc.model.get_current = profile
+    sdk.on_send = response
+    monkeypatch.setattr(copilot, "_load_sdk", lambda: sdk)
+    monkeypatch.setattr(copilot, "require_supported_byok_sdk", lambda: None)
+    monkeypatch.setattr(existing.dispatch, "_require_supported_platform", lambda: None)
+    for name, installed in dict(processes=existing.processes, copilot=copilot, runtime=runtime,
+            ObservationSink=worker.ObservationSink, read_execute_envelope=worker.read_execute_envelope,
+            serve_operation=worker.serve_operation).items():
+        monkeypatch.setattr(offline, name, installed)
+
+    def run(_runner, process_request, *, dialogue):
+        return offline.simulate_worker_process(process_request, dialogue=dialogue, requests=requests)
+
+    monkeypatch.setattr(existing.processes.ProcessRunnerV1, "run", run)
+    monkeypatch.setattr(existing.processes.ProcessRunnerV1,
+        "_probe_sdk_worker_import_metadata", offline.simulate_byok_metadata_probe)
+
+    def invoke():
+        with monkeypatch.context() as cli:
+            cli.setattr(sys, "argv", [str(script), *argv])
+            cli.setattr(sys, "path", sys.path.copy())
+            with pytest.raises(SystemExit) as exited:
+                runpy.run_path(str(script), run_name="__main__")
+        return exited.value.code, capsys.readouterr()
+
+    code, output = invoke()
+    assert code == 0, output.err
+    assert len(requests) == sdk.calls.count("send") == 1
+    request = requests[0]
+    assert request.cwd == request.write_workspace == str(workspace)
+    assert (request.provider, request.role, request.result_kind, request.model, request.effort) == (
+        "copilot", "backend-engineer", "task", model, "high")
+    assert sdk.options["model"] == f"orche-byok/{model}"
+    assert sdk.options["inference"]["models"] == [{"id": model, "provider": "orche-byok"}]
+    assert sdk.options["inference"]["providers"][0]["base_url"] == endpoint
+    assert sdk.client_options["github"] == {"use_logged_in_user": False}
+    assert sdk.options["github"]["capi"]["enabled"] is False
+    assert sdk.runtime["path"] == str(executable)
+    assert sdk.runtime["env"]["COPILOT_SKIP_CLI_DOWNLOAD"] == "1"
+    assert "COPILOT_BYOK_API_KEY" not in sdk.runtime["env"]
+
+    payload = owner.parse_provider_result(output.out)
+    assert payload["status"] == "completed" and payload["gate"] == "none"
+    assert payload["authorizing"] is False
+    assert json.loads(payload["resultText"])["task"]["role"] == "backend-engineer"
+    assert receipt.read_text() == output.out and artifact.read_text() == payload["resultText"] + "\n"
+    ledger = item / "agent-runs.jsonl"
+    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    assert [row["eventKind"] for row in rows] == ["launch", "terminal"]
+    assert key not in output.out + output.err + ledger.read_text() + artifact.read_text()
+    before = {path: path.read_bytes() for path in (receipt, artifact, ledger)}
+    assert invoke()[0] == 1
+    assert len(requests) == sdk.calls.count("send") == 1
+    assert {path: path.read_bytes() for path in before} == before
+    assert not list(workspace.iterdir())

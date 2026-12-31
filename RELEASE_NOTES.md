@@ -923,6 +923,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Copilot now reserves capture space for each scoped file tool's reply and completion observation before writing or editing, even when another operation has the same status text. If either budget is already too small, the tool refuses without modifying the file or creating directories.
 
 - The optional SDK coordinator now refuses a missing or changed selected worker executable before it requests a model turn. This avoids spending a model call on work that cannot start. The worker still performs its own runtime and provider checks.
+- Antigravity setup and removal now preserve user-edited discovery options at an already registered path. Orche reports the conflict instead of adding a second entry that ignores the user's filters.
 
 ## 2026-12-15
 
@@ -932,6 +933,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - An SDK worker's confirmed refusal before adapter execution now records a blocked, nonauthorizing result only against its original admitted launch. Missing or uncertain receipts stay unresolved. A cancelled coordinator keeps any completed receipt without relaying the result or replaying the work.
 
 - A Host can bind an already authorized Copilot profile revision to an admitted task without a second coordinator model. Profiles at the same endpoint and model remain separate, and the executor refuses an independent credential source or stale profile binding before launch. The optional coordinator uses the exact executor-bound profile, checks the Host grant before private preparation, and rechecks the current profile and permission after preparation before each model call. This does not add editor registration or discover accounts.
+
+- Antigravity Lead guidance now describes the explicit fresh Copilot SDK Worker route in its managed package. An isolated offline test verifies a scoped task and its nonauthorizing ledger receipt with synthetic SDK and process peers. This does not change default dispatch or qualify any live installation.
 
 ## 2026-12-14
 

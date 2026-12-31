@@ -1087,6 +1087,14 @@ nonauthorizing; interrupted writes are not automatically replayed. See the
 contract and capture topology. Offline synthetic results do not prove native
 file writes or operating-system confinement.
 
+### AGY Host to a fresh Copilot SDK Worker
+
+Use the [explicit AGY Worker path](../INSTALL.md#scoped-external-copilot-sdk-worker)
+with the same canonical dispatch, [scoped Copilot file tools](#copilot-scoped-host-file-tools)
+and receiving owners. The isolated installed-path test uses both a synthetic
+SDK and a synthetic process peer. It establishes the explicit fresh BYOK
+binding and nonauthorizing task receiving, not a native AGY or Copilot run.
+
 ### Grok ACP selected-profile currentness
 
 The existing Grok exchange retains each selected control while applying the
@@ -1198,7 +1206,7 @@ checkpoints below retain their original scope; they are not fresh acceptance.
 | Common execution | Existing shared dispatch/supervisor/ledger; SDK worker uses the invoking Python interpreter. | Exercise the same lifecycle, events, receipt and cancellation owners for each supported provider/role; retain main regressions. |
 | Codex | Explicit Windows Reviewer, Consultant and scoped Worker source bridges; offline qualification and historical bounded native evidence below. | Qualify the current installed/native routes and remaining platform behavior. Consultant durable continuation/fork and scoped child-Lead coordination are already implemented; do not rebuild them as outstanding work. |
 | Claude | SDK Host API and explicit scoped Worker command-line route, prompt-only Consultant/Reviewer, and scoped fresh/persistent child decisions through existing Root/receiving owners. Native subscription Lead is a different boundary. | Qualify current native execution and remaining supported persistent session outcomes using official API/cloud access; do not wrap a subscription CLI as a third-party worker. |
-| Antigravity | Native Lead startup skill/rule/SessionStart, advisory write and command hooks, and its own installed shared Codex SDK runtime. Reviewer, read-only Consultant and scoped Worker reuse existing dispatch/custody/receiving; no separate AGY SDK adapter. | Complete remaining supported native lifecycle/subagent handoff and live qualification. Synthetic installed-path checks are not AGY session or OS sandbox acceptance. |
+| Antigravity | Native Lead startup skill/rule/SessionStart, advisory write and command hooks, and its own installed shared SDK runtime. External Codex Reviewer, read-only Consultant and scoped Worker, plus a fresh Copilot Worker, reuse existing dispatch/custody/receiving; no separate AGY SDK adapter. | Complete remaining supported native lifecycle/subagent handoff and live qualification. Synthetic installed-path checks are not AGY session or OS sandbox acceptance. |
 | Copilot | Explicit public Consultant (fresh and received-predecessor continuation), fresh Reviewer and scoped Worker; scoped child decision sessions through the existing Host lifecycle and canonical Windows receiving. Source/offline qualification only. | Qualify the current installed runtime and native session lifecycle; remaining native Lead/subagent integration must use verified vendor capabilities. |
 | Kimi | Current Kimi Code ACP owner, configuration-currentness handling and canonical receiving; private global tool policy is independent of agent-profile discovery. | Qualify the installed native runtime and remaining supported integrations. Do not substitute archived kimi-cli/kimi-sdk, an unqualified kimi-agent-sdk, or a model API. |
 | Grok | Candidate protocol support is not live-qualified execution. | Integrate the official Grok Build Agent Client Protocol (ACP) route, including account/tool enforcement and result receiving; do not invent a separate vendor SDK or substitute the xAI model API. |
