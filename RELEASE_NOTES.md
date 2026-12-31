@@ -12,6 +12,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   be overridden by an older individual approval. A group receipt alone still
   does not prove that the attachment and its inventory are current.
 
+- Retained group review distinguishes proven separate namespace entries from
+  ambiguous alternate spellings before reusing an individual decision.
+  A group review of another relocation no longer overrides ordinary native
+  attachment admission and owner-journal verification.
+
 - Exact-commit preparation checks the assembled EXE size when binding a
   detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
   without shipping the source-evidence file or authorizing a receiver.

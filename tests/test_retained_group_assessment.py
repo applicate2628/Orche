@@ -41,7 +41,7 @@ def group_case(tmp_path, *, names=("a", "b", "other"), reviewed=("a", "b")):
         digest = hashlib.sha256(report.read_bytes()).hexdigest()
         result = retained_preimage_cli(item, LEDGER, "--work-item", str(item), "append",
             "--role", role, "--execution-role", "internal", "--status", "completed", "--gate",
-            "PASS", "--event-kind", "standalone", "--run-id", group["runId"], "--scope", "fixtures",
+            "PASS", "--event-kind", "standalone", "--run-id", group["runId"], "--scope", group["inventory"]["directory"],
             "--artifact", report.name, "--artifact-revision", digest, "--started-at", "2026-10-04T00:00:00Z",
             "--updated-at", "2026-10-04T00:00:05Z", "--retained-work-attachment-assessment",
             *(("--material-source-receipt",) if emit else ()))
@@ -215,6 +215,7 @@ def test_group_current_identity_precedes_payload_acquisition_or_format_read(tmp_
     ("older-same", "unresolved"),
     ("newer-other", "unresolved"),
     ("newer-unreviewed", "unresolved"),
+    ("newer-alias", "unresolved"),
 ])
 def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individual(tmp_path, case, outcome):
     # Group registration, individual registration and the ordinary incoming
@@ -279,6 +280,17 @@ def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individua
         assert m._retained_preimage_consumer(payload, work_items, retained_relocation=relocation)
         if not unreviewed:
             m._plan_parent_archive_links(root, source, target)
+        if case == "newer-alias":
+            alternate = item / "FIXTURES"
+            if not alternate.exists():
+                alternate.mkdir()
+                (alternate / "a.zip").write_bytes(content)
+            same_directory = alternate.samefile(payload.parent)
+            group["inventory"] = m.retained_attachment_inventory(item, "FIXTURES")
+            assert group["inventory"]["complete"]
+            assert group["inventory"]["members"][0]["ref"] == "FIXTURES/a.zip"
+            group["reviewedMembers"] = [{"ref": "FIXTURES/a.zip", "representation": "zip"}]
+            assert (alternate / "a.zip").samefile(payload) == same_directory
         result, group_digest = receive(group)
         assert result.returncode == 0, result.stderr
 
@@ -293,7 +305,11 @@ def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individua
         key = hashlib.sha256(row).hexdigest() + ".json"
         assert (item / "review-artifact-custody" / "historical-pass" / key).is_file()
 
-    if case == "newer-same":
+    if case == "newer-alias" and not same_directory:
+        # On a case-sensitive namespace, two exact names can be genuinely distinct.
+        # The review of the other member does not invalidate this member's prior decision.
+        assert m._retained_preimage_consumer(payload, work_items, retained_relocation=relocation)
+    elif case in ("newer-same", "newer-alias"):
         with pytest.raises(m.LifecycleError, match=r"incoming consumer active/custodian/fixtures/a\.zip") as refused:
             m._plan_parent_archive_links(root, source, target)
         assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
@@ -304,5 +320,45 @@ def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individua
         assert m._retained_preimage_consumer(payload, work_items, retained_relocation=relocation)
     else:
         m._plan_parent_archive_links(root, source, target)
+    assert payload.read_bytes() == content and ledger.read_bytes() == before
+    assert source.is_dir() and not target.exists()
+
+
+def test_group_only_other_relocation_preserves_ordinary_word_admission(tmp_path):
+    from test_incoming_reference_consumers import package
+
+    m, root, item, group, receive = group_case(tmp_path, names=(), reviewed=())
+    seed_active(m, root, "alpha")
+    source = root / "work-items/active/alpha"
+    target = root / "work-items/archive/2026-10/alpha"
+    payload = item / "fixtures/example.docx"
+    content = package()
+    payload.write_bytes(content)
+    group.update(
+        inventory=m.retained_attachment_inventory(item, "fixtures"),
+        reviewedMembers=[{"ref": "fixtures/example.docx", "representation": "word-ooxml"}],
+        relationshipTarget={"source": "active/beta", "destination": "archive/2026-10/beta"},
+        relationshipApplicability="unresolved",
+        applicableReading="incomplete",
+    )
+    # Native Word's ordinary supported route still receives the owner ledger.
+    # A present but empty ledger is not readable; seed one ordinary unrelated row.
+    recorded = retained_preimage_cli(
+        item, LEDGER, "--work-item", str(item), "append", "--run-id", "synthetic-observation",
+        "--role", "analyst", "--execution-role", "internal", "--status", "completed",
+        "--gate", "none", "--event-kind", "standalone", "--scope", "measurement",
+        "--evidence", "manual-check:fixture observation",
+        "--started-at", "2026-10-03T00:00:00Z", "--updated-at", "2026-10-03T00:00:05Z",
+    )
+    assert recorded.returncode == 0, recorded.stderr
+    assert m._incoming_attachment_kind(content).admitted == "word-ooxml"
+    m._plan_parent_archive_links(root, source, target)
+    result, digest = receive(group)
+    assert result.returncode == 0, result.stderr
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes()
+    assert len(before.splitlines()) == 2
+    assert (item / "review-artifact-custody" / digest).is_file()
+    m._plan_parent_archive_links(root, source, target)
     assert payload.read_bytes() == content and ledger.read_bytes() == before
     assert source.is_dir() and not target.exists()

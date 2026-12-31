@@ -22245,7 +22245,9 @@ class _RetainedConsumerScanPreparation:
         self._retained_claim_targets: dict[Path, frozenset[str] | None] = {}
         self._observed_claim_indices: set[Path] = set()
         self._current_attachment_events: dict[Path, dict[str, list[int]]] = {}
-        self._group_events: dict[Path, dict[str, list[int]]] = {}
+        # Case-folded keys shortlist possible alternate spellings only.
+        # Each address retains its original exact spelling and ledger ordinal.
+        self._group_events: dict[Path, dict[str, list[tuple[str, int]]]] = {}
         self._group_reports = {}  # Historical membership/decision only, never a live grant.
         self.current_attachment_consumers: dict[Path, str] = {}
 
@@ -22400,8 +22402,10 @@ class _RetainedConsumerScanPreparation:
                             if (purpose in ("retained-work-attachment", self.validator()._RETAINED_GROUP)
                                     and event.get("scope") == [ref]
                                     and self.validator().retained_stewardship_event(event)):
-                                index = self._group_events if purpose == self.validator()._RETAINED_GROUP else self._current_attachment_events
-                                index[item].setdefault(ref, []).append(ordinal)
+                                if purpose == self.validator()._RETAINED_GROUP:
+                                    self._group_events[item].setdefault(ref.casefold(), []).append((ref, ordinal))
+                                else:
+                                    self._current_attachment_events[item].setdefault(ref, []).append(ordinal)
                         provenance = profile.get("provenance")
                         if isinstance(provenance, dict) and isinstance(provenance.get("snapshot"), str):
                             targets.add(provenance["snapshot"])
@@ -22415,12 +22419,52 @@ class _RetainedConsumerScanPreparation:
         self.retained_claim_targets(item)
         return self._current_attachment_events.get(item, {}).get(relative, [])
 
+    def possible_group_address(self, item, claimed, actual):
+        """Never use a spelling variant as proof of non-membership or identity."""
+        if claimed == actual:
+            return True
+        if claimed.casefold() != actual.casefold():
+            return False
+        if self.acquired_input is not None:
+            # The acquired port is not authority to probe alternative native paths.
+            return True
+        failure_id = "WI-CATEGORY-MIGRATION-INVENTORY"
+        try:
+            supplied = _legacy_projection_path_parts(claimed, (), failure_id)
+            observed = _legacy_projection_path_parts(actual, (), failure_id)
+            if len(supplied) != len(observed):
+                return True
+            first = next(i for i, (a, b) in enumerate(zip(supplied, observed)) if a != b)
+            # Only the first different component matters. Prove that both exact
+            # names independently exist in the same held, ordinary parent.
+            parent = item.joinpath(*observed[:first])
+            snapshot = _capture_owned_directory_snapshot(parent, failure_id=failure_id)
+            members = dict(snapshot.members)
+            pair = (members.get(supplied[first]), members.get(observed[first]))
+            if not all(meta is not None and (stat.S_ISDIR(meta.st_mode) or stat.S_ISREG(meta.st_mode))
+                    and not getattr(meta, "st_file_attributes", 0)
+                        & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+                    and meta.st_ino for meta in pair):
+                return True
+            if _lifecycle_file_identity(pair[0]) == _lifecycle_file_identity(pair[1]):
+                return True
+            _verify_owned_directory_snapshot(snapshot, failure_id)
+            transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+            if transaction is not None:
+                transaction.observe_retained_inputs((snapshot,))
+            return False
+        except (OSError, ValueError, LifecycleError):
+            # Unavailable or drifting namespace evidence cannot release a veto.
+            return True
+
     def group_ordinals(self, item, relative):
         scopes = self._group_events.get(item)
         if not scopes or self.validator().retained_attachment_has_text_suffix(relative):
             return []
         # A directory addresses a report lookup, never a member or a role.
-        return sorted({i for parent in PurePosixPath(relative).parents for i in scopes.get(parent.as_posix(), ())})
+        parents = (parent.as_posix() for parent in PurePosixPath(relative).parents)
+        return sorted({i for parent in parents for ref, i in scopes.get(parent.casefold(), ())
+                       if self.possible_group_address(item, ref, parent)})
 
     def bound_event(self, item, selected_item, ordinal, profile):
         carrier, events, metadata, _ = self.item(item)
@@ -22480,7 +22524,13 @@ class _RetainedConsumerScanPreparation:
             # A past positive group does not prove present member or namespace currency.
             self._group_reports[key] = (frozenset(selected), "group-currentness-unavailable" if state == "non-applicable" else state)
         selected, state = self._group_reports[key]
-        return state if relative in selected else None
+        if relative in selected:
+            return state
+        if any(self.possible_group_address(item, ref, relative) for ref in selected):
+            # An ambiguous member may not restore an older positive decision.
+            # Even verified historical membership never grants currentness.
+            return "scope-mismatch" if state == "scope-mismatch" else "group-unqualified"
+        return None
 
 
 def _owned_work_item_leaf_location(
@@ -22536,13 +22586,14 @@ def _retained_preimage_consumer(
                     state = preparation.group_relationship(item, selected_item, ordinal, relative, retained_relocation)
                 except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
                     state = "group-unqualified"
-                if state is not None:
+                if state is not None and state != "scope-mismatch":
                     preparation.current_attachment_consumers[consumer] = state
-                    if state != "scope-mismatch":
-                        return True
+                    return True
+                # A qualified decision for a different relocation is not a
+                # current veto or a grant. Preserve ordinary admission checks.
             return False
 
-        if not addressed and groups and (held_by_newer_group(-1) or consumer in preparation.current_attachment_consumers):
+        if not addressed and groups and held_by_newer_group(-1):
             return False
         if addressed:
             preparation.current_attachment_consumers[consumer] = "unqualified"
