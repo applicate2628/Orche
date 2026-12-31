@@ -108,6 +108,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   an unqualified SDK package, run a CLI, authorize a provider, or change routing.
   The existing Grok information-only output is unchanged.
 
+- The selected Codex Lead package now binds both previously admitted role
+  companion cohorts to the current composed runtime, including the retained
+  attachment correction. This restores package preparation for the existing
+  scoped Lead update without granting a new predecessor, role policy, or
+  installed ownership; the usual receipt and peer-isolation checks still apply.
+
 ## 2026-12-30
 
 - The optional source-only native dispatcher can assemble bounded confidential
