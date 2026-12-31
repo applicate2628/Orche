@@ -216,8 +216,9 @@ def test_group_current_identity_precedes_payload_acquisition_or_format_read(tmp_
     ("newer-other", "unresolved"),
     ("newer-unreviewed", "unresolved"),
     ("newer-alias", "unresolved"),
+    ("newer-disjoint", "unresolved"),
 ])
-def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individual(tmp_path, case, outcome):
+def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individual(tmp_path, monkeypatch, case, outcome):
     # Group registration, individual registration and the ordinary incoming
     # relocation preflight all use their actual owners. Both decisions describe
     # the same immutable synthetic measurement bytes.
@@ -291,6 +292,13 @@ def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individua
             assert group["inventory"]["members"][0]["ref"] == "FIXTURES/a.zip"
             group["reviewedMembers"] = [{"ref": "FIXTURES/a.zip", "representation": "zip"}]
             assert (alternate / "a.zip").samefile(payload) == same_directory
+        if case == "newer-disjoint":
+            alternate = item / "elsewhere"
+            alternate.mkdir()
+            (alternate / "a.zip").write_bytes(content)
+            assert not alternate.samefile(payload.parent)
+            group["inventory"] = m.retained_attachment_inventory(item, "elsewhere")
+            group["reviewedMembers"] = [{"ref": "elsewhere/a.zip", "representation": "zip"}]
         result, group_digest = receive(group)
         assert result.returncode == 0, result.stderr
 
@@ -305,11 +313,30 @@ def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individua
         key = hashlib.sha256(row).hexdigest() + ".json"
         assert (item / "review-artifact-custody" / "historical-pass" / key).is_file()
 
-    if case == "newer-alias" and not same_directory:
+    if case == "newer-disjoint":
+        # A proven disjoint directory is not a candidate member scope.
+        with monkeypatch.context() as patch:
+            def unrelated_member(*args, **kwargs):
+                pytest.fail("disjoint group report member lookup")
+            patch.setattr(m._RetainedConsumerScanPreparation, "bound_group_report", unrelated_member, raising=False)
+            assert m._retained_preimage_consumer(payload, work_items, retained_relocation=relocation)
+    elif case == "newer-alias" and not same_directory:
         # On a case-sensitive namespace, two exact names can be genuinely distinct.
         # The review of the other member does not invalidate this member's prior decision.
         assert m._retained_preimage_consumer(payload, work_items, retained_relocation=relocation)
     elif case in ("newer-same", "newer-alias"):
+        if case == "newer-alias":
+            with monkeypatch.context() as patch:
+                def forbid_sibling_inventory(*args, **kwargs):
+                    pytest.fail("group address lookup opened a sibling inventory")
+                patch.setattr(m, "_capture_owned_directory_snapshot", forbid_sibling_inventory)
+                capture = m._capture_file_identity_prefix
+                def forbid_member_body(path, **kwargs):
+                    if path.suffix.lower() == ".zip":
+                        pytest.fail("group address lookup opened member data")
+                    return capture(path, **kwargs)
+                patch.setattr(m, "_capture_file_identity_prefix", forbid_member_body)
+                assert not m._retained_preimage_consumer(payload, work_items, retained_relocation=relocation)
         with pytest.raises(m.LifecycleError, match=r"incoming consumer active/custodian/fixtures/a\.zip") as refused:
             m._plan_parent_archive_links(root, source, target)
         assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
@@ -362,3 +389,78 @@ def test_group_only_other_relocation_preserves_ordinary_word_admission(tmp_path)
     m._plan_parent_archive_links(root, source, target)
     assert payload.read_bytes() == content and ledger.read_bytes() == before
     assert source.is_dir() and not target.exists()
+
+
+def test_group_alternate_native_address_does_not_depend_on_spelling(tmp_path, monkeypatch):
+    # Physical group registration and historical report are real. Only the
+    # consumer's alternate locator spelling is synthetic, as the test volume
+    # is not assumed to support generation of native 8.3 names.
+    m, root, item, group, receive = group_case(tmp_path, names=("a",), reviewed=("a",))
+    group.update(relationshipApplicability="unresolved", applicableReading="incomplete")
+    result, _ = receive(group)
+    assert result.returncode == 0, result.stderr
+    prep = m._RetainedConsumerScanPreparation()
+    prep.retained_claim_targets(item)
+    relative = "SYNTH~1/a.zip"
+    assert prep.group_ordinals(item, relative) == [0]
+    original = prep.address
+    def synthetic_native_address(owner, ref, directory):
+        # A test-only alternate spelling maps to the same actual native
+        # ordinary metadata; no alias behavior is claimed for this volume.
+        if ref == relative:
+            ref = "fixtures/a.zip"
+        return original(owner, ref, directory)
+    monkeypatch.setattr(prep, "address", synthetic_native_address)
+    assert prep.group_relationship(item, item, 0, relative,
+        ("active/alpha", "archive/2026-10/alpha")) == "verified-nonpositive"
+
+
+def test_group_metadata_address_drift_refuses_reuse(tmp_path, monkeypatch):
+    import os
+    m, root, item, group, _ = group_case(tmp_path, names=("a",), reviewed=("a",))
+    payload = item / "fixtures/a.zip"
+    with pytest.raises(m.LifecycleError, match="retained native address changed") as settled, \
+            m.LifecycleTransaction(root) as transaction:
+        token = m._CURRENT_LIFECYCLE_TRANSACTION.set(transaction)
+        try:
+            prep = m._RetainedConsumerScanPreparation()
+            native_calls = []
+            with monkeypatch.context() as patch:
+                if os.name == "nt":
+                    initialize = m.LifecycleWriteTarget._initialize_windows
+                    def observe_native(self):
+                        initialize(self)
+                        _c, _w, kernel, ntdll, _types = self._native
+                        create = kernel.CreateFileW
+                        child = ntdll.NtCreateFile
+                        def root_open(*args):
+                            native_calls.append(("root", args[1], args[4], args[5]))
+                            return create(*args)
+                        def child_open(*args):
+                            native_calls.append(("child", args[1], args[7], args[8]))
+                            return child(*args)
+                        kernel.CreateFileW = root_open
+                        ntdll.NtCreateFile = child_open
+                    patch.setattr(m.LifecycleWriteTarget, "_initialize_windows", observe_native)
+                assert prep.address(item, "fixtures/a.zip", False) is not None
+            if os.name == "nt":
+                # Direct native observations: no read-data/list/create/delete,
+                # selected kind, OPEN_REPARSE_POINT and OPEN_NO_RECALL.
+                assert any(kind == "root" for kind, *_ in native_calls)
+                assert any(kind == "child" for kind, *_ in native_calls)
+                for kind, access, disposition, flags in native_calls:
+                    assert access == 0x100080
+                    assert disposition == (3 if kind == "root" else 1)
+                    assert flags == (0x02300000 if kind == "root" else 0x00600020)
+            # Unchanged evidence permits ordinary verification.
+            transaction.verify()
+            payload.rename(payload.with_name("retired.zip"))
+            payload.write_bytes(b"new ordinary fixture")
+            with pytest.raises(m.LifecycleError) as refused:
+                transaction.verify()
+            failures = [value for kind, value in transaction._binding_evidence
+                        if kind == "integrity-failure" and value[1] is refused.value]
+            assert len(failures) == 1 and failures[0][2] == (payload,)
+        finally:
+            m._CURRENT_LIFECYCLE_TRANSACTION.reset(token)
+    assert settled.value is refused.value

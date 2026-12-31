@@ -1141,6 +1141,8 @@ class LifecycleTransaction:
         if kind == "membership":
             path, names = value
             return tuple(path / name for name in set(names) ^ {entry.name for entry in path.iterdir()}) or (path,)
+        if kind == "retained-address" and type(value) is _RetainedAddress:
+            return (Path(value.path),)
         if kind == "node":
             path = value[0]
             directory = self._retained_observations.get(path)
@@ -2079,7 +2081,9 @@ class LifecycleTransaction:
     def _retain_namespace(self, evidence) -> None:
         """Keep the location owner's presence, absence and membership proof through an effect."""
         rows = tuple(row for row in evidence if row not in self._retained_namespace_evidence)
-        if any(kind not in {"absent", "chain", "membership", "node", "non-directory"} for kind, _ in rows):
+        if any(kind not in {"absent", "chain", "membership", "node", "non-directory", "retained-address"}
+                or (kind == "retained-address" and (type(value) is not _RetainedAddress
+                    or not Path(value.path).is_relative_to(self.repository_root))) for kind, value in rows):
             raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY", "invalid retained namespace evidence")
         _verify_project_binding_evidence(tuple(evidence), "WI-CATEGORY-MIGRATION-INVENTORY")
         self._binding_evidence += tuple(row for row in rows if row not in self._binding_evidence)
@@ -5841,6 +5845,10 @@ def _verify_project_binding_evidence(evidence: tuple, failure_id: str) -> None:
             value.verify()
         elif kind == "node":
             _verify_structural_node(value, failure_id)
+        elif kind == "retained-address":
+            if type(value) is not _RetainedAddress or _capture_retained_address(
+                    Path(value.path), directory=value.directory, failure_id=failure_id) != value:
+                raise LifecycleError(failure_id, "retained native address changed")
         elif kind == "non-directory":
             if _category_archive_slot_is_directory(value, failure_id) is not False:
                 raise LifecycleError(failure_id, f"selected archive slot no longer excludes a directory: {value.name}")
@@ -8686,7 +8694,7 @@ class LifecycleWriteTarget:
     def _failure(self, stage: str, cause: BaseException) -> LifecycleError:
         return LifecycleError("WI-LIFECYCLE-WRITE-BOUNDARY", f"{stage}: {cause}")
 
-    def _acquire_existing_parents(self, *, creation_owner=None, borrowed=None):
+    def _acquire_existing_parents(self, *, creation_owner=None, borrowed=None, metadata_only=False):
         """Acquire the directory reader's native chain without namespace effects.
 
         The read consumer owns finally-close, including partial acquisition.
@@ -8696,11 +8704,13 @@ class LifecycleWriteTarget:
             raise self._failure("existing-parent acquisition", OSError("native owner is already active"))
         if creation_owner is not None and borrowed is None:
             raise LifecycleError("WI-LIFECYCLE-EFFECT", "creation observation lacks borrowed ancestry")
+        if metadata_only and creation_owner is not None:
+            raise LifecycleError("WI-LIFECYCLE-EFFECT", "metadata observation cannot borrow creator authority")
         if self._creation_process is None:
             self._creation_process, self._creation_thread = os.getpid(), threading.current_thread()
         if os.name == "nt":
             self._initialize_windows()
-            handle = self._windows_root(self.path.anchor)
+            handle = self._windows_root(self.path.anchor, **({"metadata_only": True} if metadata_only else {}))
         else:
             handle = os.open(self.path.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         cursor = Path(self.path.anchor)
@@ -8714,7 +8724,8 @@ class LifecycleWriteTarget:
                 identity = creation_owner._identity(child)
                 borrowed.append((record, cursor, identity))
             elif os.name == "nt":
-                child = self._windows_child(handle, part, directory=True, create=False)
+                child = self._windows_child(handle, part, directory=True, create=False,
+                    **({"metadata_only": True} if metadata_only else {}))
             else:
                 child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=handle)
             if record is None:
@@ -9454,29 +9465,35 @@ class LifecycleWriteTarget:
                 raise FileNotFoundError(code, stage)
             raise OSError(code, f"{stage} NTSTATUS=0x{status & 0xffffffff:08x}")
 
-    def _windows_check(self, handle, *, directory):
+    def _windows_check(self, handle, *, directory, metadata_only=False):
         c, w, k, _nt, _types = self._native
         value = _LifecycleTag()
         if not k.GetFileInformationByHandleEx(handle, 9, c.byref(value), c.sizeof(value)):
             raise OSError(c.get_last_error(), "native child attributes unavailable")
-        if value.Attributes & 0x400 or bool(value.Attributes & 0x10) != directory:
+        if (value.Attributes & 0x400 or bool(value.Attributes & 0x10) != directory
+                or (metadata_only and value.Attributes & (0x1000 | 0x40000 | 0x400000))):
             raise OSError("child is not the admitted ordinary kind")
         if not k.SetHandleInformation(handle, 1, 0):
             raise OSError(c.get_last_error(), "cannot make native handle non-inheritable")
 
-    def _windows_root(self, anchor):
+    def _windows_root(self, anchor, *, metadata_only=False):
         c, w, k, _nt, _types = self._native
-        handle = k.CreateFileW(anchor, 0x1000a0, 3, None, 3, 0x02200000, None)
+        # The metadata reader has no data/list/creation access and must not
+        # request recall. Ordinary lifecycle readers/writers are unchanged.
+        handle = k.CreateFileW(anchor, 0x100080 if metadata_only else 0x1000a0, 3, None, 3,
+            0x02300000 if metadata_only else 0x02200000, None)
         if handle == w.HANDLE(-1).value:
             raise OSError(c.get_last_error(), "native volume directory open failed")
         try:
-            self._windows_check(handle, directory=True)
+            self._windows_check(handle, directory=True, **({"metadata_only": True} if metadata_only else {}))
             return handle
         except BaseException as primary:
             self._release_handle(handle, primary); raise
 
-    def _windows_child(self, parent, leaf, *, directory=False, create=False, exclusive=False, delete=False, write=False, _creation=None, _link_entry=None):
+    def _windows_child(self, parent, leaf, *, directory=False, create=False, exclusive=False, delete=False, write=False, _creation=None, _link_entry=None, metadata_only=False):
         self._check_leaf(leaf)
+        if metadata_only and (create or exclusive or delete or write or _creation is not None or _link_entry is not None):
+            raise LifecycleError("WI-LIFECYCLE-EFFECT", "metadata observation cannot request mutation authority")
         if _link_entry is not None and (
                 type(_link_entry) is not _CapturedLinkEntry or self.path != _link_entry.path
                 or leaf != self.leaf or parent != self._parent or directory or create
@@ -9500,8 +9517,14 @@ class LifecycleWriteTarget:
         options = 0x200020 | (1 if directory else 0x40)
         if _link_entry is not None:
             access, options = 0x110080, 0x200020  # DELETE/read attributes; OPEN_REPARSE_POINT.
+        if metadata_only:
+            # FILE_READ_ATTRIBUTES | SYNCHRONIZE; OPEN_REPARSE_POINT |
+            # OPEN_NO_RECALL | SYNCHRONOUS_IO_NONALERT. As in the canonical
+            # metadata reader, qualify the selected kind on the held handle,
+            # not through a data-open kind option.
+            access, options = 0x100080, 0x600020
         result = nt.NtCreateFile(c.byref(output), access, c.byref(attributes), c.byref(status), None, 0x80,
-                                 3 if directory or create else 7, disposition, options, None, 0)
+                                 3 if metadata_only or directory or create else 7, disposition, options, None, 0)
         try:
             self._windows_status(result, "relative child open")
             if _creation is not None:
@@ -9513,7 +9536,7 @@ class LifecycleWriteTarget:
             if _creation is not None and not _creation.creator:
                 raise LifecycleError("WI-LIFECYCLE-EFFECT", "native request did not create the admitted object")
             if _link_entry is None:
-                self._windows_check(output.value, directory=directory)
+                self._windows_check(output.value, directory=directory, **({"metadata_only": True} if metadata_only else {}))
             else:
                 value = _LifecycleTag()
                 _c, _w, kernel, _nt, _types = self._native
@@ -22245,10 +22268,9 @@ class _RetainedConsumerScanPreparation:
         self._retained_claim_targets: dict[Path, frozenset[str] | None] = {}
         self._observed_claim_indices: set[Path] = set()
         self._current_attachment_events: dict[Path, dict[str, list[int]]] = {}
-        # Case-folded keys shortlist possible alternate spellings only.
-        # Each address retains its original exact spelling and ledger ordinal.
-        self._group_events: dict[Path, dict[str, list[tuple[str, int]]]] = {}
+        self._group_events: dict[Path, dict[str, list[int]]] = {}
         self._group_reports = {}  # Historical membership/decision only, never a live grant.
+        self._group_addresses = {}  # Invocation-only exact requested locators; no historical identity grant.
         self.current_attachment_consumers: dict[Path, str] = {}
 
     def validator(self):
@@ -22403,7 +22425,7 @@ class _RetainedConsumerScanPreparation:
                                     and event.get("scope") == [ref]
                                     and self.validator().retained_stewardship_event(event)):
                                 if purpose == self.validator()._RETAINED_GROUP:
-                                    self._group_events[item].setdefault(ref.casefold(), []).append((ref, ordinal))
+                                    self._group_events[item].setdefault(ref, []).append(ordinal)
                                 else:
                                     self._current_attachment_events[item].setdefault(ref, []).append(ordinal)
                         provenance = profile.get("provenance")
@@ -22419,52 +22441,48 @@ class _RetainedConsumerScanPreparation:
         self.retained_claim_targets(item)
         return self._current_attachment_events.get(item, {}).get(relative, [])
 
-    def possible_group_address(self, item, claimed, actual):
-        """Never use a spelling variant as proof of non-membership or identity."""
-        if claimed == actual:
-            return True
-        if claimed.casefold() != actual.casefold():
-            return False
-        if self.acquired_input is not None:
-            # The acquired port is not authority to probe alternative native paths.
-            return True
-        failure_id = "WI-CATEGORY-MIGRATION-INVENTORY"
-        try:
-            supplied = _legacy_projection_path_parts(claimed, (), failure_id)
-            observed = _legacy_projection_path_parts(actual, (), failure_id)
-            if len(supplied) != len(observed):
-                return True
-            first = next(i for i, (a, b) in enumerate(zip(supplied, observed)) if a != b)
-            # Only the first different component matters. Prove that both exact
-            # names independently exist in the same held, ordinary parent.
-            parent = item.joinpath(*observed[:first])
-            snapshot = _capture_owned_directory_snapshot(parent, failure_id=failure_id)
-            members = dict(snapshot.members)
-            pair = (members.get(supplied[first]), members.get(observed[first]))
-            if not all(meta is not None and (stat.S_ISDIR(meta.st_mode) or stat.S_ISREG(meta.st_mode))
-                    and not getattr(meta, "st_file_attributes", 0)
-                        & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-                    and meta.st_ino for meta in pair):
-                return True
-            if _lifecycle_file_identity(pair[0]) == _lifecycle_file_identity(pair[1]):
-                return True
-            _verify_owned_directory_snapshot(snapshot, failure_id)
-            transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
-            if transaction is not None:
-                transaction.observe_retained_inputs((snapshot,))
-            return False
-        except (OSError, ValueError, LifecycleError):
-            # Unavailable or drifting namespace evidence cannot release a veto.
-            return True
+    def address(self, item, ref, directory):
+        key = (item.as_posix(), ref, directory)
+        if key not in self._group_addresses:
+            failure_id = "WI-CATEGORY-MIGRATION-INVENTORY"
+            try:
+                parts = _legacy_projection_path_parts(ref, (), failure_id)
+                if os.name == "nt" and any(part.endswith((" ", ".")) or
+                        (getattr(os.path, "isreserved", lambda value: False)(part)) for part in parts):
+                    raise ValueError("nonordinary selected address")
+                path = item.joinpath(*parts)
+                if self.acquired_input is None:
+                    witness = _capture_retained_address(path, directory=directory, failure_id=failure_id)
+                    transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+                    if transaction is not None:
+                        transaction._retain_namespace((("retained-address", witness),))
+                elif type(self.acquired_input) is AcquiredWorkItemInputV1:
+                    # Use only exact native owner snapshots already acquired by
+                    # this port, never probe live alternative names or bodies.
+                    rows = self.acquired_input.directories if directory else self.acquired_input.files
+                    row = rows.get(path)
+                    if row is None or row.original.path.as_posix() != path.as_posix():
+                        raise ValueError("address not in captured exact namespace")
+                    original = row.original
+                    identity = _lifecycle_file_identity(original.metadata) if directory else original.identity
+                    witness = _RetainedAddress(path.as_posix(), directory,
+                        tuple((p.as_posix(), i) for p, i in original.parent_chain.participants), identity)
+                else:
+                    raise ValueError("address identity not available from acquired input")
+                if not witness.identity[1] or not any(p == item.as_posix() for p, _ in witness.parents):
+                    raise ValueError("address is not bound to the selected owner")
+            except (OSError, ValueError, LifecycleError):
+                witness = None
+            self._group_addresses[key] = witness
+        return self._group_addresses[key]
 
     def group_ordinals(self, item, relative):
         scopes = self._group_events.get(item)
         if not scopes or self.validator().retained_attachment_has_text_suffix(relative):
             return []
-        # A directory addresses a report lookup, never a member or a role.
-        parents = (parent.as_posix() for parent in PurePosixPath(relative).parents)
-        return sorted({i for parent in parents for ref, i in scopes.get(parent.casefold(), ())
-                       if self.possible_group_address(item, ref, parent)})
+        # A spelling shortlist cannot establish that a current namespace
+        # excludes an alternate address (including Windows short names).
+        return sorted({ordinal for ordinals in scopes.values() for ordinal in ordinals})
 
     def bound_event(self, item, selected_item, ordinal, profile):
         carrier, events, metadata, _ = self.item(item)
@@ -22497,7 +22515,7 @@ class _RetainedConsumerScanPreparation:
                       if _settled_history_input(self.acquired_input) is not None else self.acquired_input.files[snapshot.path].current
                       for snapshot in captures))
 
-    def group_relationship(self, item, selected_item, ordinal, relative, relocation):
+    def bound_group_report(self, item, selected_item, ordinal, relocation):
         key = (item, ordinal, relocation)
         validator = self.validator()
         if key not in self._group_reports:
@@ -22508,29 +22526,51 @@ class _RetainedConsumerScanPreparation:
             profiles = [(entry, profile) for entry, profile in validator.retained_preimage_profiles(event, selected_item, errors)
                         if profile["purpose"] == validator._RETAINED_GROUP]
             if diagnostics or len(events) != len(metadata) or errors or len(profiles) != 1:
-                return "group-unqualified"
+                return None, "group-unqualified"
             entry, profile = profiles[0]
             binding = self.bound_event(item, selected_item, ordinal, profile)
             if binding is None:
-                return "group-unqualified"
+                return None, "group-unqualified"
             association, provenance, locator = binding
             if not validator._validate_event(event, selected_item, set(), errors,
                     historical_pass_snapshot=locator, retained_payloads={entry["ref"]: None}) or errors:
-                return "group-unqualified"
+                return None, "group-unqualified"
             _, _, selected = validator._read_group_assessment(selected_item, entry, profile,
                 provenance.data, run_id=event["runId"])
             self.observe((carrier, association, provenance))
             state = validator.retained_attachment_relationship(provenance.data, relocation)
             # A past positive group does not prove present member or namespace currency.
             self._group_reports[key] = (frozenset(selected), "group-currentness-unavailable" if state == "non-applicable" else state)
-        selected, state = self._group_reports[key]
-        if relative in selected:
+        return self._group_reports[key]
+
+    def group_relationship(self, item, selected_item, ordinal, relative, relocation):
+        # Group ordinals are drawn from genuine exact owner/scope declarations.
+        event = self.item(item)[1][ordinal]
+        directory = self.address(item, event["scope"][0], True)
+        actual = self.address(item, relative, False)
+        if directory is not None and actual is not None:
+            if directory.identity not in {identity for _, identity in actual.parents}:
+                # Proved disjoint current directory: do not read any group report/member.
+                self._observed_claim_indices.add(item)
+                return None
+        selected, state = self.bound_group_report(item, selected_item, ordinal, relocation)
+        if state == "scope-mismatch":
             return state
-        if any(self.possible_group_address(item, ref, relative) for ref in selected):
-            # An ambiguous member may not restore an older positive decision.
-            # Even verified historical membership never grants currentness.
-            return "scope-mismatch" if state == "scope-mismatch" else "group-unqualified"
-        return None
+        if directory is None or actual is None or selected is None:
+            return "group-unqualified"
+        if relative in selected:
+            # The actual consumer already supplies the exact selected address.
+            return state
+        uncertain = False
+        for ref in selected:
+            member = self.address(item, ref, False)
+            if member is None or directory.identity not in {identity for _, identity in member.parents}:
+                uncertain = True
+            elif member.identity == actual.identity:
+                return state
+        # Only metadata for declared reviewed member addresses was needed to
+        # exclude overlap. An unavailable selected address is not non-membership.
+        return "group-unqualified" if uncertain else None
 
 
 def _owned_work_item_leaf_location(
@@ -23512,6 +23552,64 @@ def _capture_file_identity_prefix(path: Path, *, failure_id: str,
         if descriptor >= 0:
             os.close(descriptor)
         raise LifecycleError(failure_id, "file snapshot identity cannot be captured") from exc
+
+
+@dataclass(frozen=True)
+class _RetainedAddress:
+    path: str
+    directory: bool
+    parents: tuple[tuple[str, tuple[int, int]], ...]
+    identity: tuple[int, int]
+
+
+def _capture_retained_address(path: Path, *, directory: bool, failure_id: str) -> _RetainedAddress:
+    """One owner-bound native metadata address, with no sibling or payload reads."""
+    path = _lifecycle_unresolved_absolute(path)
+    target = LifecycleWriteTarget(path / ".identity-observation" if directory else path,
+                                  failure_id=failure_id)
+    primary = None
+    handle = None
+    try:
+        chain = target._acquire_existing_parents(metadata_only=True)
+        if directory:
+            identity = chain.participants[-1][1]
+        else:
+            if os.name == "nt":
+                handle = target._windows_child(target._parent, path.name, metadata_only=True)
+                identity = target._identity(handle)
+            else:
+                if os.stat not in os.supports_dir_fd or os.stat not in os.supports_follow_symlinks:
+                    raise OSError("native relative metadata unavailable")
+                before = os.stat(path.name, dir_fd=target._parent, follow_symlinks=False)
+                if not stat.S_ISREG(before.st_mode):
+                    raise OSError("selected metadata is not an ordinary file")
+                identity = _lifecycle_file_identity(before)
+            current = path.lstat()
+            if (not stat.S_ISREG(current.st_mode) or _lifecycle_path_has_reparse(path)
+                    or _lifecycle_file_identity(current) != identity):
+                raise OSError("selected metadata address differs")
+            if os.name != "nt":
+                after = os.stat(path.name, dir_fd=target._parent, follow_symlinks=False)
+                if not stat.S_ISREG(after.st_mode) or _lifecycle_file_identity(after) != identity:
+                    raise OSError("selected metadata address changed")
+        target._verify_owned()
+        if not identity[1]:
+            raise OSError("native selected identity unavailable")
+        return _RetainedAddress(path.as_posix(), directory,
+            tuple((p.as_posix(), value) for p, value in chain.participants), identity)
+    except OSError as exc:
+        primary = LifecycleError(failure_id, "retained address metadata cannot be acquired")
+        raise primary from exc
+    except BaseException as exc:
+        primary = exc
+        raise
+    finally:
+        try:
+            if handle is not None:
+                target._release_handle(handle, primary)
+        finally:
+            target.__exit__(type(primary) if primary is not None else None, primary,
+                            primary.__traceback__ if primary is not None else None)
 
 
 def _capture_structural_node(path: Path, failure_id: str) -> tuple:

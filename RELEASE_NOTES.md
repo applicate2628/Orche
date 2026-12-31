@@ -17,6 +17,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   A group review of another relocation no longer overrides ordinary native
   attachment admission and owner-journal verification.
 
+- Retained group closure now checks selected current native address identities
+  without a spelling-only shortlist or sibling inventory. This includes
+  available alternate directory/member spellings, and leaves unresolved
+  address evidence held only for the affected current owner decision.
+
 - Exact-commit preparation checks the assembled EXE size when binding a
   detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
   without shipping the source-evidence file or authorizing a receiver.
