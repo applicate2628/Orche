@@ -2902,8 +2902,17 @@ def test_failed_ledger_preparation_never_becomes_no_claim(tmp_path: Path):
     with patch.object(module, "_capture_file_snapshot", side_effect=fail_one_selected_ledger_capture):
         with pytest.raises(module.LifecycleError) as injected:
             module._incoming_link_result(root, {bug}, f"bug:{bug.stem}", strict_consumer_reads=True)
-    assert injected.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
+    # The unreadable journal must keep its own cause, unlike the bad payload above.
+    assert injected.value.failure_id == "TEST-SELECTED-LEDGER-CAPTURE"
     assert "cannot classify live incoming-link consumer" in str(injected.value)
+    owner = injected.value
+    if owner.detail.kind == "incoming-consumer-obstacles":
+        owner = owner.__cause__
+    assert owner.detail.kind == "incoming-owner-ledger"
+    fields = dict(owner.detail.fields)
+    assert fields["ledger"] == "active/preimage-custodian/agent-runs.jsonl"
+    assert fields["cause"] == "TEST-SELECTED-LEDGER-CAPTURE"
+    assert fields["phase"] == "ledger-read"
     assert failures == [item / "agent-runs.jsonl"]
     assert payload.read_bytes() == changed
 

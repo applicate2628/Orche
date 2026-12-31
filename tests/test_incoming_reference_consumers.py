@@ -159,6 +159,16 @@ def seed(root, relative, payload):
     return source, consumer
 
 
+def test_strict_active_status_without_links_keeps_authoritative_codec(module, tmp_path):
+    """A current status record is not opaque Markdown even when it has no links."""
+    payload = b"status: active\nNote: \xff\n"
+    source, consumer = seed(tmp_path, "active/other/status.md", payload)
+    with pytest.raises(module.LifecycleError) as refused:
+        module._incoming_link_result(tmp_path, {source}, REFERENCE, strict_consumer_reads=True)
+    assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
+    assert isinstance(refused.value.__cause__, UnicodeDecodeError)
+    assert consumer.read_bytes() == payload
+
 def test_opaque_markdown_body_keeps_real_incoming_navigation(module, tmp_path):
     payload = b"\xef\xbb\xbfmultibyte \xc3\xa9 opaque \x97\r\n[\xff](../bugs/owned-record.md?rev=1#proof)\r\n\x81"
     source, consumer = seed(tmp_path, "notes/consumer.md", payload)
