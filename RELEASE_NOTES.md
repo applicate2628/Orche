@@ -22,6 +22,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   available alternate directory/member spellings, and leaves unresolved
   address evidence held only for the affected current owner decision.
 
+- A missing historical group member no longer vetoes an independently
+  admitted native format outside the ZIP/Word group review domain. Possible
+  ZIP/Word members and exact individual claims retain their required checks;
+  uncertain overlap does not displace an older confirmed group hold.
+
 - Exact-commit preparation checks the assembled EXE size when binding a
   detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
   without shipping the source-evidence file or authorizing a receiver.

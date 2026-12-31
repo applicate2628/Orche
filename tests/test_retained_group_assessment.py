@@ -217,12 +217,13 @@ def test_group_current_identity_precedes_payload_acquisition_or_format_read(tmp_
     ("newer-unreviewed", "unresolved"),
     ("newer-alias", "unresolved"),
     ("newer-disjoint", "unresolved"),
+    ("newer-missing-member-replaced", "unresolved"),
 ])
 def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individual(tmp_path, monkeypatch, case, outcome):
     # Group registration, individual registration and the ordinary incoming
     # relocation preflight all use their actual owners. Both decisions describe
     # the same immutable synthetic measurement bytes.
-    unreviewed = case == "newer-unreviewed"
+    unreviewed = case in ("newer-unreviewed", "newer-missing-member-replaced")
     m, root, item, group, receive = group_case(
         tmp_path, names=("a", "b") if unreviewed else ("a",),
         reviewed=("b",) if unreviewed else ("a",),
@@ -313,7 +314,18 @@ def test_current_group_decision_cannot_be_ignored_in_favor_of_an_older_individua
         key = hashlib.sha256(row).hexdigest() + ".json"
         assert (item / "review-artifact-custody" / "historical-pass" / key).is_file()
 
-    if case == "newer-disjoint":
+    if case == "newer-missing-member-replaced":
+        # Even independent-looking bytes at an exact previously claimed
+        # individual locator cannot replace its required verification.
+        (item / "fixtures/b.zip").unlink()
+        content = b"\x89PNG\r\n\x1a\nsynthetic replacement"
+        payload.write_bytes(content)
+        with pytest.raises(m.LifecycleError, match=r"incoming consumer active/custodian/fixtures/a\.zip") as refused:
+            m._plan_parent_archive_links(root, source, target)
+        assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
+        assert refused.value.detail.kind == "incoming-consumer"
+        assert dict(refused.value.detail.fields)["phase"] == "relationship"
+    elif case == "newer-disjoint":
         # A proven disjoint directory is not a candidate member scope.
         with monkeypatch.context() as patch:
             def unrelated_member(*args, **kwargs):
@@ -464,3 +476,101 @@ def test_group_metadata_address_drift_refuses_reuse(tmp_path, monkeypatch):
         finally:
             m._CURRENT_LIFECYCLE_TRANSACTION.reset(token)
     assert settled.value is refused.value
+
+
+@pytest.mark.parametrize("kind", ["png", "pdf", "word"])
+def test_missing_group_member_preserves_only_independent_native_admission(tmp_path, kind):
+    from test_incoming_reference_consumers import package
+
+    m, root, item, group, receive = group_case(tmp_path, names=(), reviewed=())
+    seed_active(m, root, "alpha")
+    source = root / "work-items/active/alpha"
+    target = root / "work-items/archive/2026-10/alpha"
+    names = {"png": "logo.png", "pdf": "report.pdf", "word": "report.docx"}
+    bodies = {"png": b"\x89PNG\r\n\x1a\nsynthetic image", "pdf": b"%PDF-1.7\n%%EOF\n",
+              "word": package()}
+    consumer = item / "fixtures" / names[kind]
+    body = bodies[kind]
+    consumer.write_bytes(body)
+    observed = m._incoming_attachment_kind(body)
+    assert observed.admitted == ("word-ooxml" if kind == "word" else kind)
+    # The pre-existing Word route requires a readable owner ledger, including
+    # absence of an addressed report; seed the same benign owner row for all.
+    ordinary = retained_preimage_cli(
+        item, LEDGER, "--work-item", str(item), "append", "--run-id", "synthetic-observation",
+        "--role", "analyst", "--execution-role", "internal", "--status", "completed",
+        "--gate", "none", "--event-kind", "standalone", "--scope", "measurement",
+        "--evidence", "manual-check:fixture observation",
+        "--started-at", "2026-10-03T00:00:00Z", "--updated-at", "2026-10-03T00:00:05Z",
+    )
+    assert ordinary.returncode == 0, ordinary.stderr
+    m._plan_parent_archive_links(root, source, target)
+    reviewed = item / "fixtures/a.zip"
+    with ZipFile(reviewed, "w") as archive:
+        archive.writestr("test-results.txt", "reviewed synthetic measurement")
+    group.update(
+        inventory=m.retained_attachment_inventory(item, "fixtures"),
+        reviewedMembers=[{"ref": "fixtures/a.zip", "representation": "zip"}],
+        relationshipApplicability="unresolved",
+        applicableReading="incomplete",
+    )
+    result, digest = receive(group)
+    assert result.returncode == 0, result.stderr
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes()
+    assert len(before.splitlines()) == 2
+    assert (item / "review-artifact-custody" / digest).is_file()
+    reviewed.unlink()  # Historical group copy remains intact; only synthetic member is absent.
+    if kind == "word":
+        with pytest.raises(m.LifecycleError, match=r"incoming consumer active/custodian/fixtures/report\.docx") as refused:
+            m._plan_parent_archive_links(root, source, target)
+        assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
+        assert refused.value.detail.kind == "incoming-consumer"
+        assert dict(refused.value.detail.fields)["cause"] == "attachment-group-unqualified"
+    else:
+        m._plan_parent_archive_links(root, source, target)
+    assert not reviewed.exists()
+    assert consumer.read_bytes() == body and ledger.read_bytes() == before
+    assert source.is_dir() and not target.exists()
+
+
+def test_newer_potential_group_does_not_mask_older_confirmed_group_claim(tmp_path):
+    m, root, item, group, receive = group_case(tmp_path, names=("a", "b"), reviewed=("a",))
+    seed_active(m, root, "alpha")
+    source = root / "work-items/active/alpha"
+    target = root / "work-items/archive/2026-10/alpha"
+    group.update(relationshipApplicability="unresolved", applicableReading="incomplete")
+    older, first_digest = receive(group)
+    assert older.returncode == 0, older.stderr
+    later = dict(group, runId="synthetic-group-b",
+                 reviewedMembers=[{"ref": "fixtures/b.zip", "representation": "zip"}])
+    report = item / "later-assessment.json"
+    report.write_text(json.dumps(later), encoding="utf-8")
+    digest = hashlib.sha256(report.read_bytes()).hexdigest()
+    newer = retained_preimage_cli(item, LEDGER, "--work-item", str(item), "append",
+        "--role", "knowledge-archivist", "--execution-role", "internal", "--status", "completed",
+        "--gate", "PASS", "--event-kind", "standalone", "--run-id", later["runId"],
+        "--scope", later["inventory"]["directory"], "--artifact", report.name,
+        "--artifact-revision", digest, "--started-at", "2026-10-05T00:00:00Z",
+        "--updated-at", "2026-10-05T00:00:05Z", "--retained-work-attachment-assessment")
+    assert newer.returncode == 0, newer.stderr
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes()
+    assert tuple(json.loads(row)["runId"] for row in before.splitlines()) == (
+        "synthetic-group-a", "synthetic-group-b")
+    for pinned in (first_digest, digest):
+        assert (item / "review-artifact-custody" / pinned).is_file()
+    # The later assessment no longer has its selected member. It cannot
+    # erase the older actual selected address's confirmed hold merely because
+    # the bytes at that address now resemble an independent native format.
+    (item / "fixtures/b.zip").unlink()
+    actual = item / "fixtures/a.zip"
+    replacement = b"\x89PNG\r\n\x1a\nsynthetic replacement"
+    actual.write_bytes(replacement)
+    with pytest.raises(m.LifecycleError, match=r"incoming consumer active/custodian/fixtures/a\.zip") as refused:
+        m._plan_parent_archive_links(root, source, target)
+    assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
+    assert refused.value.detail.kind == "incoming-consumer"
+    assert dict(refused.value.detail.fields)["phase"] == "relationship"
+    assert actual.read_bytes() == replacement and ledger.read_bytes() == before
+    assert source.is_dir() and not target.exists()

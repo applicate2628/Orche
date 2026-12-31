@@ -22569,8 +22569,9 @@ class _RetainedConsumerScanPreparation:
             elif member.identity == actual.identity:
                 return state
         # Only metadata for declared reviewed member addresses was needed to
-        # exclude overlap. An unavailable selected address is not non-membership.
-        return "group-unqualified" if uncertain else None
+        # exclude overlap. An unavailable selected address is not non-membership,
+        # but it is not a confirmed member of this authenticated group either.
+        return "group-address-uncertain" if uncertain else None
 
 
 def _owned_work_item_leaf_location(
@@ -22618,6 +22619,7 @@ def _retained_preimage_consumer(
         groups = preparation.group_ordinals(item, relative)
 
         def held_by_newer_group(after):
+            deferred = False
             while groups and groups[-1] > after:
                 ordinal = groups.pop()
                 # If this candidate cannot be qualified, do not resurrect an older PASS.
@@ -22627,11 +22629,22 @@ def _retained_preimage_consumer(
                 except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
                     state = "group-unqualified"
                 if state is not None and state != "scope-mismatch":
+                    if state == "group-address-uncertain":
+                        if not addressed:
+                            # Potential overlap alone is deferable, but it
+                            # cannot erase an older confirmed group hold.
+                            deferred = True
+                            continue
+                        # An older exact individual claim still requires its own
+                        # verification; native admission cannot release that hold.
+                        state = "group-unqualified"
                     preparation.current_attachment_consumers[consumer] = state
                     return True
                 # A qualified decision for a different relocation is not a
                 # current veto or a grant. Preserve ordinary admission checks.
-            return False
+            if deferred:
+                preparation.current_attachment_consumers[consumer] = "group-address-uncertain"
+            return deferred
 
         if not addressed and groups and held_by_newer_group(-1):
             return False
@@ -22950,6 +22963,7 @@ def _incoming_link_result(
                                       ledger_resource_budget=ledger_resource_budget, retained_relocation=retained_relocation):
             return
         current_assessment = preparation.current_attachment_consumers.get(consumer)
+        deferred_group = current_assessment == "group-address-uncertain"
         phase = "read"
         try:
             relationship_pending = current_assessment in {
@@ -22977,8 +22991,14 @@ def _incoming_link_result(
                 classify_attachment = current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}
                 if classify_attachment or strict_consumer_reads:
                     observed = _incoming_attachment_kind(consumer_bytes)
-                    relationship_pending = current_assessment is not None and observed.identity is not None
-                    if classify_attachment and not current_assessment and observed.admitted is not None:
+                    relationship_pending = deferred_group or (
+                        current_assessment is not None and observed.identity is not None)
+                    # A verified group's missing member is not a veto on an
+                    # independently admitted native format outside ZIP/Word.
+                    # Word, ZIP, unreadable and unknown bodies stay held.
+                    independent_admission = observed.admitted is not None and (
+                        not current_assessment or (deferred_group and observed.admitted != "word-ooxml"))
+                    if classify_attachment and independent_admission:
                         # Word, unlike the other native opaque formats here,
                         # supports a retained current attachment assessment.
                         # Its ordinary admission is conditional on the owner's
@@ -23035,10 +23055,11 @@ def _incoming_link_result(
                     if leaf_location is not None:
                         detail += (("owner", leaf_location[0].relative_to(work_items).as_posix()),
                                    ("attachmentRef", leaf_location[1]))
-                elif current_assessment in {"group-unqualified", "group-currentness-unavailable"}:
-                    reason = ("group relationship evidence could not be qualified" if current_assessment == "group-unqualified"
+                elif current_assessment in {"group-unqualified", "group-address-uncertain", "group-currentness-unavailable"}:
+                    group_cause = "group-unqualified" if deferred_group else current_assessment
+                    reason = ("group relationship evidence could not be qualified" if group_cause == "group-unqualified"
                               else "historical group relationship does not establish the current member and source inventory")
-                    detail += (("cause", "attachment-" + current_assessment),)
+                    detail += (("cause", "attachment-" + group_cause),)
                 elif not current_assessment:
                     reason = "unsupported zip as a navigation document; verify the body's live relationships"
                     if leaf_location is not None:
