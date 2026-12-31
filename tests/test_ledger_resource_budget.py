@@ -1,4 +1,5 @@
 """Declared synthetic operation-resource tests; no provider or foreign inputs."""
+import gc
 import hashlib
 import importlib.util
 import json
@@ -46,6 +47,31 @@ def cli(item, *args):
 def options(budget):
     return ['--ledger-max-events', str(budget.max_events),
             '--ledger-max-bytes', str(budget.max_ledger_bytes)]
+
+
+@pytest.mark.skipif(sys.implementation.name != 'cpython', reason='CPython ownership oracle')
+@pytest.mark.parametrize('refuse', [False, True])
+def test_projection_releases_temporary_snapshot_table(refuse):
+    v = owner('validate-work-item-state.py')
+    event = {'fixture': ['detached']}
+    snapshots = {id(event): event}
+    previous = sys.getrefcount(snapshots)
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        if refuse:
+            try:
+                v._current_json_value([event, object()], _row_event_snapshots=snapshots)
+            except TypeError as error:
+                assert str(error) == 'current projection requires JSON objects and arrays'
+            else:
+                pytest.fail('non-JSON projection was accepted')
+        else:
+            assert v._current_json_value([event], _row_event_snapshots=snapshots)[0] is event
+        assert sys.getrefcount(snapshots) == previous
+    finally:
+        if was_enabled:
+            gc.enable()
 
 
 def test_first_ordinary_native_action_terminal_replay_and_compact_observation(tmp_path):

@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- The [Orche plan](docs/orchestrarium-2.0-plan.md#complete-the-free-plan-before-commercial-development)
+  keeps commercial extensions at the documentation stage until the full
+  free plan is accepted. Teams can finish Windows delivery without
+  starting a paid service or adding a dependency to Local.
+
 - With the updated Lead wait guidance, the standalone prefix check now
   requires the working definitions, variable workload rule and engineering
   responsibility rule in full within 32 KiB. Shorter wording keeps all
@@ -24,6 +29,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   The validator checks that the original text can be recovered exactly.
   Raw retrieval, installed rules, managed launch and publication checks
   stay unchanged.
+
+- In-process ledger validation now drops its temporary row snapshots after
+  each projection instead of keeping them alive until a later garbage
+  collection. Journal checks, diagnostics and written bytes are unchanged.
+
+- Hook-health failures with diagnostic text that cannot be encoded as UTF-8
+  still produce the bounded fatal result, keeping the existing failure identity
+  and using a fixed cause instead of an encoding traceback. Existing control,
+  refusal and installation behavior is unchanged.
 
 - Source-pack validation binds the exact Codex addendum already accepted in
   PR #218, including its unpinned Astra latest-version guidance. The existing
@@ -45,6 +59,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   provider selection from separately selected SDK routes. The test expectations
   match the accepted SDK clarification; all prior provider boundaries and
   deletion and negation checks remain in force. Runtime behavior is unchanged.
+
+- SDK setup previews now expose the existing source-only MiniMax Code and
+  MiMoCode Agent Client Protocol entries with verified upstream references.
+  They explain the still-held production acquisition and do not offer or apply
+  an unqualified SDK package, run a CLI, authorize a provider, or change routing.
+  The existing Grok information-only output is unchanged.
 
 ## 2026-12-30
 

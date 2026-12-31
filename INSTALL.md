@@ -131,11 +131,20 @@ and account boundaries remain unchanged. In particular,
 Claude workers retain the official API/cloud credential boundary, not a wrapper
 around a native Lead's subscription session.
 
-The setup catalog describes official agent SDK installation only. Kimi's current
-Python agent SDK depends on legacy `kimi-cli`; it is not asserted compatible with
-the separate newer Kimi Code CLI. Grok's ACP (Agent Client Protocol) integration
-with Grok Build is not relabelled as a standalone Grok-branded agent SDK. Ordinary
-LLM API clients are not substitutes for agent SDKs in this workflow.
+The setup catalog describes official agent SDK installations and information-only
+integration entries. Kimi's current Python agent SDK depends on legacy
+`kimi-cli`; it is not asserted compatible with the separate newer Kimi Code CLI.
+Grok's ACP (Agent Client Protocol) integration with Grok Build is not relabelled
+as a standalone Grok-branded agent SDK. `python install.py --sdk-setup minimax`
+and `python install.py --sdk-setup mimo` print the respective official ACP
+entry points and existing source-only qualification boundaries for
+[MiniMax](docs/sdk-execution.md#minimax-code-acp-addition) and
+[MiMoCode](docs/sdk-execution.md#mimocode-acp-addition).
+They require no worker interpreter, propose no package command, and refuse SDK
+environment apply. Neither enables a native host, worker route or provider
+spending. The separately published MiniMax Python SDK is not qualified by the
+ACP fixtures. Ordinary LLM API clients are not substitutes for agent SDKs in
+this workflow.
 
 ## Antigravity native startup
 

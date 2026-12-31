@@ -1,6 +1,6 @@
 # Orche 2.0 product plan
 
-[Task control](#task-control-and-tool-access) · [Agents](#agent-and-interface-inventory) · [ACP and A2A](#protocol-roles-and-review-criteria) · [Teams](#independent-leads-and-message-delivery) · [Resources](#capacity-and-progress-across-teams) · [Recovery](#srv1-recovery-and-placement) · [Placement](#local-hybrid-and-cloud) · [Costs](#integration-effort-and-reversibility)
+[Task control](#task-control-and-tool-access) · [Agents](#agent-and-interface-inventory) · [ACP and A2A](#protocol-roles-and-review-criteria) · [Teams](#independent-leads-and-message-delivery) · [Resources](#capacity-and-progress-across-teams) · [Recovery](#srv1-recovery-and-placement) · [Placement](#local-hybrid-and-cloud) · [Costs](#integration-effort-and-reversibility) · [Free plan](#complete-the-free-plan-before-commercial-development)
 
 **Current plan** · [Rust core](#rust-core-and-compact-instructions) · [Owners](#operation-owners) · [AGENTS.md](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence) · [Windows and rules](#windows-delivery-and-review)
 [Approved desktop](#approved-workbench) · [Interactive mockup](../assets/orche-desktop-workbench.html) ·
@@ -1137,6 +1137,8 @@ Keep the full installation until REF3 and REF4 also pass and the switch
 is authorized. The two add 11–21 days inside the revised 78-task,
 441–852 day baseline. Optional HUB3 adds three rows and 9–18 days to
 either selection. Neither MCPHub nor Nabla is required for Local.
+Apply the [free plan completion rule](#complete-the-free-plan-before-commercial-development)
+to every commercial option, including any commercial use of Table A.4.
 
 **Table C.3. Batch checks collected at `b89df186`**
 
@@ -2334,16 +2336,48 @@ basis. Moving covered code does not remove obligations. Check name, logo
 and third-party data separately. See [Mozilla FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
 and [confidentiality criteria](https://www.wipo.int/en/web/trade-secrets).
 
-Compare optional operation with self-hosting on the same workload in
-EVA2. Hold accepted quality constant. Measure cost per accepted result,
-accepted results per hour, manual wait, setup effort, operator time and
-recovery. Count retries and infrastructure. Require zero extra model calls
+After the [free plan is accepted](#complete-the-free-plan-before-commercial-development)
+and the owner authorizes an evaluation, compare commercial operation
+with self-hosting on the same workload using EVA2 evidence.
+Hold accepted quality constant. Measure cost per accepted result,
+accepted results per hour, manual wait, setup effort, operator time
+and recovery. Count retries and infrastructure. Require zero extra model calls
 for coordination. Pay only for measured gains over self-hosting after
 all costs and the agreed recovery objective are accounted for.
 No service, tariff or license change is assumed.
-Budget a separate **2–4 person-days** for one delivery inventory and
-uncovered synthetic checks (1–2 each), only if selected. Exclude builds
-of optional services and ongoing operations. Reuse QA1 and ADM2 results.
+That future evaluation alone may use **2–4 person-days** for one
+commercial delivery inventory and uncovered synthetic checks (1–2 each).
+Reuse QA1 and ADM2 results. Exclude service development and ongoing operations.
+
+#### Complete the free plan before commercial development
+
+**Commercial development is on hold.** Document possible extensions only.
+Do not build features, prototypes, stubs, interfaces, billing or
+infrastructure for a paid offering. Do not start a commercial pilot or
+change licensing. Continue the free work, including checks of provider
+costs, distribution rights and self-hosted recovery.
+
+The Lead and H must record acceptance of the entire free plan against
+the [work register](orche-2.0-work.csv) and the remaining requirements
+in this plan. Cover all supported platforms, client combinations,
+selected options and required checks, including work without an estimate.
+Record decisions and explain why any excluded alternatives do not apply. A blocked,
+deferred or unverified free requirement stays open. Neither Windows QA1,
+a release nor a merge closes that scope. Require a separate decision
+from the project owner before starting any commercial work.
+
+Reserve only the existing boundaries in [Table A.5](#distribution-and-independent-operation).
+
+- **Advice.** At the ADM1 decision, F/E could accept a recommendation
+  based on permitted aggregates. Local policy stays authoritative.
+- **Operation.** A/F could operate the same ADM2 issuer. Losing that
+  operator preserves Local and the existing rules for shared starts.
+- **Reporting.** An organization could receive authorized EVA2 totals.
+  This grants no access to another organization and cannot change
+  BIL1–3 funding, permissions or reservations.
+
+Keep these options out of the free estimates. No new task, dependency,
+model call or service is needed to reserve them.
 
 ### December 22 delivery reconciliation
 

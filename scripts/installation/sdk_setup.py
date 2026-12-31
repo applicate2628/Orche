@@ -64,6 +64,19 @@ SDK_PROVIDERS = {
         "label": "Grok Build",
         "package": None,
         "source": "https://docs.x.ai/build/cli/headless-scripting",
+        "integration": "The vendor documents Grok Build through Agent Client Protocol (ACP), a separate CLI integration, not a verified Grok Python agent SDK package.",
+    },
+    "minimax": {
+        "label": "MiniMax Code",
+        "package": None,
+        "source": "https://github.com/MiniMax-AI/minimax-code/blob/da22f11c55d4748155d7162c1030414228a00565/README.md",
+        "integration": "The vendor documents MiniMax Code through Agent Client Protocol (ACP), mcode acp. Orche's ACP adapter is source-only; production acquisition remains held. The vendor's separate Python agent SDK is not qualified by the ACP fixtures.",
+    },
+    "mimo": {
+        "label": "MiMoCode",
+        "package": None,
+        "source": "https://github.com/XiaomiMiMo/MiMo-Code/blob/e37f2c2d01460df19b31d67b8116d6c66fe33db8/packages/cli/src/cli/cmd/acp.ts",
+        "integration": "The vendor documents MiMoCode through Agent Client Protocol (ACP), mimo acp. Orche's ACP adapter is source-only; production acquisition remains held. The public ACP Python client is not a MiMo-branded Python agent SDK.",
     },
 }
 
@@ -542,7 +555,7 @@ def setup_guidance(provider: str, python: str | None, *, windows: bool | None = 
     if spec["package"] is None:
         lines.append("No official agent SDK installation recipe has been verified here for this provider.")
         lines.append("No ordinary API client or CLI is substituted for an agent SDK.")
-        lines.append("The vendor documents Grok Build through Agent Client Protocol (ACP), a separate CLI integration, not a verified Grok Python agent SDK package.")
+        lines.append(spec["integration"])
         lines.append("Official integration documentation: " + spec["source"])
         return "\n".join(lines)
     if not python or not python.strip() or any(character in python for character in "\r\n\0"):
