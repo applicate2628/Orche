@@ -37,6 +37,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   spelling of an individual attachment as absence. Proven unrelated
   native directories remain outside this check.
 
+- Strict incoming-link verification preserves the authoritative UTF-8 codec
+  for live status records even when they contain no links. Malformed status
+  metadata is refused rather than treated as opaque prose; ordinary Markdown
+  keeps its reversible decoding. This preserves the required status guard
+  of the reviewed retained-attachment changes.
+
+- Incoming-link regression coverage now verifies the existing typed refusal
+  for an unreadable owning ledger, including its ledger identity, read phase,
+  and original cause. Invalid attachment payloads remain separately refused;
+  this reconciles the test with the existing operator diagnostic contract
+  without changing production behavior.
+
 - Exact-commit preparation checks the assembled EXE size when binding a
   detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
   without shipping the source-evidence file or authorizing a receiver.
