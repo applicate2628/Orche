@@ -574,3 +574,102 @@ def test_newer_potential_group_does_not_mask_older_confirmed_group_claim(tmp_pat
     assert dict(refused.value.detail.fields)["phase"] == "relationship"
     assert actual.read_bytes() == replacement and ledger.read_bytes() == before
     assert source.is_dir() and not target.exists()
+
+
+@pytest.mark.parametrize("individual_relation", ["native-alias", "disjoint", "disjoint-unavailable"])
+def test_deferred_group_requires_actual_individual_absence(tmp_path, monkeypatch, individual_relation):
+    m, root, item, group, receive = group_case(tmp_path, names=("a", "b"), reviewed=("b",))
+    seed_active(m, root, "alpha")
+    source = root / "work-items/active/alpha"
+    target = root / "work-items/archive/2026-10/alpha"
+    work_items = root / "work-items"
+    relocation = ("active/alpha", "archive/2026-10/alpha")
+    payload = item / "fixtures/a.zip"
+    original = payload.read_bytes()
+    identity = m._lifecycle_file_identity(payload.lstat())
+    if individual_relation == "native-alias":
+        selected = item / "fixtures/A.ZIP"
+        if not selected.exists() or not selected.samefile(payload):
+            pytest.skip("native case alias unavailable in this fixture")
+    else:
+        alternate = item / "individual"
+        alternate.mkdir()
+        if individual_relation == "disjoint-unavailable":
+            # Windows direct directory paths cannot cross reparse aliases.
+            # Preserve the proven unrelated ancestor but make its child absent.
+            import os
+            if os.name != "nt":
+                pytest.skip("ordinary native Windows unrelated ancestor control")
+            alternate /= "retired"
+            alternate.mkdir()
+        selected = alternate / "c.zip"
+        selected.write_bytes(original)
+        assert not selected.samefile(payload)
+    ref = selected.relative_to(item).as_posix()
+    assert ref != payload.relative_to(item).as_posix()
+    individual = {
+        "schemaVersion": 2, "kind": "retained-work-attachment-assessment",
+        "workItem": item.name, "ref": ref, "representation": "zip",
+        "byteCount": len(original), "sha256": hashlib.sha256(original).hexdigest(),
+        "role": "retained-work-attachment", "relationshipScope": "incoming-consumer-body",
+        "relationshipTarget": "whole-body", "relationshipApplicability": "non-applicable",
+        "applicableReading": "complete",
+        "roleEvidence": "Synthetic exact measurement.",
+        "readingEvidence": "Independent review of the selected measurement.",
+        "relationshipEvidence": "No live navigation in the selected body.",
+    }
+    report = item / "single-assessment.json"
+    report.write_text(json.dumps(individual), encoding="utf-8")
+    digest = hashlib.sha256(report.read_bytes()).hexdigest()
+    recorded = retained_preimage_cli(item, LEDGER, "--work-item", str(item), "append",
+        "--role", "knowledge-archivist", "--execution-role", "internal", "--status", "completed",
+        "--gate", "PASS", "--event-kind", "standalone", "--run-id", "synthetic-individual",
+        "--scope", ref, "--artifact", report.name, "--artifact-revision", digest,
+        "--started-at", "2026-10-03T00:00:00Z", "--updated-at", "2026-10-03T00:00:05Z",
+        "--retained-work-attachment-assessment")
+    assert recorded.returncode == 0, recorded.stderr
+    assert m._retained_preimage_consumer(selected, work_items, retained_relocation=relocation)
+    group.update(relationshipApplicability="unresolved", applicableReading="incomplete")
+    result, group_digest = receive(group)
+    assert result.returncode == 0, result.stderr
+    ledger = item / "agent-runs.jsonl"
+    before = ledger.read_bytes()
+    assert tuple(json.loads(row)["runId"] for row in before.splitlines()) == (
+        "synthetic-individual", "synthetic-group-a")
+    for pinned in (digest, group_digest):
+        assert (item / "review-artifact-custody" / pinned).is_file()
+    (item / "fixtures/b.zip").unlink()
+    if individual_relation == "disjoint-unavailable":
+        selected.unlink()
+        selected.parent.rmdir()
+    replacement = b"\x89PNG\r\n\x1a\nsynthetic replacement"
+    payload.write_bytes(replacement)
+    assert m._lifecycle_file_identity(payload.lstat()) == identity
+    if individual_relation == "native-alias":
+        assert selected.samefile(payload)
+        with pytest.raises(m.LifecycleError, match=r"incoming consumer active/custodian/fixtures/a\.zip") as refused:
+            m._plan_parent_archive_links(root, source, target)
+        assert refused.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
+        assert refused.value.detail.kind == "incoming-consumer"
+        assert dict(refused.value.detail.fields)["cause"] == "attachment-group-unqualified"
+    else:
+        if individual_relation == "disjoint":
+            assert selected.read_bytes() == original
+        else:
+            assert not selected.exists() and (item / "individual").is_dir()
+        # A disjoint individual should not require opening its selected leaf
+        # during this consumer's deferred decision, even for metadata.
+        prep = m._RetainedConsumerScanPreparation()
+        capture = prep.address
+        def no_disjoint_leaf(owner, candidate, directory):
+            if candidate == ref and not directory:
+                pytest.fail("disjoint individual leaf was opened for another consumer")
+            return capture(owner, candidate, directory)
+        with monkeypatch.context() as patch:
+            patch.setattr(prep, "address", no_disjoint_leaf)
+            assert not m._retained_preimage_consumer(payload, work_items,
+                retained_relocation=relocation, scan_preparation=prep)
+        assert prep.current_attachment_consumers[payload] == "group-address-uncertain"
+        m._plan_parent_archive_links(root, source, target)
+    assert payload.read_bytes() == replacement and ledger.read_bytes() == before
+    assert source.is_dir() and not target.exists()

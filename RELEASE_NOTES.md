@@ -27,6 +27,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   ZIP/Word members and exact individual claims retain their required checks;
   uncertain overlap does not displace an older confirmed group hold.
 
+- Deferring an unresolved group no longer treats an alternate native
+  spelling of an individual attachment as absence. Proven unrelated
+  native directories remain outside this check.
+
 - Exact-commit preparation checks the assembled EXE size when binding a
   detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
   without shipping the source-evidence file or authorizing a receiver.

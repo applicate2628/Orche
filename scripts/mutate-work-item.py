@@ -22476,6 +22476,60 @@ class _RetainedConsumerScanPreparation:
             self._group_addresses[key] = witness
         return self._group_addresses[key]
 
+    def possible_individual_address(self, item, relative):
+        """Prove absence of an alternate current individual address before deferring."""
+        refs = self._current_attachment_events.get(item)
+        if not refs:
+            return False
+        actual = self.address(item, relative, False)
+        if actual is None:
+            return True
+        actual_parent = actual.parents[-1][1]
+        actual_ancestors = {identity for _, identity in actual.parents}
+        owner_identity = next((identity for path, identity in actual.parents if path == item.as_posix()), None)
+        if owner_identity is None:
+            return True
+        actual_parent_ref = relative.rpartition("/")[0]
+        failure_id = "WI-CATEGORY-MIGRATION-INVENTORY"
+        for ref in refs:
+            try:
+                parts = _legacy_projection_path_parts(ref, (), failure_id)
+            except ValueError:
+                return True
+            parent_ref = "/".join(parts[:-1])
+            if parent_ref == actual_parent_ref:
+                parent_identity = actual_parent
+            elif not parent_ref:
+                parent_identity = owner_identity
+            else:
+                parent = self.address(item, parent_ref, True)
+                if parent is None:
+                    disjoint = False
+                    if os.name == "nt":
+                        # A proven disjoint ordinary ancestor cannot be a
+                        # direct Windows directory alias of the actual path.
+                        # Unsupported reparse paths are never ordinary claims.
+                        for end in range(len(parts) - 2, 0, -1):
+                            ancestor = self.address(item, "/".join(parts[:end]), True)
+                            if ancestor is not None:
+                                disjoint = ancestor.identity not in actual_ancestors
+                                break
+                    if disjoint:
+                        continue
+                    # Incomplete native evidence (including possible POSIX
+                    # mount aliases) cannot prove an absence in this scope.
+                    return True
+                parent_identity = parent.identity
+            if parent_identity != actual_parent:
+                # A different current native parent is a different locator.
+                # Do not open its individual payload or leaf metadata.
+                continue
+            selected = self.address(item, ref, False)
+            if (selected is None or selected.parents[-1][1] != parent_identity
+                    or selected.identity == actual.identity):
+                return True
+        return False
+
     def group_ordinals(self, item, relative):
         scopes = self._group_events.get(item)
         if not scopes or self.validator().retained_attachment_has_text_suffix(relative):
@@ -22643,7 +22697,11 @@ def _retained_preimage_consumer(
                 # A qualified decision for a different relocation is not a
                 # current veto or a grant. Preserve ordinary admission checks.
             if deferred:
-                preparation.current_attachment_consumers[consumer] = "group-address-uncertain"
+                # Literal absence alone cannot release an individual claim
+                # addressed through another spelling of this native locator.
+                preparation.current_attachment_consumers[consumer] = (
+                    "group-unqualified" if preparation.possible_individual_address(item, relative)
+                    else "group-address-uncertain")
             return deferred
 
         if not addressed and groups and held_by_newer_group(-1):
