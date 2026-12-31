@@ -7,6 +7,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- Windows installer security-creation refusals now report bounded node type,
+  construction member ordinal when available, and component equality outcomes.
+  They expose no access-control values or paths and keep exact creation
+  checks, refusal, inheritance handling and rollback unchanged.
+
+- Creation-security diagnostics ignore malformed identity metadata rather than
+  evaluating it, preserving the original refusal and its recovery outcome.
+
 - In-process ledger validation now drops its temporary row snapshots after
   each projection instead of keeping them alive until a later garbage
   collection. Journal checks, diagnostics and written bytes are unchanged.

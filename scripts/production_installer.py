@@ -2268,6 +2268,23 @@ def _installer_failure_text(error: BaseException) -> str:
                      or (identity == "E_CANONICAL_SKILL_ADOPTION_REQUIRED" and adoption[0] != "lead"))):
                 prefix = "" if adoption[0] == "lead" else adoption[0] + "="
                 additions.append("adoption=" + prefix + "tree-v2:" + adoption[1])
+        if typed and attributes is not None and identity == "E_WINDOWS_SECURITY_CREATION_MISMATCH" and context == "security-creation":
+            evidence = dict.get(attributes, "_windows_security_creation_diagnostic")
+            if type(evidence) is tuple and len(evidence) == 7:
+                node, owner, group, dacl, control, control_class, ordinal = evidence
+                matches = (owner, group, dacl, control)
+                if (type(node) is str and node in {"file", "directory"}
+                        and all(type(value) is bool for value in matches) and not all(matches)
+                        and type(control_class) is str
+                        and control_class in {"equal", "automatic-inheritance-only", "other-difference"}
+                        and control == (control_class == "equal")
+                        and (ordinal is None or type(ordinal) is int and 1 <= ordinal <= 0x7FFFFFFF)):
+                    values = tuple("true" if value else "false" for value in matches)
+                    ordinal_text = "unavailable" if ordinal is None else str(ordinal)
+                    additions.append(
+                        f"windows-security-creation=node:{node};ordinal:{ordinal_text};owner-equal:{values[0]}"
+                        f";group-equal:{values[1]};ordered-dacl-equal:{values[2]};control-equal:{values[3]}"
+                        f";control-class:{control_class}")
         if typed and attributes is not None and identity == "E_HOOK_HEALTH_FAILED" and context == "health":
             cleanup = dict.get(attributes, "_posix_hook_health_cleanup")
             if cleanup is None:
@@ -2452,6 +2469,47 @@ class _InstallFailure(RuntimeError):
         error._receipt_drift_diagnostic = _InstallFailure.receipt_drift_value
         return error
 
+    @staticmethod
+    def windows_security_creation_mismatch(kind: str, expected: _WindowsSecurityImage,
+                                           created: _WindowsSecurityImage) -> "_InstallFailure":
+        """Capture only passive equality results from the two already-read policy images."""
+        node = kind if type(kind) is str and kind in {"file", "directory"} else None
+        error = _InstallFailure("E_WINDOWS_SECURITY_CREATION_MISMATCH", "security-creation",
+                                ValueError("security creation" if node is None else node + " security creation"))
+        try:
+            if node is None or type(expected) is not _WindowsSecurityImage or type(created) is not _WindowsSecurityImage:
+                return error
+            before, after = expected.policy, created.policy
+            if any(type(policy) is not tuple or len(policy) != 4
+                   or any(type(member) not in (bytes, type(None)) for member in policy[:3])
+                   or type(policy[3]) is not int or not 0 <= policy[3] <= 0xFFFF
+                   for policy in (before, after)):
+                return error
+            matches = tuple(left == right for left, right in zip(before, after))
+            if not all(matches):
+                control_class = ("equal" if matches[3] else "automatic-inheritance-only"
+                                 if before[3] ^ after[3] == 0x0400 else "other-difference")
+                error._windows_security_creation_diagnostic = (node, *matches, control_class, None)
+        except BaseException:
+            pass  # Optional evidence must never replace the original refusal.
+        return error
+
+    def _record_windows_creation_ordinal(self, ordinal: int) -> None:
+        try:
+            storage = _passive_owner_storage(BaseException, self)
+            if (type(self) is not _InstallFailure or storage is None
+                    or type(dict.get(storage, "stable_id")) is not str
+                    or dict.get(storage, "stable_id") != "E_WINDOWS_SECURITY_CREATION_MISMATCH"
+                    or type(dict.get(storage, "context")) is not str
+                    or dict.get(storage, "context") != "security-creation"):
+                return
+            evidence = dict.get(storage, "_windows_security_creation_diagnostic")
+            if (type(evidence) is tuple and len(evidence) == 7 and evidence[-1] is None
+                    and type(ordinal) is int and 1 <= ordinal <= 0x7FFFFFFF):
+                dict.__setitem__(storage, "_windows_security_creation_diagnostic", (*evidence[:-1], ordinal))
+        except BaseException:
+            pass  # The nearest valid construction observation wins; refusal is unchanged.
+
     severity = "fatal"
 
     def __init__(
@@ -2523,6 +2581,12 @@ class _InstallFailure(RuntimeError):
             retained_errors=(self,) if _copy_setter_operation_errors(self) else (), association_source=self,
             adoption=dict.get(source, "_installer_adoption"),
             peer_receipt_lookup_not_found=dict.get(source, "_installer_peer_receipt_lookup_not_found"))
+        if (type(self) is _InstallFailure and type(dict.get(source, "stable_id")) is str
+                and dict.get(source, "stable_id") == "E_WINDOWS_SECURITY_CREATION_MISMATCH"
+                and type(dict.get(source, "context")) is str and dict.get(source, "context") == "security-creation"):
+            evidence = dict.get(source, "_windows_security_creation_diagnostic")
+            if type(evidence) is tuple:
+                result._windows_security_creation_diagnostic = evidence
         return result
 
 
@@ -4862,8 +4926,8 @@ class _InstallTransaction:
                             node = replace(node, security=created.security_image())
                             record(path, node)
                     if security_image is not None and node.security != security_image:
-                        raise _InstallFailure("E_WINDOWS_SECURITY_CREATION_MISMATCH", "security-creation",
-                                              ValueError("directory security creation"))
+                        raise _InstallFailure.windows_security_creation_mismatch(
+                            "directory", security_image, node.security)
                 return node
         if parent_descriptor is None:
             os.mkdir(path, mode)
@@ -5012,8 +5076,8 @@ class _InstallTransaction:
                                 node = replace(node, security=created.security_image())
                                 record(target, node)
                         if security_image is not None and node.security != security_image:
-                            raise _InstallFailure("E_WINDOWS_SECURITY_CREATION_MISMATCH", "security-creation",
-                                                  ValueError("file security creation"))
+                            raise _InstallFailure.windows_security_creation_mismatch(
+                                "file", security_image, node.security)
                     fill(incoming, created.descriptor, node.security)
             else:
                 outgoing = (os.open(target.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -5292,6 +5356,10 @@ class _InstallTransaction:
             return actual
         except BaseException as exc:
             original = exc
+            if type(exc) is _InstallFailure:
+                # Each mismatch producer records its newly created member before
+                # refusing. Later observations replace that unique map key.
+                exc._record_windows_creation_ordinal(len(actual))
             raise
         finally:
             failures = []
