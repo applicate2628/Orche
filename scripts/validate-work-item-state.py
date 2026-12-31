@@ -4429,32 +4429,31 @@ def _associate_admission_preimage_rows(
 
 def _current_json_value(value, *, _row_event_snapshots=None):
     """Detach JSON values without converting their container or key shapes."""
-    active = set()
+    return _visit_current_json_value(value, set(), _row_event_snapshots)
 
-    def visit(member):
-        if type(member) in (str, int, float, bool, type(None)):
-            return member
-        if type(member) not in (dict, list):
-            raise TypeError("current projection requires JSON objects and arrays")
-        identity = id(member)
-        # These are already validated private copies made for this context image.
-        if _row_event_snapshots is not None and _row_event_snapshots.get(identity) is member:
-            return member
-        if identity in active:
-            raise ValueError("current projection contains a cycle")
-        active.add(identity)
-        try:
-            if type(member) is list:
-                return [entry if type(entry) is str else visit(entry) for entry in member]
-            for key in member:
-                if type(key) is not str:
-                    raise TypeError("current projection requires string object keys")
-            return {key: entry if type(entry) is str else visit(entry)
-                for key, entry in member.items()}
-        finally:
-            active.remove(identity)
 
-    return visit(value)
+def _visit_current_json_value(member, active, _row_event_snapshots):
+    if type(member) in (str, int, float, bool, type(None)):
+        return member
+    if type(member) not in (dict, list):
+        raise TypeError("current projection requires JSON objects and arrays")
+    identity = id(member)
+    # These are already validated private copies made for this context image.
+    if _row_event_snapshots is not None and _row_event_snapshots.get(identity) is member:
+        return member
+    if identity in active:
+        raise ValueError("current projection contains a cycle")
+    active.add(identity)
+    try:
+        if type(member) is list:
+            return [entry if type(entry) is str else _visit_current_json_value(entry, active, _row_event_snapshots) for entry in member]
+        for key in member:
+            if type(key) is not str:
+                raise TypeError("current projection requires string object keys")
+        return {key: entry if type(entry) is str else _visit_current_json_value(entry, active, _row_event_snapshots)
+            for key, entry in member.items()}
+    finally:
+        active.remove(identity)
 
 
 def _current_object(value):

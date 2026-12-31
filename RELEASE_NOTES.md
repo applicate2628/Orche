@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- In-process ledger validation now drops its temporary row snapshots after
+  each projection instead of keeping them alive until a later garbage
+  collection. Journal checks, diagnostics and written bytes are unchanged.
+
 - Hook-health failures with diagnostic text that cannot be encoded as UTF-8
   still produce the bounded fatal result, keeping the existing failure identity
   and using a fixed cause instead of an encoding traceback. Existing control,
