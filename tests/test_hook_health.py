@@ -34,6 +34,29 @@ CHECKER = _load_checker()
 
 
 @pytest.mark.parametrize(
+    ("stable_id", "context"),
+    (("E_HOOK_INVENTORY_TARGET_INVALID", "inventory"), ("E_HOOK_HEALTH_FAILED", "health")),
+)
+def test_cli_failure_envelope_survives_unencodable_cause(tmp_path, monkeypatch, capsysbinary, stable_id, context):
+    # Exercise the ordinary CLI failure boundary without reading a real profile.
+    def fail(**_kwargs):
+        raise CHECKER._HookHealthFailure(stable_id, context, chr(0xD800))
+
+    monkeypatch.setattr(sys, "argv", [str(CHECKER_PATH), "--target", str(tmp_path / "hooks.json"),
+                                     "--platform", "codex"])
+    monkeypatch.setattr(CHECKER, "verify_config", fail)
+    assert CHECKER.main() == 1
+    output = capsysbinary.readouterr()
+    assert output.out == b""
+    assert len(output.err) <= CHECKER.FAILURE_ENVELOPE_MAX_BYTES
+    assert output.err.endswith(b"\n")
+    assert json.loads(output.err) == {
+        "schemaVersion": 1, "severity": "fatal", "stableId": stable_id,
+        "context": context, "cause": "failure-cause-invalid-utf8",
+    }
+
+
+@pytest.mark.parametrize(
     ("platform", "control", "package"),
     (("codex", ".codex/hooks.json", ".agents/skills/lead"),
      ("claude", ".claude/settings.json", ".claude/agents")),
