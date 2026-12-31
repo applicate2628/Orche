@@ -430,7 +430,8 @@ For an exact-commit `prepare-candidate`, optionally provide the detached
 version-1 PCRE2 source-evidence file with `--native-operations-pcre2-evidence`
 and its separately supplied `--native-operations-pcre2-evidence-sha256`.
 Preparation matches this ordinary file (at most 64 KiB) to the commit and
-tree, four native source inputs, executable digest and size, notices and
+tree, four native source inputs, executable digest and size (including the
+verified assembled copy), notices and
 stock build-record digest. The record must name the external package receipt
 and link evidence by digest; preparation does not follow or qualify these
 references. Only the evidence-file digest enters the sealed candidate identity; the file and its local paths are not copied. A copy of its

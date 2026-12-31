@@ -363,6 +363,39 @@ def test_detached_native_evidence_does_not_enter_internal_assembly_modes(
         assert not store.exists()
 
 
+
+def test_detached_native_evidence_size_matches_copied_image(
+        payload, combined, detached_native_evidence, tmp_path, monkeypatch):
+    f = detached_native_evidence
+    image = combined.assets / payload.launcher.OPERATIONS_EXE
+    expected_size = image.stat().st_size + 1
+    f.proof["nativeExecutable"]["bytes"] = expected_size
+    raw = payload.builder._candidate_json(f.proof)
+    f.path.write_bytes(raw)
+    # A source size observation can change before the normal verified copy.
+    # The inert header and its pinned stock digest remain the real assembled bytes.
+    ordinary = payload.launcher._ordinary_native_member
+    observed = False
+
+    def observe(path, **kwargs):
+        nonlocal observed
+        info = ordinary(path, **kwargs)
+        if path == image and not observed:
+            observed = True
+            return SimpleNamespace(st_size=expected_size)
+        return info
+
+    monkeypatch.setattr(payload.launcher, "_ordinary_native_member", observe)
+    monkeypatch.setattr(payload.builder, "_launcher_module", lambda: payload.launcher)
+    store = tmp_path / "store"
+    with pytest.raises(ValueError, match="assembled image size"):
+        payload.builder.prepare_candidate(
+            combined.source, f.commit, payload.runtime, store, f.options,
+            native_pcre2_evidence=f.path, native_pcre2_evidence_sha256=hashlib.sha256(raw).hexdigest())
+    assert observed
+    assert not list(store.glob("*/prepared"))
+
+
 def test_detached_native_evidence_cannot_be_carried_as_ordinary_payload(
         payload, combined, detached_native_evidence, tmp_path):
     f = detached_native_evidence

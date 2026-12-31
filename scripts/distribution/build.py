@@ -1072,8 +1072,8 @@ def candidate_status(output: Path, identity: str) -> dict:
     return dict(record, path=str(prepared))
 
 
-def _bind_native_pcre2_evidence(repo: Path, commit: str, options: dict, path: Path, pin: str) -> str:
-    """Bind detached bytes to the fixed stock asset, not to an authority or command."""
+def _bind_native_pcre2_evidence(repo: Path, commit: str, options: dict, path: Path, pin: str) -> int:
+    """Bind detached bytes; return the declared size for the final ordinary-image check."""
     launcher = _launcher_module()
 
     def pinned_json(member, digest, limit):
@@ -1122,7 +1122,7 @@ def _bind_native_pcre2_evidence(repo: Path, commit: str, options: dict, path: Pa
     except (KeyError, TypeError, ValueError, OSError, RecursionError):
         # Neither the private location nor any opaque evidence fields belong in a receipt or diagnostic.
         raise ValueError('Detached native source evidence does not match the selected inputs') from None
-    return pin
+    return size
 
 
 def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, options: dict, *,
@@ -1139,9 +1139,11 @@ def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, opti
                   runtimeEvidenceSha256=hashlib.sha256(evidence).hexdigest(),
                   nativePins={key: value for key, value in options.items()
                               if key.endswith('_sha256') and value is not None})
+    expected_operations_size = None
     if native_pcre2_evidence is not None or native_pcre2_evidence_sha256 is not None:
-        inputs['nativePins']['native_operations_pcre2_evidence_sha256'] = _bind_native_pcre2_evidence(
+        expected_operations_size = _bind_native_pcre2_evidence(
             repo, commit, options, native_pcre2_evidence, native_pcre2_evidence_sha256)
+        inputs['nativePins']['native_operations_pcre2_evidence_sha256'] = native_pcre2_evidence_sha256
     identity = hashlib.sha256(_candidate_json(inputs)).hexdigest()
     root = output / identity
     _ordinary_directory_path(root, missing_ok=True)
@@ -1168,6 +1170,12 @@ def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, opti
             _build_committed(repo, commit, runtime, bundle, dict(options, runtime_evidence=evidence_path),
                              begin_assembly=begin_assembly)
             stage = 'seal'
+            if expected_operations_size is not None:
+                launcher = _launcher_module()
+                image = bundle / 'native' / launcher.OPERATIONS_EXE
+                actual_size = launcher._ordinary_native_member(image, label='Native operations output').st_size
+                if actual_size != expected_operations_size:
+                    raise ValueError('Detached native source evidence does not match the assembled image size')
             _write_candidate_record(bundle / CANDIDATE_INPUTS, inputs)
             seal = payload_seal(bundle)
             if native_pcre2_evidence_sha256 and any(

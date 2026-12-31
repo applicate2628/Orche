@@ -7,8 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
-- Exact-commit preparation can bind a detached native PCRE2 source-evidence
-  digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
+- Exact-commit preparation checks the assembled EXE size when binding a
+  detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
   without shipping the source-evidence file or authorizing a receiver.
 
 - The [Orche plan](docs/orchestrarium-2.0-plan.md#complete-the-free-plan-before-commercial-development)
