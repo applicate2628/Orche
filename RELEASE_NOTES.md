@@ -7,6 +7,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- Windows installation checks the native type of its existing receipt writer
+  marker and opens it without following or recalling the final entry, before
+  checking or locking that same data handle. A cloud or other reparse marker
+  is preserved and refused even when ordinary metadata disguises it; ordinary
+  markers keep their existing physical identity and peer writer exclusion.
+
+- The isolated Windows receipt-writer regression also verifies the actual
+  existing-file native open request, including no-follow/no-recall and peer
+  sharing, before exercising refusal without payload access. This is test
+  evidence on an ordinary fixture, not qualification of a synced profile.
+
 - Both QA entrypoints now discover the same optional current-bug creation
   procedure from the canonical common skill. For a new canonical bug an
   available installed lifecycle owner is preferred; older helpers and

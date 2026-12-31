@@ -183,7 +183,16 @@ def _take_lock(fd: int, payload_length: int) -> None:
 
 
 @contextmanager
-def receipt_writers(domains):
+def _ordinary_marker(path):
+    fd = os.open(path, _OPEN)
+    try:
+        yield fd, lambda _fd: None
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def receipt_writers(domains, *, open_marker=None):
     """Hold each distinct physical receipt slot in stable order until close.
 
     The provided check revalidates every original parent spelling and each lock
@@ -193,6 +202,10 @@ def receipt_writers(domains):
     domains = tuple(domains)
     if not domains:
         raise LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
+    if open_marker is None:
+        if os.name == "nt":
+            raise LeaseError("E_INSTALL_RECEIPT_WRITER_UNAVAILABLE")
+        open_marker = _ordinary_marker
     with ExitStack() as held:
         locked = {}
         native_parents = {}
@@ -200,14 +213,14 @@ def receipt_writers(domains):
         def acquire(domain):
             _initialize(domain)
             _identity(domain.lock.lstat())
-            fd = os.open(domain.lock, _OPEN)
-            held.callback(os.close, fd)
+            fd, verify_opened = held.enter_context(open_marker(domain.lock))
             _assert_marker(domain, fd)
+            verify_opened(fd)
             expected = domain.payload()
             if os.fstat(fd).st_size != len(expected) or os.read(fd, len(expected)) != expected:
                 raise LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
             _take_lock(fd, len(expected))
-            locked[domain.key] = domain, fd
+            locked[domain.key] = domain, fd, verify_opened
 
         def order(domain):
             # A pre-existing peer must be checked before creating a marker
@@ -237,8 +250,9 @@ def receipt_writers(domains):
                         break
                     for domain in sorted(pending, key=order):
                         acquire(domain)
-                for domain, fd in locked.values():
+                for domain, fd, verify_opened in locked.values():
                     _assert_marker(domain, fd)
+                    verify_opened(fd)
             except FileNotFoundError as cause:
                 raise LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY") from cause
             except OSError as cause:
