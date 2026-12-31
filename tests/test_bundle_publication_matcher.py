@@ -242,6 +242,143 @@ def build_combined(payload, combined, **options):
                                  native_operations_assets=combined.assets, **options)
 
 
+@pytest.fixture
+def detached_native_evidence(payload, combined, tmp_path):
+    from test_distribution_presdk_layout import SdkDistributionTests
+
+    supplier = SdkDistributionTests()
+    supplier.builder = payload.builder
+    supplier._supplier_sources(combined.source)
+    env = supplier._supplier_environment(tmp_path)
+    commit = supplier._supplier_commit(combined.source, env, initialize=True)
+    _, info = payload.builder._archive_repository_info(combined.source)
+    stock = payload.builder._candidate_json(combined.record)
+    (combined.assets / payload.launcher.OPERATIONS_BUILD_RECORD).write_bytes(stock)
+    stock_pin = hashlib.sha256(stock).hexdigest()
+    proof = dict(evidenceType="orche-native-external-pcre2-source-evidence-candidate-v1",
+                 source=commit, tree=info("--verify", commit + "^{tree}"), stockSchema1RecordSha256=stock_pin,
+                 nativeExecutable={"sha256": payload.digest, "bytes": payload.candidate.stat().st_size},
+                 candidateNoticesSha256=combined.record["noticesSha256"],
+                 physicalSourceInputs=payload.builder.native_operations_inputs(combined.source),
+                 linkProofSha256=hashlib.sha256(b"synthetic external link record").hexdigest(),
+                 externalPackage={"qualifiedPackageReceiptSha256": hashlib.sha256(b"synthetic package record").hexdigest()},
+                 localNotes={"path": "SYNTHETIC_LOCAL_ONLY_ORIGIN"})
+    return SimpleNamespace(
+        commit=commit, env=env, proof=proof, path=tmp_path / "detached-evidence-fixture.json",
+        options=dict(**payload.options, native_operations_assets=combined.assets,
+                     native_operations_build_sha256=stock_pin))
+
+
+def test_prepared_native_evidence_binds_only_digest_not_receiver(payload, combined, detached_native_evidence, tmp_path):
+    import subprocess
+    import sys
+
+    fixture = detached_native_evidence
+    store = tmp_path / "store"
+    ids = []
+    for marker in ("ONE", "TWO"):
+        fixture.proof["localNotes"]["marker"] = marker
+        raw = payload.builder._candidate_json(fixture.proof)
+        fixture.path.write_bytes(raw)
+        pin = hashlib.sha256(raw).hexdigest()
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-S", str(DIST / "build.py"), "prepare-candidate",
+             "--source", str(combined.source), "--source-commit", fixture.commit, "--runtime", str(payload.runtime),
+             "--runtime-evidence", str(payload.options["runtime_evidence"]), "--release", "development",
+             "--target", "windows-x64", "--output", str(store), "--native-operations-assets", str(combined.assets),
+             "--native-operations-build-sha256", fixture.options["native_operations_build_sha256"],
+             "--native-operations-pcre2-evidence", str(fixture.path), "--native-operations-pcre2-evidence-sha256", pin],
+            capture_output=True, env=fixture.env)
+        assert result.returncode == 0, result.stderr
+        prepared = json.loads(result.stdout)
+        root = Path(prepared["path"]) / "bundle"
+        assert prepared["inputs"]["nativePins"] == {
+            "native_operations_build_sha256": fixture.options["native_operations_build_sha256"],
+            "native_operations_pcre2_evidence_sha256": pin,
+        }
+        seal = payload.builder.verify_payload_seal_file(root, root.parent / "payload-seal.json", prepared["sealSha256"])
+        payload.builder._require_sealed_candidate(seal, prepared["candidateId"])
+        ids.append(prepared["candidateId"])
+        assert all(row[:2] != ["file", pin] for row in json.loads(seal)["members"].values())
+        assert fixture.path.name.encode() not in result.stdout and b"SYNTHETIC_LOCAL_ONLY_ORIGIN" not in result.stdout
+        assert b"SYNTHETIC_LOCAL_ONLY_ORIGIN" not in (root / "candidate-inputs.json").read_bytes()
+        assert not (root / "native" / fixture.path.name).exists()
+        assert payload.launcher._manifest(root, retain_only=True)["schemaVersion"] == 9
+        with pytest.raises(ValueError):
+            payload.launcher.resolve_launch(root, root / "python/python.exe")
+    assert ids[0] != ids[1]
+
+
+def test_detached_native_evidence_rejects_wrong_scope_without_preparing(payload, combined, detached_native_evidence, tmp_path):
+    from copy import deepcopy
+
+    f = detached_native_evidence
+    store = tmp_path / "store"
+    wrong = "0" * 64
+    for field in ("evidenceType", "source", "tree", "stockSchema1RecordSha256", "candidateNoticesSha256",
+                  "exe-bytes", "exe-sha", "exe-path", "cargo-input", "missing-link", "bad-package-ref",
+                  "duplicate", "wrong-pin", "only-file", "only-pin"):
+        proof = deepcopy(f.proof)
+        if field in proof:
+            proof[field] = wrong
+        elif field == "exe-bytes":
+            proof["nativeExecutable"]["bytes"] += 1
+        elif field == "exe-sha":
+            proof["nativeExecutable"]["sha256"] = wrong
+        elif field == "exe-path":
+            proof["nativeExecutable"]["path"] = "unselected-synthetic-file"
+        elif field == "cargo-input":
+            proof["physicalSourceInputs"]["nativeSourceSha256"] = wrong
+        elif field == "missing-link":
+            del proof["linkProofSha256"]
+        elif field == "bad-package-ref":
+            proof["externalPackage"]["qualifiedPackageReceiptSha256"] = "not-a-digest"
+        raw = payload.builder._candidate_json(proof)
+        if field == "duplicate":
+            raw = b'{"source":"duplicate",' + raw[1:]
+        f.path.write_bytes(raw)
+        pin = wrong if field == "wrong-pin" else hashlib.sha256(raw).hexdigest()
+        with pytest.raises(ValueError, match="Detached native source evidence") as stopped:
+            payload.builder.prepare_candidate(
+                combined.source, f.commit, payload.runtime, store, f.options,
+                native_pcre2_evidence=None if field == "only-pin" else f.path,
+                native_pcre2_evidence_sha256=None if field == "only-file" else pin)
+        assert f.path.name not in str(stopped.value)
+        assert not store.exists(), field
+
+
+def test_detached_native_evidence_does_not_enter_internal_assembly_modes(
+        payload, combined, detached_native_evidence, tmp_path, monkeypatch):
+    f = detached_native_evidence
+    raw = payload.builder._candidate_json(f.proof)
+    f.path.write_bytes(raw)
+    store = tmp_path / "store"
+    monkeypatch.setattr(payload.builder, "_build_committed",
+                        lambda *args, **kwargs: pytest.fail("internal assembly must not start"))
+    for mode in ("_development_operations", "_retaining"):
+        with pytest.raises(ValueError, match="Detached native source evidence"):
+            payload.builder.prepare_candidate(
+                combined.source, f.commit, payload.runtime, store, {**f.options, mode: True},
+                native_pcre2_evidence=f.path, native_pcre2_evidence_sha256=hashlib.sha256(raw).hexdigest())
+        assert not store.exists()
+
+
+def test_detached_native_evidence_cannot_be_carried_as_ordinary_payload(
+        payload, combined, detached_native_evidence, tmp_path):
+    f = detached_native_evidence
+    raw = payload.builder._candidate_json(f.proof)
+    f.path.write_bytes(raw)
+    (payload.runtime / "otherwise-ordinary.dat").write_bytes(raw)
+    f.options["runtime_evidence"].write_text(json.dumps(
+        synthetic_record(payload.builder, payload.runtime, combined.source / "scripts/distribution/notices", "windows-x64")))
+    store = tmp_path / "store"
+    with pytest.raises(ValueError, match="must not be a payload member"):
+        payload.builder.prepare_candidate(
+            combined.source, f.commit, payload.runtime, store, f.options,
+            native_pcre2_evidence=f.path, native_pcre2_evidence_sha256=hashlib.sha256(raw).hexdigest())
+    assert not list(store.glob("*/prepared"))
+
+
 def test_retained_copy_notices_bind_module(payload, combined):
     # Reuse the inert Windows image header, once before and once after a rebuild.
     for name in ("scripts/distribution/native_retained_output.py", "scripts/private_object_namespace.py"):

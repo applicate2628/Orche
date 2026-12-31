@@ -426,6 +426,18 @@ Its record binds the executable and its notices to the exact Cargo inputs,
 matcher sources, original Python reminder sources and captured Windows
 reminder output. Keep the qualification receipt outside the package.
 
+For an exact-commit `prepare-candidate`, optionally provide the detached
+version-1 PCRE2 source-evidence file with `--native-operations-pcre2-evidence`
+and its separately supplied `--native-operations-pcre2-evidence-sha256`.
+Preparation matches this ordinary file (at most 64 KiB) to the commit and
+tree, four native source inputs, executable digest and size, notices and
+stock build-record digest. The record must name the external package receipt
+and link evidence by digest; preparation does not follow or qualify these
+references. Only the evidence-file digest enters the sealed candidate identity; the file and its local paths are not copied. A copy of its
+exact bytes supplied as a payload member is refused. This does not establish
+independent qualification, static linkage, reviewer identity or permission to
+select a receiver.
+
 This produces schema 9. Use only --retain-only with a new absolute directory;
 it retains and verifies the package without installing it or starting the
 dispatcher. The existing standalone matcher cannot be added to this format.

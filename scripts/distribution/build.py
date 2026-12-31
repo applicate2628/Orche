@@ -131,18 +131,20 @@ def _payload_inventory(root: Path, ignore=None, *, validate_file=None) -> dict:
     walk(root)
     return result
 
+def _evidence_json(raw: bytes, label: str):
+    def unique(items):
+        result = dict(items)
+        if len(result) != len(items):
+            raise ValueError(f'Duplicate {label} field')
+        return result
+    return json.loads(raw, object_pairs_hook=unique)
+
+
 def _read_runtime_evidence(path: Path, target: str) -> tuple[bytes, dict]:
     # Supplied only after independent preparation/notice qualification. Matching
     # this record does not establish authenticity, approval or legal completeness.
     raw = path.read_bytes()
-    def unique(items):
-        result = {}
-        for key, value in items:
-            if key in result:
-                raise ValueError('Duplicate runtime evidence field')
-            result[key] = value
-        return result
-    data = json.loads(raw, object_pairs_hook=unique)
+    data = _evidence_json(raw, 'runtime evidence')
     if (type(data) is not dict or set(data) != {'schemaVersion', 'target', 'runtimeProfile', 'runtime', 'notices'}
         or type(data['schemaVersion']) is not int or data['schemaVersion'] != 2
         or data['runtimeProfile'] != RUNTIME_PROFILE or data['target'] != target or type(data['runtime']) is not dict
@@ -1070,7 +1072,61 @@ def candidate_status(output: Path, identity: str) -> dict:
     return dict(record, path=str(prepared))
 
 
-def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, options: dict) -> dict:
+def _bind_native_pcre2_evidence(repo: Path, commit: str, options: dict, path: Path, pin: str) -> str:
+    """Bind detached bytes to the fixed stock asset, not to an authority or command."""
+    launcher = _launcher_module()
+
+    def pinned_json(member, digest, limit):
+        if type(digest) is not str or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            raise ValueError
+        member = member.absolute()
+        info = launcher._ordinary_native_member(member, label='Native evidence input')
+        if not 0 < info.st_size <= limit:
+            raise ValueError
+        flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
+        with os.fdopen(os.open(member, flags | getattr(os, 'O_NONBLOCK', 0)), 'rb') as stream:
+            opened = os.fstat(stream.fileno())
+            if (not launcher._direct_regular_file(opened) or not os.path.samestat(info, opened)
+                    or opened.st_size != info.st_size):
+                raise ValueError
+            raw = stream.read(info.st_size + 1)
+        if len(raw) != info.st_size or hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError
+        return _evidence_json(raw, 'native source evidence')
+
+    try:
+        assets, build_pin = options.get('native_operations_assets'), options.get('native_operations_build_sha256')
+        if (not isinstance(path, Path) or not isinstance(assets, Path)
+                or options.get('target') != 'windows-x64'
+                or options.get('_development_operations') or options.get('_retaining')):
+            raise ValueError
+        proof = pinned_json(path, pin, 65536)
+        stock = pinned_json(assets / launcher.OPERATIONS_BUILD_RECORD, build_pin, 4096)
+        size = launcher._ordinary_native_member(assets.absolute() / launcher.OPERATIONS_EXE).st_size
+        _, info = _archive_repository_info(repo)
+        # Assembly still checks the exact stock record, Cargo inputs, image and
+        # notices before copying and verifies its copied asset. No second image scan.
+        fields = ('cargoLockSha256', 'nativeSourceSha256', 'matcherSourceSha256', 'reminderSourceSha256')
+        expected = dict(evidenceType='orche-native-external-pcre2-source-evidence-candidate-v1',
+                        source=commit, tree=info('--verify', commit + '^{tree}'),
+                        stockSchema1RecordSha256=build_pin, candidateNoticesSha256=stock['noticesSha256'],
+                        nativeExecutable=dict(bytes=size, sha256=stock['executableSha256']),
+                        physicalSourceInputs={key: stock[key] for key in fields})
+        if (type(proof) is not dict or any(proof.get(key) != value for key, value in expected.items())
+                or type(proof['nativeExecutable']['bytes']) is not int):
+            raise ValueError
+        # The producer supplies these evidence references. Do not follow or qualify either one here.
+        references = (proof['linkProofSha256'], proof['externalPackage']['qualifiedPackageReceiptSha256'])
+        if any(type(value) is not str or not re.fullmatch(r'[0-9a-f]{64}', value) for value in references):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, OSError, RecursionError):
+        # Neither the private location nor any opaque evidence fields belong in a receipt or diagnostic.
+        raise ValueError('Detached native source evidence does not match the selected inputs') from None
+    return pin
+
+
+def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, options: dict, *,
+                      native_pcre2_evidence: Path | None = None, native_pcre2_evidence_sha256: str | None = None) -> dict:
     """Prepare an exact sealed candidate; no qualification or activation is performed."""
     if not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', commit):
         raise ValueError('Source must be an exact lowercase Git commit ID')
@@ -1083,6 +1139,9 @@ def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, opti
                   runtimeEvidenceSha256=hashlib.sha256(evidence).hexdigest(),
                   nativePins={key: value for key, value in options.items()
                               if key.endswith('_sha256') and value is not None})
+    if native_pcre2_evidence is not None or native_pcre2_evidence_sha256 is not None:
+        inputs['nativePins']['native_operations_pcre2_evidence_sha256'] = _bind_native_pcre2_evidence(
+            repo, commit, options, native_pcre2_evidence, native_pcre2_evidence_sha256)
     identity = hashlib.sha256(_candidate_json(inputs)).hexdigest()
     root = output / identity
     _ordinary_directory_path(root, missing_ok=True)
@@ -1111,6 +1170,9 @@ def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, opti
             stage = 'seal'
             _write_candidate_record(bundle / CANDIDATE_INPUTS, inputs)
             seal = payload_seal(bundle)
+            if native_pcre2_evidence_sha256 and any(
+                    row[:2] == ['file', native_pcre2_evidence_sha256] for row in json.loads(seal)['members'].values()):
+                raise ValueError('Detached native source evidence must not be a payload member')
             if _local_builder_identity() != builder:
                 raise ValueError('Builder identity changed during candidate preparation')
             (work / 'payload-seal.json').write_bytes(seal)
@@ -1207,6 +1269,10 @@ def main() -> None:
     parser.add_argument('--journal-build-sha256')
     parser.add_argument('--native-operations-assets', type=Path, help='Qualified Windows x64 retention only')
     parser.add_argument('--native-operations-build-sha256')
+    if prepare:
+        parser.add_argument('--native-operations-pcre2-evidence', type=Path,
+                            help='Detached source evidence; never packed or treated as receiver authority')
+        parser.add_argument('--native-operations-pcre2-evidence-sha256', help='Separately supplied exact SHA-256')
     args = parser.parse_args(sys.argv[2:] if prepare else None)
     options = dict(target=args.target, release=args.release,
                    runtime_evidence=args.runtime_evidence, publication_matcher=args.publication_matcher,
@@ -1223,7 +1289,10 @@ def main() -> None:
         if args.source_commit is None:
             parser.error('candidate preparation requires --source-commit')
         try:
-            result = prepare_candidate(args.source, args.source_commit, args.runtime, args.output, options)
+            result = prepare_candidate(
+                args.source, args.source_commit, args.runtime, args.output, options,
+                native_pcre2_evidence=args.native_operations_pcre2_evidence,
+                native_pcre2_evidence_sha256=args.native_operations_pcre2_evidence_sha256)
         except CandidateStateUnconfirmed as exc:
             parser.exit(3, f'Orche: candidate state unconfirmed: {exc}\n'
                            'No independent qualification was performed.\n')
