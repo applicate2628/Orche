@@ -487,3 +487,97 @@ def test_bug_cannot_be_taken_from_new_context_between_selection_and_plan(tmp_pat
         module._prepare_bug_dispositions(root, item, slug, instant, allow_placeholder_context=True)
     assert caught.value.failure_id == "WI-BUG-DISPOSITIONS-DRIFT"
     assert changed and bug.read_bytes() == after
+
+
+@pytest.mark.parametrize("initial", ["empty", "different-context"])
+def test_close_does_not_lose_first_context_after_link_planning(tmp_path, monkeypatch, initial):
+    module = load_module(f"first_context_{initial}_{id(tmp_path)}")
+    root, slug = tmp_path / "p", "closing-task"
+    instant = "2026-12-29T03:15:00Z"
+    item = seed_active(module, root, slug)
+    bugs = root / "work-items" / "bugs"
+    bugs.mkdir(exist_ok=True)
+    bug_id = "first-link"
+    if initial == "different-context":
+        seed_bug(root, bug_id=bug_id, context="other-task")
+    write_manifest(item, instant=instant, rows=[])
+    plan = module._plan_parent_archive_links
+    injected = []
+
+    def plan_then_change(*args, **kwargs):
+        result = plan(*args, **kwargs)
+        injected.append(seed_bug(root, bug_id=bug_id, context=slug))
+        return result
+
+    monkeypatch.setattr(module, "_plan_parent_archive_links", plan_then_change)
+    with pytest.raises(module.LifecycleError) as error:
+        module.close_item(root, slug, closure(instant), instant)
+    assert error.value.failure_id == "WI-BUG-DISPOSITIONS-DRIFT"
+    assert injected and slug in injected[0].read_text(encoding="utf-8")
+    assert item.is_dir() and not (item / "closure.md").exists()
+    assert not (root / "work-items" / "archive" / "2026-12" / slug).exists()
+
+
+
+@pytest.mark.parametrize("becomes_ours", [False, True], ids=["other-update", "late-new-context"])
+def test_close_context_projection_preserves_independent_bug_edits_and_undoes_own_move(
+        tmp_path, monkeypatch, becomes_ours):
+    module = load_module(f"late_context_{becomes_ours}_{id(tmp_path)}")
+    root, slug = tmp_path / "p", "closing-task"
+    instant = "2026-12-29T03:15:00Z"
+    item = seed_active(module, root, slug)
+    bug = seed_bug(root, bug_id="current-issue", context="another-task")
+    write_manifest(item, instant=instant, rows=[])
+    before = tree_file_bytes(item)
+    native_move = module._replace_lifecycle_directory
+    edits = []
+
+    def move_then_edit(source, destination, *args, **kwargs):
+        result = native_move(source, destination, *args, **kwargs)
+        if source == item and not edits:
+            assert destination.is_dir()
+            new = bug.read_bytes().replace(b"another-task", slug.encode() if becomes_ours else b"another-area")
+            bug.write_bytes(new)
+            edits.append(new)
+        return result
+
+    monkeypatch.setattr(module, "_replace_lifecycle_directory", move_then_edit)
+    if becomes_ours:
+        with pytest.raises(module.LifecycleError) as error:
+            module.close_item(root, slug, closure(instant), instant)
+        assert error.value.failure_id == "WI-BUG-DISPOSITIONS-DRIFT"
+        assert item.is_dir() and tree_file_bytes(item) == before
+        assert not (root / "work-items" / "archive" / "2026-12" / slug).exists()
+    else:
+        assert module.close_item(root, slug, closure(instant), instant).is_dir()
+        assert not item.exists()
+    assert edits and bug.read_bytes() == edits[0]
+
+
+def test_close_must_not_treat_shadowed_matching_context_as_absent(tmp_path):
+    module = load_module(f"shadowed_context_{id(tmp_path)}")
+    root, slug = tmp_path / "p", "closing-task"
+    instant = "2026-12-29T03:15:00Z"
+    item = seed_active(module, root, slug)
+    bug = seed_bug(root, bug_id="ambiguous", context=slug)
+    bug.write_bytes(bug.read_bytes() + b"- context: another-task\n")
+    write_manifest(item, instant=instant, rows=[])
+    with pytest.raises(module.LifecycleError) as error:
+        module.close_item(root, slug, closure(instant), instant)
+    assert error.value.failure_id == "WI-BUG-DISPOSITIONS-INVALID"
+    assert bug.name in str(error.value) and item.is_dir()
+
+
+def test_v1_equal_context_declarations_do_not_invent_a_new_refusal(tmp_path):
+    module = load_module(f"equal_context_{id(tmp_path)}")
+    root, slug = tmp_path / "p", "closing-task"
+    item = root / "work-items" / "active" / slug
+    item.mkdir(parents=True)
+    bug = seed_bug(root, bug_id="repeated", context=slug)
+    bug.write_bytes(bug.read_bytes() + f"- context: {slug}\n".encode())
+    instant = "2026-12-29T03:15:00Z"
+    row = preserve_row(bug, context=slug)
+    del row["contextBefore"], row["contextAfter"]
+    write_manifest(item, instant=instant, rows=[row], version=1)
+    _, _, plans = module._prepare_bug_dispositions(root, item, slug, instant)
+    assert len(plans) == 1 and plans[0].before == plans[0].after == bug.read_bytes()

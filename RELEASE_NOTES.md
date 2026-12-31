@@ -388,6 +388,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   and reports an invalid stop reason from typed SDK replies without hiding an
   earlier profile error. This does not enable live MiniMax dispatch.
 
+- Closing a task now checks whether a current bug gained or lost a link to
+  that task while the move was being prepared. It also checks the remaining
+  links after moving the selected bugs and at final verification. Changes to
+  unrelated bug descriptions do not invalidate the move. These checks read
+  current bug documents, not archived bugs or attachments.
+
 - Legacy `agent-run-ledger init` now uses the same project transaction as task
   closure before creating an active item or changing its status and ledger.
   If that project is busy, initialization leaves those files untouched and can
