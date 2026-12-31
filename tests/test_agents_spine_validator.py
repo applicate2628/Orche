@@ -1093,6 +1093,66 @@ def test_invalid_rule_profiles_never_release_text(tmp_path, monkeypatch, capsysb
         assert validator.main([*args, "--list-rules"]) == 1 and not capsysbinary.readouterr().out
 
 
+def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatch, capsysbinary):
+    import io
+
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    import provider_prompt
+
+    validator = load_module(VALIDATOR, "managed_stages")
+    source = ["--native-projection", _dispatcher()]
+    data = subprocess.check_output([sys.executable, "-B", VALIDATOR, *source, "--emit-projection"])
+    reference = tmp_path / "reference.json"
+    reference.write_bytes(data)
+    bundle = json.loads(data)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".git").mkdir()
+    (project / "AGENTS.md").write_bytes(bundle["documents"]["AGENTS.md"].encode())
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    calls = []
+
+    def launch(provider, argv, **kwargs):
+        assert provider == "codex" and "task" not in argv
+        assert kwargs["stdin_snapshot"] == b"task"
+        assert kwargs["codex_stages"].recheck is kwargs["recheck_snapshot"]
+        calls.append(kwargs["codex_stages"].frames)
+        return 130
+
+    monkeypatch.setattr(provider_prompt, "launch", launch)
+    frames = []
+
+    class Peer(io.BytesIO):
+        def readline(self, size):
+            line = capsysbinary.readouterr().out
+            assert line and len(line) + 1 == size
+            frames.append(json.loads(line))
+            return line
+
+    def exchange(action, tail):
+        frames.clear()
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(Peer(tail)))
+        return validator.main([*source, "--check-projection", str(reference),
+                               "--project", str(project), "--codex-home", str(home),
+                               "--for-action", "codex", action, "--staged-launch",
+                               "--launch-action", "test", "--terminal-receipt", str(tmp_path / "receipt")])
+
+    for action in ("review", "resume"):
+        assert exchange(action, b'{"task":"task"}') == 130
+        assert [f["key"] for f in frames] == bundle["routes"]["codex"][action]
+        assert calls.pop() == tuple(f["codex_text"] for f in frames)
+    for body in (b"", b'{"task":"x","task":"task"}', b'{"task":"task"}{}'):
+        assert exchange("review", body) == 1
+        assert not calls
+    for action in ("project", "publication"):
+        with pytest.raises(SystemExit):
+            exchange(action, b'{"task":"task"}')
+        assert not frames and not calls
+
+
 def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monkeypatch, capsysbinary):
     import io
 

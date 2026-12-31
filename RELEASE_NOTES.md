@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- Windows reviewers can opt into staged Codex review or resume through
+  the source validator. Orche checks the complete managed route, verifies
+  each procedure and waits for the client before submitting one task.
+  Missing hook trust still blocks launch. Publication and default launches
+  are unchanged.
+
 - Closing a work item now respects newer group reviews of the same retained
   attachment. An applicable or unresolved finding for the current move cannot
   be overridden by an older individual approval. A group receipt alone still

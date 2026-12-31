@@ -9,12 +9,12 @@
     },
     "provider_prompt.py": {
       "source": "scripts/provider_prompt.py",
-      "sha256": "b039ccb27787edd2aea7946ae39f7e14f81a9ba4b0d1e0ed16f2f4953df9b1e0",
+      "sha256": "2832eb0669048a1d83b59df68f3e781b2d1bde2b6eda99fde60b995e3690fe77",
       "destination": "scripts/provider_prompt.py"
     },
     "process_supervision/process_runner.py": {
       "source": "scripts/process_supervision/process_runner.py",
-      "sha256": "a2d129e55e5e43fff83d7c7f1ede3b5837d4fb6b63ab99cfddb86a29662472e5",
+      "sha256": "cb9f09c8aa749e836104110c6327e62c85de573a7a67139e71e18ca361ad3c4b",
       "destination": "scripts/process_supervision/process_runner.py"
     },
     "invoke-codex-prompt.py": {
@@ -166,6 +166,11 @@
       "source": "scripts/sdk_execution/native_binding.py",
       "sha256": "5a865cbb6fd9b0580d1fc08ea090d4339e26dc1caaa43cfdb1462fb37b7b5d93",
       "destination": "scripts/sdk_execution/native_binding.py"
+    },
+    "process_supervision/codex_stages.py": {
+      "source": "scripts/process_supervision/codex_stages.py",
+      "sha256": "6a26ae0d071a163a083aadb5db0226e14f15867c42018d5ae80fca510ebf1955",
+      "destination": "scripts/process_supervision/codex_stages.py"
     }
   }
 }

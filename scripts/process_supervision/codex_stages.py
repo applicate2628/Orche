@@ -1,0 +1,143 @@
+"""One read-only Codex app-server turn. The process runner owns pipes and deadlines."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Callable
+
+
+def _fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate protocol key")
+    return result
+
+
+def _invalid(_):
+    raise ValueError("non-finite protocol number")
+
+
+def _require(condition):
+    if not condition:
+        raise ValueError("invalid staged Codex exchange")
+
+
+def _identifier(value):
+    _require(type(value) is str and 0 < len(value) <= 256 and value.isprintable())
+    return value
+
+
+class CodexStages:
+    """No turn before all source checks and ordered client acknowledgements."""
+
+    def __init__(self, frames: tuple[str, ...], entry: Path, recheck: Callable[[], None]):
+        _require(type(frames) is tuple and frames and callable(recheck))
+        _require(all(type(s) is str and s.strip() for s in frames))
+        self.frames = frames
+        self.entry = entry
+        self.recheck = recheck
+        self._sent = 0
+        self._thread = None
+        self._settings = None
+        self._turn = None
+        self._output = None
+        self.warnings = 0
+        self._digest = hashlib.sha256()
+
+    def _send(self, pipe, method, params):
+        self._sent += 1
+        record = {"method": method, "params": params}
+        if method != "initialized":
+            record["id"] = self._sent
+        line = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+        pipe.write_line(line)
+
+    def _read(self, pipe, *, terminal=False):
+        while True:
+            line = pipe.read_line()
+            self._digest.update(line)
+            obj = json.loads(line.decode("utf-8"), object_pairs_hook=_fields, parse_constant=_invalid)
+            _require(type(obj) is dict and "error" not in obj)
+            if "id" in obj:
+                # No server request (including approval) can be answered as a reply.
+                _require(not terminal and "method" not in obj and type(obj["id"]) is int
+                         and obj["id"] == self._sent and type(obj.get("result")) is dict)
+                return obj["result"]
+            name, info = obj.get("method"), obj.get("params")
+            _require(type(info) is dict)
+            if "threadId" in info:
+                _require(self._thread is not None and info["threadId"] == self._thread)
+            if name == "turn/completed":
+                _require(terminal and info.get("threadId") == self._thread)
+                return info["turn"]
+            if name in ("item/started", "item/completed"):
+                _require(terminal and info.get("turnId") == self._turn
+                         and info.get("threadId") == self._thread
+                         and info["item"]["type"] in ("userMessage", "agentMessage", "reasoning"))
+            elif name == "turn/started":
+                _require(terminal and info.get("threadId") == self._thread
+                         and info["turn"]["id"] == self._turn)
+            elif name == "thread/settings/updated":
+                settings = info["threadSettings"]
+                _require(self._settings is not None and info["threadId"] == self._thread
+                         and all(settings[k] == v for k, v in self._settings.items()))
+            elif name == "warning":
+                self.warnings += 1
+            elif name == "thread/started":
+                _require(info["thread"]["id"] == self._thread)
+            else:
+                _require(name in {"remoteControl/status/changed", "thread/status/changed",
+                                  "account/rateLimits/updated", "thread/tokenUsage/updated",
+                                  "item/agentMessage/delta", "item/reasoning/summaryTextDelta",
+                                  "item/reasoning/summaryPartAdded", "item/reasoning/textDelta"})
+                if name.startswith("item/"):
+                    _require(terminal and info.get("threadId") == self._thread
+                             and info.get("turnId") == self._turn)
+
+    def _request(self, pipe, method, **params):
+        self._send(pipe, method, params)
+        return self._read(pipe)
+
+    def run(self, pipe, *, cwd: Path, model: str, effort: str, body: bytes):
+        _require(self._sent == 0)
+        self._request(pipe, "initialize", clientInfo={"name": "orche", "version": "1"},
+                      capabilities={"experimentalApi": True})
+        self._send(pipe, "initialized", {})
+        started = self._request(pipe, "thread/start", model=model, cwd=str(cwd),
+                                ephemeral=True, allowProviderModelFallback=False,
+                                sandbox="read-only", approvalPolicy="untrusted")
+        self._thread = _identifier(started["thread"]["id"])
+        _require(started["model"] == model and Path(started["cwd"]) == cwd
+                 and started["approvalPolicy"] == "untrusted"
+                 and started["sandbox"] == {"type": "readOnly", "networkAccess": False}
+                 and [Path(x) for x in started["instructionSources"]] == [self.entry])
+        self._settings = dict(model=model, modelProvider=started["modelProvider"],
+                              cwd=started["cwd"], sandboxPolicy=started["sandbox"],
+                              approvalPolicy=started["approvalPolicy"], effort=effort)
+        for frame in self.frames:
+            self.recheck()
+            message = {"type": "message", "role": "user",
+                       "content": [{"type": "input_text", "text": frame}]}
+            reply = self._request(pipe, "thread/inject_items", threadId=self._thread, items=[message])
+            _require(reply == {})
+        self.recheck()
+        response = self._request(pipe, "turn/start", threadId=self._thread, model=model,
+                                 effort=effort, input=[{"type": "text", "text": body.decode(),
+                                                        "text_elements": []}])
+        self._turn = _identifier(response["turn"]["id"])
+        completed = self._read(pipe, terminal=True)
+        _require(completed["id"] == self._turn and completed["status"] == "completed"
+                 and completed.get("error") is None)
+        items = completed["items"]
+        _require(all(item["type"] in ("userMessage", "reasoning", "agentMessage") for item in items))
+        answers = [item["text"] for item in items if item["type"] == "agentMessage"]
+        _require(len(answers) == 1 and type(answers[0]) is str and answers[0].strip())
+        self.recheck()
+        self._output = answers[0].encode()
+
+    def result(self, raw: bytes, limit: int) -> bytes:
+        # Never reinterpret partial, trailing or foreign capture as an exec transcript.
+        _require(self._output is not None and len(self._output) <= limit
+                 and hashlib.sha256(raw).digest() == self._digest.digest())
+        return self._output

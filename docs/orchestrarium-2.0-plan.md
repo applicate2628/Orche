@@ -946,6 +946,14 @@ frames or treat the peak as total context. The shared entry still takes
 Retire text only when every applicable caller demonstrably enforces the
 same obligation, including recovery and direct clients.
 
+**REF3 and REF4 staged launch, 31 December.** The [source launch](../native/operations/README.md#automatic-delivery-for-one-admitted-action)
+uses managed Rust admission followed by a separately checked rendering.
+Keep review and resume opt-in. [Local synthetic checks](https://github.com/applicate2628/Orche/pull/202#issuecomment-8262911232)
+exercise both clients and a separate Codex adapter run. Require a complete
+trusted launch and terminal receipt, cumulative model admission, interruption
+and restart, and independently observed automatic delivery before closure.
+The two measurements above remain separate from inference token counts.
+
 **Observed boundary on Windows before #250.** An isolated Codex 0.180.0 thread
 received all five engineering procedures in order after local readback.
 Changing a child override after the first frame discarded the buffer

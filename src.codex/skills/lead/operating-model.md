@@ -70,6 +70,10 @@ Before routing a resumed plan with materially changed architectural assumptions,
 
 ## External routing order
 
+Staged Codex delivery changes only the prompt transport for an already
+eligible review or resume. Use the [prompt contract](external-dispatch.md#prompt-content-contract).
+A partial exchange cannot authorize a retry in the same thread.
+
 - Resolve any `external` request in this order: `role eligibility -> provider selection -> CLI availability`.
 - If the requested work is not advisory consultant work, worker-side work, or review/QA-side work, fail fast instead of probing provider availability.
 - There is no generic external adapter for owner roles such as `$product-manager` or `$lead`.

@@ -849,7 +849,7 @@ def _launch_action(client: str, options: list[str], selected: bytes, recheck: Ca
                   stdin_snapshot=prefix + task, recheck_snapshot=recheck)
 
 
-def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None]) -> None:
+def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None], *, task_follows=False) -> None:
     """Check exact readback on a local pipe. No inference, receipt or action authority."""
     if sys.stdin.isatty() or sys.stdout.isatty():
         raise ValueError("staged delivery requires a receiver")
@@ -858,7 +858,7 @@ def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None]) -> Non
         sys.stdout.buffer.flush()
         if sys.stdin.buffer.readline(len(frame) + 1) != frame:
             raise ValueError("missing or changed stage readback")
-        if index == len(frames) and sys.stdin.buffer.read(1):
+        if index == len(frames) and not task_follows and sys.stdin.buffer.read(1):
             raise ValueError("unexpected trailing stage readback")
         recheck()
 
@@ -875,12 +875,22 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         raise ValueError("managed launch cannot raise the Codex budget")
 
     # Never opt a real client or a hook into diagnostic routes.
+    profile = _rule_profile(args.rule_profile) if args.rule_profile or args.list_rules else None
     bundle, delivery, rendered = _project_instructions(
         root, args.native_projection, args.for_action,
         retrieval_only=args.launch_action is None and not (args.hook or args.check_hook_settings),
-        codex_text=args.stage_action == "codex_text",
-        profile=_rule_profile(args.rule_profile) if args.rule_profile or args.list_rules else None,
+        codex_text=args.stage_action == "codex_text" and not args.staged_launch,
+        profile=profile,
     )
+    if args.staged_launch:
+        # Admission above always uses the ordinary managed Rust route.
+        # The text renderer has no launch authority, even for the same keys.
+        reference, keys, rendered = _project_instructions(
+            root, args.native_projection, args.for_action,
+            retrieval_only=True, codex_text=True, profile=profile,
+        )
+        if reference != bundle or keys != delivery:
+            raise ValueError("unbound staged rendering")
     procedures = {key + ":" + span["trigger"]: span["procedure"]
                   for key, part in bundle["inventory"].items()
                   for span in part["spans"] if span["trigger"]}
@@ -1019,6 +1029,35 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
     return encoded, delivery, selected, existing
 
 
+def _launch_staged(args, frames, recheck):
+    """Explicit opt-in. The readback peer supplies one framed task after the final echo."""
+    from provider_prompt import PROMPT_SNAPSHOT_MAX_BYTES, launch, parse_control, validate_snapshot_control
+    from process_supervision.codex_stages import CodexStages
+    from sdk_execution.contracts import strict_json
+
+    control = parse_control(args.launch_action, provider="codex")
+    validate_snapshot_control("codex", control)
+    if not control.topic or not control.terminal_receipt:
+        raise ValueError("managed staged launch requires a topic and receipt")
+    remaining = PROMPT_SNAPSHOT_MAX_BYTES - sum(map(len, frames))
+    if remaining <= 0:
+        raise ValueError("oversized procedure set")
+    _stage_action(frames, recheck, task_follows=True)
+    raw = sys.stdin.buffer.read(remaining + 1)
+    if len(raw) > remaining:
+        raise ValueError("oversized staged task")
+    envelope = strict_json(raw.decode(), max_bytes=remaining)
+    if (type(envelope) is not dict or set(envelope) != {"task"}
+            or type(envelope["task"]) is not str or not envelope["task"].strip()):
+        raise ValueError("expected one staged task")
+    recheck()
+    stages = CodexStages(tuple(json.loads(frame)["codex_text"] for frame in frames),
+                         args.project.absolute() / "AGENTS.md", recheck)
+    return launch("codex", args.launch_action, runtime_namespace=Path(__file__).resolve().parent,
+                  stdin_snapshot=envelope["task"].encode(), recheck_snapshot=recheck,
+                  codex_stages=stages)
+
+
 def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None = None) -> int:
     nonces = defaultdict(lambda: secrets.token_hex(16))
     checked = _checked_projection(args, root, report=True, nonces=nonces)
@@ -1034,6 +1073,8 @@ def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None
 
     if isinstance(selected, tuple):
         try:
+            if args.launch_action is not None:
+                return _launch_staged(args, selected, recheck)
             _stage_action(selected, recheck)
         except KeyboardInterrupt:
             print("Interrupted: incomplete stage readback", file=sys.stderr)
@@ -1103,6 +1144,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Check the isolated Claude publication hook pair and emit the file SHA-256.")
     parser.add_argument("--hook-run-dir", type=Path, metavar="DIR",
                         help="Private directory supplied by the caller for this process only.")
+    parser.add_argument("--staged-launch", action="store_true",
+                        help="Require staged readback and a JSON task before managed Codex review or resume.")
     output.add_argument("--launch-action", nargs=argparse.REMAINDER, metavar="WRAPPER_OPTION",
                         help="Run the managed CLI with verified procedures and a task from stdin. Must be last.")
     parser.add_argument("--for-action", nargs=2, metavar=("CLIENT", "ACTION"),
@@ -1116,6 +1159,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.launch_action is None:
             parser.error("-- requires --launch-action")
         args.launch_action.extend(argv[separator:])
+    if args.staged_launch:
+        if (args.launch_action is None or not args.project or not args.check_projection
+                or args.for_action not in (["codex", "review"], ["codex", "resume"])):
+            parser.error("--staged-launch requires managed project Codex review or resume")
+        args.stage_action = "codex_text"
     if args.stage_action:
         if not args.for_action or args.for_action[0] != "codex" or args.for_action[1] == "publication":
             parser.error("staged retrieval requires a non-publication Codex route")

@@ -54,6 +54,7 @@ TRANSPORT_FILES = (
     "sdk_execution/runtime.py",
     "sdk_execution/worker.py",
     "sdk_execution/native_binding.py",
+    "process_supervision/codex_stages.py",
 )
 SDK_TRANSPORT_FILES = tuple(
     name for name in TRANSPORT_FILES
@@ -281,6 +282,7 @@ def _seed_stock_8f92_transport(projection: Path) -> dict[str, Path]:
     for current_only in (
         projection / "model_routing/launch_policy.py",
         projection / "process_supervision" / "process_runner.py",
+        projection / "process_supervision" / "codex_stages.py",
         *(projection / name for name in SDK_TRANSPORT_FILES),
     ):
         if current_only.exists():
@@ -864,7 +866,7 @@ def test_sdk_transport_delivery_inventory_has_one_source_identity() -> None:
     validator = _load_validator()
     expected = {f"sdk_execution/{path.name}" for path in
                 (ROOT / "scripts/sdk_execution").glob("*.py")}
-    expected.add("process_supervision/sdk_worker.py")
+    expected.update(("process_supervision/sdk_worker.py", "process_supervision/codex_stages.py"))
     assert expected <= set(installer.RUNTIME_HELPERS)
     assert expected <= set(installer.TRANSPORT_PROJECTION_FILES)
     assert all(installer.RUNTIME_HELPERS.count(name) == 1 for name in expected)
@@ -1766,7 +1768,7 @@ def test_every_projection_violation_uses_one_stable_id(
     assert result.stderr.startswith("E_TRANSPORT_PROJECTION_PARITY:")
 
 
-@pytest.mark.parametrize("generation", ("PRE_SDK_TRANSPORT_FILES", "POLICY_TRANSPORT_FILES", "PRE_POLICY_SDK_TRANSPORT_FILES", "PRE_COPILOT_TRANSPORT_FILES", "PRE_COPILOT_ENTRY_TRANSPORT_FILES", "PRE_NATIVE_BINDING_TRANSPORT_FILES"))
+@pytest.mark.parametrize("generation", ("PRE_SDK_TRANSPORT_FILES", "POLICY_TRANSPORT_FILES", "PRE_POLICY_SDK_TRANSPORT_FILES", "PRE_COPILOT_TRANSPORT_FILES", "PRE_COPILOT_ENTRY_TRANSPORT_FILES", "PRE_NATIVE_BINDING_TRANSPORT_FILES", "PRE_STAGED_TRANSPORT_FILES"))
 @pytest.mark.parametrize("inventory", ("exact-old", "missing-old", "partial-sdk", "reordered-old"))
 def test_pre_sdk_manifest_compatibility_is_predecessor_only_and_exact(
     tmp_path: Path, inventory: str, generation: str,
@@ -1776,9 +1778,14 @@ def test_pre_sdk_manifest_compatibility_is_predecessor_only_and_exact(
     manifest = json.loads(path.read_bytes())
     names = list(getattr(validator, generation))
     if inventory == "missing-old":
-        names.pop()
+        # Removing a trailing extension may exactly restore an admitted predecessor.
+        names.remove("provider_prompt.py")
     elif inventory == "partial-sdk":
-        names.append(next(name for name in validator.TRANSPORT_FILES if name not in names))
+        # Skip the native binding on that generation to exercise a genuine hole.
+        if generation == "PRE_NATIVE_BINDING_TRANSPORT_FILES":
+            names.append("process_supervision/codex_stages.py")
+        else:
+            names.append(next(name for name in validator.TRANSPORT_FILES if name not in names))
     elif inventory == "reordered-old":
         names.reverse()
     manifest["files"] = {name: manifest["files"][name] for name in names}
@@ -1798,7 +1805,7 @@ def test_pre_sdk_manifest_compatibility_is_predecessor_only_and_exact(
             validator._load_manifest(path, predecessor_only=True)
 
 
-@pytest.mark.parametrize("generation", ("PRE_SDK_TRANSPORT_FILES", "POLICY_TRANSPORT_FILES", "PRE_POLICY_SDK_TRANSPORT_FILES", "PRE_COPILOT_TRANSPORT_FILES", "PRE_COPILOT_ENTRY_TRANSPORT_FILES", "PRE_NATIVE_BINDING_TRANSPORT_FILES"))
+@pytest.mark.parametrize("generation", ("PRE_SDK_TRANSPORT_FILES", "POLICY_TRANSPORT_FILES", "PRE_POLICY_SDK_TRANSPORT_FILES", "PRE_COPILOT_TRANSPORT_FILES", "PRE_COPILOT_ENTRY_TRANSPORT_FILES", "PRE_NATIVE_BINDING_TRANSPORT_FILES", "PRE_STAGED_TRANSPORT_FILES"))
 @pytest.mark.parametrize("peer_change", (None, "unexpected-sdk", "customized-old"))
 def test_sdk_projection_upgrade_preserves_receipted_pre_sdk_generation(
     tmp_path: Path, peer_change: str | None, generation: str,

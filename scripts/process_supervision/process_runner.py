@@ -77,6 +77,7 @@ FAILURE_IDS = frozenset(
         "PSV1-STDIN-BROKEN-PIPE",
         "PSV1-KIMI-ACP-PROTOCOL",
         "PSV1-GROK-ACP-PROTOCOL",
+        "PSV1-CODEX-STAGE-PROTOCOL",
         "PSV1-SDK-WORKER-PROTOCOL",
     "PSV1-SDK-WORKER-AUTHORITY",
     "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE",
@@ -141,6 +142,12 @@ class KimiWindowsProfileV1:
     @classmethod
     def build_args(cls) -> list[str]:
         return ["acp"]
+
+
+class CodexStageProfileV1:
+    """A dedicated stdio endpoint. No listen address, shell or caller-supplied argv."""
+    protocol_id = "codex-staged-review-v1"
+    args = ("app-server",)
 
 
 class GrokAcpProfileV1:
@@ -2927,6 +2934,8 @@ def _environment_mapping(request: ProcessRequestV1) -> dict[str, str]:
 
 
 def _dialogue_failure_id(protocol_id: str) -> str:
+    if protocol_id == CodexStageProfileV1.protocol_id:
+        return "PSV1-CODEX-STAGE-PROTOCOL"
     if protocol_id == GrokAcpProfileV1.protocol_id:
         return "PSV1-GROK-ACP-PROTOCOL"
     return (
@@ -4371,13 +4380,15 @@ class ProcessRunnerV1:
                 type(dialogue) is not ProcessDialogueV1
                 or dialogue.protocol_id not in {
                     GrokAcpProfileV1.protocol_id,
+                    CodexStageProfileV1.protocol_id,
                     KimiWindowsProfileV1.profile_id,
                     SdkWorkerWindowsProfileV1.profile_id,
                 }
                 or not callable(dialogue.handler)
                 or type(dialogue.continue_after_stdout_capture_limit) is not bool
                 or request.windows_argv_profile_id != (
-                    "native-parser-contract-v1" if dialogue.protocol_id == GrokAcpProfileV1.protocol_id
+                    "native-parser-contract-v1" if dialogue.protocol_id in (
+                        GrokAcpProfileV1.protocol_id, CodexStageProfileV1.protocol_id)
                     else dialogue.protocol_id
                 )
                 or request.stdin_bytes is not None
@@ -4387,6 +4398,12 @@ class ProcessRunnerV1:
                 raise ProcessSupervisionError(
                     "PSV1-REQUEST-INVALID", "request-validation"
                 )
+            if dialogue is not None and dialogue.protocol_id == CodexStageProfileV1.protocol_id:
+                _validate_windows_parser_contract(request.windows_parser_contract)
+                if (request.argv != (str(request.resolved_executable), *CodexStageProfileV1.args)
+                        or dialogue.continue_after_stdout_capture_limit
+                        or type(request.expected_executable_binding) is not ExecutableBindingV1):
+                    raise ProcessSupervisionError("PSV1-ARGV-ATTESTATION", "request-validation")
             if dialogue is not None and dialogue.protocol_id == GrokAcpProfileV1.protocol_id:
                 _validate_windows_parser_contract(request.windows_parser_contract)
                 if (len(request.argv) != 7
@@ -5455,6 +5472,7 @@ __all__ = [
     "WindowsArgvAdmissionOwnerV1",
     "WindowsArgvAdmissionV1",
     "KimiWindowsProfileV1",
+    "CodexStageProfileV1",
     "GrokAcpProfileV1",
     "SdkWorkerWindowsProfileV1",
     "SdkWorkerProcessRequestV1",

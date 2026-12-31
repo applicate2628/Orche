@@ -169,6 +169,12 @@ externalClaudeProfile: opus-xhigh  # allowed: sonnet-high | opus-xhigh | opus-ma
 
 ## Prompt-content contract
 
+For source Codex review or resume on Windows, `--staged-launch` precedes
+`--launch-action`. Bind each procedure to the approved project route before
+echoing the frame. Send the JSON task after the final echo. Require the same
+hook trust, launch policy, terminal receipt and independent acceptance.
+The option has no publication route.
+
 The prompt file is the only governance an external Command-Line Interface (CLI) inherits. Before launch it must:
 
 - Remain a raw, caller-authored handoff. The provider-neutral `provider_prompt.py::launch` wrapper seam snapshots and prefixes the installed `scripts/external-prompt-governance.md` projection in memory; its sole authored source is `shared/external-prompt-governance.md`. Role and provider documents must reference this seam and must not copy its policy text. Prefer the working approved thin `invoke-<provider>-prompt` wrapper for substantive provider tasks. If it is defective, declared owner-equivalent launch must preserve the same snapshot and inclusion of the canonical governance projection and unchanged handoff, alongside every admitted prompt/authentication/capability/process/output/terminal guarantee; unvalidated raw provider Command-Line Interface (CLI) prompt routes remain unsupported. Record actual manual provenance without impersonating the wrapper.

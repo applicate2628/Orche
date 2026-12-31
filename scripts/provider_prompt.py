@@ -26,11 +26,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
+    from process_supervision.codex_stages import CodexStages
     from sdk_execution.dispatch import CopilotSdkInstallRequired
 
 try:
     from process_supervision.process_runner import (
         CapturePolicyV1,
+        CodexStageProfileV1,
         EnvironmentRowV1,
         ExecutableBindingV1,
         KimiWindowsProfileV1,
@@ -49,6 +51,7 @@ try:
 except ModuleNotFoundError:
     from scripts.process_supervision.process_runner import (
         CapturePolicyV1,
+        CodexStageProfileV1,
         EnvironmentRowV1,
         ExecutableBindingV1,
         KimiWindowsProfileV1,
@@ -241,6 +244,7 @@ class Control:
     topic: str | None = None
     prompt_file: Path | None = None
     stdin_snapshot: bytes | None = field(default=None, kw_only=True, repr=False)
+    codex_stages: CodexStages | None = field(default=None, kw_only=True, repr=False)
     terminal_receipt: Path | None = None
     sdk_review_binding: Path | None = None
     sdk_task_binding: Path | None = field(default=None, kw_only=True)
@@ -6739,6 +6743,7 @@ def materialize_terminal(
     stdout: bytes | None = None,
     stderr: bytes | None = None,
     stderr_marker_count: int | None = None,
+    codex_stages: CodexStages | None = None,
 ) -> tuple[TerminalResult, str]:
     evidence_path = lifecycle.prompt_path
     captured_stdout = (
@@ -6746,7 +6751,14 @@ def materialize_terminal(
     )
     observation = None
     if provider == "codex":
-        observation = parse_codex_jsonl_result(captured_stdout, result_max_bytes)
+        if codex_stages is not None:
+            observation = _CodexNativeResult(
+                selected=codex_stages.result(captured_stdout, result_max_bytes),
+                parse_complete=True, turn="completed", materialization="ok",
+                diagnostic_records=codex_stages.warnings,
+            )
+        else:
+            observation = parse_codex_jsonl_result(captured_stdout, result_max_bytes)
         result_bytes = observation.selected
         assert result_bytes is not None
     else:
@@ -7930,6 +7942,7 @@ def finalize_reserved_run_once(
                 stdout=raw_stdout,
                 stderr=raw_stderr,
                 stderr_marker_count=marker_count,
+                **({"codex_stages": control.codex_stages} if control.codex_stages is not None else {}),
             )
         except (OSError, ValueError, ResultMaterializationError) as exc:
             result_text = ""
@@ -8274,6 +8287,7 @@ def launch(
     native_parser_contract: WindowsParserContractV1 | None = None,
     operation: KimiOperationBindingV1 | None = None,
     stdin_snapshot: bytes | None = None,
+    codex_stages: CodexStages | None = None,
     recheck_snapshot: Callable[[], None] | None = None,
     runtime_namespace: Path | None = None,
 ) -> int:
@@ -8281,6 +8295,7 @@ def launch(
     outcome = _launch_with_setup_outcome(
         provider, argv, native_parser_contract=native_parser_contract, operation=operation,
         runtime_namespace=runtime_namespace, stdin_snapshot=stdin_snapshot,
+        codex_stages=codex_stages,
         recheck_snapshot=recheck_snapshot,
     )
     return outcome if isinstance(outcome, int) else fail(str(outcome))
@@ -8293,6 +8308,7 @@ def _launch_with_setup_outcome(
     native_parser_contract: WindowsParserContractV1 | None = None,
     operation: KimiOperationBindingV1 | None = None,
     stdin_snapshot: bytes | None = None,
+    codex_stages: CodexStages | None = None,
     recheck_snapshot: Callable[[], None] | None = None,
     runtime_namespace: Path | None = None,
 ) -> int | CopilotSdkInstallRequired:
@@ -8304,6 +8320,11 @@ def _launch_with_setup_outcome(
     """
 
     try:
+        if codex_stages is not None:
+            from process_supervision.codex_stages import CodexStages
+            if (os.name != "nt" or provider != "codex" or type(codex_stages) is not CodexStages
+                    or not stdin_snapshot or recheck_snapshot is not codex_stages.recheck):
+                raise ValueError("E_EXTERNAL_PROMPT_INVALID")
         if recheck_snapshot is not None and (stdin_snapshot is None or not callable(recheck_snapshot)):
             raise ValueError("E_EXTERNAL_PROMPT_INVALID")
         if stdin_snapshot is not None and (
@@ -8352,6 +8373,9 @@ def _launch_with_setup_outcome(
                 if not stdin_snapshot.strip():
                     raise ValueError("E_EXTERNAL_PROMPT_INVALID")
                 control.stdin_snapshot = _bounded_strict_utf8_snapshot(stdin_snapshot, "stdin")
+                if codex_stages is not None and not (control.topic and control.terminal_receipt):
+                    raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+                control.codex_stages = codex_stages
             topic = validate_topic(control.topic)
             flags, model, effort = resolved_profile(
                 provider, control.provider_flags, kimi_effort=control.kimi_effort,
@@ -8641,6 +8665,22 @@ def _launch_with_runner(
         if provider == "codex"
         else kimi_provider_args() if provider == "kimi" else flags
     )
+    staged = control.codex_stages
+    if staged is not None:
+        if (provider != "codex" or len(command) != 1 or not Path(command[0]).is_absolute()
+                or flags != ["--model", model, "-c", f"model_reasoning_effort={effort}"]):
+            return reserved_failure("E_EXTERNAL_LAUNCH_FLAGS_UNSAFE")
+        try:
+            with Path(command[0]).open("rb") as stream:
+                fingerprint = hashlib.sha256()
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    fingerprint.update(chunk)
+                expected_executable_binding = ExecutableBindingV1(
+                    command[0], os.fstat(stream.fileno()).st_size, fingerprint.hexdigest()
+                )
+        except OSError:
+            return reserved_failure("E_EXTERNAL_PROVIDER_EXECUTABLE_INVALID")
+        provider_args = list(CodexStageProfileV1.args)
     if os.name == "nt" and provider in {"codex", "claude"} and len(command) == 1:
         if native_parser_contract is None and provider == "codex":
             native_parser_contract = accept_windows_parser_contract(
@@ -8698,7 +8738,14 @@ def _launch_with_runner(
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         slug = f"{topic}-{timestamp}-{secrets.token_hex(4)}"
         lifecycle = reserved_run.acquire_capture(provider, slug)
-        lifecycle.initialize(body)
+        captured_prompt = body
+        if staged is not None:
+            captured_prompt = json.dumps(
+                {"frames": staged.frames, "turn": body.decode()}, ensure_ascii=False, separators=(",", ":")
+            ).encode()
+            if len(captured_prompt) > PROMPT_SNAPSHOT_MAX_BYTES:
+                raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+        lifecycle.initialize(captured_prompt)
         reserved_run.mark_initialized(lifecycle)
         lifecycle_initialized = True
         if prepared_native_launch is not None:
@@ -8876,13 +8923,17 @@ def _launch_with_runner(
             provider_args,
             child_environment,
             lifecycle.run_dir if provider == "kimi" else query_cwd,
-            None if provider == "kimi" else body,
+            None if provider == "kimi" or staged is not None else body,
             control,
             provider,
             expected_executable_binding=expected_executable_binding,
             prepared_native_launch=prepared_native_launch,
             dialogue=(
                 ProcessDialogueV1(
+                    CodexStageProfileV1.protocol_id,
+                    lambda pipe: staged.run(pipe, cwd=query_cwd, model=model, effort=effort, body=body),
+                )
+                if staged is not None else ProcessDialogueV1(
                     KIMI_WINDOWS_PROFILE_V1.profile_id,
                     kimi_exchange,
                     continue_after_stdout_capture_limit=True,

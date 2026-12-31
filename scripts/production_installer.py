@@ -232,7 +232,7 @@ RUNTIME_HELPERS = (
     "validate-work-item-state.py",
     "validate-work-item-state.sh",
     "validate-provider-prompt-projections.py",
-) + SDK_RUNTIME_HELPERS
+) + SDK_RUNTIME_HELPERS + ("process_supervision/codex_stages.py",)
 CODEX_RUNTIME_HELPERS = ("check-hook-health.py", "universal_hooks_manifest.py")
 TRANSPORT_PROJECTION_FILES = (
     "model_routing/launch_policy.py",
@@ -245,7 +245,7 @@ TRANSPORT_PROJECTION_FILES = (
     "invoke-grok-prompt.py",
     "external-prompt-governance.md",
     "external-role-taxonomy.v1.json",
-) + SDK_RUNTIME_HELPERS
+) + SDK_RUNTIME_HELPERS + ("process_supervision/codex_stages.py",)
 TRANSPORT_PROJECTION_MANIFEST = "provider-prompt-projections.v1.json"
 _CLAUDE_TRANSPORT_LAYOUT_NAME = ".orche-claude-transport-layout.v1.json"
 _CLAUDE_TRANSPORT_LAYOUT_PAYLOAD = b'{"schema":"orche.claude-independent-transport.v1"}\n'

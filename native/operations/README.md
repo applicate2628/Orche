@@ -303,6 +303,27 @@ Neither mode measures accumulated model context or admits execution.
 
 ### Automatic delivery for one admitted action
 
+For Windows Codex review or resume only, the source validator accepts
+`--staged-launch` immediately before `--launch-action`. Use the normal
+managed topic and fresh terminal receipt. Use a direct native executable
+and the canonical model and reasoning flags. The ordinary Rust admission
+must succeed independently of the reversible text rendering. The project
+entry and every frame must fit together within the configured byte cap.
+An isolated local receiver checks each line against the reviewed route,
+echoes it byte for byte immediately, then sends one UTF-8 JSON object
+`{"task":"..."}` and closes its input to Orche. Read the terminal receipt
+separately. Never echo the result or interpret an echo as permission.
+
+The existing process owner supervises an ephemeral read-only Codex
+app-server. It injects one message per procedure, verifies ordered replies
+and rechecks the projection before the only task turn. A tool request,
+policy drift, a failed or ambiguous turn, or a changed capture blocks
+result acceptance. Restart with a new receipt after interruption. A
+client reply acknowledges transport only. Account for the complete model
+request, including entry, history, tool definitions and output reserve
+at the inference boundary. This opt-in does not install hooks, grant
+trust, activate a production model or replace the ordinary launch.
+
 Use the same trusted source, dispatcher and reviewed reference. Use
 version 4 by default. An explicit non-hook launch with a rule profile
 needs its matching version 5 reference. Registered hooks require version 4.
