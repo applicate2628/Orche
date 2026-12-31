@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- Both QA entrypoints now discover the same optional current-bug creation
+  procedure from the canonical common skill. For a new canonical bug an
+  available installed lifecycle owner is preferred; older helpers and
+  other configured registries retain the existing authorized write route.
+  An attempted or uncertain creation is not retried as a direct write.
+
 - Windows installer security-creation refusals now report bounded node type,
   construction member ordinal when available, and component equality outcomes.
   They expose no access-control values or paths and keep exact creation
