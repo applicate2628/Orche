@@ -178,11 +178,13 @@ class BundleIntentTests(unittest.TestCase):
     def test_static_sdk_refusals_preserve_native_output(self):
         for lifetime in self.lifetimes:
             with self.subTest(lifetime=lifetime):
-                code, retained, dispatched, err = self.launch(
-                    ["--sdk-setup", "grok", "--sdk-venv", "worker", "--apply"], lifetime)
-                self.assertEqual((code, retained, dispatched), (2, 0, 0))
-                self.assertEqual(self.last_stdout.rstrip(), self.installer.setup_guidance("grok", None))
-                self.assertIn("No verified agent SDK package", err)
+                for provider in ("grok", "minimax", "mimo"):
+                    with self.subTest(provider=provider):
+                        code, retained, dispatched, err = self.launch(
+                            ["--sdk-setup", provider, "--sdk-venv", "worker", "--apply"], lifetime)
+                        self.assertEqual((code, retained, dispatched), (2, 0, 0))
+                        self.assertEqual(self.last_stdout.rstrip(), self.installer.setup_guidance(provider, None))
+                        self.assertIn("No verified agent SDK package", err)
                 code, retained, dispatched, err = self.launch(
                     ["--sdk-setup", "codex", "--sdk-venv=", "--apply"], lifetime)
                 self.assertEqual((code, retained, dispatched), (2, 0, 0))

@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2026-12-31
 
+- Hook-health failures with diagnostic text that cannot be encoded as UTF-8
+  still produce the bounded fatal result, keeping the existing failure identity
+  and using a fixed cause instead of an encoding traceback. Existing control,
+  refusal and installation behavior is unchanged.
+
 - Source-pack validation binds the exact Codex addendum already accepted in
   PR #218, including its unpinned Astra latest-version guidance. The existing
   normalized fingerprint now matches that source; routing, approval and
@@ -27,6 +32,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   provider selection from separately selected SDK routes. The test expectations
   match the accepted SDK clarification; all prior provider boundaries and
   deletion and negation checks remain in force. Runtime behavior is unchanged.
+
+- SDK setup previews now expose the existing source-only MiniMax Code and
+  MiMoCode Agent Client Protocol entries with verified upstream references.
+  They explain the still-held production acquisition and do not offer or apply
+  an unqualified SDK package, run a CLI, authorize a provider, or change routing.
+  The existing Grok information-only output is unchanged.
 
 ## 2026-12-30
 

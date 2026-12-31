@@ -39,8 +39,35 @@ def test_official_package_proposal_not_api_client_substitute(provider, package):
 
 def test_grok_does_not_substitute_regular_api_or_cli():
     text = setup_guidance("grok", None)
+    assert text.splitlines() == [
+        "Official agent SDK setup: Grok Build",
+        "Information only: nothing installed, configured, authenticated or launched.",
+        "Native Lead integration and programmatic worker setup are separate.",
+        "No official agent SDK installation recipe has been verified here for this provider.",
+        "No ordinary API client or CLI is substituted for an agent SDK.",
+        "The vendor documents Grok Build through Agent Client Protocol (ACP), a separate CLI integration, not a verified Grok Python agent SDK package.",
+        "Official integration documentation: https://docs.x.ai/build/cli/headless-scripting",
+    ]
+
+
+@pytest.mark.parametrize("provider,command,source", [
+    ("minimax", "mcode acp",
+     "https://github.com/MiniMax-AI/minimax-code/blob/da22f11c55d4748155d7162c1030414228a00565/README.md"),
+    ("mimo", "mimo acp",
+     "https://github.com/XiaomiMiMo/MiMo-Code/blob/e37f2c2d01460df19b31d67b8116d6c66fe33db8/packages/cli/src/cli/cmd/acp.ts"),
+])
+def test_dormant_acp_provider_guidance_is_information_only(provider, command, source):
+    assert SDK_PROVIDERS[provider]["package"] is None
+    text = setup_guidance(provider, None)
+    assert "Agent Client Protocol (ACP)" in text
+    assert command in text
+    assert "source-only" in text
+    assert "production acquisition remains held" in text
     assert "No official agent SDK installation recipe has been verified" in text
+    assert "No ordinary API client or CLI is substituted for an agent SDK." in text
+    assert "Official integration documentation: " + source in text
     assert "pip install" not in text
+    assert "Grok" not in text
 
 
 @pytest.mark.parametrize("python", [None, "", " ", "bad\npython", "bad\rpython", "bad\0python"])
@@ -57,7 +84,7 @@ def test_windows_command_quotes_exact_interpreter_not_shell_interpolation():
 def test_host_catalog_not_expanded_by_sdk_availability():
     from installation.clients import CLIENTS
     assert tuple(CLIENTS) == ("codex", "claude", "antigravity")
-    assert {"copilot", "kimi", "grok"}.isdisjoint(CLIENTS)
+    assert {"copilot", "kimi", "grok", "minimax", "mimo"}.isdisjoint(CLIENTS)
     assert tuple(SDK_PROVIDERS)[0] == "antigravity"
 
 
@@ -200,11 +227,24 @@ def test_foreign_or_partial_directory_never_overwritten(tmp_path):
     assert marker.read_text(encoding='utf-8') == 'keep'
 
 
-def test_grok_apply_does_not_create_environment(tmp_path):
-    from installation.sdk_setup import setup_environment
+@pytest.mark.parametrize("provider", ["grok", "minimax", "mimo"])
+def test_information_only_sdk_preview_and_apply_do_not_create_environment(provider, tmp_path, capsys):
+    installer = load_installer()
     target = tmp_path / 'unused'
-    with patch('subprocess.run', side_effect=AssertionError('must not run')):
-        assert setup_environment('grok', str(target), apply=True) == 2
+    args = ["--sdk-setup", provider, "--sdk-venv", str(target)]
+    with patch.object(installer, "_run_production", side_effect=AssertionError("host installation")), \
+         patch("subprocess.run", side_effect=AssertionError("process")), \
+         patch("subprocess.Popen", side_effect=AssertionError("provider")), \
+         patch("builtins.input", side_effect=AssertionError("interactive input")):
+        assert installer.main(args) == 0
+        preview = capsys.readouterr()
+        assert "Information only" in preview.out
+        assert "pip install" not in preview.out
+        assert not preview.err and not target.exists()
+        assert installer.main([*args, "--apply"]) == 2
+        refused = capsys.readouterr()
+        assert refused.out == preview.out
+        assert "No verified agent SDK package to install; nothing applied." in refused.err
     assert not target.exists()
 
 
