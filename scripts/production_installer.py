@@ -1285,19 +1285,29 @@ class _WindowsBoundNode:
         if self.handle is not None or self.descriptor is not None:
             return self
         ctypes, _wintypes, kernel, *_rest = self._api()
-        if self.purpose not in {"observe", "parent", "attributes", "dispose", "scalar-writer", "readonly", "readonly-metadata"}:
+        if self.purpose not in {"observe", "parent", "attributes", "dispose", "scalar-writer", "readonly",
+                                "readonly-metadata", "receipt-writer"}:
             raise ValueError("E_MUTABLE_PATH_POSTCONDITION: missing native creator custody")
+        if self.purpose == "receipt-writer" and (self.follow or self.read_security):
+            raise ValueError("E_MUTABLE_PATH_POSTCONDITION: invalid receipt writer observation")
         access = (0x12019F if self.purpose == "parent" else
                   0x80 if self.purpose == "readonly-metadata" else 0x81 | (0x10100 if self.purpose == "dispose" else 0)
                   | (0x100 if self.purpose == "attributes" else 0))
         if self.purpose == "scalar-writer":
             # Ordinary byte mutation and READ_CONTROL only: no security mutation rights.
             access = 0x120083  # SYNCHRONIZE | READ_CONTROL | READ_ATTRIBUTES | READ/WRITE_DATA
+        if self.purpose == "receipt-writer":
+            access = 0x100083  # SYNCHRONIZE | READ_ATTRIBUTES | READ/WRITE_DATA
         if self.read_security:
             access |= 0x20000  # READ_CONTROL; no WRITE_DAC/WRITE_OWNER or privilege.
         share = 7 if self.purpose in {"observe", "parent"} else 1
         flags = 0x2000000 | (0 if self.follow else 0x200000)
-        if self.purpose in {"readonly", "readonly-metadata"}:
+        if self.purpose == "receipt-writer":
+            # Peer writers use the existing byte lock, not exclusive file
+            # sharing. Do not follow, create, permit deletion or open directories.
+            share = 3
+            flags = 0x200000  # FILE_FLAG_OPEN_REPARSE_POINT
+        if self.purpose in {"readonly", "readonly-metadata", "receipt-writer"}:
             flags |= 0x00100000  # FILE_FLAG_OPEN_NO_RECALL; never a hydration request.
         handle = kernel.CreateFileW(str(self.path), access, share, None, 3, flags, None)
         if handle == ctypes.c_void_p(-1).value:
@@ -16680,8 +16690,51 @@ def _install_receipt_writers(root: Path, paths, *, dry_run: bool, fresh_allowed:
             domains = tuple(module.bind_receipt(path, fresh_allowed=fresh_allowed) for path in paths)
         except FileNotFoundError as error:
             raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY") from error
-        with module.receipt_writers(domains) as check:
+        native_namespace = (_load_module_from_path(
+            "orche_install_private_namespace", root / "scripts/private_object_namespace.py")
+            if os.name == "nt" else None)
+
+        @contextmanager
+        def open_marker(path):
+            def direct_proof(handle):
+                attributes, tag = _WindowsBoundNode.attribute_tag_from_handle(handle)
+                if attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY) or tag:
+                    raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
+                return _WindowsBoundNode.proof_from_handle(handle)
+
+            # Default Windows lstat may disguise a cloud placeholder. Keep
+            # the original metadata reference through the native data-open,
+            # which must itself neither follow nor recall the final entry.
+            with ExitStack() as owned:
+                try:
+                    with _exposed_hook_snapshot_placeholders():
+                        with native_namespace.WindowsPrivateObjectOwnerV1.hold_metadata_absolute(path) as handle:
+                            if handle is None:
+                                raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
+                            proof = direct_proof(handle)
+                            bound = owned.enter_context(_WindowsBoundNode(path, purpose="receipt-writer"))
+                            if direct_proof(bound.live_handle) != proof or not bound.ordinary_single_link():
+                                raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
+                            bound.python_metadata(writable=True)
+                except ValueError as error:
+                    raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_UNAVAILABLE") from error
+
+                def verify_opened(fd):
+                    try:
+                        with _exposed_hook_snapshot_placeholders():
+                            if (fd != bound.descriptor or direct_proof(bound.live_handle) != proof
+                                    or not bound.ordinary_single_link()):
+                                raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
+                    except ValueError as error:
+                        raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_UNAVAILABLE") from error
+
+                # The same native data handle is converted once, then held for
+                # payload admission, the existing peer lock and settlement.
+                yield bound.descriptor, verify_opened
+
+        with module.receipt_writers(domains, open_marker=open_marker if native_namespace is not None else None) as check:
             yield check
+
     except module.LeaseError as error:
         raise _InstallFailure(str(error), "transaction", error) from error
 
