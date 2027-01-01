@@ -2101,11 +2101,23 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
             captures.append(validator.capture_retained_preimage_payload(item, entry, profile, report_data=report.data))
         captures.append(report)
         if _managed_group is not None:
-            if len(profiles) != 1 or not isinstance(captures[0], validator._RetainedAttachmentGroupRegistration):
-                raise ValueError("WI-RETAINED-PREIMAGE: managed intake requires one exact group")
-            assessment, _, _ = validator._read_group_assessment(
-                item, *profiles[0], report.data, run_id=event["runId"])
-            _managed_group.prepare(previous.encode("utf-8"), report, captures[0], assessment)
+            if len(profiles) != 1:
+                raise ValueError("WI-RETAINED-PREIMAGE: managed intake requires one exact assessment")
+            entry, profile = profiles[0]
+            if isinstance(captures[0], validator._RetainedAttachmentGroupRegistration):
+                assessment, _, _ = validator._read_group_assessment(
+                    item, entry, profile, report.data, run_id=event["runId"])
+                _managed_group.prepare(previous.encode("utf-8"), report, captures[0], assessment)
+            elif (profile["purpose"] == "retained-work-attachment"
+                    and type(captures[0]) is owner.CapturedFileSnapshot):
+                # capture_retained_preimage_payload already qualified the
+                # report, exact body bytes, role and observed representation.
+                assessment = validator.decode_json_object(report.data,
+                    source="received retained attachment assessment", maximum_bytes=len(report.data))
+                _managed_group.prepare(previous.encode("utf-8"), report, captures[0],
+                    assessment, single_ref=entry["ref"])
+            else:
+                raise ValueError("WI-RETAINED-PREIMAGE: managed intake requires one exact attachment or group")
         line = serialize_event(event).encode("utf-8")
         candidate = _append_candidate_bytes(previous.encode("utf-8"), event)
         ordinal = len(candidate.splitlines(keepends=True))
@@ -2123,6 +2135,10 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
                 observation = []
                 capture.verify(_managed_observation=observation)
                 _managed_group.observe_registration(capture, observation)
+            elif _managed_group is not None and capture is captures[0]:
+                revision = owner._managed_navigation_revision(capture.path)
+                validator.verify_retained_payload(capture)
+                _managed_group.observe_single_registration(capture, revision)
             else:
                 validator.verify_retained_payload(capture)
         for directory in (item / "review-artifact-custody", item / "review-artifact-custody" / "historical-pass"):

@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- The controlled managed navigation owner can now receive one individually
+  reviewed V2 retained attachment through its existing owner writer. Its
+  exact selected-move or whole-body assessment and native current revision
+  settle with the report and ledger, so that controlled close need not reopen
+  the unrelated body. Unbound V1, other moves, incomplete or changed evidence
+  remain refused. This is not adoption of a legacy populated root.
+
 - An already enrolled active text ledger can now contribute a later ordinary
   nonauthorizing standalone event to its current managed navigation owner.
   The same root and stock ledger locks protect its exact settled postimage;
