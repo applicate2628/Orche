@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Tracked command-line runs now refuse successful settlement when the
+  terminal event omits or changes the committed receipt digest or size,
+  or disagrees with its status or gate. Live readback and Kimi recovery
+  use the same checks. This
+  preserves older metadata for inspection without accepting it as proof
+  of a new result.
+
 - The controlled managed navigation owner can now receive one individually
   reviewed V2 retained attachment through its existing owner writer. Its
   exact selected-move or whole-body assessment and native current revision

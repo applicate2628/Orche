@@ -998,10 +998,36 @@ inventory requirements.
 completed through the existing SDK Host on Windows with SDK 2.0.1,
 CLI 1.0.129 and two explicit registry profiles. Each sent once and
 returned the expected nonauthorizing result through the original
-executor after ledger settlement. A third profile returned HTTP 401.
-Keep that route on hold. See [SDK selection](sdk-execution.md#explicit-copilot-read-only-execution).
+executor after ledger settlement. The third profile initially returned HTTP
+401 and passed a fresh check after correction. All three subsequently ran
+concurrently on the #270 integration. Each returned the expected synthetic
+decision with a single send, matching profile and exact ledger readback.
+See [SDK selection](sdk-execution.md#explicit-copilot-read-only-execution).
 These checks cover fresh prompt-only calls. They grant no production
 installation, continuation or private review authority.
+
+**Independent checks for REF3 and REF4.** The Rust dispatcher and a second
+build of the same instruction module produced identical review and resume
+frames for Codex. Removing each selected procedure in turn caused refusal
+in 15/15 route cases (Codex 4 + 5, Claude 3 + 3). In the source delivery check, replacing
+the project document with equal-length bytes or changing a frame index
+stopped delivery. New challenges were required on restart.
+
+The isolated local IQ4_XS review reached inference with 14,827 input
+tokens, including the client declarations. The 20,480-token limit left
+3,341 after reserving 2,304 for output and 8 for framing. Terminating a
+separate resume on its first answer delta withheld the partial result.
+A fresh session delivered all five resume procedures, submitted the
+task once and returned the exact marker. Both resume attempts consumed
+15,817 input tokens, leaving 2,351 after the same reserve.
+These trials use a synthetic global layer and do not qualify the installed
+profile, client trust, or the SDK path.
+
+On the tracked command-line path the shared terminal owner now compares
+the exact committed receipt to the digest, size, status and gate read back
+from the launch's terminal event. An absent pair remains valid historical metadata
+only. A mismatch withholds success without requesting a second execution.
+Keep the end-to-end installed receipt check open.
 
 **Staged task binding (REF3/REF4).** The process adapter now requires
 a completed user message for the exact task submitted after the rules.

@@ -9,7 +9,7 @@
     },
     "provider_prompt.py": {
       "source": "scripts/provider_prompt.py",
-      "sha256": "19f07785858fb12bcf782274dac490b6c5f6aca0ba3d112e8034ac3ca4daab5a",
+      "sha256": "0b9bf8bbd4c1a676c4422dfc49f1620e6cdb92283aaec312cc12103cba32e81e",
       "destination": "scripts/provider_prompt.py"
     },
     "process_supervision/process_runner.py": {
@@ -134,7 +134,7 @@
     },
     "sdk_execution/kimi.py": {
       "source": "scripts/sdk_execution/kimi.py",
-      "sha256": "42a0896b0b9d367c3598d61b9f251826c2956f3a6a4f25ad5e3d551a0c229f9a",
+      "sha256": "cf1ad7476dc7579d740705d476dee4f15538f46f86dfcc73f66af9eefcfe0d90",
       "destination": "scripts/sdk_execution/kimi.py"
     },
     "sdk_execution/mimo.py": {

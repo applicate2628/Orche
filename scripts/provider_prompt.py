@@ -1849,6 +1849,20 @@ class TerminalReceiptV1:
     _close_errors: tuple[BaseException, ...] = field(default=(), init=False, repr=False)
 
     @staticmethod
+    def matches_ledger(line: bytes, terminal: dict[str, object]) -> bool:
+        """A metadata-only row never verifies a committed CLI result."""
+        size = terminal.get("terminalReceiptSizeBytes")
+        return (
+            type(line) is bytes and line.endswith(b"\n")
+            and type(size) is int and size == len(line)
+            and terminal.get("terminalReceiptSha256") == hashlib.sha256(line).hexdigest()
+        )
+
+    @staticmethod
+    def matches_outcome(payload: dict[str, object], terminal: dict[str, object]) -> bool:
+        return all(key in payload and payload[key] == terminal.get(key) for key in ("status", "gate"))
+
+    @staticmethod
     def _validated_path(path: Path) -> Path:
         candidate = Path(path)
         if not candidate.is_absolute() or not candidate.name:
@@ -7533,8 +7547,9 @@ def read_back_external_terminal(
     provider: str,
     launch_run_id: str,
     expected_provenance: ExecutionProvenance | None = None,
+    expected_receipt: bytes | None = None,
 ) -> dict[str, object] | None:
-    """Bind tracked evidence to the durable terminal row, never to a slug-derived id."""
+    """Read the exact launch terminal. With receipt bytes, require the matching pair."""
 
     if not control.ledger or not launch_run_id:
         return None
@@ -7596,6 +7611,15 @@ def read_back_external_terminal(
             terminal.get("runId") != expected_provenance.external_evidence_run_id
             or terminal.get("launchRunId") != expected_provenance.external_dispatch_id
         ):
+            return None
+    if expected_receipt is not None:
+        if not TerminalReceiptV1.matches_ledger(expected_receipt, terminal):
+            return None
+        try:
+            payload = parse_provider_result(expected_receipt.decode("utf-8"))
+        except ValueError:
+            return None
+        if not TerminalReceiptV1.matches_outcome(payload, terminal):
             return None
     return terminal
 
@@ -7701,7 +7725,7 @@ def record_terminal(
                  "--terminal-receipt-size-bytes", str(len(terminal_receipt_bytes))]
     recorded = runner is not None and run_ledger(runner, args)
     if recorded and read_back_external_terminal(
-        control, provider, launch_run_id, provenance
+        control, provider, launch_run_id, provenance, terminal_receipt_bytes
     ) is None:
         recorded = False
     if not recorded:

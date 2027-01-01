@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import copy
 import inspect
-import hashlib
 from dataclasses import dataclass, replace
 from pathlib import Path
 import threading
@@ -135,14 +134,14 @@ class KimiAcpAdapter:
                 lifecycle = owner._ledger_owner().load_validator().load_lifecycle_owner()
                 snapshot = lifecycle._capture_file_snapshot(path, failure_id="KIMI-RECEIPT-CHANGED", maximum_bytes=size)
                 raw = snapshot.data
-                if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
+                if not owner.TerminalReceiptV1.matches_ledger(raw, ledger):
                     raise KimiAdapterError("terminal_receipt_changed")
                 failure = owner._provider_terminal_line_safety("kimi", output_context.needles, raw.decode("utf-8"))
                 if failure is not None:
                     raise KimiAdapterError(failure)
                 terminal = owner.parse_provider_result(raw.decode("utf-8"))
                 if (provenance is None or any(terminal.get(key) != value for key,value in provenance.payload().items())
-                    or terminal.get("status") != ledger.get("status") or terminal.get("gate") != ledger.get("gate")):
+                    or not owner.TerminalReceiptV1.matches_outcome(terminal, ledger)):
                     raise KimiAdapterError("terminal_binding_mismatch")
                 terminal_json = json_text(terminal)
             except KimiAdapterError:
@@ -288,7 +287,7 @@ class KimiAcpAdapter:
                     recorded.close()
                 raise KimiAdapterError("invalid_evidence_callback")
             if self._prepared.control.ledger and owner.read_back_external_terminal(
-                self._prepared.control, "kimi", request.run_id, provenance,
+                self._prepared.control, "kimi", request.run_id, provenance, operation.terminal_bytes,
             ) is None:
                 raise KimiAdapterError("terminal_ledger_readback_failed")
         except KimiAdapterError as exc:

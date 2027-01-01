@@ -13,6 +13,41 @@ def rows(fixture):
         encoding="utf-8").splitlines() if line.strip()]
 
 
+@pytest.mark.parametrize("drift", ["digest", "size", "missing", "outcome"])
+def test_live_terminal_refuses_unbound_receipt_after_append(tmp_path, monkeypatch, drift):
+    writes = []
+
+    def configure():
+        persist = owner.run_ledger
+
+        def changed(runner, args):
+            if "--terminal-receipt-sha256" in args:
+                args = list(args)
+                index = args.index("--terminal-receipt-sha256")
+                if drift == "outcome":
+                    args[args.index("--gate") + 1] = "REVISE"
+                    args[args.index("--status") + 1] = "revise"
+                elif drift == "digest":
+                    args[index + 1] = "0" * 64
+                elif drift == "size":
+                    position = args.index("--terminal-receipt-size-bytes") + 1
+                    args[position] = str(int(args[position]) + 1)
+                else:
+                    for flag in ("--terminal-receipt-sha256", "--terminal-receipt-size-bytes"):
+                        offset = args.index(flag)
+                        del args[offset:offset + 2]
+                writes.append(drift)
+            return persist(runner, args)
+
+        monkeypatch.setattr(owner, "run_ledger", changed)
+
+    fixture = make_received(tmp_path, monkeypatch, configure=configure)
+    assert writes == [drift] and len(fixture.requests) == 1
+    assert [row["eventKind"] for row in rows(fixture)] == ["launch", "terminal"]
+    assert fixture.receipt_path.read_bytes()
+    assert fixture.result.status != "completed"
+
+
 def test_uncommitted_receipt_never_claims_terminal_digest(tmp_path, monkeypatch):
     def configure():
         def refuse(_receipt, _payload):

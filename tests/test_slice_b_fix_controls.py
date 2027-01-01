@@ -501,11 +501,11 @@ def test_kimi_command_resolution_failure_commits_nonauthorizing_terminal_without
         "resolve_provider_auth_configuration",
         "ledger_helper",
         "run_ledger",
-        "_kimi_agent_profile",
         "run_provider_process",
     ):
         monkeypatch.setattr(OWNER, name, forbidden(name))
     monkeypatch.setattr(OWNER.RunCaptureLifecycle, "create", forbidden("capture"))
+    monkeypatch.setattr(OWNER.KimiPrivateHomeAliasesV1, "create", forbidden("private home"))
 
     assert OWNER.launch(
         "kimi",
