@@ -3009,6 +3009,11 @@ class _DialogueLineRouterV1:
         self._failed = False
         self._reads_stopped = False
 
+    def check_peer(self) -> None:
+        with self._condition:
+            if self._eof or self._failed or self._reads_stopped:
+                raise ProcessSupervisionError(self.failure_id, "stdin-delivery")
+
     def stop_reads(self) -> None:
         with self._condition:
             self._reads_stopped = True
@@ -3101,6 +3106,14 @@ class ProcessDialogueChannelV1:
         return self._lifecycle.cancelled or bool(
             self._cancellation_probe is not None and self._cancellation_probe()
         )
+
+    def check_active(self) -> None:
+        """Apply the dialogue stop conditions to work between pipe operations."""
+        if self.cancellation_requested():
+            raise ProcessSupervisionError("PSV1-CANCELLED", "cancellation")
+        if time.monotonic() >= self._deadline:
+            raise ProcessSupervisionError("PSV1-DEADLINE", "deadline")
+        self._lines.check_peer()
 
     def stop_reads(self) -> None:
         """Wake this dialogue consumer only; capture and descriptor owners continue."""

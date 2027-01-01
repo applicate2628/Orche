@@ -954,6 +954,22 @@ trusted launch and terminal receipt, cumulative model admission, interruption
 and restart, and independently observed automatic delivery before closure.
 The two measurements above remain separate from inference token counts.
 
+**1 January checkpoint.** With the 14,936-byte clean entry and reversible
+Codex text rendering, the largest wire frame is 13,366 bytes for either
+route. The resulting 28,302-byte retrieval peak differs from the raw
+procedure measurements in Table B.5. Before the task, the cumulative
+charge is 38,599 bytes for review (four frames) and 43,925 for resume
+(five). Keep both the per-retrieval and cumulative checks. Neither counts
+the complete inference request.
+
+Both Windows clients passed the explicit retained-release hook checks and
+synthetic invocations. Automatic retained-release selection remains with
+[#201](https://github.com/applicate2628/Orche/pull/201). A linked global
+instruction file also exceeds the supported budget. Require an admitted
+regular-file profile with full rule coverage and fresh trust verification
+before the managed client run. Do not transfer trust, omit global rules
+or count the explicit hook check as launch acceptance.
+
 **Observed boundary on Windows before #250.** An isolated Codex 0.180.0 thread
 received all five engineering procedures in order after local readback.
 Changing a child override after the first frame discarded the buffer

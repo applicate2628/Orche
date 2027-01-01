@@ -14,7 +14,7 @@
     },
     "process_supervision/process_runner.py": {
       "source": "scripts/process_supervision/process_runner.py",
-      "sha256": "cb9f09c8aa749e836104110c6327e62c85de573a7a67139e71e18ca361ad3c4b",
+      "sha256": "76b91e0cb73abe81528779f68fa722d83f3fefe5d2d0aa327c07231845df558b",
       "destination": "scripts/process_supervision/process_runner.py"
     },
     "invoke-codex-prompt.py": {
@@ -169,7 +169,7 @@
     },
     "process_supervision/codex_stages.py": {
       "source": "scripts/process_supervision/codex_stages.py",
-      "sha256": "6a26ae0d071a163a083aadb5db0226e14f15867c42018d5ae80fca510ebf1955",
+      "sha256": "8495d9594e18311c9521c860602321b1be98b89c43d1c116b88fd025651b7b40",
       "destination": "scripts/process_supervision/codex_stages.py"
     }
   }

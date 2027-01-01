@@ -31,7 +31,7 @@ def _identifier(value):
 class CodexStages:
     """No turn before all source checks and ordered client acknowledgements."""
 
-    def __init__(self, frames: tuple[str, ...], entry: Path, recheck: Callable[[], None]):
+    def __init__(self, frames: tuple[str, ...], entry: Path, recheck: Callable[[Callable[[], None]], None]):
         _require(type(frames) is tuple and frames and callable(recheck))
         _require(all(type(s) is str and s.strip() for s in frames))
         self.frames = frames
@@ -41,6 +41,7 @@ class CodexStages:
         self._thread = None
         self._settings = None
         self._turn = None
+        self._completed_answer = None
         self._output = None
         self.warnings = 0
         self._digest = hashlib.sha256()
@@ -75,6 +76,9 @@ class CodexStages:
                 _require(terminal and info.get("turnId") == self._turn
                          and info.get("threadId") == self._thread
                          and info["item"]["type"] in ("userMessage", "agentMessage", "reasoning"))
+                if name == "item/completed" and info["item"]["type"] == "agentMessage":
+                    _require(self._completed_answer is None)
+                    self._completed_answer = (_identifier(info["item"]["id"]), info["item"]["text"])
             elif name == "turn/started":
                 _require(terminal and info.get("threadId") == self._thread
                          and info["turn"]["id"] == self._turn)
@@ -116,12 +120,12 @@ class CodexStages:
                               cwd=started["cwd"], sandboxPolicy=started["sandbox"],
                               approvalPolicy=started["approvalPolicy"], effort=effort)
         for frame in self.frames:
-            self.recheck()
+            self.recheck(pipe.check_active)
             message = {"type": "message", "role": "user",
                        "content": [{"type": "input_text", "text": frame}]}
             reply = self._request(pipe, "thread/inject_items", threadId=self._thread, items=[message])
             _require(reply == {})
-        self.recheck()
+        self.recheck(pipe.check_active)
         response = self._request(pipe, "turn/start", threadId=self._thread, model=model,
                                  effort=effort, input=[{"type": "text", "text": body.decode(),
                                                         "text_elements": []}])
@@ -131,10 +135,14 @@ class CodexStages:
                  and completed.get("error") is None)
         items = completed["items"]
         _require(all(item["type"] in ("userMessage", "reasoning", "agentMessage") for item in items))
-        answers = [item["text"] for item in items if item["type"] == "agentMessage"]
-        _require(len(answers) == 1 and type(answers[0]) is str and answers[0].strip())
-        self.recheck()
-        self._output = answers[0].encode()
+        answers = [item for item in items if item["type"] == "agentMessage"]
+        _require(len(answers) == 1)
+        answer = answers[0]
+        _require(type(answer["text"]) is str and answer["text"].strip())
+        if self._completed_answer is not None:
+            _require(self._completed_answer == (_identifier(answer["id"]), answer["text"]))
+        self.recheck(pipe.check_active)
+        self._output = answer["text"].encode()
 
     def result(self, raw: bytes, limit: int) -> bytes:
         # Never reinterpret partial, trailing or foreign capture as an exec transcript.

@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Staged Codex review and resume now include the selected instruction files
+  in the cumulative input limit alongside all frames and the task. Each
+  retrieval still has to fit the configured Codex instruction limit.
+  Conflicting completed answers block acceptance. In-flight native checks
+  observe dialogue cancellation and deadlines and reap a stopped worker.
+
 - Updated the Windows Lead package checksums after integrating the Context
   closure changes with staged Codex delivery. The 19 approved transitions
   retain their original inputs and role pairs. This source update does not

@@ -1124,26 +1124,45 @@ def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatc
 
     monkeypatch.setattr(provider_prompt, "launch", launch)
     frames = []
+    wire_sizes = []
 
     class Peer(io.BytesIO):
         def readline(self, size):
             line = capsysbinary.readouterr().out
             assert line and len(line) + 1 == size
+            wire_sizes.append(len(line))
             frames.append(json.loads(line))
             return line
 
-    def exchange(action, tail):
+    def exchange(action, tail, *options):
         frames.clear()
+        wire_sizes.clear()
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(Peer(tail)))
         return validator.main([*source, "--check-projection", str(reference),
                                "--project", str(project), "--codex-home", str(home),
-                               "--for-action", "codex", action, "--staged-launch",
+                               "--for-action", "codex", action, "--staged-launch", *options,
                                "--launch-action", "test", "--terminal-receipt", str(tmp_path / "receipt")])
 
     for action in ("review", "resume"):
         assert exchange(action, b'{"task":"task"}') == 130
         assert [f["key"] for f in frames] == bundle["routes"]["codex"][action]
         assert calls.pop() == tuple(f["codex_text"] for f in frames)
+        entry_size = (project / "AGENTS.md").stat().st_size
+        task = b'{"task":"task"}'
+        peak = entry_size + max(wire_sizes)
+        total = entry_size + sum(wire_sizes) + len(task)
+        assert exchange(action, task, "--codex-budget", str(peak - 1)) == 1
+        assert not frames and not calls
+        with monkeypatch.context() as limits:
+            limits.setattr(provider_prompt, "PROMPT_SNAPSHOT_MAX_BYTES", total)
+            assert exchange(action, task, "--codex-budget", str(peak)) == 130
+            assert calls.pop() == tuple(f["codex_text"] for f in frames)
+            limits.setattr(provider_prompt, "PROMPT_SNAPSHOT_MAX_BYTES", total - 1)
+            assert exchange(action, task) == 1
+            assert not calls
+            limits.setattr(provider_prompt, "PROMPT_SNAPSHOT_MAX_BYTES", total - len(task))
+            assert exchange(action, task) == 1
+            assert not frames and not calls
     for body in (b"", b'{"task":"x","task":"task"}', b'{"task":"task"}{}'):
         assert exchange("review", body) == 1
         assert not calls
@@ -1151,6 +1170,35 @@ def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatc
         with pytest.raises(SystemExit):
             exchange(action, b'{"task":"task"}')
         assert not frames and not calls
+
+
+def test_staged_recheck_cancellation_reaps_blocked_dispatcher(tmp_path, monkeypatch):
+    import time
+
+    validator = load_module(VALIDATOR, "cancelled_projection")
+    started = tmp_path / "started"
+    command = [sys.executable, "-I", "-B", "-c",
+               "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(30)", str(started)]
+    processes = []
+    popen = subprocess.Popen
+
+    def track(*args, **kwargs):
+        child = popen(*args, **kwargs)
+        processes.append(child)
+        return child
+
+    def guard():
+        if started.exists():
+            raise InterruptedError("cancel")
+
+    monkeypatch.setattr(validator.subprocess, "Popen", track)
+    before = time.monotonic()
+    with pytest.raises(InterruptedError, match="cancel"):
+        validator._run_projection(command, b"x" * 1024 * 1024, guard)
+    assert len(processes) == 1 and processes[0].poll() is not None
+    assert time.monotonic() - before < 5
+    retry = [sys.executable, "-I", "-B", "-c", "print('ok')"]
+    assert validator._run_projection(retry, b"", lambda: None).stdout.strip() == b"ok"
 
 
 def test_staged_codex_retrieval_requires_fresh_complete_readback(tmp_path, monkeypatch, capsysbinary):

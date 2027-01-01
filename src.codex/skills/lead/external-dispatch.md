@@ -175,7 +175,7 @@ echoing the frame. Send the JSON task after the final echo. Require the same
 hook trust, launch policy, terminal receipt and independent acceptance.
 The option has no publication route.
 
-The prompt file is the only governance an external Command-Line Interface (CLI) inherits. Before launch it must:
+For a file-based external Command-Line Interface (CLI) handoff, supply all required governance through the prompt file. Before launch it must:
 
 - Remain a raw, caller-authored handoff. The provider-neutral `provider_prompt.py::launch` wrapper seam snapshots and prefixes the installed `scripts/external-prompt-governance.md` projection in memory; its sole authored source is `shared/external-prompt-governance.md`. Role and provider documents must reference this seam and must not copy its policy text. Prefer the working approved thin `invoke-<provider>-prompt` wrapper for substantive provider tasks. If it is defective, declared owner-equivalent launch must preserve the same snapshot and inclusion of the canonical governance projection and unchanged handoff, alongside every admitted prompt/authentication/capability/process/output/terminal guarantee; unvalidated raw provider Command-Line Interface (CLI) prompt routes remain unsupported. Record actual manual provenance without impersonating the wrapper.
 - Include the complete handoff template verbatim from the owning `subagent-contracts.md`, including its mandatory pre-dispatch fill rule and defect-class completeness trigger; this contract cites that owner and does not reproduce its field list.

@@ -465,9 +465,39 @@ def _rule_profile(path: Path | None) -> dict:
     return profile
 
 
+def _run_projection(command, data: bytes, guard: Callable[[], None] | None):
+    if guard is None:
+        return subprocess.run(command, input=data, capture_output=True, timeout=20)
+
+    # On Windows even writing stdin can block. Keep cancellation and the
+    # dialogue deadline observable until both the child and its pipes settle.
+    import time
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    guard()
+    deadline = time.monotonic() + 20
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as child, ThreadPoolExecutor(max_workers=1) as worker:
+        try:
+            transfer = worker.submit(child.communicate, data)
+            while not transfer.done():
+                guard()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, 20)
+                wait([transfer], timeout=min(0.05, remaining))
+            out, err = transfer.result()
+            guard()
+            return subprocess.CompletedProcess(command, child.returncode, out, err)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
+
 def _project_instructions(root: Path, native: Path, route: list[str] | None = None, *,
                           retrieval_only: bool = False, codex_text: bool = False,
-                          profile: dict | None = None,
+                          profile: dict | None = None, guard: Callable[[], None] | None = None,
                           ) -> tuple[dict, list[str] | None, dict[str, str] | None]:
     """Only send authored policy and explicit rule data, never observed client layers."""
     from production_installer import (
@@ -483,9 +513,9 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
         sources["codex_text"] = True
     if profile is not None:
         sources["rule_profile"] = profile
-    result = subprocess.run(
+    result = _run_projection(
         [str(native.resolve(strict=True)), "project-instructions", *(route or ())],
-        input=json.dumps(sources, ensure_ascii=False).encode(), capture_output=True, timeout=20,
+        json.dumps(sources, ensure_ascii=False).encode(), guard,
     )
     if result.returncode or result.stderr:
         raise ValueError("native instruction projection refused")
@@ -536,7 +566,7 @@ def _git_marker(directory: Path) -> bool:
     return True
 
 
-def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, str | None]:
+def _check_codex_chain(args, proposal_size: int, *, report: bool, guard=None) -> tuple[dict[Path, str | None], int]:
     """Observe explicit layers only. Client-specific framing is not a file."""
     from production_installer import _contains_reparse
     observed = {}
@@ -617,9 +647,9 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
             # Even cwd == project can inherit an unmeasured ancestor entry.
             raise ValueError("Codex project is below the selected repository root")
     request["budget"] = budget
-    result = subprocess.run(
+    result = _run_projection(
         [str(args.native_projection.resolve(strict=True)), "check-codex-chain"],
-        input=json.dumps(request).encode(), capture_output=True, timeout=20,
+        json.dumps(request).encode(), guard,
     )
     if result.returncode or result.stderr or not result.stdout.strip().isdigit():
         reason = result.stderr.strip()
@@ -629,7 +659,7 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool) -> dict[Path, 
         raise ValueError("Codex chain refused")
     if report:
         print(f"Selected Codex files: {int(result.stdout)} bytes, excluding client framing", file=sys.stderr)
-    return observed
+    return observed, int(result.stdout)
 
 
 def _hook_directory(args) -> tuple[Path, os.stat_result]:
@@ -863,8 +893,8 @@ def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None], *, tas
         recheck()
 
 
-def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str]) -> tuple[
-    bytes, list[str] | None, bytes | tuple[bytes, ...], dict[Path, str | None]
+def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str], guard=None) -> tuple[
+    bytes, list[str] | None, bytes | tuple[bytes, ...], dict[Path, str | None], int
 ]:
     from production_installer import CODEX_BEGIN, CODEX_END, _render_codex_document
 
@@ -880,14 +910,14 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         root, args.native_projection, args.for_action,
         retrieval_only=args.launch_action is None and not (args.hook or args.check_hook_settings),
         codex_text=args.stage_action == "codex_text" and not args.staged_launch,
-        profile=profile,
+        profile=profile, guard=guard,
     )
     if args.staged_launch:
         # Admission above always uses the ordinary managed Rust route.
         # The text renderer has no launch authority, even for the same keys.
         reference, keys, rendered = _project_instructions(
             root, args.native_projection, args.for_action,
-            retrieval_only=True, codex_text=True, profile=profile,
+            retrieval_only=True, codex_text=True, profile=profile, guard=guard,
         )
         if reference != bundle or keys != delivery:
             raise ValueError("unbound staged rendering")
@@ -1002,8 +1032,17 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         if budget is not None and total > budget:
             print(f"FAIL: {client} proposal exceeds budget by {total - budget} bytes", file=sys.stderr)
             raise ValueError("over budget")
+    staged_bytes = 0
     if args.project is not None:
-        existing.update(_check_codex_chain(args, sizes["AGENTS.md"], report=report))
+        layers, peak = _check_codex_chain(args, sizes["AGENTS.md"], report=report, guard=guard)
+        existing.update(layers)
+        if args.staged_launch:
+            # Rust already counted the largest wire frame with all selected
+            # instruction layers. Count those layers once across the exchange.
+            lengths = [len(frame) for frame in selected]
+            staged_bytes = peak - max(lengths) + sum(lengths)
+            if report:
+                print(f"Staged Codex layers and frames: {staged_bytes} bytes before task", file=sys.stderr)
     # Canonical bytes, including all deferred text, import, fences and source map.
     if args.list_rules:
         bundle = {key: bundle[key] for key in ("rule_catalog", "routes", "retrieval_only")}
@@ -1026,10 +1065,10 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             raise ValueError("noncanonical projection or unknown inventory")
     # Include local inputs only in the in-memory comparison across the
     # blocking read. Equal budgets do not imply equal instructions.
-    return encoded, delivery, selected, existing
+    return encoded, delivery, selected, existing, staged_bytes
 
 
-def _launch_staged(args, frames, recheck):
+def _launch_staged(args, frames, recheck, staged_bytes):
     """Explicit opt-in. The readback peer supplies one framed task after the final echo."""
     from provider_prompt import PROMPT_SNAPSHOT_MAX_BYTES, launch, parse_control, validate_snapshot_control
     from process_supervision.codex_stages import CodexStages
@@ -1039,7 +1078,7 @@ def _launch_staged(args, frames, recheck):
     validate_snapshot_control("codex", control)
     if not control.topic or not control.terminal_receipt:
         raise ValueError("managed staged launch requires a topic and receipt")
-    remaining = PROMPT_SNAPSHOT_MAX_BYTES - sum(map(len, frames))
+    remaining = PROMPT_SNAPSHOT_MAX_BYTES - staged_bytes
     if remaining <= 0:
         raise ValueError("oversized procedure set")
     _stage_action(frames, recheck, task_follows=True)
@@ -1061,20 +1100,22 @@ def _launch_staged(args, frames, recheck):
 def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None = None) -> int:
     nonces = defaultdict(lambda: secrets.token_hex(16))
     checked = _checked_projection(args, root, report=True, nonces=nonces)
-    encoded, delivery, selected, _ = checked
+    encoded, delivery, selected, _, staged_bytes = checked
 
-    def recheck() -> None:
+    def recheck(guard=None) -> None:
+        if guard is not None:
+            guard()
         # Standard input can block across a policy update. Repeat the same
         # checks after reading it, including when both source and reference
         # have been replaced with a newer, internally consistent pair.
         ok, _ = validate(args.spine, args.size_cap)
-        if not ok or _checked_projection(args, root, report=False, nonces=nonces) != checked:
+        if not ok or _checked_projection(args, root, report=False, nonces=nonces, guard=guard) != checked:
             raise ValueError("instruction projection changed during input")
 
     if isinstance(selected, tuple):
         try:
             if args.launch_action is not None:
-                return _launch_staged(args, selected, recheck)
+                return _launch_staged(args, selected, recheck, staged_bytes)
             _stage_action(selected, recheck)
         except KeyboardInterrupt:
             print("Interrupted: incomplete stage readback", file=sys.stderr)

@@ -15,6 +15,10 @@ class Pipe:
         self.sent = []
         self.raw = b""
 
+    def check_active(self):
+        if self.fault == "cancelled" and len(self.sent) == 4:
+            raise InterruptedError
+
     def write_line(self, line):
         request = json.loads(line)
         self.sent.append(request)
@@ -44,7 +48,14 @@ class Pipe:
             result = {"turn": {"id": "one"}}
         self.input.append(dict(id=seq, result=result))
         if method == "turn/start":
-            answer = dict(type="agentMessage", text="GATE: REVISE")
+            answer = dict(type="agentMessage", id="answer", text="GATE: REVISE")
+            notification = answer.copy()
+            if self.fault == "conflict":
+                notification["text"] = "GATE: BLOCKED"
+            if self.fault == "wrong-id":
+                notification["id"] = "another"
+            self.input.append(dict(method="item/completed",
+                                   params=dict(threadId="t", turnId="one", item=notification)))
             items = [answer]
             if self.fault == "two":
                 items.append(answer)
@@ -61,13 +72,14 @@ class Pipe:
 
 @pytest.mark.parametrize("fault", [
     "extra-source", "replay", "interrupted", "server-request", "settings", "drift",
-    "two", "tool", "foreign", None,
+    "two", "tool", "foreign", "conflict", "wrong-id", "cancelled", None,
 ])
 def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
     pipe = Pipe(tmp_path, fault)
     checks = []
 
-    def check():
+    def check(guard):
+        guard()
         checks.append(len(pipe.sent))
         if fault == "drift" and len(checks) == 3:
             raise ValueError("changed")
@@ -77,7 +89,9 @@ def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
     if fault:
         with pytest.raises((ValueError, InterruptedError)):
             stage.run(pipe, **args)
-        if fault not in ("two", "tool", "foreign"):
+        if fault == "cancelled":
+            assert len(pipe.sent) == 4
+        if fault not in ("two", "tool", "foreign", "conflict", "wrong-id"):
             assert all(row["method"] != "turn/start" for row in pipe.sent)
         with pytest.raises(ValueError):
             stage.result(pipe.raw, 512)

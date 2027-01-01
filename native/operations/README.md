@@ -307,8 +307,11 @@ For Windows Codex review or resume only, the source validator accepts
 `--staged-launch` immediately before `--launch-action`. Use the normal
 managed topic and fresh terminal receipt. Use a direct native executable
 and the canonical model and reasoning flags. The ordinary Rust admission
-must succeed independently of the reversible text rendering. The project
-entry and every frame must fit together within the configured byte cap.
+must succeed independently of the reversible text rendering. For each
+retrieval, the selected instruction layers plus one complete wire frame
+must fit the configured Codex limit (at most 32,768 bytes). Separately,
+the 16 MiB input limit covers the layers once, all wire frames and the
+raw task envelope. Neither byte count measures model context.
 An isolated local receiver checks each line against the reviewed route,
 echoes it byte for byte immediately, then sends one UTF-8 JSON object
 `{"task":"..."}` and closes its input to Orche. Read the terminal receipt
