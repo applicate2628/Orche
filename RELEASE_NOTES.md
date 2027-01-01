@@ -7,6 +7,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- An explicitly commissioned owner-local private history capture can now
+  retain its separate, bounded original in the existing protected local
+  namespace, alongside the unchanged compact witness. The trusted owner
+  can recover a verified exact original without rescanning history; witness-only,
+  partial and changed cases remain unavailable. This does not retain or
+  authenticate another reviewer's result, qualify a reviewer, or grant
+  publication authority. Ordinary witness-only capture is unchanged.
+
 - The Codex and Claude UI test-engineer and Windows GUI manual-testing
   role instructions now point to the existing canonical QA bug creation
   procedure before choosing the registry-write route. Their own UI evidence,
