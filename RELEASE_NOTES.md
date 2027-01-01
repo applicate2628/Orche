@@ -14,6 +14,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   append and the one-emitted-revision scope remain unchanged. This is a
   producer coordination prerequisite, not a complete navigation inventory.
 
+- Reopening an archived bug now places its new current record with the
+  existing native create-only lifecycle writer. If an independent writer
+  creates the same identity first, its record is retained and reopening
+  refuses rather than replacing it. Existing successor formats and ordinary
+  board refresh are unchanged; no complete Context inventory is claimed.
+
 - Codex trust checks and run-ledger helpers now start Python with bytecode
   writes disabled. Their imports can no longer add cache files to a sealed
   package. Existing extra files still fail package verification.

@@ -9340,6 +9340,54 @@ def test_flat_categories_archive_replay_and_reopen_successor(tmp_path: Path) -> 
     module.audit(root)
 
 
+def test_bug_reopen_preserves_late_independent_current_record(tmp_path: Path, monkeypatch) -> None:
+    module = load_module()
+    root = tmp_path / "repo"
+    instant = "2026-08-01T00:00:00Z"
+    predecessor, successor = "bug-original", "bug-successor"
+    source = root / "work-items" / "bugs" / f"{predecessor}.md"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(_terminal_record("bug", instant).encode())
+    inventory = root / "incoming.json"
+    write(inventory, json.dumps({"reference": f"bug:{predecessor}", "incomingLinks": []}))
+    archived = module.migrate_legacy(root, f"bug:{predecessor}", incoming_links_inventory=inventory)
+    archive_before = archived.read_bytes()
+    readme = root / "work-items" / "README.md"
+    readme_before = readme.read_bytes()
+    current = source.with_name(f"{successor}.md")
+    proposed = f"id: {successor}\ncontext: standalone\nstatus: open\nReopens: {predecessor}\n".encode()
+    independent = f"id: {successor}\ncontext: adjacent-finding\nstatus: open\n".encode()
+    preflight = module._preflight_readme
+    created = []
+
+    def independent_writer(*args, **kwargs):
+        result = preflight(*args, **kwargs)
+        if not created:
+            # The supported default permits a direct writer independent of
+            # the lifecycle lock. Its first creation owns this destination.
+            with current.open("xb") as stream:
+                stream.write(independent)
+            info = current.lstat()
+            created.append((info.st_dev, info.st_ino))
+        return result
+
+    monkeypatch.setattr(module, "_preflight_readme", independent_writer)
+    refused = False
+    try:
+        module.reopen_category_record(root, f"bug:{predecessor}", successor, proposed)
+    except module.LifecycleError:
+        refused = True
+
+    assert len(created) == 1
+    assert current.read_bytes() == independent
+    info = current.lstat()
+    assert (info.st_dev, info.st_ino) == created[0]
+    assert refused
+    assert archived.read_bytes() == archive_before
+    assert readme.read_bytes() == readme_before
+
+
+
 def test_decision_v1_terminal_migration_preflights_schema_before_effects(
     tmp_path: Path,
 ) -> None:
