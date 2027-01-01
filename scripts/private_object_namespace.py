@@ -561,13 +561,22 @@ class WindowsPrivateObjectOwnerV1:
         _metadata_slot=None,
         _metadata_absolute: bool = False,
         _new_private_receipt: bool = False,
+        _new_private_original_nonce: str | None = None,
     ) -> int:
         """Root-relative native operation; read-only is for existing objects only."""
         if _new_private_receipt:
             import re
+            if _new_private_original_nonce is None:
+                receipt_name = name == ".writing" or re.fullmatch(r"[0-9a-f]{32}[.]json", name)
+            else:
+                receipt_name = (type(_new_private_original_nonce) is str
+                                and re.fullmatch(r"[0-9a-f]{32}", _new_private_original_nonce)
+                                and name == _new_private_original_nonce + ".original.json")
             if (directory or not create or security_descriptor is None or not read_control or read_only
-                    or _metadata_only or not (name == ".writing" or re.fullmatch(r"[0-9a-f]{32}[.]json", name))):
+                    or _metadata_only or not receipt_name):
                 raise ValueError("receipt disposition requires a newly created private receipt")
+        elif _new_private_original_nonce is not None:
+            raise ValueError("private original requires its fresh receipt operation")
         if _metadata_slot is not None and (not _metadata_only or _metadata_slot.value is not None):
             raise ValueError("native output slot requires an unowned metadata-only observation")
         if _metadata_absolute and (
@@ -1127,7 +1136,7 @@ def _receipt_windows_disposition(handle, pending):
         raise OSError("private receipt disposition unverified")
 
 
-def _receipt_windows_file(parent, name):
+def _receipt_windows_file(parent, name, *, original_nonce=None):
     """New protected FILE_CREATE, no sharing; arm deletion before writing anything."""
     import ctypes
     import msvcrt
@@ -1136,6 +1145,7 @@ def _receipt_windows_file(parent, name):
         handle = WindowsPrivateObjectOwnerV1.open_relative(
             parent, name, directory=False, create=True, security_descriptor=sd,
             read_control=True, _new_private_receipt=True,
+            _new_private_original_nonce=original_nonce,
         )
     finally:
         free = ctypes.WinDLL("kernel32", use_last_error=True).LocalFree
@@ -1175,65 +1185,87 @@ def _receipt_write_verified(stream, data):
     return now
 
 
-def _write_private_publication_receipt(directory, request, data):
-    """One fresh slot; an interrupted preparation is not a receivable object."""
+# The ordinary witness remains capped at 16 KiB. A complete original can
+# contain base64 of up to 64 MiB of blobs and up to 64 MiB of metadata.
+_MAX_PRIVATE_ORIGINAL_BYTES = 160 * 1048576
+
+
+def _write_private_publication_receipt(directory, request, data, *, original=None):
+    """One fresh owner slot; an opted-in original is a distinct paired member."""
     import re
     if not re.fullmatch(r"[0-9a-f]{32}", request) or type(data) is not bytes or not 0 < len(data) <= 16384:
         return False
+    members = [(request + ".json", data)]
+    if original is not None:
+        if type(original) is not bytes or not 0 < len(original) <= _MAX_PRIVATE_ORIGINAL_BYTES:
+            return False
+        members.append((request + ".original.json", original))
     directory = Path(directory)
-    name = request + ".json"
     try:
         if os.name == "nt":
             import msvcrt
             from contextlib import ExitStack
             with ExitStack() as payload:
+                streams = []
                 with publication_private_namespace(directory):
                     parent = WindowsPrivateObjectOwnerV1._open_verified_handle(directory, directory=True, share_delete=False)
                     try:
                         if not _verified_current_windows_owner(parent) or any(directory.iterdir()):
                             return False
-                        # One exclusive fresh sentinel serializes all IDs, independent of
-                        # list timing. It is always auto-disposed and contains no data.
+                        # One exclusive fresh sentinel serializes all IDs and both members.
                         with _receipt_windows_file(parent, ".writing"):
-                            if any(p.name != ".writing" for p in directory.iterdir()):
-                                return False
-                            stream = payload.enter_context(_receipt_windows_file(parent, name))
-                            _receipt_write_verified(stream, data)
+                            expected = {".writing"}
+                            for name, content in members:
+                                if any(p.name not in expected for p in directory.iterdir()):
+                                    return False
+                                typed = {"original_nonce": request} if name == request + ".original.json" else {}
+                                stream = payload.enter_context(_receipt_windows_file(parent, name, **typed))
+                                _receipt_write_verified(stream, content)
+                                streams.append(stream)
+                                expected.add(name)
                     finally:
                         _close_windows_handle(parent, "CloseHandle(receipt parent)")
-                # The data handle alone still exists, unshareable and delete-pending.
-                # If namespace exit/close failed, this statement is never reached:
-                # closing the owned handle removes the fresh file instead of publishing.
-                data_handle = msvcrt.get_osfhandle(stream.fileno())
+                # Both handles remain unshareable and delete-pending until the
+                # same namespace lease has settled. A failed close is unknown.
+                handles = [msvcrt.get_osfhandle(stream.fileno()) for stream in streams]
                 try:
-                    _receipt_windows_disposition(data_handle, False)
-                except BaseException:
-                    # Clearing may already have taken effect. This is still the
-                    # held, unshareable, fresh object, never a pathname disposition.
-                    _receipt_windows_disposition(data_handle, True)
+                    for handle in handles:
+                        _receipt_windows_disposition(handle, False)
+                except BaseException as failure:
+                    # Only these fresh, still-held objects are compensated.
+                    for handle in handles:
+                        try:
+                            _receipt_windows_disposition(handle, True)
+                        except BaseException:
+                            failure.add_note("private receipt disposition incomplete")
                     raise
             return True
-        # POSIX: keep a held private directory descriptor while all proof-bearing
-        # write/readback and namespace leases settle. The atomic, no-clobber link
-        # is the final publication effect; no path outside that directory is reopened.
+        # Preserve the existing POSIX no-clobber, held-directory publication.
+        # A partial pair is never a durable original, even after interruption.
         rootfd = None
         try:
             with publication_private_namespace(directory):
                 rootfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
                 if os.listdir(rootfd):
                     return False
-                fd = os.open(".pending", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                             0o600, dir_fd=rootfd)
-                with os.fdopen(fd, "w+b") as stream:
-                    if os.listdir(rootfd) != [".pending"]:
-                        return False
-                    meta = _receipt_write_verified(stream, data)
-            current = os.stat(".pending", dir_fd=rootfd, follow_symlinks=False)
-            if not os.path.samestat(meta, current) or current.st_size != len(data) or current.st_nlink != 1:
-                return False
-            os.link(".pending", name, src_dir_fd=rootfd, dst_dir_fd=rootfd, follow_symlinks=False)
-            # The prepared alias belongs to this same inode, not another writer.
-            os.unlink(".pending", dir_fd=rootfd)
+                prepared = []
+                expected = set()
+                for index, (name, content) in enumerate(members):
+                    pending = ".pending" if index == 0 else ".original.pending"
+                    fd = os.open(pending, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                 0o600, dir_fd=rootfd)
+                    expected.add(pending)
+                    with os.fdopen(fd, "w+b") as stream:
+                        if set(os.listdir(rootfd)) != expected:
+                            return False
+                        meta = _receipt_write_verified(stream, content)
+                    prepared.append((pending, name, meta, len(content)))
+            for pending, name, meta, size in prepared:
+                current = os.stat(pending, dir_fd=rootfd, follow_symlinks=False)
+                if not os.path.samestat(meta, current) or current.st_size != size or current.st_nlink != 1:
+                    return False
+                os.link(pending, name, src_dir_fd=rootfd, dst_dir_fd=rootfd, follow_symlinks=False)
+                os.unlink(pending, dir_fd=rootfd)
         finally:
             if rootfd is not None:
                 os.close(rootfd)
@@ -1242,16 +1274,20 @@ def _write_private_publication_receipt(directory, request, data):
         return False
 
 
-def _receipt_read_bytes(directory, request):
-    """Only return bytes after closing this exact existing private file and namespace."""
+def _receipt_read_bytes(directory, request, *, paired=False, original=False):
+    """Only return exact member bytes after the declared owner namespace settles."""
     import re
-    if type(request) is not str or not re.fullmatch(r"[0-9a-f]{32}", request):
+    if (type(request) is not str or not re.fullmatch(r"[0-9a-f]{32}", request)
+            or (original and not paired)):
         return None
-    path = directory / (request + ".json")
+    witness_name, original_name = request + ".json", request + ".original.json"
+    names = {witness_name, original_name} if paired else {witness_name}
+    path = directory / (original_name if original else witness_name)
+    limit = _MAX_PRIVATE_ORIGINAL_BYTES if original else 16384
     try:
         with publication_private_namespace(directory, existing_only=True):
             with os.scandir(directory) as entries:
-                if any(entry.name != path.name for entry in entries):
+                if {entry.name for entry in entries} != names:
                     return None
             if os.name == "nt":
                 import ctypes
@@ -1285,7 +1321,7 @@ def _receipt_read_bytes(directory, request):
                     current = os.fstat(parent)
                     if (not os.path.samestat(current, directory.lstat())
                             or current.st_uid != os.geteuid() or stat.S_IMODE(current.st_mode) & 0o077
-                            or os.listdir(parent) != [path.name]):
+                            or set(os.listdir(parent)) != names):
                         return None
                     # Qualify the name before opening, and protect against a
                     # concurrent replacement with a special file while opening.
@@ -1300,7 +1336,7 @@ def _receipt_read_bytes(directory, request):
                 if os.name != "nt" and not os.path.samestat(observed, meta):
                     return None
                 if (not stat.S_ISREG(meta.st_mode) or _metadata_is_reparse(meta) or meta.st_nlink != 1
-                        or not 0 < meta.st_size <= 16384 or (os.name != "nt" and
+                        or not 0 < meta.st_size <= limit or (os.name != "nt" and
                         (meta.st_uid != os.geteuid() or stat.S_IMODE(meta.st_mode) != 0o600))):
                     return None
                 data = stream.read(meta.st_size + 1)
@@ -1425,6 +1461,69 @@ def write_private_capture_witness(workspace, repo, receipt):
         return (_write_private_publication_receipt(directory, receipt["requestId"], _receipt_wire(receipt))
                 and read_private_capture_witness(workspace, repo, receipt["requestId"], receipt["scope"]) == receipt)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _original_matches_witness(original, witness):
+    # Full packet and blob identity is recomputed by the trusted scanner, not
+    # asserted by this storage owner. Do not allow unrelated artifact roles.
+    return (type(original) is dict and set(original) == {"status", "packet", "content", "unsupported"}
+            and original["status"] == "reviewable" and original["unsupported"] == []
+            and type(original["packet"]) is dict
+            and original["packet"].get("packetId") == witness["material"]["packetId"]
+            and type(original["content"]) is dict)
+
+
+def read_private_capture_custody(workspace, repo, request, expected_scope):
+    """Read the explicitly paired original; legacy witness-only readers never open it."""
+    import hashlib
+    import json
+    try:
+        if (type(expected_scope) is not dict or not _RECEIPT_BINDING_KEYS <= expected_scope.keys()
+                or not _history_receipt_workspace(workspace, repo)):
+            return None
+        directory = Path(workspace) / ".orche-private-history"
+        data = _receipt_read_bytes(directory, request, paired=True)
+        if data is None:
+            return None
+        witness = json.loads(data)
+        if (not _valid_private_capture_witness(witness) or witness["requestId"] != request
+                or _receipt_wire(witness) != data or any(
+                    k not in witness["scope"] or witness["scope"][k] != v for k, v in expected_scope.items())):
+            return None
+        raw = _receipt_read_bytes(directory, request, paired=True, original=True)
+        if raw is None:
+            return None
+        original = json.loads(raw)
+        if (type(original) is not dict or set(original) != {"schema", "witnessSha256", "material"}
+                or original["schema"] != "orche.private-history-original.v1"
+                or original["witnessSha256"] != hashlib.sha256(data).hexdigest()
+                or not _original_matches_witness(original["material"], witness)
+                or _receipt_wire(original) != raw
+                or _receipt_read_bytes(directory, request, paired=True) != data):
+            return None
+        return {"witness": witness, "material": original["material"]}
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, MemoryError):
+        return None
+
+
+def write_private_capture_custody(workspace, repo, receipt, material):
+    """One fresh, explicit companion in the existing private owner namespace."""
+    import hashlib
+    try:
+        if (not _history_receipt_workspace(workspace, repo)
+                or not _valid_private_capture_witness(receipt)
+                or not _original_matches_witness(material, receipt)):
+            return False
+        data = _receipt_wire(receipt)
+        original = _receipt_wire({"schema": "orche.private-history-original.v1",
+                                  "witnessSha256": hashlib.sha256(data).hexdigest(),
+                                  "material": material})
+        directory = Path(workspace) / ".orche-private-history"
+        return (_write_private_publication_receipt(directory, receipt["requestId"], data, original=original)
+                and read_private_capture_custody(workspace, repo, receipt["requestId"], receipt["scope"])
+                == {"witness": receipt, "material": material})
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, MemoryError):
         return False
 
 

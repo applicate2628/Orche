@@ -8567,13 +8567,16 @@ def _private_capture_commission(workspace, checkout, source_oid, destination_oid
 
 
 def prepare_private_history_capture(workspace, checkout, source_oid, destination_oid, request_id, *,
-                                    remote, destination, source):
-    """Explicit owner-local non-sending capture. Raw material stays in this process.
+                                    remote, destination, source, durable_custody=False):
+    """Explicit owner-local non-sending capture.
 
-    Only the compact identity witness is persisted. No authority or review
-    result is received here, and missing material is not repaired by a scan.
+    By default only the compact witness is persisted. On a separately selected
+    fresh durable case, its original is stored in a distinct private companion
+    by that same owner. Neither route receives a review or grants authority.
     """
     unavailable = {"status": "unavailable", "publicationAuthority": False, "stage": "commission"}
+    if type(durable_custody) is not bool:
+        return unavailable
     try:
         commission = _private_capture_commission(workspace, checkout, source_oid, destination_oid,
                                                   request_id, remote, destination, source)
@@ -8620,7 +8623,14 @@ def prepare_private_history_capture(workspace, checkout, source_oid, destination
                          "requestId": cap.nonce, "scope": scope, "settlement": "complete",
                          "readerExitCode": reader.returncode, "material": identity}
             unavailable["stage"] = "witness"
-            if deadline.remaining() > 0 and namespace["write_private_capture_witness"](cap.workspace, root, candidate):
+            if deadline.remaining() <= 0:
+                return
+            if durable_custody:
+                unavailable["stage"] = "original-custody"
+                if (namespace["write_private_capture_custody"](cap.workspace, root, candidate, material)
+                        and deadline.remaining() > 0):
+                    witness = candidate
+            elif namespace["write_private_capture_witness"](cap.workspace, root, candidate):
                 witness = candidate
 
         material = capture_history_review(remote, destination, source_revision=source,
@@ -8633,24 +8643,30 @@ def prepare_private_history_capture(workspace, checkout, source_oid, destination
 
 
 def read_private_history_capture(workspace, checkout, source_oid, destination_oid, request_id, material, *,
-                                 remote, destination, source):
-    """Reconcile only independently supplied material and the compact owner witness.
+                                 remote, destination, source, durable_custody=False, _recover=None):
+    """Reconcile independently supplied material or an explicit durable original.
 
+    Only the recovery owner can receive the original into an empty custody.
     Re-observe the actual configured recipient/ref, not the old caller's claim.
     No history traversal, capture, policy mutation or publication authority.
     """
     unavailable = {"status": "unavailable", "publicationAuthority": False}
+    recovering = _recover is not None
+    if (type(durable_custody) is not bool or (material is None) != recovering
+            or (recovering and (not durable_custody or type(_recover) is not PrivateReviewCustody
+                                or _recover.material is not None))):
+        return unavailable
     try:
         commission = _private_capture_commission(workspace, checkout, source_oid, destination_oid,
                                                   request_id, remote, destination, source)
         if commission is None:
             return unavailable
         root, cap, namespace, policy, snapshot = commission
-        identity = _private_capture_material(material, policy)
+        identity = None if recovering else _private_capture_material(material, policy)
         deadline = _new_scan_budget(_SCAN_DEADLINE_SECONDS)
         object_format = _detect_git_object_format(_remaining_seconds(deadline))
         if (_resolve_commit(source, _remaining_seconds(deadline), object_format=object_format) != source_oid
-                or material["packet"]["repository"] != cap.repository["repository"]):
+                or (not recovering and material["packet"]["repository"] != cap.repository["repository"])):
             return unavailable
 
         async def receiver():
@@ -8668,7 +8684,20 @@ def read_private_history_capture(workspace, checkout, source_oid, destination_oi
             return unavailable
         binding = _private_history_binding(policy, cap.repository, remote, source, destination,
                                            source_oid, destination_oid, endpoint_id, snapshot.snapshot_id)
-        witness = namespace["read_private_capture_witness"](cap.workspace, root, request_id, binding)
+        if durable_custody:
+            retained = namespace["read_private_capture_custody"](cap.workspace, root, request_id, binding)
+            if retained is None:
+                return unavailable
+            witness, original = retained["witness"], retained["material"]
+            original_identity = _private_capture_material(original, policy)
+            if recovering:
+                material, identity = original, original_identity
+            elif original_identity != identity or original != material:
+                return unavailable
+            if material["packet"]["repository"] != cap.repository["repository"]:
+                return unavailable
+        else:
+            witness = namespace["read_private_capture_witness"](cap.workspace, root, request_id, binding)
         again, _ = _capture_review_repository(policy, root, deadline)
         current = policy.read_policy_snapshot(policy.resolve_trusted_origin(), root)
         if (witness is None or witness["material"] != identity or again != cap.repository
@@ -8676,6 +8705,8 @@ def read_private_history_capture(workspace, checkout, source_oid, destination_oi
                 or _resolve_commit(source, _remaining_seconds(deadline), object_format=object_format) != source_oid
                 or _resolve_commit("HEAD", _remaining_seconds(deadline), object_format=object_format) != source_oid):
             return unavailable
+        if recovering:
+            _recover.material = material
         return {"status": "identity-matched", "publicationAuthority": False, "witness": witness}
     except (Exception, KeyboardInterrupt):
         return unavailable
@@ -8683,12 +8714,23 @@ def read_private_history_capture(workspace, checkout, source_oid, destination_oi
 
 @dataclass
 class PrivateReviewCustody:
-    """One caller-owned in-memory case. Never print or serialize its contents."""
+    """One caller-owned in-memory case. Never print or export its contents."""
     material: dict | None = field(default=None, repr=False)
 
 
+def recover_private_history_custody(workspace, checkout, source_oid, destination_oid, request_id, *,
+                                    remote, destination, source):
+    """Recover only an independently retained exact original through the existing owner."""
+    custody = PrivateReviewCustody()
+    result = read_private_history_capture(
+        workspace, checkout, source_oid, destination_oid, request_id, None,
+        remote=remote, destination=destination, source=source, durable_custody=True, _recover=custody,
+    )
+    return custody if result["status"] == "identity-matched" else None
+
+
 def preview_private_history_review(workspace, checkout, source_oid, destination_oid, request_id, *,
-                                   remote, destination, source, custody, receive):
+                                   remote, destination, source, custody, receive, durable_custody=False):
     """Root-only in-process handoff. No CLI input, model selection, grant or push.
 
     The trusted owner retains the original material and supplies a callable
@@ -8696,10 +8738,13 @@ def preview_private_history_review(workspace, checkout, source_oid, destination_
     Reuse the same custody on recovery; never recapture a failed reconciliation.
     """
     unavailable = {"status": "unavailable", "publicationAuthority": False, "stage": "commission"}
-    if type(custody) is not PrivateReviewCustody or not callable(receive):
+    if (type(custody) is not PrivateReviewCustody or not callable(receive)
+            or type(durable_custody) is not bool):
         return unavailable
     args = workspace, checkout, source_oid, destination_oid, request_id
     refs = dict(remote=remote, destination=destination, source=source)
+    if durable_custody:
+        refs["durable_custody"] = True
     try:
         if custody.material is None:
             prepared = prepare_private_history_capture(*args, **refs)

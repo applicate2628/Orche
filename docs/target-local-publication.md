@@ -309,8 +309,8 @@ independently observed source and destination commit IDs, selected refs and
 a fresh request ID. It does not run a reviewer.
 
 The preparation returns review material only to the in-process private owner.
-The existing private namespace retains a bounded identity witness, not the
-captured contents or a copy of the findings. A witness for a complete capture
+By default the existing private namespace retains a bounded identity witness,
+not the captured contents or a copy of the findings. A witness for a complete capture
 requires qualified selection and coverage, settled resources, matching
 repository, range and receiver bindings, and successful private storage
 readback. Unsupported, incomplete or unavailable evidence is not a complete
@@ -337,6 +337,35 @@ review. Only the actual review received by its authorized owner can support
 a scoped disposition. Ordinary publication coverage, currentness, consent
 and receiver checks remain unchanged.
 
+### Retaining a newly commissioned original
+
+An explicitly commissioned **new** owner-local case may opt in to durable
+original custody with the existing in-process preparation:
+
+`scanner.prepare_private_history_capture(..., durable_custody=True)`.
+
+Select the same qualified, owner-controlled local workspace outside repositories
+and synchronization. The existing compact, non-authorizing witness remains
+`LOCAL_WORKSPACE/.orche-private-history/REQUEST_ID.json` in the unchanged
+version-1 format and size bound. A distinct `REQUEST_ID.original.json` in that
+same protected one-request namespace holds the original material, bound to
+the exact witness bytes. It is privately created, has a separate 160 MiB
+wire-size bound, and is not a report, witness, reviewed-range receipt or
+review result. Only the complete verified pair after native owner settlement
+counts as a durable original. The ordinary witness-only reader never opens
+or discloses the companion. Do not sync, publish, print or export either file.
+
+If the original process is lost, the trusted in-process owner may call
+`scanner.recover_private_history_custody` with the same workspace, checkout,
+source and destination commit IDs, request ID and selected remote/ref
+arguments. A returned `PrivateReviewCustody` holds the original in memory;
+`None` is unavailable. The owner verifies the exact original packet and
+blob bytes, witness binding, private storage, actual receiver and current
+repository and policy through the existing reconciliation path. It does not
+traverse history or reconstruct material. A witness-only, partial, changed
+or unavailable pair cannot recover a durable original. Preserve an uncertain
+case for reconciliation; do not overwrite it or recapture in its slot.
+
 ### Previewing a private review without applying it
 
 Use the standalone scanner from a trusted installation. The trusted
@@ -354,8 +383,15 @@ The scanner verifies the original witness and observes the receiver before
 and after review. Supply the same custody to retry an interrupted check.
 The owner should return an existing exact review when available. A new
 callback invocation need not repeat reviewer work. A lost process cannot
-reconstruct material from a witness. After an uncertain write, inspect
-the original case separately. Do not clear the slot or recapture to retry.
+reconstruct material from a witness. For a separately commissioned durable
+case, use the recovered custody and `durable_custody=True` in the preview;
+the original is revalidated before and after the callback. Durable original
+custody retains no independent reviewer result or receiving authority. A
+recovered original is not proof that no reviewer request was submitted. The
+receiving owner must reconcile any prior uncertain submission or receipt
+before invoking a reviewer; do not use recovery to repeat an unknown effect.
+After an uncertain write, inspect the original case separately. Do not clear
+the slot or recapture to retry.
 
 The optional [source callback](../scripts/maintenance/private_review.py)
 binds a prequalified native dispatcher, a trusted in-process session
