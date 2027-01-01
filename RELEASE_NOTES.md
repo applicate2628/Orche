@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- The optional retained-assessment material-source receipt writer now joins
+  the selected physical lifecycle transaction before assessment intake and
+  ledger/custody publication. A competing lifecycle operation refuses this
+  catalogue contribution without emitting a receipt; ordinary non-receipt
+  append and the one-emitted-revision scope remain unchanged. This is a
+  producer coordination prerequisite, not a complete navigation inventory.
+
 - Codex trust checks and run-ledger helpers now start Python with bytecode
   writes disabled. Their imports can no longer add cache files to a sealed
   package. Existing extra files still fail package verification.
