@@ -751,6 +751,18 @@ The pending text contribution becomes current only after both writer and root
 settle. A stale source or uncertain placement grants no managed close credit;
 the ordinary independent ledger route is unchanged.
 
+An enrolled current bug can leave this controlled projection through the
+existing `supersede-current-bug` writer. Its source and every changed current
+link must already be admitted by the same managed owner, with their actual
+captured bytes, physical identities and parent chains. The existing physical
+transaction retains these preimages and settles the stock relocation, link
+postimages, board and receipt. Only its exact afterimages and removed current
+source advance the projection; the archived bug and receipt remain observed
+but are not mutable incoming consumers. An exact stock replay verifies the
+already observed domain without enrolling new sources. An unknown or
+replaced source, incomplete observation or unsettled writer grants no managed
+close credit. Ordinary independent supersession is unchanged.
+
 This contract is cooperative, current-process only; no persisted list,
 root JSON authorization, cross-process generation or populated mixed root
 is qualified. A ZIP attachment not received through the exact controlled

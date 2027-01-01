@@ -5989,7 +5989,8 @@ class _ManagedNavigationDomain:
 
     def prepare_writer(self, function):
         name = function.__name__
-        if (name not in {"create_candidate", "start_item", "update_status", "create_current_bug_record"}
+        if (name not in {"create_candidate", "start_item", "update_status", "create_current_bug_record",
+                         "supersede_current_bug"}
                 or getattr(globals().get(name), "__wrapped__", None) is not function):
             return False
         self.verify()
@@ -6020,7 +6021,37 @@ class _ManagedNavigationDomain:
             bugs = self.work_items / "bugs"
             writes[bugs / f"{slug}.md"] = arguments.arguments["record_data"]
             added = (bugs,)
+        elif function.__name__ == "supersede_current_bug":
+            # The actual transition contributes inside its physical transaction.
+            # A stock exact replay must leave the already observed domain intact.
+            self.verify()
+            return
         self._advance(writes, removals, added)
+
+    def prepare_bug_supersession(self, source, links):
+        self.verify()
+        transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        request = transaction._selected_ledger_request if transaction is not None else None
+        if (transaction is None or transaction.repository_root != self.root
+                or request is None or request[0] is not supersede_current_bug.__wrapped__):
+            self._fail("managed bug supersession has no selected physical writer")
+        snapshots = (source, *(row["capture"] for row in links))
+        for snapshot in snapshots:
+            revision = _managed_navigation_revision(snapshot.path)
+            if (self.files.get(snapshot.path) != (snapshot.data, revision)
+                    or snapshot.identity != revision[0].identity
+                    or tuple((path.as_posix(), identity) for path, identity in snapshot.parent_chain.participants)
+                        != revision[0].parents):
+                self._fail("managed bug supersession preimage is not an enrolled current source")
+        transaction.observe_retained_inputs(snapshots)
+
+    def record_bug_supersession(self, source, archive, receipt, source_after, links, receipt_after, settled, expected):
+        if settled != expected:
+            self._fail("managed bug supersession lacks the exact stock settlement")
+        writes = {row["path"]: row["after"] for row in links}
+        writes.update({archive: source_after, receipt: receipt_after})
+        self._advance(writes, (source.path,), (archive.parent.parent, archive.parent))
+        _CURRENT_LIFECYCLE_TRANSACTION.get().verify()
 
     def begin_close(self, root, slug, instant, transaction):
         if root != self.root or slug != self.slug or instant != self.instant or self.close_transaction is not None:
@@ -6035,12 +6066,15 @@ class _ManagedNavigationDomain:
                                   self.archive.relative_to(work_items).as_posix())):
             self._fail("managed incoming projection escaped its selected owner")
         self.verify()
-        # Every text postimage, including actual group report, owner ledger
+        # Every current text postimage, including actual group report, owner ledger
         # and custody/association, remains an ordinary navigation candidate.
         # Exact individually or group-reviewed opaque members have revisions only,
         # never text bodies.
         candidates = []
         for path, (data, _revision) in self.files.items():
+            # The stock mutable incoming scan never edits archived consumers.
+            if "archive" in path.relative_to(work_items).parts:
+                continue
             try:
                 observed = _incoming_attachment_kind(data)
                 if observed.identity is not None or observed.cause is not None:
@@ -18160,6 +18194,7 @@ def _prepare_bug_supersession_links(
                 "after": after,
                 "beforeSha256": row["beforeSha256"],
                 "afterSha256": row["afterSha256"],
+                "capture": snapshot,
             }
         )
     return plans
@@ -18480,10 +18515,25 @@ def supersede_current_bug(
         ],
     }
     _verify_captured_file(successor_snapshot, "WI-BUG-SUCCESSOR-BINDING")
-    return _apply_single_bug_transition(
+    managed = _CURRENT_MANAGED_NAVIGATION.get()
+    if managed is not None and managed.root == repository and not managed.invalid:
+        try:
+            managed.prepare_bug_supersession(source_snapshot, links)
+        except Exception:
+            managed.invalid = True
+    settled = _apply_single_bug_transition(
         root, source_snapshot, readme_snapshot, source, archive, source_after,
         links, intent_path, intent, inject_failure_at=inject_failure_at, ledger_resource_budget=ledger_resource_budget
     )
+    if managed is not None and managed.root == repository and not managed.invalid:
+        try:
+            managed.record_bug_supersession(source_snapshot, archive, receipt, source_after,
+                links, receipt_after, settled, receipt_payload)
+        except Exception:
+            # Stock settlement remains authoritative; incomplete optional owner
+            # observation never supplies managed close credit.
+            managed.invalid = True
+    return settled
 
 
 def _single_bug_failure_id(intent: dict, phase: str) -> str:

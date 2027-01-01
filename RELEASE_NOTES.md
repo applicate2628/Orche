@@ -20,6 +20,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   writer authority or qualified mutation evidence. Ordinary closure behavior,
   existing historical groups and zero-read eligibility are unchanged.
 
+- The controlled managed navigation owner can now receive the stock
+  supersession of an enrolled current bug and its admitted current link
+  postimages. The same physical transaction retains exact preimages and
+  settles the archive, receipt and board. Mutable navigation no longer
+  includes the superseded source. Unknown or replaced sources invalidate
+  controlled credit; ordinary supersession and historical mixed-root
+  eligibility are unchanged.
+
 ## 2027-01-01
 
 - Optional Windows process diagnostics no longer turn an observer timeout or
