@@ -46,7 +46,7 @@ ACCEPTED_CANONICAL_WITH_FROZEN_MIGRATION_WITNESS = {
     },
     'windows-gui-manual-testing': {
         'adapters/claude': '7dd186bbeee1fab2eb44e2d4f1c4772ffea87d918605efdcc00a5a8fb3c272b8',
-        'src.codex': '3e5a0dd384fba8f6e6e840d579cdfb64fff1a5ebd136048a2635803d9912a30e',
+        'src.codex': '73039fa8c432172e3c24924ecc5c4ab70db1593896411f3b23c2e1d65de0264c',
     },
 }
 
