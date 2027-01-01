@@ -863,6 +863,21 @@ def test_hook_trust_support_request_inherits_caller_bounds(tmp_path, monkeypatch
     assert captured[0].settle_policy.timeout_seconds == 5.0
 
 
+@pytest.mark.skipif(os.name != "nt", reason="requires the native Windows process owner")
+def test_python_support_child_leaves_helper_imports_unchanged(tmp_path):
+    helper = tmp_path / "check-hook-health.py"
+    helper.write_text("import import_probe\n", encoding="utf-8")
+    (tmp_path / "import_probe.py").write_text("VALUE = 1\n", encoding="utf-8")
+    before = set(tmp_path.rglob("*"))
+    with owner.ProcessRunnerV1() as runner:
+        result, _, _ = owner.run_support_command(
+            runner, [sys.executable, str(helper)], cwd=tmp_path,
+            environment=owner._trust_probe_env(tmp_path), timeout_secs=30,
+        )
+    assert result.outcome == "success" and result.target_exit_code == 0
+    assert set(tmp_path.rglob("*")) == before
+
+
 def test_support_command_expired_caller_deadline_prevents_native_effect(tmp_path, monkeypatch):
     process_owner = sys.modules[owner.ProcessRunnerV1.__module__]
     original_run = owner.ProcessRunnerV1.run

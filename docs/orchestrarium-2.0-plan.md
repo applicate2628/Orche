@@ -970,6 +970,14 @@ regular-file profile with full rule coverage and fresh trust verification
 before the managed client run. Do not transfer trust, omit global rules
 or count the explicit hook check as launch acceptance.
 
+**Retained package checks.** A starts both Python support children
+(hook trust and the run ledger) with bytecode writes disabled. The parent
+setting alone did not prevent a new cache directory in a native Windows
+check. Test both helpers against an unchanged installation. The registered
+hook commands, shared Lead update and per-host selection remain with
+[#201](https://github.com/applicate2628/Orche/pull/201). Require the same
+complete payload seal before and after use. Do not exempt existing caches.
+
 **Staged client and inference boundary.** The [isolated budget check](https://github.com/applicate2628/Orche/pull/202#issuecomment-8280091947)
 showed that even workspace path length could change the admission result.
 A requests a reduced client tool set for the single read-only thread and

@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Codex trust checks and run-ledger helpers now start Python with bytecode
+  writes disabled. Their imports can no longer add cache files to a sealed
+  package. Existing extra files still fail package verification.
+
 - Staged Codex review and resume now ask the client to omit unused tool
   groups for this thread. A start notification can precede the reply
   only for the same thread and turn. Tool activity, premature completion

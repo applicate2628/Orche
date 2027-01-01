@@ -5733,8 +5733,10 @@ def run_support_command(
     cancellation_probe: Callable[[], bool] | None = None,
     before_start=None,
 ) -> tuple[ProcessResultV1, bytes, bytes]:
+    # Both Python helpers import from the selected package. The parent's
+    # bytecode setting is not inherited across the bounded launch.
     executable = Path(command[0]).resolve(strict=True)
-    argv = (str(executable), *command[1:])
+    argv = (str(executable), "-B", *command[1:])
     sink = runner.mint_memory_capture_sink()
     support_deadline = time.monotonic() + timeout_secs
     if deadline_monotonic is not None:
