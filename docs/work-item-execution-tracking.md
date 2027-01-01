@@ -671,6 +671,13 @@ its normal refresh and verification; the result reports
 separate board-owner contract before an incremental projection is possible.
 Ordinary close retains its existing association and freshness checks.
 
+Reopening an archived bug through the existing lifecycle owner creates its
+new current successor with the same native no-replace placement. A same-name
+record that appears after the initial availability check is preserved rather
+than overwritten. The existing successor record format, board refresh and
+selected path result remain unchanged; this is not a complete Context
+inventory or authority to replace a current source.
+
 ### Close with current-bug dispositions
 
 The existing close command consumes the active item's `bug-dispositions.json`:

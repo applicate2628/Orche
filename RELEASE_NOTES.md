@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Reopening an archived bug now places its new current record with the
+  existing native create-only lifecycle writer. If an independent writer
+  creates the same identity first, its record is retained and reopening
+  refuses rather than replacing it. Existing successor formats and ordinary
+  board refresh are unchanged; no complete Context inventory is claimed.
+
 - The ordinary Codex hook-prerequisite regression now checks the two
   existing persistent receipt-writer service markers on a late refusal,
   while preserving the exact unchanged-fixture and no-client-launch checks.
