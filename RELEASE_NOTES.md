@@ -5,6 +5,13 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2027-01-01
+
+- Refresh the existing retained shared-hook selection draft's derived Lead
+  successor trees for the combined source. The admitted origins and role
+  pairs are unchanged; installed runtime selection and native hook trust
+  still require their own host acceptance.
+
 ## 2026-12-31
 
 - Closing a work item now respects newer group reviews of the same retained
