@@ -43,6 +43,9 @@ class SyntheticOwner:
         self.claim = None
         self.settlement = None
         self.claim_scope = False
+        self.selected_scope = False
+        self.historical_read_scope = False
+        self.last_read = None
         self.started = 0
         self.prepared = Mock()
         self.prepared.used = False
@@ -60,7 +63,26 @@ class SyntheticOwner:
 
     @contextmanager
     def hold_selected_review(self):
-        yield self.binding if self.claim is None else None
+        if self.claim is not None:
+            yield None
+            return
+        assert not self.selected_scope
+        self.selected_scope = True
+        try:
+            yield self.binding
+        finally:
+            self.selected_scope = False
+
+    @contextmanager
+    def hold_historical_read(self):
+        # Fixture-only independently admitted historical read context. The
+        # selected binding alone never admits this context.
+        assert not self.selected_scope and not self.historical_read_scope
+        self.historical_read_scope = True
+        try:
+            yield
+        finally:
+            self.historical_read_scope = False
 
     def current_review_binding(self, claim=None):
         if claim is not None and (claim is not self.claim or self.settlement is not None):
@@ -90,9 +112,20 @@ class SyntheticOwner:
             self.claim_scope = False
 
     def settle_invocation(self, claim, settlement):
-        assert claim is self.claim
+        assert claim is self.claim and self.settlement is None
         self.settlement = settlement
         return settlement if self.receipt_matches else None
+
+    def read_invocation_settlement(self, binding):
+        if (not (self.selected_scope or self.historical_read_scope)
+                or binding != self.binding
+                or (self.selected_scope and self.current != binding)
+                or self.settlement is None or self.settlement.state != 'settled'):
+            return None
+        # Distinct immutable receiving object, not the write acknowledgement.
+        self.last_read = replace(self.settlement,
+                                 observation=replace(self.settlement.observation))
+        return self.last_read
 
     def run_inert(self, request, *, prepared_native_launch):
         assert prepared_native_launch is self.prepared
@@ -140,12 +173,179 @@ class TestManagedReviewController(unittest.TestCase):
                          (0, b'synthetic inert result', b''))
         self.assertEqual(owner.started, 1)
         self.assertEqual(owner.settlement.state, 'settled')
+        self.assertEqual(owner.settlement.binding, owner.binding)
         self.assertEqual(owner.settlement.stdout_sha256, digest(result.stdout))
+        self.assertIs(result, owner.last_read.observation)
+        self.assertIsNot(result, owner.settlement.observation)
+        self.assertNotIn('synthetic inert result', repr(owner.settlement))
+        self.assertNotIn('synthetic inert result', repr(result))
         self.assertEqual(owner.consent_calls, 1)
         with self.assertRaises(review.ManagedReviewError):
             owner.execute()
         self.assertEqual(owner.started, 1)
         self.assertEqual(owner.consent_calls, 1)
+
+    def test_settled_bytes_require_exact_owner_readback_before_return(self):
+        # The fixture is an inert owner contract test, not a real journal or
+        # an independent review result. Metadata echo alone is insufficient.
+        for mode in ('missing', 'partial', 'uncertain', 'prepared',
+                     'wrong-binding', 'wrong-bytes', 'wrong-digest',
+                     'wrong-token', 'wrong-exit-type', 'lost-current'):
+            with self.subTest(mode=mode):
+                owner = SyntheticOwner()
+                owner.claim_invocation = Mock(wraps=owner.claim_invocation)
+                owner.settle_invocation = Mock(wraps=owner.settle_invocation)
+                admitted_read = owner.read_invocation_settlement
+
+                def readback(binding):
+                    assert binding == owner.binding
+                    receipt = admitted_read(binding)
+                    assert receipt is not None
+                    if mode == 'missing':
+                        return None
+                    if mode == 'partial':
+                        return replace(receipt, observation=None)
+                    if mode in ('uncertain', 'prepared'):
+                        return replace(receipt, state=mode)
+                    if mode == 'wrong-binding':
+                        return replace(receipt, binding=replace(
+                            receipt.binding, source_commit='9' * 40))
+                    if mode == 'wrong-digest':
+                        return replace(receipt, stdout_sha256='0' * 64)
+                    if mode == 'wrong-token':
+                        return replace(receipt, run_token_sha256='0' * 64)
+                    if mode == 'wrong-exit-type':
+                        return replace(receipt, observation=replace(
+                            receipt.observation, exit_code=False))
+                    if mode == 'lost-current':
+                        owner.current = None
+                        return receipt
+                    return replace(receipt, observation=replace(
+                        receipt.observation, stdout=b'changed inert bytes'))
+
+                owner.read_invocation_settlement = Mock(side_effect=readback)
+                forbidden = Mock(side_effect=AssertionError('no real process'))
+                with patch.object(pr.subprocess, 'Popen', forbidden):
+                    failure = None
+                    try:
+                        owner.execute()
+                    except review.ManagedReviewError as error:
+                        failure = error
+                    self.assertEqual(owner.started, 1)
+                    owner.claim_invocation.assert_called_once_with(owner.binding)
+                    owner.settle_invocation.assert_called_once()
+                    self.assertEqual(owner.consent_calls, 1)
+                    forbidden.assert_not_called()
+                    self.assertIsNotNone(failure, 'metadata echo returned an observation')
+                    self.assertRegex(str(failure), 'managed-review-reconciliation-required')
+                    owner.read_invocation_settlement.assert_called_once_with(
+                        owner.binding)
+                    with self.assertRaises(review.ManagedReviewError):
+                        owner.execute()
+                    self.assertEqual(owner.started, 1)
+                    owner.claim_invocation.assert_called_once()
+                    owner.settle_invocation.assert_called_once()
+                    self.assertEqual(owner.run.call_count, 1)
+                    self.assertEqual(owner.consent_calls, 1)
+                    owner.read_invocation_settlement.assert_called_once()
+                    forbidden.assert_not_called()
+
+    def test_synthetic_owner_settled_before_caller_readback_loss(self):
+        # Only the existing synthetic owner is used. The settlement remains
+        # owner state when the caller loses its readback; no new claim is made.
+        owner = SyntheticOwner()
+        owner.claim_invocation = Mock(wraps=owner.claim_invocation)
+        owner.settle_invocation = Mock(wraps=owner.settle_invocation)
+        reads = []
+        admitted_read = owner.read_invocation_settlement
+
+        def readback(binding):
+            assert binding == owner.binding
+            reads.append(binding)
+            receipt = admitted_read(binding)
+            assert receipt is not None
+            if len(reads) == 1:
+                raise RuntimeError('synthetic caller lost before readback')
+            return replace(receipt, observation=replace(receipt.observation))
+
+        owner.read_invocation_settlement = Mock(side_effect=readback)
+        forbidden = Mock(side_effect=AssertionError('no real process'))
+        with patch.object(pr.subprocess, 'Popen', forbidden):
+            failure = None
+            try:
+                owner.execute()
+            except review.ManagedReviewError as error:
+                failure = error
+            self.assertEqual(owner.started, 1)
+            owner.claim_invocation.assert_called_once()
+            owner.settle_invocation.assert_called_once()
+            self.assertEqual(owner.run.call_count, 1)
+            self.assertEqual(owner.consent_calls, 1)
+            forbidden.assert_not_called()
+            self.assertEqual(owner.settlement.state, 'settled')
+            self.assertIsNotNone(failure, 'caller readback loss was ignored')
+            self.assertRegex(str(failure), 'managed-review-reconciliation-required')
+            self.assertEqual(owner.settlement.binding, owner.binding)
+            self.assertIsNone(admitted_read(owner.binding))
+            # A separate synthetic owner-admitted read can recover the same
+            # previous bytes after the historical launch deadline, not launch.
+            with owner.hold_historical_read(), patch.object(
+                    review.time, 'monotonic', return_value=owner.binding.deadline_monotonic + 1):
+                first = owner.read_invocation_settlement(owner.binding)
+                second = owner.read_invocation_settlement(owner.binding)
+            self.assertEqual(first, second)
+            self.assertEqual(first.binding, owner.binding)
+            self.assertEqual(first.observation, review.ReviewAssemblyObservation(
+                0, b'synthetic inert result', b''))
+            self.assertEqual(first.stdout_sha256, digest(first.observation.stdout))
+            self.assertEqual(first.stderr_sha256, digest(first.observation.stderr))
+            self.assertEqual(len(reads), 3)
+            with self.assertRaises(review.ManagedReviewError):
+                owner.execute()
+            self.assertEqual(owner.started, 1)
+            owner.claim_invocation.assert_called_once()
+            owner.settle_invocation.assert_called_once()
+            self.assertEqual(owner.run.call_count, 1)
+            self.assertEqual(owner.consent_calls, 1)
+            self.assertEqual(len(reads), 3)
+            forbidden.assert_not_called()
+
+    def test_write_entry_loss_and_not_started_never_read_or_replay(self):
+        for mode in ('write-entry-loss', 'not-started'):
+            with self.subTest(mode=mode):
+                owner = SyntheticOwner()
+                original_claim = owner.claim_invocation
+                def claim(binding):
+                    result = original_claim(binding)
+                    if mode == 'not-started':
+                        owner.current = None
+                    return result
+                owner.claim_invocation = Mock(side_effect=claim)
+                owner.settle_invocation = (Mock(side_effect=RuntimeError('synthetic write loss'))
+                    if mode == 'write-entry-loss' else Mock(wraps=owner.settle_invocation))
+                owner.read_invocation_settlement = Mock(wraps=owner.read_invocation_settlement)
+                forbidden = Mock(side_effect=AssertionError('no real process'))
+                with patch.object(pr.subprocess, 'Popen', forbidden):
+                    with self.assertRaisesRegex(review.ManagedReviewError, 'reconciliation-required'):
+                        owner.execute()
+                    with self.assertRaises(review.ManagedReviewError):
+                        owner.execute()
+                self.assertEqual(owner.started, int(mode == 'write-entry-loss'))
+                self.assertEqual(owner.run.call_count, int(mode == 'write-entry-loss'))
+                self.assertEqual(owner.consent_calls, 1)
+                owner.claim_invocation.assert_called_once()
+                owner.settle_invocation.assert_called_once()
+                owner.read_invocation_settlement.assert_not_called()
+                forbidden.assert_not_called()
+                if mode == 'not-started':
+                    self.assertEqual(owner.settlement.state, 'not-started')
+                    self.assertEqual(owner.settlement.binding, owner.binding)
+                    self.assertTrue(all(value is None for value in (
+                        owner.settlement.observation, owner.settlement.exit_code,
+                        owner.settlement.stdout_sha256, owner.settlement.stderr_sha256,
+                        owner.settlement.run_token_sha256)))
+                else:
+                    self.assertIsNone(owner.settlement)
 
     def test_missing_owner_wrong_intent_and_input_never_prepare(self):
         with self.assertRaises(review.ManagedReviewError):
@@ -167,8 +367,10 @@ class TestManagedReviewController(unittest.TestCase):
         for verification in cases:
             owner = SyntheticOwner()
             owner.verification = verification
+            owner.read_invocation_settlement = Mock(wraps=owner.read_invocation_settlement)
             with self.subTest(verification=verification), self.assertRaises(review.ManagedReviewError):
                 owner.execute()
+            owner.read_invocation_settlement.assert_not_called()
             owner.run.assert_not_called()
             owner.prepared.close.assert_called_once()
             self.assertIsNone(owner.claim)
@@ -201,12 +403,18 @@ class TestManagedReviewController(unittest.TestCase):
         for attr in ('uncertain_result', 'wrong_result_binding', 'receipt_matches'):
             owner = SyntheticOwner()
             setattr(owner, attr, attr != 'receipt_matches')
+            owner.read_invocation_settlement = Mock(wraps=owner.read_invocation_settlement)
             with self.subTest(attr=attr), self.assertRaises(review.ManagedReviewError):
                 owner.execute()
             self.assertEqual(owner.started, 1)
             with self.assertRaises(review.ManagedReviewError):
                 owner.execute()
             self.assertEqual(owner.started, 1)
+            owner.read_invocation_settlement.assert_not_called()
+            if attr != 'receipt_matches':
+                self.assertEqual(owner.settlement.state, 'uncertain')
+                self.assertIsNone(owner.settlement.observation)
+                self.assertIsNone(owner.settlement.run_token_sha256)
 
     @unittest.skipUnless(os.name == 'nt', 'native Windows owner admission, no child')
     def test_actual_windows_backend_holds_claim_and_rejects_late_resume(self):
@@ -285,6 +493,7 @@ class TestManagedReviewController(unittest.TestCase):
                     raise AssertionError('cancelled/expired resume reached fake effect')
 
                 owner.hold_claim_for_launch = lease
+                owner.read_invocation_settlement = Mock(wraps=owner.read_invocation_settlement)
                 forbidden = Mock(side_effect=AssertionError('no real process in this test'))
                 with (patch.object(api.k32, 'CreateProcessW', forbidden),
                       patch.object(pr.subprocess, 'Popen', forbidden),
@@ -303,6 +512,8 @@ class TestManagedReviewController(unittest.TestCase):
                 self.assertEqual(blocked, expected)
                 forbidden.assert_not_called()
                 self.assertEqual(owner.settlement.state, 'uncertain')
+                self.assertIsNone(owner.settlement.observation)
+                owner.read_invocation_settlement.assert_not_called()
 
     def test_typed_review_request_without_preparation_refused(self):
         owner = SyntheticOwner()
