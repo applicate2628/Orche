@@ -11,6 +11,10 @@ START_FAILURES = ("mismatch", "premature", "early-tool", "embedded", "repeated",
                   "reply-tool", "failed-start", "error-start", "wrong-thread", "foreign-usage")
 
 
+TASK_FAILURES = ("no-task", "start-only", "changed-task", "changed-task-id", "extra-input",
+                 "repeated-task", "late-task-start", "changed-summary", "duplicate-summary")
+
+
 class Pipe:
     def __init__(self, root, fault):
         self.root = root
@@ -87,6 +91,24 @@ class Pipe:
                 self.input.append(event)
             if self.fault == "foreign-usage":
                 self.input.append(dict(method="thread/tokenUsage/updated", params=dict(threadId="t", turnId="other")))
+            task = dict(type="userMessage", id="u", content=request["params"]["input"])
+            if self.fault not in ("no-task", "summary-only"):
+                started = dict(method="item/started", params=dict(threadId="t", turnId="one", item=task))
+                self.input.append(started)
+                if self.fault != "start-only":
+                    seen = task.copy()
+                    if self.fault == "changed-task":
+                        seen["content"] = [dict(task["content"][0], text="other")]
+                    if self.fault == "changed-task-id":
+                        seen["id"] = "another"
+                    if self.fault == "extra-input":
+                        seen["content"] = task["content"] * 2
+                    event = dict(method="item/completed", params=dict(threadId="t", turnId="one", item=seen))
+                    self.input.append(event)
+                    if self.fault == "repeated-task":
+                        self.input.append(event)
+                    if self.fault == "late-task-start":
+                        self.input.append(started)
             answer = dict(type="agentMessage", id="answer", text="GATE: REVISE")
             notification = answer.copy()
             if self.fault == "conflict":
@@ -96,6 +118,12 @@ class Pipe:
             self.input.append(dict(method="item/completed",
                                    params=dict(threadId="t", turnId="one", item=notification)))
             items = [answer]
+            if self.fault in ("summary-only", "both", "duplicate-summary"):
+                items.insert(0, task)
+            if self.fault == "duplicate-summary":
+                items.insert(0, task)
+            if self.fault == "changed-summary":
+                items.insert(0, dict(task, id="different"))
             if self.fault == "two":
                 items.append(answer)
             if self.fault == "tool":
@@ -113,7 +141,7 @@ class Pipe:
     "extra-source", "replay", "interrupted", "server-request", "settings", "drift",
     "pair", "reversed", "duplicate", "missing-global",
     "two", "tool", "foreign", "conflict", "wrong-id", "cancelled",
-    "early", *START_FAILURES, None,
+    "early", *START_FAILURES, *TASK_FAILURES, "summary-only", "both", None,
 ])
 def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
     pipe = Pipe(tmp_path, fault)
@@ -128,12 +156,12 @@ def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
     home = tmp_path / "home" / "AGENTS.md" if fault in ("pair", "reversed", "duplicate", "missing-global") else None
     stage = CodexStages(("a", "b"), tmp_path / "AGENTS.md", check, global_entry=home)
     args = dict(cwd=tmp_path, model="m", effort="high", body=b"task")
-    if fault and fault not in ("pair", "early"):
+    if fault and fault not in ("pair", "early", "summary-only", "both"):
         with pytest.raises((ValueError, InterruptedError)):
             stage.run(pipe, **args)
         if fault == "cancelled":
             assert len(pipe.sent) == 4
-        if fault not in ("two", "tool", "foreign", "conflict", "wrong-id", *START_FAILURES):
+        if fault not in ("two", "tool", "foreign", "conflict", "wrong-id", *START_FAILURES, *TASK_FAILURES):
             assert all(row["method"] != "turn/start" for row in pipe.sent)
         with pytest.raises(ValueError):
             stage.result(pipe.raw, 512)

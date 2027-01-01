@@ -34,6 +34,12 @@ def _starting_turn(turn):
     return _identifier(turn.get("id"))
 
 
+def _task_echo(item, expected, previous):
+    identity = _identifier(item.get("id"))
+    _require((previous is None or previous == identity) and item.get("content") == expected)
+    return identity
+
+
 class CodexStages:
     """No turn before all source checks and ordered client acknowledgements."""
 
@@ -62,7 +68,10 @@ class CodexStages:
         line = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
         pipe.write_line(line)
 
-    def _read(self, pipe, *, terminal=False, starting=False):
+    def _read(self, pipe, *, expected_input=None, starting=False):
+        terminal = expected_input is not None
+        task_id = None
+        task_completed = False
         while True:
             line = pipe.read_line()
             self._digest.update(line)
@@ -79,11 +88,22 @@ class CodexStages:
                 _require(self._thread is not None and info["threadId"] == self._thread)
             if name == "turn/completed":
                 _require(terminal and info.get("threadId") == self._thread)
-                return info["turn"]
+                # Codex can omit the user message from the turn summary.
+                # Require a completed echo and reconcile every summary copy.
+                turn = info["turn"]
+                echoes = [item for item in turn["items"] if item["type"] == "userMessage"]
+                _require(len(echoes) <= 1 and (task_completed or len(echoes) == 1))
+                if echoes:
+                    _task_echo(echoes[0], expected_input, task_id)
+                return turn
             if name in ("item/started", "item/completed"):
                 _require(terminal and info.get("turnId") == self._turn
                          and info.get("threadId") == self._thread
                          and info["item"]["type"] in ("userMessage", "agentMessage", "reasoning"))
+                if info["item"]["type"] == "userMessage":
+                    _require(not task_completed and (task_id is None or name == "item/completed"))
+                    task_id = _task_echo(info["item"], expected_input, task_id)
+                    task_completed = name == "item/completed"
                 if name == "item/completed" and info["item"]["type"] == "agentMessage":
                     _require(self._completed_answer is None)
                     self._completed_answer = (_identifier(info["item"]["id"]), info["item"]["text"])
@@ -145,13 +165,13 @@ class CodexStages:
             reply = self._request(pipe, "thread/inject_items", threadId=self._thread, items=[message])
             _require(reply == {})
         self.recheck(pipe.check_active)
+        task = [{"type": "text", "text": body.decode(), "text_elements": []}]
         response = self._request(pipe, "turn/start", threadId=self._thread, model=model,
-                                 effort=effort, input=[{"type": "text", "text": body.decode(),
-                                                        "text_elements": []}])
+                                 effort=effort, input=task)
         acknowledged = _starting_turn(response.get("turn"))
         _require(self._turn is None or self._turn == acknowledged)
         self._turn = acknowledged
-        completed = self._read(pipe, terminal=True)
+        completed = self._read(pipe, expected_input=task)
         _require(completed["id"] == self._turn and completed["status"] == "completed"
                  and completed.get("error") is None)
         items = completed["items"]

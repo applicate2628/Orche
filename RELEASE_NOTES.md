@@ -134,6 +134,9 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   from a receipt that covers other files but has no claim for the rules.
   Installers also report which check rejected local insertions or section
   anchors. These diagnostics expose no document text and grant no write access.
+- Staged Codex now checks the completed user message against the
+  submitted task before returning an answer. Missing, duplicate or
+  inconsistent task evidence stops acceptance.
 
 ## 2026-12-31
 

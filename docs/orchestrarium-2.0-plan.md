@@ -987,6 +987,26 @@ metadata probe retains its original command. Keep the exact inventory
 requirement for installed acceptance. Matching module names cannot
 identify the writer of an earlier cache.
 
+**Staged task binding (REF3/REF4).** The process adapter now requires
+a completed user message for the exact task submitted after the rules.
+It reconciles the ID and full text input across notifications and the
+turn summary. In isolated Codex 0.180.0 sessions with a synthetic local
+responder, changing only the completed task text previously let an
+answer through. The same change now stops acceptance. A fresh session
+preserved both framing newlines and accepted the original task. This
+checks client transport. The independent receiver, mandatory-procedure
+refusals, interruption and recovery still need installed direct and SDK
+runs against the local model.
+
+**Offline inference admission.** For the IQ4_XS pilot at 20,480 tokens,
+three prior host RAM drops were 19,958, 18,945 and 19,691 MiB. Use the
+larger of the observed maximum and the separate 19,013 MiB working-set
+peak. Keep the 65,536 MiB floor, allow an extra 1,536 MiB for variation
+and round up to 256 MiB. The resulting start threshold is 87,040 MiB
+(previously 88,064). This is a test-host estimate, not a guarantee or
+a general model default. Keep the runtime guards and local-only route.
+The first revised preflight held at 66,552 MiB free. No model ran.
+
 **Profile receipt recovery (REF3/REF4).** Two Windows hosts share
 identical document bytes through linked storage. Only one logical profile
 had the predecessor claim. The backing receipt covered a UI contract

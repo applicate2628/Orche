@@ -334,7 +334,10 @@ activity and check the final provider request, including all remaining
 schemas. A turn-start notification can race the reply. It must match the
 current thread and the turn ID in the reply before accepting any items.
 The adapter injects one message per procedure, verifies ordered replies
-and rechecks the projection before the only task turn. A tool request,
+and rechecks the projection before the only task turn. Require the
+exact task input in a completed user message from the notification
+stream or the final turn summary. If both report it, their message IDs
+and content must agree with each other and any start event. A tool request,
 policy drift, a failed or ambiguous turn, or a changed capture blocks
 result acceptance. Restart with a new receipt after interruption. A
 client reply acknowledges transport only. Account for the complete model
