@@ -7,6 +7,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- The Codex and Claude UI test-engineer and Windows GUI manual-testing
+  role instructions now point to the existing canonical QA bug creation
+  procedure before choosing the registry-write route. Their own UI evidence,
+  dispatcher registry-write and sandbox permissions, and the established
+  before-effect direct fallback are retained. Both providers use the shared
+  canonical manual skill; its frozen historical Claude migration witness
+  remains unchanged. No complete Context inventory is asserted.
+
 - Managed Codex and Claude CLI runs recheck the reviewed instructions
   after scanning the result. If the inputs no longer match, the wrapper
   withholds the text and invalidates the verdict before writing a receipt.

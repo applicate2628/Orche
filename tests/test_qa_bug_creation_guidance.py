@@ -49,6 +49,67 @@ def test_qa_default_creation_route_has_one_owner_and_preserves_existing_authorit
 
 
 @pytest.mark.parametrize(
+    ("provider", "pack", "roles"),
+    (
+        ("codex", ".agents", (
+            ("src.codex/skills/ui-test-engineer/SKILL.md", "skills/ui-test-engineer/SKILL.md",
+             "ui-test-engineer", "../qa-engineer/SKILL.md#bug-registry"),
+            ("src.codex/skills/windows-gui-manual-testing/SKILL.md",
+             "skills/windows-gui-manual-testing/SKILL.md", "windows-gui-manual-testing",
+             "../qa-engineer/SKILL.md#bug-registry"),
+        )),
+        ("claude", ".claude", (
+            ("adapters/claude/agents/ui-test-engineer.md", "agents/ui-test-engineer.md",
+             "ui-test-engineer", OWNER_LINK),
+            ("adapters/claude/agents/windows-gui-manual-testing.md",
+             "agents/windows-gui-manual-testing.md", "windows-gui-manual-testing", OWNER_LINK),
+            ("src.codex/skills/windows-gui-manual-testing/SKILL.md",
+             "skills/windows-gui-manual-testing/SKILL.md", "windows-gui-manual-testing",
+             "../qa-engineer/SKILL.md#bug-registry"),
+        )),
+    ),
+)
+def test_ui_registry_roles_resolve_one_canonical_creation_procedure(tmp_path, provider, pack, roles):
+    # Exercise ordinary provider-relative file publication and links only.
+    # Claude projects the actual canonical common skill from src.codex; its
+    # dedicated historical witness is not an installed source owner.
+    # The independently checked common procedure owns the actual create command.
+    installer = load_module(INSTALL, f"ui_create_guidance_installer_{provider}")
+    root = tmp_path / provider
+    root.mkdir()
+    common = Path(pack) / "skills/qa-engineer/SKILL.md"
+    tx = installer._InstallTransaction([], enabled=True)
+    with tx:
+        owner = installer._CreateOnlyMutablePath(root, tx, dry_run=False)
+        owner.create_file(common, COMMON.read_bytes())
+        for source, role, _, _ in roles:
+            owner.create_file(Path(pack) / role, (ROOT / source).read_bytes())
+        tx.commit()
+
+    for source, role, found_by, link in roles:
+        installed = root / pack / role
+        assert installed.read_bytes() == (ROOT / source).read_bytes()
+        text = installed.read_text(encoding="utf-8")
+        assert text.count(link) == 1
+        procedure = (installed.parent / link.split("#", 1)[0]).resolve()
+        assert procedure == (root / common).resolve()
+        assert procedure.read_bytes() == COMMON.read_bytes()
+        assert "prefer the create-only lifecycle owner" in _registry(procedure.read_text(encoding="utf-8"))
+        assert f"found-by: {found_by}" in text
+        assert "dispatcher explicitly grants registry-write authority" in text
+        assert "sandbox permits that path" in text
+        assert "before selecting its creation route" in text
+        assert "existing authorized before-effect direct-write fallback" in text
+        assert "never retry by direct write after a refusal or uncertain effect" in text
+        assert ROLE_HELPER not in text  # The current selected helper belongs to the common QA procedure.
+
+    if provider == "claude":
+        selected = root / pack / "skills/windows-gui-manual-testing/SKILL.md"
+        historical = ROOT / "adapters/claude/skills/windows-gui-manual-testing/SKILL.md"
+        assert selected.read_bytes() != historical.read_bytes()
+
+
+@pytest.mark.parametrize(
     ("provider", "pack", "helper_from_skill"),
     (
         ("codex", ".agents", "../lead/scripts/mutate-work-item.py"),
