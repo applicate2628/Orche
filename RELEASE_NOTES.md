@@ -23,6 +23,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   canonical manual skill; its frozen historical Claude migration witness
   remains unchanged. No complete Context inventory is asserted.
 
+- The internal managed local review controller now binds one fixed assembly
+  invocation to the selected native resource, exact request and approved
+  operator decision. Its existing Windows process owner holds the actual
+  durable claim through creation, assignment and resume; recorded native
+  cancellation or expiry refuses before either native effect, and an uncertain
+  invocation cannot be mistaken for a settled result or replayed.
+  This is a source-only controller prerequisite. The authenticated resident
+  host, actual OS confirmation, durable attempt owner and independent
+  receiving session still require separate integration and qualification;
+  no retained package, profile or ordinary installation is activated.
+
 - The optional retained-assessment material-source receipt writer now joins
   the selected physical lifecycle transaction before assessment intake and
   ledger/custody publication. A competing lifecycle operation refuses this

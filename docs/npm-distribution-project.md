@@ -182,6 +182,21 @@ leaf or older release; preserve partial/uncertain effects and use the existing
 runtime lifetime owner. Normal installation/registration stays unchanged until
 its existing acceptance passes.
 
+For a future managed local review, the same authenticated deployment owner
+must independently select a protected runtime for the fixed `assemble-review`
+purpose; retained schema-9 data and development schema-10 metadata do not
+provide that authority. The source-only composition in
+`scripts/process_supervision/managed_review_controller.py` accepts one
+frozen invocation from an already authenticated resident owner; it does not
+create that owner, a consent credential, or a durable attempt journal.
+The actual owner must hold its current selected resource, admitted local
+session, platform operator verification and atomic durable claim; its
+revocation lease spans the existing Windows process creation, assignment and
+resume. Unavailable or uncertain input/settlement is never a retry grant.
+The resident startup and in-process Windows Hello adapter must be
+independently qualified before any real invocation. The independent
+capture and receiving owners remain separate from this process observation.
+
 Source references: [WiX Package](https://docs.firegiant.com/wix/schema/wxs/package/),
 [WiX MediaTemplate](https://docs.firegiant.com/wix/schema/wxs/mediatemplate/),
 [Windows Installer component rules](https://learn.microsoft.com/en-us/windows/win32/msi/organizing-applications-into-components),
