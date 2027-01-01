@@ -429,3 +429,83 @@ def test_official_typed_prompt_preserves_partial_result_and_reason(reply, drift,
     assert result.review is None and result.native_result_text == 'ok' and result.native_thread_id == 'session-1'
     assert calls.count('session/prompt') == calls.count('session/close') == 1 and result.protocol_closed
     assert 'private-fixture-value' not in repr(result)
+
+
+@pytest.mark.parametrize(('protocol', 'name', 'error'), [
+    (1, 'minimax-code', None),
+    (2, 'minimax-code', 'minimax_protocol_incompatible'),
+    (1, 'different-fixture', 'minimax_agent_mismatch'),
+], ids=['metadata-only', 'wrong-protocol', 'wrong-agent'])
+def test_owned_initialize_observation_has_no_session_or_settlement_claim(protocol, name, error):
+    acp = pytest.importorskip('acp', reason='optional official ACP SDK is not installed')
+    import time
+    from types import SimpleNamespace
+    from acp.core import Connection as PeerConnection
+    from process_supervision import process_runner as owner
+    from sdk_execution.acp_streams import OwnedAcpStreams
+
+    def channel_fixture():
+        lines = owner._DialogueLineRouterV1()
+        channel = owner.ProcessDialogueChannelV1(
+            -1, lines, SimpleNamespace(cancelled=False), time.monotonic() + 3, None)
+        return channel, lines
+
+    async def exercise():
+        left_channel, left_lines = channel_fixture()
+        right_channel, right_lines = channel_fixture()
+
+        def forward(lines, data):
+            lines.feed(data)
+            return len(data)
+
+        left_channel.write_line = lambda data: forward(right_lines, data)
+        right_channel.write_line = lambda data: forward(left_lines, data)
+        left = OwnedAcpStreams(left_channel, max_buffer_bytes=4096)
+        right = OwnedAcpStreams(right_channel, max_buffer_bytes=4096)
+        calls, effects = [], []
+        fixture_request = request()
+        response = {
+            'protocolVersion': protocol,
+            'agentInfo': {'name': name, 'version': 'fixture'},
+            'agentCapabilities': {'sessionCapabilities': {'close': {}}},
+        }
+
+        async def handler(method, params, notification):
+            calls.append(method)
+            assert method == 'initialize' and params['protocolVersion'] == 1
+            return response
+
+        def assert_current(req, effect):
+            assert req is fixture_request
+            effects.append(effect)
+
+        left_reader, left_writer = left.asyncio_pair()
+        right_reader, right_writer = right.asyncio_pair()
+        peer = PeerConnection(handler, right_writer, right_reader)
+        exchange = MiniMaxAcpExchange(assert_current=assert_current)
+        connection = acp.connect_to_agent(exchange, left_writer, left_reader, use_unstable_protocol=True)
+        # Existing fixture owner supplies the connection and request. This is
+        # metadata observation alone; no process is acquired or settled.
+        exchange._request, exchange._connection = fixture_request, connection
+        try:
+            if error:
+                with pytest.raises(MiniMaxAcpError, match=error):
+                    await asyncio.wait_for(exchange._initialize_observation(), 2)
+            else:
+                observed = await asyncio.wait_for(exchange._initialize_observation(), 2)
+                assert observed['protocolVersion'] == 1
+                assert observed['agentInfo']['name'] == 'minimax-code'
+                assert observed['agentInfo']['version'] == 'fixture'
+                assert 'close' in observed['agentCapabilities']['sessionCapabilities']
+        finally:
+            await connection.close()
+            await left.close()
+            await peer.close()
+            await right.close()
+
+        assert calls == effects == ['initialize']
+        assert exchange.session_id is None and not exchange.protocol_closed
+        assert [event.kind for event in exchange._events] == ['initialize']
+        assert left.closed and right.closed and not left_lines._eof and not right_lines._eof
+
+    asyncio.run(exercise())

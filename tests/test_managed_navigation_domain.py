@@ -626,3 +626,151 @@ def _run_group_intake(tmp_path, count, mode):
         print(json.dumps({"mode": mode, "count": count, "qualifiedIntake": True,
                           "strictHistoricalRefusal": True, "selectedOutputReference": True,
                           "intakeReads": intake_reads, **readings}))
+
+def _ordinary_managed_later_args(ledger, item, run_id="ordinary-later"):
+    return ledger.build_parser().parse_args([
+        "--work-item", str(item), "append", "--role", "lead",
+        "--execution-role", "main", "--status", "completed", "--gate", "none",
+        "--event-kind", "standalone", "--run-id", run_id,
+        "--scope", "ordinary later lifecycle observation",
+        "--started-at", "2026-10-04T00:01:00Z",
+        "--updated-at", "2026-10-04T00:01:01Z",
+    ])
+
+
+def test_managed_ordinary_later_append_actual_owner(tmp_path):
+    root = tmp_path / "managed-ordinary"
+    (root / "work-items").mkdir(parents=True)
+    module = load_module()
+    with module._managed_navigation_domain(root, "closing", INSTANT):
+        _seed_managed(module, root)
+        domain = module._CURRENT_MANAGED_NAVIGATION.get()
+        item = root / "work-items/active/payload-owner"
+        path = item / "agent-runs.jsonl"
+        before = path.read_bytes()
+        assert domain.files[path][0] == before
+        ledger = module._agent_run_ledger_module()
+        args = _ordinary_managed_later_args(ledger, item)
+        assert ledger.active_work_item(args, "append") == item
+        from unittest.mock import patch
+        acquired = []
+        original_lock = ledger._create_ledger_lock
+
+        def observe_lock(lock):
+            transaction = module._CURRENT_LIFECYCLE_TRANSACTION.get()
+            assert transaction is not None and transaction.repository_root == root
+            transaction.verify()
+            acquired.append(lock)
+            return original_lock(lock)
+
+        # Observe the genuine loaded writer; no test mock supplies postimages.
+        with (patch.object(module, "_agent_run_ledger_module", return_value=ledger),
+              patch.object(ledger, "_create_ledger_lock", observe_lock)):
+            assert module._managed_ordinary_ledger_append(root, args)
+        assert acquired == [path.with_suffix(".jsonl.lock")]
+        after = path.read_bytes()
+        assert after.startswith(before)
+        assert len(after.splitlines()) == len(before.splitlines()) + 1
+        assert json.loads(after.splitlines()[-1])["runId"] == "ordinary-later"
+        assert not (item / "agent-runs.jsonl.lock").exists()
+        domain.verify()
+        assert domain.files[path][0] == after
+
+def _seed_managed_ordinary_pair(module, root):
+    _seed_selected_only(module, root)
+    module.create_candidate(root, "payload-owner",
+        b"Task: payload-owner\nNext action: Start.\nupdated: 2026-07-31T00:00:00Z\n")
+    module.start_item(root, "payload-owner", _staged("payload-owner"))
+    return root / "work-items/active/payload-owner"
+
+
+@pytest.mark.parametrize("mode", ["pending", "published", "unknown"])
+def test_managed_ordinary_later_append_unsettled_no_credit(tmp_path, mode):
+    from unittest.mock import patch
+    root = tmp_path / "managed-ordinary"
+    (root / "work-items").mkdir(parents=True)
+    module = load_module()
+    with module._managed_navigation_domain(root, "closing", INSTANT):
+        item = _seed_managed_ordinary_pair(module, root)
+        domain = module._CURRENT_MANAGED_NAVIGATION.get()
+        path = item / "agent-runs.jsonl"
+        before = path.read_bytes()
+        known = domain.files[path]
+        ledger = module._agent_run_ledger_module()
+        args = _ordinary_managed_later_args(ledger, item)
+        original_prepare = module._ManagedOrdinaryLedgerIntake.prepare
+        original_settle = module._ManagedOrdinaryLedgerIntake.observe_settlement
+        original_native_observe = module.LifecycleWriteTarget._observe_qualified_placement
+
+        def pending(intake, *arguments):
+            original_prepare(intake, *arguments)
+            raise module.LifecycleError(module._MANAGED_NAVIGATION_FAILURE,
+                                        "synthetic pre-publication refusal")
+
+        def published(intake, *arguments):
+            original_settle(intake, *arguments)
+            raise module.LifecycleError(module._MANAGED_NAVIGATION_FAILURE,
+                                        "synthetic pending postimage refusal")
+
+        def unknown(target, record, original):
+            if target.path == path:
+                raise OSError("synthetic native placement observation unavailable")
+            return original_native_observe(target, record, original)
+
+        fault = {
+            "pending": patch.object(module._ManagedOrdinaryLedgerIntake, "prepare", pending),
+            "published": patch.object(module._ManagedOrdinaryLedgerIntake, "observe_settlement", published),
+            "unknown": patch.object(module.LifecycleWriteTarget, "_observe_qualified_placement", unknown),
+        }[mode]
+        with fault, pytest.raises((module.LifecycleError, ValueError)) as refused:
+            module._managed_ordinary_ledger_append(root, args)
+        after = path.read_bytes()
+        assert domain.invalid and domain.files[path] == known
+        if mode == "pending":
+            assert after == before and "pre-publication refusal" in str(refused.value)
+            assert not hasattr(refused.value, "ledger_outcome")
+        else:
+            assert refused.value.ledger_outcome == mode
+            assert after.startswith(before)
+            assert len(after.splitlines()) == len(before.splitlines()) + 1
+            assert json.loads(after.splitlines()[-1])["runId"] == "ordinary-later"
+        assert not (item / "agent-runs.jsonl.lock").exists()
+        assert not domain.archive.exists()
+        with pytest.raises(module.LifecycleError):
+            module._managed_ordinary_ledger_append(root, args)
+        assert path.read_bytes() == after
+
+
+@pytest.mark.parametrize("mode", ["wrong-owner", "revision"])
+def test_managed_ordinary_later_append_refuses_before_writer(tmp_path, mode):
+    from unittest.mock import patch
+    root = tmp_path / "managed-ordinary"
+    (root / "work-items").mkdir(parents=True)
+    module = load_module()
+    with module._managed_navigation_domain(root, "closing", INSTANT):
+        item = _seed_managed_ordinary_pair(module, root)
+        domain = module._CURRENT_MANAGED_NAVIGATION.get()
+        path = item / "agent-runs.jsonl"
+        before = path.read_bytes()
+        known = domain.files[path]
+        selected = root
+        if mode == "wrong-owner":
+            selected = root / "other"
+        else:
+            changed = before.replace(b"candidate -> active", b"Candidate -> active")
+            assert len(changed) == len(before) and changed != before
+            path.write_bytes(changed)
+        observed = path.read_bytes()
+        ledger = module._agent_run_ledger_module()
+        args = _ordinary_managed_later_args(ledger, item)
+        with (patch.object(module, "_agent_run_ledger_module", return_value=ledger),
+              patch.object(ledger, "_append_event_transaction",
+                           side_effect=AssertionError("unadmitted ordinary writer entered")) as writer):
+            with pytest.raises(module.LifecycleError) as refused:
+                module._managed_ordinary_ledger_append(selected, args)
+            writer.assert_not_called()
+        assert refused.value.failure_id == module._MANAGED_NAVIGATION_FAILURE
+        assert domain.invalid and domain.files[path] == known
+        assert path.read_bytes() == observed
+        assert not (item / "agent-runs.jsonl.lock").exists()
+        assert not domain.archive.exists()

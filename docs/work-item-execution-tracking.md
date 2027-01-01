@@ -732,6 +732,15 @@ actual native publication outcome (`published` or `unknown`) separately from
 a refusal before placement. It grants no managed close credit, preserves
 stock custody/placement and requires reconciliation rather than automatic replay.
 
+An already enrolled non-selected active text ledger may also contribute one
+ordinary later nonauthorizing standalone completion through the same in-process
+lifecycle owner. The owner acquires the root transaction before the stock ledger
+lock and receives only its actual exact qualified replacement postimage. No new
+artifact, custody, review settlement, or opaque group authority is admitted.
+The pending text contribution becomes current only after both writer and root
+settle. A stale source or uncertain placement grants no managed close credit;
+the ordinary independent ledger route is unchanged.
+
 This contract is cooperative, current-process only; no persisted list,
 root JSON authorization, cross-process generation or populated mixed root
 is qualified. A ZIP attachment not received through the exact controlled

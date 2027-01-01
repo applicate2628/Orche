@@ -373,3 +373,265 @@ def test_close_does_not_start_another_owner_read_after_acquired_line(requested):
             release.set()
             await asyncio.gather(pending, return_exceptions=True)
     asyncio.run(scenario())
+
+
+def test_typed_owned_public_acp_initialize_and_close():
+    """Real public typed SDK path; actual owner channels remain synthetic."""
+    acp = pytest.importorskip('acp', reason='optional official ACP SDK is not installed')
+    from acp.core import Connection
+    from sdk_execution.acp_streams import OwnedAcpStreams
+    from sdk_execution.minimax import MiniMaxAcpExchange
+    first, first_lines = channel_fixture()
+    second, second_lines = channel_fixture()
+    captures, reads, calls = [], [], []
+    original = first.read_line
+    def read():
+        reads.append(True)
+        return original()
+    first.read_line = read
+    def forward(lines, data):
+        captures.append(data)
+        lines.feed(data)
+        return len(data)
+    first.write_line = lambda data: forward(second_lines, data)
+    second.write_line = lambda data: forward(first_lines, data)
+
+    async def scenario():
+        left = OwnedAcpStreams(first, max_buffer_bytes=4096)
+        right = OwnedAcpStreams(second, max_buffer_bytes=4096)
+        reader, writer = left.asyncio_pair()
+        peer_reader, peer_writer = right.asyncio_pair()
+        assert isinstance(reader, asyncio.StreamReader)
+        assert isinstance(writer, asyncio.StreamWriter)
+        assert isinstance(writer.transport, asyncio.Transport)
+        assert left.asyncio_pair() == (reader, writer)
+        assert not reads and not captures
+        async def handler(method, params, notification):
+            calls.append(method)
+            assert method == 'initialize'
+            return {'protocolVersion': 1, 'agentInfo': {'name': 'fixture', 'version': '1'}}
+        peer = connection = None
+        try:
+            peer = Connection(handler, peer_writer, peer_reader)
+            client = MiniMaxAcpExchange(assert_current=lambda *_: None)
+            connection = acp.connect_to_agent(client, writer, reader)
+            observed = await asyncio.wait_for(connection.initialize(protocol_version=1), 2)
+            assert observed.protocol_version == 1
+            assert observed.agent_info.name == 'fixture'
+            assert calls == ['initialize']
+            assert client.session_id is None and not client.protocol_closed
+        finally:
+            try:
+                if connection is not None:
+                    await connection.close()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+                await left.close()
+            try:
+                if peer is not None:
+                    await peer.close()
+            finally:
+                await right.close()
+        assert left.closed and right.closed
+        assert not reader.at_eof() and not peer_reader.at_eof()
+        assert not first_lines._eof and not second_lines._eof
+    asyncio.run(scenario())
+    assert len(captures) == 2 and all(data.endswith(b'\n') for data in captures)
+
+
+def test_typed_owned_demand_exact_bytes_eof_and_no_prefetch():
+    from sdk_execution.acp_streams import OwnedAcpStreams
+    channel, lines = channel_fixture()
+    lines.feed(b'ab\ncd\n')
+    lines.finish()
+    original, reads = channel.read_line, []
+    def read():
+        reads.append(True)
+        return original()
+    channel.read_line = read
+    async def scenario():
+        streams = OwnedAcpStreams(channel, max_buffer_bytes=16)
+        reader, writer = streams.asyncio_pair()
+        assert not reads
+        assert await reader.readexactly(2) == b'ab'
+        assert len(reads) == 1
+        assert await reader.readuntil() == b'\n'
+        assert len(reads) == 1
+        with pytest.raises(asyncio.IncompleteReadError) as caught:
+            await reader.readexactly(5)
+        assert caught.value.partial == b'cd\n' and caught.value.expected == 5
+        assert len(reads) == 3 and reader.at_eof()
+        with pytest.raises(asyncio.IncompleteReadError):
+            await reader.readuntil()
+        assert len(reads) == 3
+        writer.close()
+        await writer.wait_closed()
+        assert streams.closed and reader.at_eof()
+    asyncio.run(scenario())
+
+
+def test_typed_owned_cap_before_feed_and_first_failure():
+    from sdk_execution.acp_streams import OwnedAcpStreams, AcpStreamError
+    channel, lines = channel_fixture()
+    lines.feed(b'overlarge\n')
+    async def scenario():
+        streams = OwnedAcpStreams(channel, max_buffer_bytes=4)
+        reader, writer = streams.asyncio_pair()
+        fed = []
+        original = reader.feed_data
+        def record(data):
+            fed.append(data)
+            original(data)
+        reader.feed_data = record
+        with pytest.raises(AcpStreamError, match='read_limit') as first:
+            await reader.readuntil()
+        assert not fed and not reader.at_eof()
+        writer.close()
+        with pytest.raises(AcpStreamError) as repeated:
+            await writer.wait_closed()
+        assert repeated.value is first.value
+        assert streams.closed and not lines._eof
+    asyncio.run(scenario())
+
+
+def test_typed_owned_write_drains_actual_bytes_and_no_undrained_flush():
+    from sdk_execution.acp_streams import OwnedAcpStreams, AcpStreamError
+    channel, _ = channel_fixture()
+    writes = []
+    def write(data):
+        writes.append(data)
+        return len(data)
+    channel.write_line = write
+    async def scenario():
+        streams = OwnedAcpStreams(channel, max_buffer_bytes=8)
+        _, writer = streams.asyncio_pair()
+        with pytest.raises(AcpStreamError, match='write_limit'):
+            writer.write(b'123456789')
+        writer.write(b'ab')
+        writer.write(b'c\n')
+        assert not writes
+        await writer.drain()
+        assert writes == [b'abc\n']
+        writer.write(b'late')
+        writer.close()
+        with pytest.raises(AcpStreamError, match='undrained_write') as first:
+            await writer.wait_closed()
+        with pytest.raises(AcpStreamError) as second:
+            await streams.close()
+        assert second.value is first.value and writes == [b'abc\n']
+    asyncio.run(scenario())
+
+
+def test_typed_owned_cancelled_read_close_does_not_signal_eof():
+    from sdk_execution.acp_streams import OwnedAcpStreams, AcpStreamError
+    channel, lines = channel_fixture()
+    entered, reads = threading.Event(), []
+    original = channel.read_line
+    def read():
+        reads.append(True)
+        entered.set()
+        return original()
+    channel.read_line = read
+    async def scenario():
+        streams = OwnedAcpStreams(channel, max_buffer_bytes=128)
+        reader, writer = streams.asyncio_pair()
+        pending = asyncio.create_task(reader.readuntil())
+        try:
+            assert await asyncio.to_thread(entered.wait, 1)
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+            with pytest.raises(AcpStreamError, match='pending|cancelled'):
+                await reader.readuntil()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+            await asyncio.gather(pending, return_exceptions=True)
+        assert streams.closed and len(reads) == 1
+        assert not reader.at_eof() and not lines._eof
+    asyncio.run(scenario())
+
+
+def test_typed_owned_cancelled_write_drained_once_and_short_write_latched():
+    from sdk_execution.acp_streams import OwnedAcpStreams, AcpStreamError
+    channel, _ = channel_fixture()
+    entered, release, writes = threading.Event(), threading.Event(), []
+    def write(data):
+        writes.append(data)
+        entered.set()
+        assert release.wait(2)
+        return len(data) - 1
+    channel.write_line = write
+    async def scenario():
+        streams = OwnedAcpStreams(channel, max_buffer_bytes=16)
+        _, writer = streams.asyncio_pair()
+        writer.write(b'hello\n')
+        pending = asyncio.create_task(writer.drain())
+        try:
+            assert await asyncio.to_thread(entered.wait, 1)
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+            with pytest.raises(AcpStreamError, match='pending'):
+                writer.write(b'other\n')
+            writer.close()
+            closer = asyncio.create_task(writer.wait_closed())
+            await asyncio.sleep(0)
+            closer.cancel()
+            await asyncio.sleep(0)
+            closer.cancel()
+            assert not closer.done()
+            release.set()
+            with pytest.raises(AcpStreamError, match='short_write') as first:
+                await closer
+            with pytest.raises(AcpStreamError) as repeated:
+                await streams.close()
+            assert first.value is repeated.value
+        finally:
+            release.set()
+            await asyncio.gather(pending, return_exceptions=True)
+        assert streams.closed and writes == [b'hello\n']
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('requested', [2, 4])
+def test_typed_owned_close_keeps_acquired_line_and_never_reads_again(requested):
+    from sdk_execution.acp_streams import OwnedAcpStreams
+    channel, lines = channel_fixture()
+    lines.feed(b'x\n')
+    entered, release = threading.Event(), threading.Event()
+    original_read, original_stop = channel.read_line, channel.stop_reads
+    calls = []
+    def read_line():
+        calls.append('read')
+        value = original_read()
+        if len(calls) == 1:
+            entered.set()
+            assert release.wait(2)
+        return value
+    def stop_reads():
+        try:
+            original_stop()
+        finally:
+            release.set()
+    channel.read_line, channel.stop_reads = read_line, stop_reads
+    async def scenario():
+        streams = OwnedAcpStreams(channel, max_buffer_bytes=16)
+        reader, writer = streams.asyncio_pair()
+        pending = asyncio.create_task(reader.readexactly(requested))
+        try:
+            assert await asyncio.to_thread(entered.wait, 1)
+            writer.close()
+            await writer.wait_closed()
+            if requested == 2:
+                assert await pending == b'x\n'
+            else:
+                with pytest.raises(owner.DialogueReadStoppedV1):
+                    await pending
+            assert calls == ['read'] and streams.closed
+            assert not reader.at_eof() and not lines._eof
+        finally:
+            release.set()
+            await asyncio.gather(pending, return_exceptions=True)
+    asyncio.run(scenario())

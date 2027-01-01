@@ -7,6 +7,19 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- An already enrolled active text ledger can now contribute a later ordinary
+  nonauthorizing standalone event to its current managed navigation owner.
+  The same root and stock ledger locks protect its exact settled postimage;
+  unknown or incomplete placement grants no close credit. Independent
+  ordinary writers, mixed-root admission, and restart authority are unchanged.
+
+- Added the standard asyncio stream pair required by the official ACP SDK
+  over the existing bounded owned channels. Reads remain demand-driven,
+  writes settle through the same owner, and a stopped read is not EOF.
+  MiniMax initialization now shares its existing protocol and agent checks
+  with the metadata-only observation; no session or settlement is inferred.
+  Offline fixtures qualify source behavior, not a live provider connection.
+
 - Added a private, opt-in correspondence check for an existing prepared
   Windows native-parser invocation. The same composition owner can match the
   admitted immutable request and validated working directory to its fresh

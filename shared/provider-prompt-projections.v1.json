@@ -69,7 +69,7 @@
     },
     "sdk_execution/acp_streams.py": {
       "source": "scripts/sdk_execution/acp_streams.py",
-      "sha256": "0dd63c1f1b12c1c2562d8a0408c354c502243412e6683b1762f0c864823834fa",
+      "sha256": "ac950e05be9ae2a8e1aed06e7c1bc8d6a5fb8fd432f077037fda65606c409d89",
       "destination": "scripts/sdk_execution/acp_streams.py"
     },
     "sdk_execution/claude.py": {
@@ -144,7 +144,7 @@
     },
     "sdk_execution/minimax.py": {
       "source": "scripts/sdk_execution/minimax.py",
-      "sha256": "ef9e746cacc8946e2d4d1dfceb7afe7337a8251ea165a324bd474f570a76c2a8",
+      "sha256": "ed2f9b96f839c6baf2d00e313998d48ab682517f9a333565e0cf45e054466bbf",
       "destination": "scripts/sdk_execution/minimax.py"
     },
     "sdk_execution/receiving.py": {
