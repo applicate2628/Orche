@@ -987,7 +987,29 @@ metadata probe retains its original command. Keep the exact inventory
 requirement for installed acceptance. Matching module names cannot
 identify the writer of an earlier cache.
 
-**Global migration rehearsal (REF3/REF4).** Before replacing a legacy
+**Receipt-verified global rehearsal (REF3/REF4).** The
+[installer preview](../INSTALL.md#check-the-local-rules-before-a-codex-migration)
+now verifies the previous pack against its installation receipt. Every
+change within the frame must be either a reviewed stock amendment or
+an explicitly retained insertion. It preserves the surrounding bytes.
+No changes to the active link or receipt are authorized by this preview.
+
+The Windows build host verified the predecessor at `0332ede6` for both
+sources. The two local lines account for 965 bytes. A separate blank
+line brings the retained total to **966 bytes**. An isolated copy of the
+actual document went through interrupted rollback, migration, a repeat
+without duplication and exact restoration using the installer transaction.
+The active linked document and receipt stayed unchanged.
+
+Codex 0.180.0 acknowledged 4/4 review and 5/5 resume frames with that
+local layer. Same-length drift after frame one stopped both routes.
+The peak including the 14,936-byte project entry was 29,268 bytes
+(3,500 spare). Cumulative inputs before the task were 39,565 and
+44,891 bytes. These four sessions stopped before model inference.
+Keep installed selection, migration of the active profile, independent
+receiving, interruption during real delivery and verified rollback open.
+
+**Earlier synthetic global rehearsal (REF3/REF4).** Before replacing a legacy
 entry, split its managed block by source and account for every local
 difference. A historical match identifies provenance only. The current
 shared and client sources own the procedures. Keep unmatched rules

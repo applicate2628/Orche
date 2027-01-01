@@ -45,6 +45,37 @@ def named(tree, name):
     return matches[0]
 
 
+def install_transaction(install):
+    """Distinguish the read-only preflight from the single install transaction."""
+    preview, active = calls(install, "_InstallTransaction")
+    if ast.unparse(preview) != "_InstallTransaction([], enabled=False)":
+        raise AssertionError("Expected a read-only preview before installation")
+    if not (len(active.args) == 1 and ast.unparse(active.args[0]) == "transaction_paths"
+            and any(kw.arg == "enabled" and ast.unparse(kw.value) == "not args.dry_run"
+                    for kw in active.keywords)):
+        raise AssertionError("Expected the ordinary installation transaction")
+    return active
+
+
+def require_receipt_settlement(case, install, scope, final):
+    """No write between final receipt and commit. Retained inputs must still match."""
+    removal, commit = calls(install, "commit")
+    callback, = [node for node in ast.walk(install)
+                 if isinstance(node, ast.FunctionDef) and node.name == "commit_removal"]
+    case.assertEqual(calls(callback, "commit"), [removal])
+    case.assertEqual(calls(scope, "commit"), [commit])
+    case.assertIs(scope.body[-7].value, final)
+    case.assertEqual([ast.unparse(node) for node in scope.body[-6:]], [
+        "if retained_runtime:\n    _verify_retained_runtime_files(retained_runtime, claude_agents_owner)",
+        "if retained_agent_payloads:\n    _verify_retained_runtime_files(retained_agent_payloads, claude_agents_owner)",
+        "if retained_command_payloads:\n    _verify_retained_runtime_files(retained_command_payloads, claude_commands_owner)",
+        "if hook_settings_dependency is not None:\n    transaction.assert_readonly_path(hook_settings_dependency, check_content=True)",
+        "writer_check()",
+        "transaction.commit()",
+    ])
+    case.assertIs(scope.body[-1].value, commit)
+
+
 class FreshProviderWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -118,7 +149,11 @@ class FreshProviderWiringTests(unittest.TestCase):
         self.require(bound, 'witness.node.kind != "file"')
         self.require(bound, "self._assert_bound_file(witness.path, witness.node, witness.parents)")
         shared = self.method("_assert_bound_file")
-        self.require(shared, "self.transaction._binding_identity_matches(identity, self._identity(parent))")
+        parents = self.method("_assert_file_parents")
+        self.require(parents, "self.transaction._binding_identity_matches(identity, self._identity(parent))")
+        self.require(shared, "self._assert_file_parents(path, parents)")
+        self.assertLess(self.one_call(shared, "_assert_file_parents").lineno,
+                        self.one_call(shared, "_image_file_bytes").lineno)
         self.require(shared, "self.transaction._image_file_bytes(path, node)")
 
     def test_only_three_explicit_writer_seams_record_success(self):
@@ -252,7 +287,7 @@ class FreshProviderWiringTests(unittest.TestCase):
 
     def test_install_admits_receipt_and_finalizes_same_transaction_before_commit(self):
         install = named(self.tree, "install")
-        transaction = self.one_call(install, "_InstallTransaction")
+        transaction = install_transaction(install)
         self.require(install, "bool(instruction_grants) or document_grant is not None or receipt_grant is not None")
         self.assertTrue(any(kw.arg == "track_fresh_files"
                             and shape(kw.value) == shape(expression("fresh_receipt is not None or selected_requested"))
@@ -275,12 +310,13 @@ class FreshProviderWiringTests(unittest.TestCase):
              "create_only", "ownership_before", "config_before", "docs_target",
              "mode_target", "registration", "installed_hook_root", "hooks_enabled"],
         )
-        self.assertEqual(len(final.keywords), 6)
+        self.assertEqual(len(final.keywords), 7)
         self.assertEqual(
             {kw.arg: ast.unparse(kw.value) for kw in final.keywords},
             {"canonical_plan": "canonical_plan", "canonical_target": "canonical_skills_target",
              "selected_updates": "selected_updates", "reclaimed": "reclaimed",
-             "payload_owners": "payload_owners", "hook_control": "hook_control"},
+             "payload_owners": "payload_owners", "hook_control": "hook_control",
+             "ordinary_documents": "ordinary_documents"},
         )
         bindings = sorted(
             (n for n in ast.walk(install) if isinstance(n, ast.Assign)
@@ -302,8 +338,7 @@ class FreshProviderWiringTests(unittest.TestCase):
         lead_final = self.one_call(scope, "_finalize_canonical_lead_receipt")
         self.assertLess(bindings[1].lineno, lead_final.lineno)
         self.assertLess(lead_final.lineno, final.lineno)
-        self.assertIs(scope.body[-2].value, final)
-        self.assertEqual(ast.unparse(scope.body[-1]), "transaction.commit()")
+        require_receipt_settlement(self, install, scope, final)
         for call in calls(scope, "_CreateOnlyMutablePath") + calls(scope, "bind_or_create_anchor"):
             if any(isinstance(arg, ast.Name) and arg.id == "transaction" for arg in call.args):
                 break

@@ -768,6 +768,37 @@ an atomic publish across synchronization replicas or a crash-recovery protocol.
 If commit settlement is reported unresolved, verify current state instead
 of retrying the old selection.
 
+### Check the local rules before a Codex migration
+
+Use the same reviewed-document preview with a separate
+`orche.codex-residual.v1` manifest. This operation is read-only. It
+rejects `--apply` and never issues a selection for a write.
+
+| Field | Reviewed input |
+| --- | --- |
+| `schema` | `orche.codex-residual.v1` |
+| `previousSourceRoot` | Absolute directory containing the previous shared and Codex sources |
+| `previousSharedSha256`, `previousCodexSha256` | SHA-256 of each original file, including its line endings |
+| `documentSha256` | SHA-256 of the complete current global document |
+| `reviewedRules` | Up to 32 distinct names of stock rules already refreshed in this document, or an empty array |
+| `retainedLines` | Increasing, unique line numbers of local insertions inside the marked block, or an empty array. Count the opening marker as 1 and count blank lines. Both markers must stay in place. |
+
+```sh
+python -B install.py --clients codex --global --reviewed-codex-documents "$MANIFEST" --dry-run
+```
+
+The historical installation receipt must match the previous pack. Each
+named rule must already match its current shared source. Removing only
+the selected insertions must reproduce that amended predecessor, allowing
+CRLF line endings. The preview counts the prefix, insertions and suffix
+in order with their original UTF-8 bytes. It returns the count and digest
+without printing the rules. Keep these results local. A mismatch requires
+review of the original document and its owners.
+
+The digest describes a candidate. Check headings, scope, dependencies,
+instruction budget and the effective delivery route before using it.
+Keep full instructions available to clients without managed delivery.
+
 ## Quick install
 
 From the repository root, preview only the selected clients. POSIX global

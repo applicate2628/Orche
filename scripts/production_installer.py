@@ -16492,20 +16492,33 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         invalid_manifest("manifest syntax or storage")
     if type(options) is not dict:
         invalid_manifest("invalid reviewed manifest")
-    include_ui = options.get("adoptCanonicalUi")
+    residual = options.get("schema") == "orche.codex-residual.v1"
+    include_ui = options.get("adoptCanonicalUi", False)
     insert_section = "insertSection" in options
     selection_key = "insertSection" if insert_section else "rule"
-    fields = {"schema", "previousSourceRoot", "previousSharedSha256", "previousCodexSha256",
-              selection_key, "adoptCanonicalUi"}
-    if include_ui is True:
-        fields.add("previousUiSha256")
-    if (type(include_ui) is not bool or set(options) != fields
-            or (insert_section and include_ui)
-            or options["schema"] != "orche.codex-documents.v1"
-            or not all(type(options[k]) is str for k in fields - {"adoptCanonicalUi"})
-            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 /-]{0,79}", options[selection_key])):
-        invalid_manifest("invalid reviewed manifest")
-    selection_name = options[selection_key]
+    fields = {"schema", "previousSourceRoot", "previousSharedSha256", "previousCodexSha256"}
+    if residual:
+        fields.add("documentSha256")
+        names = options.get("reviewedRules")
+        if (apply or approved is not None or set(options) != fields | {"reviewedRules", "retainedLines"}
+                or not all(type(options[k]) is str for k in fields)
+                or type(options["retainedLines"]) is not list or type(names) is not list
+                or len(names) > 32 or not all(type(name) is str for name in names)
+                or len(set(names)) != len(names)):
+            invalid_manifest("invalid or writable residual preview")
+    else:
+        fields.update({selection_key, "adoptCanonicalUi"})
+        if include_ui is True:
+            fields.add("previousUiSha256")
+        if (type(include_ui) is not bool or set(options) != fields
+                or (insert_section and include_ui)
+                or options["schema"] != "orche.codex-documents.v1"
+                or not all(type(options[k]) is str for k in fields - {"adoptCanonicalUi"})):
+            invalid_manifest("invalid reviewed manifest")
+        selection_name = options[selection_key]
+        names = [selection_name]
+    if not all(re.fullmatch(r"[A-Za-z][A-Za-z0-9 /-]{0,79}", name) for name in names):
+        invalid_manifest("invalid reviewed selection")
     previous = Path(options["previousSourceRoot"])
     if not previous.is_absolute() or previous == root or _contains_reparse(previous):
         fail("direct predecessor source root required")
@@ -16528,11 +16541,11 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
             fail("UI source bytes not selected", context="reviewed-document-predecessor")
 
     configuration = _provider_configuration_module(root)
-    label = re.escape(selection_name)
-    rule = re.compile(r"(?m)^((?:- \*\*" + label + r":\*\*|  \*\*" + label
-                      + r"\.\*\*)[^\r\n]+)\r?$")
 
-    def unique_rule(text, span):
+    def unique_rule(text, span, name):
+        label = re.escape(name)
+        rule = re.compile(r"(?m)^((?:- \*\*" + label + r":\*\*|  \*\*" + label
+                          + r"\.\*\*)[^\r\n]+)\r?$")
         visible, _code_spans = _markdown_document_context(text)
         comments = tuple(item.span() for item in re.finditer(
             r"<!--[\s\S]*?(?:-->|$)", visible))
@@ -16542,15 +16555,16 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
             fail("selected stock rule is absent or ambiguous")
         return matches[0]
 
-    def stock_line(payload):
+    def stock_line(payload, name):
         text = payload.decode("utf-8")
-        begin, end = unique_rule(text, (0, len(text)))
+        begin, end = unique_rule(text, (0, len(text)), name)
         return text[begin:end]
 
-    if not insert_section:
-        old_line, new_line = stock_line(prior), stock_line(sources[new_shared][1])
+    def amendment(name):
+        old_line, new_line = stock_line(prior, name), stock_line(sources[new_shared][1], name)
         if old_line == new_line:
             fail("no selected stock amendment")
+        return old_line, new_line
 
     home = _resolve_global_home()
     target = home / ".codex"
@@ -16612,25 +16626,6 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         fail("one marked Codex frame required")
     configuration.validate_selected_document(text, "codex", _markdown_document_context,
                                              document_digest=digest(before), span=frame)
-    if insert_section:
-        try:
-            begin, replacement = configuration.reviewed_section_insertion(
-                prior.decode("utf-8"), sources[new_shared][1].decode("utf-8"),
-                text, frame, selection_name, _markdown_top_level_blocks)
-        except ValueError as exc:
-            fail(str(exc), context="reviewed-document-section")
-        end = begin
-    else:
-        begin, end = unique_rule(text, frame)
-        if text[begin:end] != old_line:
-            fail("current rule does not equal selected stock predecessor")
-        replacement = new_line
-    amended = text[:begin] + replacement + text[end:]
-    after = amended.encode("utf-8")
-    configuration.validate_selected_document(
-        amended, "codex", _markdown_document_context, document_digest=digest(after),
-        span=(frame[0], frame[1] + len(replacement) - (end - begin)))
-
     receipt_before = inputs[receipt][1]
     record = _provider_ownership_module(root).decode_record(receipt_before, "codex", "global")
     # Assemble stock as the ordinary installer does, using the two exact
@@ -16643,6 +16638,48 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
     if stock_claim is None or old_claim != {"kind": "block", "blockKind": "codex", "sha256": stock_claim}:
         fail("historical Codex receipt does not corroborate selected predecessor",
              context="reviewed-document-predecessor")
+    if residual:
+        if digest(before) != options["documentSha256"]:
+            fail("residual document changed")
+        expected = prior_pack.rstrip("\n")
+        for name in names:
+            old_line, new_line = amendment(name)
+            selected = unique_rule(text, frame, name)
+            if expected.count("\n" + old_line + "\n") != 1 or text[slice(*selected)] != new_line:
+                fail("unverified stock amendment")
+            expected = expected.replace("\n" + old_line + "\n", "\n" + new_line + "\n", 1)
+        try:
+            local = configuration.codex_residual(text, frame, expected, options["retainedLines"])
+        except ValueError as error:
+            fail(str(error), context="reviewed-document-residual")
+        if authority is not None:
+            authority.assert_current()
+        if any(read(path) != saved for path, saved in {**manifest_and_inputs, **inputs}.items()):
+            fail("residual inputs changed")
+        print(json.dumps({"status": "preview", "authorizing": False,
+                          "documentSha256": digest(before), "retainedSha256": digest(local),
+                          "retainedBytes": len(local)}, sort_keys=True))
+        return 0
+    if insert_section:
+        try:
+            begin, replacement = configuration.reviewed_section_insertion(
+                prior.decode("utf-8"), sources[new_shared][1].decode("utf-8"),
+                text, frame, selection_name, _markdown_top_level_blocks)
+        except ValueError as exc:
+            fail(str(exc), context="reviewed-document-section")
+        end = begin
+    else:
+        old_line, new_line = amendment(selection_name)
+        begin, end = unique_rule(text, frame, selection_name)
+        if text[begin:end] != old_line:
+            fail("current rule does not equal selected stock predecessor")
+        replacement = new_line
+    amended = text[:begin] + replacement + text[end:]
+    after = amended.encode("utf-8")
+    configuration.validate_selected_document(
+        amended, "codex", _markdown_document_context, document_digest=digest(after),
+        span=(frame[0], frame[1] + len(replacement) - (end - begin)))
+
     if stock_claim in {configuration.block_digest(value, "codex", _markdown_document_context)
                        for value in (text, amended)}:
         fail("stock claim must not acquire the mixed frame")

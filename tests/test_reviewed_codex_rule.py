@@ -22,6 +22,79 @@ def digest(data):
 
 
 class ReviewedRules(unittest.TestCase):
+    def test_residual_preview_requires_exact_insertions_and_receipted_stock(self):
+        with tempfile.TemporaryDirectory() as folder:
+            arena = Path(folder).resolve()
+            home, source = arena / "home", arena / "previous"
+            target = home / ".codex"
+            target.mkdir(parents=True)
+            (home / ".agents/skills").mkdir(parents=True)
+            current = (ROOT / SHARED).read_text(encoding="utf-8")
+            rule, = [line for line in current.splitlines() if line.startswith("  **QA/correction.** ")]
+            old = "  **QA/correction.** Previous stock text."
+            previous = current.replace(rule, old)
+            codex = (ROOT / ADAPTER).read_text(encoding="utf-8")
+            for relative, content in ((SHARED, previous), (ADAPTER, codex)):
+                (source / relative).parent.mkdir(parents=True)
+                (source / relative).write_bytes(content.encode())
+            document = target / "AGENTS.md"
+            pack, _ = installer._codex_instruction_pack(ROOT, document, previous, codex, prefer_global=False)
+            configuration = installer._provider_configuration_module(ROOT)
+            stock = configuration.block_digest(pack, "codex", installer._markdown_document_context)
+            receipt = target / installer._PROVIDER_RECEIPT_NAME
+            receipt.write_bytes(installer._provider_ownership_module(ROOT).encode_record(
+                {}, "codex", "global", configs={".codex/AGENTS.md": {
+                    "kind": "block", "blockKind": "codex", "sha256": stock}}))
+            pos = pack[:pack.index(old)].count("\n") + 1
+            inside = "\nLocal check — café.\n"
+            prefix, suffix = "Local prefix.\r\n", "\nLocal appendix.\r\n"
+            active = pack.replace(old, inside + rule).rstrip("\n")
+            before = (prefix + active + suffix).encode()
+            document.write_bytes(before)
+            settings = {
+                "schema": "orche.codex-residual.v1", "previousSourceRoot": str(source),
+                "previousSharedSha256": digest(previous.encode()), "previousCodexSha256": digest(codex.encode()),
+                "documentSha256": digest(before), "retainedLines": [pos, pos + 1],
+                "reviewedRules": ["QA/correction"],
+            }
+            manifest = arena / "selection.json"
+
+            def observe(apply=False, **changes):
+                manifest.write_bytes(json.dumps({**settings, **changes}).encode())
+                output = io.StringIO()
+                with patch.object(installer, "_resolve_global_home", return_value=home), redirect_stdout(output):
+                    self.assertEqual(installer._reviewed_codex_documents(
+                        ROOT, manifest, "0" * 64 if apply else None, apply=apply), 0)
+                self.assertNotIn("Local", output.getvalue())
+                return json.loads(output.getvalue())
+
+            inventory = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
+            preview = observe()
+            retained = (prefix + inside + suffix).encode()
+            self.assertEqual(preview["retainedSha256"], digest(retained))
+            self.assertEqual(preview["retainedBytes"], len(retained))
+            self.assertFalse(preview["authorizing"])
+            for changes in ({"apply": True}, {"retainedLines": [pos]}, {"retainedLines": [True]},
+                            {"retainedLines": [pos, pos]}, {"retainedLines": [pos + 1, pos]},
+                            {"reviewedRules": []}, {"documentSha256": "0" * 64},
+                            {"previousSharedSha256": "0" * 64}):
+                with self.subTest(changes=changes), self.assertRaises(installer._InstallFailure):
+                    observe(**changes)
+            self.assertEqual({p: p.read_bytes() for p in home.rglob("*") if p.is_file()}, inventory)
+            wrong = installer._provider_ownership_module(ROOT).encode_record(
+                {}, "codex", "global", configs={".codex/AGENTS.md": {
+                    "kind": "block", "blockKind": "codex", "sha256": "0" * 64}})
+            receipt.write_bytes(wrong)
+            with self.assertRaisesRegex(installer._InstallFailure, "does not corroborate"):
+                observe()
+            self.assertEqual(receipt.read_bytes(), wrong)
+            receipt.write_bytes(inventory[receipt])
+            drift = before.replace(rule.encode(), b"  **QA/correction.** Unreviewed change.")
+            document.write_bytes(drift)
+            with self.assertRaises(installer._InstallFailure):
+                observe(documentSha256=digest(drift))
+            self.assertEqual(document.read_bytes(), drift)
+
     def test_subclause_can_apply_without_adopting_or_touching_ui_and_receipts(self):
         self._exercise_reviewed_refresh(section=False)
 

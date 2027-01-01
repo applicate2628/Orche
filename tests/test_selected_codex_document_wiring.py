@@ -8,7 +8,9 @@ import ast
 from pathlib import Path
 import unittest
 
-from test_fresh_provider_wiring import calls, contains, expression, named, shape
+from test_fresh_provider_wiring import (
+    calls, contains, expression, install_transaction, named, require_receipt_settlement, shape,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -297,7 +299,7 @@ class SelectedCodexDocumentWiringTests(unittest.TestCase):
         self.require(install, "bool(instruction_grants) or document_grant is not None or receipt_grant is not None")
         selected = self.branch(install, "selected_requested")
         self.require(selected, "transaction_paths.append(target / _PROVIDER_RECEIPT_NAME)")
-        transaction = self.one(install, "_InstallTransaction")
+        transaction = install_transaction(install)
         self.require(transaction, "fresh_receipt is not None or selected_requested")
         self.assertLess(selected.lineno, transaction.lineno)
         final = self.one(install, "_record_provider_install")
@@ -305,8 +307,7 @@ class SelectedCodexDocumentWiringTests(unittest.TestCase):
         scope = next(node for node in ast.walk(install) if isinstance(node, ast.With)
                      and any(contains(item.context_expr, "transaction") for item in node.items))
         self.assertIn(final, [item.value for item in scope.body[:-1] if isinstance(item, ast.Expr)])
-        self.assertEqual(ast.unparse(scope.body[-2]), "writer_check()")
-        self.assertEqual(ast.unparse(scope.body[-1]), "transaction.commit()")
+        require_receipt_settlement(self, install, scope, final)
 
 
 

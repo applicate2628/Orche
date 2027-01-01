@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- The Codex installer can now account for local rules in a mixed global
+  document before migration. It checks the historical receipt, selected
+  stock changes and every retained byte without modifying the profile.
+  The exact-text uninstall tests now use the current commit callback.
+
 - Added an explicit, source-only managed navigation owner session for a
   fresh empty controlled root. Actual committed candidate, start, status,
   and current-bug producers can provide an in-process navigation projection
