@@ -114,6 +114,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   scoped Lead update without granting a new predecessor, role policy, or
   installed ownership; the usual receipt and peer-isolation checks still apply.
 
+- The existing selected Codex Lead update now binds both admitted role
+  companion cohorts to the current task-link closure correction. The change
+  prepares the exact successor package without admitting new predecessors,
+  changing role policy, or waiving installed receipt and isolation checks.
+
 ## 2026-12-30
 
 - The optional source-only native dispatcher can assemble bounded confidential
@@ -387,6 +392,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   no longer permits a prompt. During a prompt, the adapter keeps partial text
   and reports an invalid stop reason from typed SDK replies without hiding an
   earlier profile error. This does not enable live MiniMax dispatch.
+
+- Closing a task now checks whether a current bug gained or lost a link to
+  that task while the move was being prepared. It also checks the remaining
+  links after moving the selected bugs and at final verification. An unrelated
+  edit with a stable observation of the unchanged relationship does not
+  invalidate the move; an unreadable or changing observation may still refuse
+  it. These checks read current bug documents, not archived bugs or attachments.
 
 - Legacy `agent-run-ledger init` now uses the same project transaction as task
   closure before creating an active item or changing its status and ledger.
