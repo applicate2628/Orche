@@ -248,8 +248,8 @@ def test_python_production_installer_owns_ordered_hook_transaction() -> None:
 def test_hook_health_runtime_and_inventory_are_codex_only() -> None:
     assert "check-hook-health.py" not in PRODUCTION_INSTALLER.RUNTIME_HELPERS
     assert PRODUCTION_INSTALLER.CODEX_RUNTIME_HELPERS == (
-        "check-hook-health.py",
-        "universal_hooks_manifest.py",
+        "check-hook-health.py", "universal_hooks_manifest.py", "retained_hook_selection.py",
+        "distribution/build.py", "distribution/launch.py",
     )
     source = inspect.getsource(PRODUCTION_INSTALLER.install)
     assert 'if provider == "codex":' in source
@@ -990,9 +990,9 @@ def test_python_target_resolution_is_absolute_and_direct(
         str(source), "windows", platform, python_executable=str(python_executable)
     )
     assert Path(target.executable) == python_executable.resolve()
-    assert len(target.args) == 1
-    assert Path(target.args[0]) == source.resolve()
-    assert target.args[0].endswith(".py")
+    assert target.args[:-1] == ("-B",)
+    assert Path(target.args[-1]) == source.resolve()
+    assert target.args[-1].endswith(".py")
 
 
 @pytest.mark.parametrize("platform", ("codex", "claude"))

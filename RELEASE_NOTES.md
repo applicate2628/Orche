@@ -78,6 +78,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   while preserving the exact unchanged-fixture and no-client-launch checks.
   This is a test-only correction; installed behavior and trust are unchanged.
 
+- Refresh the existing retained shared-hook selection draft's derived Lead
+  successor trees for the combined source. The admitted origins and role
+  pairs are unchanged; installed runtime selection and native hook trust
+  still require their own host acceptance.
+
 ## 2026-12-31
 
 - Closing a work item now respects newer group reviews of the same retained
@@ -233,6 +238,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   or unresolved metadata. An ordinary absent peer remains valid; an incomplete
   observation reports the existing shared-layout migration requirement without
   disclosing private paths.
+
+- Synchronize the retained-hook selection source projection with the accepted
+  installer and ledger fixes. The combined source hashes preserve existing
+  admitted origins and role pairs; installation qualification remains separate.
 
 - Synchronize selected Lead source projection hashes with the integrated four
   fixes so the source describes the exact combined tree. Existing admitted
@@ -553,6 +562,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   to the selected Goal. This lets operators tell a linked follow-up from work
   on another epic without changing admission, closure or completion checks.
 
+- Newly installed managed Python hooks run without writing bytecode beside their
+  package, so launching a hook need not change the directory being verified.
+  The installer recognizes the exact earlier stock command when migrating;
+  publication checks and native hook trust are unchanged.
+
+- The shared runtime selection guide uses the supported retained launcher to
+  select hooks after independent package verification without writing bytecode.
+
 - Astra default routing now resolves the newest trusted compatible model
   from the current host's exact model/effort observation, rather than a
   concrete factory generation. A missing or flat inventory is not evidence
@@ -704,6 +721,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   just because it decodes as UTF-8. A missing navigation assessment points to
   the attachment owner's ledger without bypassing review or changing the ZIP.
 
+- Existing synchronized Windows Codex installations can [select their independently
+  verified retained runtime](scripts/distribution/README.md#select-a-verified-runtime-for-shared-codex-hooks)
+  locally without rewriting shared registration. Normal launch and read-only
+  diagnostics resolve the same selected package regardless of project directory;
+  the existing native trust check is unchanged. Source-level fixture verification
+  is not acceptance of an actual installed runtime.
+
+- Ordinary Codex launches preserve the selected linked home for hook checks
+  without changing prior explicit physical-home resolution.
+  A synchronized owned Lead must receive its updated runtime helpers before
+  local selection; the shared hooks-only update does not project them.
+
 - Maintainers can [compare existing Codex and Claude Code preferences](docs/agents-mode-reference.md)
   from a source checkout without writing settings. The comparison reports known
   effective and shadowed keys, provenance and reference preset expansions while
@@ -718,6 +747,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   A caller's cancellation also stays a cancellation if settling the selected
   child fails. Both paths record the secondary step and error type without
   copying private error text into the diagnostic.
+
+- Codex SDK dispatch keeps a linked default profile's name for its hook check.
+  The worker still uses the same physical profile. A stable link no longer loses
+  its inventory identity; a changed target cannot start that worker. No hook
+  settings, account selection, or write access are changed.
 
 - Copilot request selection and prepared Host profile checks now share the
   existing runtime request owner, removing its dependency on the Copilot

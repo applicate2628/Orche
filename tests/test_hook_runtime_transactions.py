@@ -196,15 +196,12 @@ def _install(case: Case, project: Path, abort_after: str | None = None):
     )
 
 
-def _commands(config: Path) -> list[str]:
+def _commands(config: Path, provider: str) -> list[list[str]]:
+    health = hook_installer._hook_health_owner()
+    host = "windows" if os.name == "nt" else "posix"
     data = json.loads(config.read_text(encoding="utf-8"))
-    commands: list[str] = []
-    for entries in data["hooks"].values():
-        for entry in entries:
-            for hook in entry.get("hooks", ()):
-                commands.append(hook["command"])
-                commands.extend(hook.get("args", ()))
-    return commands
+    return [health._command_argv(hook, provider, host) for entries in data["hooks"].values()
+            for entry in entries for hook in entry.get("hooks", ())]
 
 
 def _tree_snapshot(root: Path) -> tuple[tuple[str, str, str], ...]:
@@ -511,15 +508,12 @@ def test_python_install_registers_direct_python_without_shell_hook_owners(
         result = _install(case, project)
         assert result.returncode == 0, result.stdout + result.stderr
         config = project / case.config
-        commands = _commands(config)
+        commands = _commands(config, case.provider)
         assert commands
-        assert all(".ps1" not in command.casefold() for command in commands)
-        assert all(".sh" not in command.casefold() for command in commands)
-        assert all(
-            ".py" in command.casefold()
-            or command == sys.executable
-            for command in commands
-        )
+        for executable, flag, script in commands:
+            assert Path(executable).resolve() == Path(sys.executable).resolve()
+            assert flag == "-B"
+            assert Path(script).is_absolute() and Path(script).suffix == ".py"
         installed = project / case.installed_root
         health = subprocess.run(
             [

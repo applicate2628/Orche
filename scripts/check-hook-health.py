@@ -1386,6 +1386,21 @@ def _invoked_script(
     return None, False
 
 
+def _stock_hook_operand(argv, *, windows_inventory_key=False):
+    """Historical two-token shape, or the exact no-bytecode Python successor.
+
+    This only recognizes shape; callers independently bind command/target,
+    event, matcher, receipt, package and source before treating a row as owned.
+    """
+    if len(argv) == 2:
+        return argv[1]
+    if len(argv) == 3 and argv[1] == ("-b" if windows_inventory_key else "-B"):
+        target, direct = _invoked_script(argv, windows_inventory_key=windows_inventory_key)
+        if direct and target == argv[2]:
+            return target
+    return None
+
+
 def classify_hook_invocation(
     hook: dict[str, Any], stems: set[str], platform: str, host_os: str,
     managed_targets: dict[str, set[str]] | None = None,
@@ -1593,6 +1608,28 @@ def _synthetic_envelope(event: str, stem: str, scratch_root: Path) -> str:
     return json.dumps(payload)
 
 
+def _retained_selection_owner():
+    path = Path(__file__).resolve().with_name("retained_hook_selection.py")
+    spec = importlib.util.spec_from_file_location("orche_retained_hook_selection", path)
+    module = importlib.util.module_from_spec(spec)
+    exec(compile(path.read_bytes(), str(path), "exec", dont_inherit=True), module.__dict__)
+    return module
+
+
+def _retained_selection_home():
+    return _retained_selection_owner().local_home()
+
+
+def _require_retained_hook_set(binding, authority, expected, identities, host):
+    _, python, _, specs, flags = binding
+    desired = {canonical_identity(event, [str(python), *flags, str(script)], host, matcher=matcher,
+                                  source_path=authority.resolved_target)
+               for _, script, event, matcher in specs}
+    if not authority.link_chain or expected != {row[0] for row in specs} or identities != desired:
+        raise _HookHealthFailure("E_HOOK_INVENTORY_TARGET_INVALID", "inventory",
+                                 "shared Codex registration inventory does not match the verified retained package")
+
+
 def verify_config(
     *,
     target: Path,
@@ -1629,14 +1666,24 @@ def verify_config(
         data = _load(target)
         expected = _manifest_stems(repo_root, platform)
     linked_package_fallback = False
+    retained = None
+    if (installed_root is None and platform == "codex" and os.name == "nt" and host_os == "windows"
+            and authority is not None and authority.link_chain and not verify_fires and native is None
+            and codex_trust_mode in {"report", "require"} and not (repo_root.parent / "bundle.json").is_file()):
+        owner = _retained_selection_owner()
+        home = _retained_selection_home()
+        retained = owner.selected(home, target, same_path=_same_path)
+        if retained is not None:
+            _require_retained_hook_set(retained, authority, expected, inventory_identities, host_os)
+            installed_root = retained[2]
     if installed_root is None:
         installed_root, linked_package_fallback = _implicit_installed_root(
             target, platform, repo_root, authority
         )
     if installed_root is None:
         raise ValueError("managed hook package is not bound to this target; provide --installed-root")
-    manifest = _hook_manifest(repo_root)
-    specs = manifest.registered_hook_specs(platform, installed_root)
+    specs = (retained[3] if retained is not None else
+             _hook_manifest(repo_root).registered_hook_specs(platform, installed_root))
     available = {stem for stem, _script, _event, _matcher in specs}
     if selected_stems is not None:
         if not isinstance(selected_stems, set) or not selected_stems or not selected_stems <= available:
@@ -1787,6 +1834,8 @@ def verify_config(
         )
     if native is not None:
         native.recheck()
+    if retained is not None and owner._read(home) != retained[0]:
+        raise ValueError("local retained selection changed during native trust reconciliation")
     return messages
 
 

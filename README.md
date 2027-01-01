@@ -8,7 +8,7 @@ Orche helps you assign independent tasks to different agents and have a second a
 
 [Preview the install](INSTALL.md#quick-install)
 
-The Windows prepared bundle selects a permanent [runtime placement](scripts/distribution/README.md), separate from the provider profile.
+The Windows prepared bundle selects a permanent [runtime placement](scripts/distribution/README.md), separate from the provider profile. Existing synchronized Codex installations can [select an independently verified runtime on each receiving host](scripts/distribution/README.md#select-a-verified-runtime-for-shared-codex-hooks).
 
 ## Feature status
 

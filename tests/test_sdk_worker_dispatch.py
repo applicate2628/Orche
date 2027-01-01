@@ -274,5 +274,5 @@ def test_windows_policy_comparison_normalizes_extended_prefix_only(plain,extende
     import os
     if os.name != "nt":
         pytest.skip("Windows extended-prefix path semantics")
-    assert dispatch._policy_comparison_path(Path(plain)) == dispatch._policy_comparison_path(Path(extended))
-    assert dispatch._policy_comparison_path(Path(plain.upper())) == dispatch._policy_comparison_path(Path(plain))
+    assert runtime._worker_comparison_path(Path(plain)) == runtime._worker_comparison_path(Path(extended))
+    assert runtime._worker_comparison_path(Path(plain.upper())) == runtime._worker_comparison_path(Path(plain))

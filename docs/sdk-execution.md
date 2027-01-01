@@ -2154,9 +2154,13 @@ its historical qualification is not a new qualification of arbitrary profiles.
 The public launcher imports the provider participant adjacent to its selected
 logical namespace, including a linked launcher. Hook trust forwards the absolute
 logical `hooks.json` spelling to the existing health owner; only that owner
-resolves and rechecks the witnessed alias chain. Resolving it in the caller
-would erase the alias evidence that the inventory needs. This preserves the
-same policy and trust owners rather than introducing a second SDK-specific one.
+resolves and rechecks the witnessed alias chain. If the SDK dispatch selected
+the default `~/.codex` and that directory is itself linked, the hook check uses
+that exact default name. The native worker still receives the originally
+selected physical directory. A changed target stops that launch before the
+worker starts. This does not permit a different explicit `CODEX_HOME`, change
+the write-workspace boundary, or replace native hook trust. An independently
+selected physical home does not infer a logical alias.
 
 The strict UTF-8 JSON binding is bounded to 65,536 bytes. Version 1 contains
 exactly the following fields; version 2 additionally requires `installedHookRoot`.

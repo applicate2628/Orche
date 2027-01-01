@@ -108,7 +108,7 @@ class WindowsPrivateObjectOwnerV1:
     """One Windows owner for protected current-user-only files and directories."""
 
     @staticmethod
-    def current_user_security_descriptor():
+    def current_user_security_descriptor(*, for_creation: bool = False):
         import ctypes
         from ctypes import wintypes
 
@@ -185,7 +185,10 @@ class WindowsPrivateObjectOwnerV1:
                 kernel32.LocalFree(sid_text)
             kernel32.CloseHandle(token)
         descriptor = ctypes.c_void_p()
-        sddl = f"D:P(A;;FA;;;{sid})"
+        # A newly created object must be owned by the user, even when the
+        # Windows token has Administrators as its default owner. Existing
+        # object verification/protection still selects only the DACL.
+        sddl = (f"O:{sid}" if for_creation else "") + f"D:P(A;;FA;;;{sid})"
         if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl, 1, ctypes.byref(descriptor), None
         ):
@@ -911,7 +914,7 @@ class _CaptureNamespaceBinding:
             except FileNotFoundError:
                 if self.existing_only:
                     raise
-                descriptor, expected_sddl = WindowsPrivateObjectOwnerV1.current_user_security_descriptor()
+                descriptor, expected_sddl = WindowsPrivateObjectOwnerV1.current_user_security_descriptor(for_creation=True)
                 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
                 kernel32.LocalFree.argtypes = [ctypes.c_void_p]
                 try:
@@ -1140,7 +1143,7 @@ def _receipt_windows_file(parent, name, *, original_nonce=None):
     """New protected FILE_CREATE, no sharing; arm deletion before writing anything."""
     import ctypes
     import msvcrt
-    sd, expected = WindowsPrivateObjectOwnerV1.current_user_security_descriptor()
+    sd, expected = WindowsPrivateObjectOwnerV1.current_user_security_descriptor(for_creation=True)
     try:
         handle = WindowsPrivateObjectOwnerV1.open_relative(
             parent, name, directory=False, create=True, security_descriptor=sd,

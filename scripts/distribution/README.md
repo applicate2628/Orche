@@ -347,6 +347,50 @@ owned registration and script paths must still be independently identifiable.
 Each retained release supplies its own hook catalog. The installer can add,
 update or retire its own entries without moving unrelated native handler slots.
 Only those registrations and the generated portable inventory can change.
+
+### Select a verified runtime for shared Codex hooks
+
+The shared Codex Lead consumer must also be current. A `--hooks-only` update
+does not project its runtime helpers. If the canonical owned Lead is older,
+use the existing [owned Lead update](../../INSTALL.md#update-only-an-existing-codex-lead)
+on its single synchronized owner, not concurrent writers on receiving hosts.
+Preview and apply that normal scope; preserve its existing ownership-receipt
+checks. On each receiving host, verify that the same updated Lead and its
+runtime helper projection have arrived (including the hook-health, provider
+prompt and retained-selection owners plus their distribution helpers). A
+matching shared hooks file alone is not evidence that the installed consumer
+has been updated.
+
+After the updated Lead and shared registration pair have arrived, select the
+verified retained hooks on **each Windows host**, including the publisher.
+Use the launcher of a trusted current retained installer, independently verified
+against its original seal with its local installation owner confirmed, not an
+entry point discovered in the shared file. From that verified installer root:
+
+```powershell
+.\orche.ps1 --permanent-runtime --clients codex --global --select-shared-hook-runtime $RETAINED_DIRECTORY $DETACHED_SEAL $SEAL_SHA256 $CANDIDATE_ID --dry-run
+```
+
+Set the two path variables to absolute paths and obtain both digest variables
+from the independent release handoff. The selected retained package may be the
+same release as the verified installer. The generated launcher uses isolated
+Python with bytecode writing disabled for the launcher and installer; do not
+invoke the retained `app/install.py` directly. Remove only `--dry-run` to apply the
+previewed selection. This installer step writes only the active local selection
+under the Windows LocalAppData known folder. It does not publish hooks, copy a
+package, or approve a provider operation; the selector inspects the selected
+release as data, not as a source of executable authority. Ordinary Codex launches
+need no extra argument and no special working directory. They check the original
+whole-package pin, the selected
+release's catalog and exact shared registrations, then query Codex's own trust.
+A changed or disabled native registration is not authorized by installation.
+The shared registration and native-trust checks are the existing common contract.
+This host-local selector is implemented for Windows; it does not change the
+existing explicit or adjacent-bundle routes on other platforms, or establish
+implicit selection for detached, synchronized POSIX installations.
+A failed pre-activation recheck leaves the previous selection unchanged.
+An interrupted or unverified temporary object is preserved for inspection, not
+adopted as an active selection.
 The installer preserves the Codex profile link, unrelated hooks, skills,
 roles, documents, settings and trust. Legacy commands outside the qualified
 inventory are not part of this operation.

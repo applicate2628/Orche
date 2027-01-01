@@ -9,14 +9,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from _filesystem_fixture_support import _make_file_symlink
+from _filesystem_fixture_support import _make_directory_junction, _make_file_symlink
 from _module_loading_support import load_module
 from test_hook_runtime_installers import HELPER, PRODUCTION_INSTALLER as PI, ROOT
 
 
 @pytest.fixture
 def shared_prior(tmp_path, monkeypatch, request):
-    if getattr(request, "param", False):
+    shape = getattr(request, "param", False)
+    if shape is True:
         original_specs = PI._hook_specs
 
         def specs_with_tool_pair(provider, lead):
@@ -60,13 +61,21 @@ def shared_prior(tmp_path, monkeypatch, request):
         replacement.write_text("pass\n", encoding="utf-8")
         old_target = HELPER.resolve_hook_target(str(script), host, "codex",
                                                 python_executable=missing_python)
+        # Historical writer emitted the bare script, independent of today's writer.
+        old_target = HELPER.HookTarget(old_target.executable, (old_target.args[-1],))
         data["hooks"].setdefault(current_event, []).append(
             HELPER.build_codex_entry(old_target, host, current_event, matcher,
                                      PI._CODEX_HOOK_STATUS_MESSAGES[stem])
         )
     old_executable.unlink()
     common.write_bytes(HELPER.encode_hook_config(data))
-    _make_file_symlink(alias, common)
+    if shape == "linked-parent":
+        # A parent junction uses the same registered file without requiring
+        # ordinary Windows users to possess the file-symlink privilege.
+        profile.rmdir()  # this fixture's new, empty directory
+        _make_directory_junction(profile, sync)
+    else:
+        _make_file_symlink(alias, common)
     owner_receipt = owned_lead.parent / PI._LEAD_RECEIPT_NAME
     owner_receipt.write_bytes(PI._lead_receipt_bytes(PI._tree_sha256(owned_lead)))
     settings = profile / "config.toml"
@@ -89,6 +98,9 @@ def shared_prior(tmp_path, monkeypatch, request):
     return SimpleNamespace(**locals())
 
 
+@pytest.mark.parametrize("shared_prior", [
+    False, pytest.param("linked-parent", marks=pytest.mark.skipif(os.name != "nt", reason="Windows junction")),
+], indirect=True, ids=["file-link", "linked-parent"])
 def test_scoped_preview_and_apply_preserve_foreign_profile_and_link(shared_prior):
     s = shared_prior
     args = ["--global", "--shared-hook-runtime", "--hooks-only"]
@@ -98,8 +110,13 @@ def test_scoped_preview_and_apply_preserve_foreign_profile_and_link(shared_prior
     assert len(s.calls) == 2
     assert json.loads(s.sidecar.read_bytes())["schemaVersion"] == 2
     assert json.loads(s.common.read_bytes())["hooks"][s.event][0] == s.foreign
-    assert s.alias.is_symlink() and s.alias.resolve() == s.common
+    assert s.alias.resolve() == s.common
     assert all(p.read_bytes() == s.before[p] for p in (s.settings, s.owner_receipt))
+    selected = PI._hook_specs("codex", s.retained)
+    targets, _ = s.health._selected_hook_targets(selected)
+    rows = list(s.health._iter_owned_hooks(json.loads(s.common.read_bytes()),
+                {stem for stem, *_ in selected}, "codex", s.host, targets))
+    assert len(rows) == len(selected) and all(argv[1:-1] == ["-B"] for _, _, argv, _ in rows)
     published = {p: (p.read_bytes(), p.stat().st_ino) for p in (s.common, s.sidecar)}
     assert PI.install("codex", args) == 0
     assert all((p.read_bytes(), p.stat().st_ino) == before for p, before in published.items())
@@ -187,6 +204,9 @@ def test_foreign_link_retarget_is_not_adopted(shared_prior, monkeypatch):
     assert not s.calls
 
 
+@pytest.mark.parametrize("shared_prior", [
+    False, pytest.param("linked-parent", marks=pytest.mark.skipif(os.name != "nt", reason="Windows junction")),
+], indirect=True, ids=["file-link", "linked-parent"])
 def test_refuses_custom_predecessor_arguments_even_when_inventory_matches(shared_prior, capsys):
     s = shared_prior
     payload = json.loads(s.common.read_bytes())
@@ -454,3 +474,30 @@ def test_retained_catalog_reads_its_own_literals_without_executing(tmp_path):
     assert PI._HOOK_MANIFEST.retained_hook_specs(catalog, "codex", tmp_path) == [
         ("old-hook", tmp_path / "scripts" / "other.py", "Stop", None),
     ]
+
+
+def test_retained_catalog_admits_only_declared_stock_python_flags(tmp_path):
+    # Legacy is the absence of a declaration, not permission for new options.
+    catalog = tmp_path / "manifest.py"
+    source = (ROOT / "scripts/universal_hooks_manifest.py").read_text(encoding="utf-8")
+    declared = 'REGISTERED_PYTHON_HOOK_FLAGS = ("-B",)'
+    assert source.count(declared) == 1
+    for declaration, expected in (("", ()), (declared, ("-B",))):
+        catalog.write_text(source.replace(declared, declaration), encoding="utf-8")
+        flags, specs = PI._HOOK_MANIFEST.retained_hook_contract(catalog, "codex", tmp_path)
+        assert flags == expected and specs
+    for declaration in (declared.replace("-B", "-u"), declared + "\n" + declared):
+        catalog.write_text(source.replace(declared, declaration), encoding="utf-8")
+        with pytest.raises(ValueError, match="invalid retained hook catalog"):
+            PI._HOOK_MANIFEST.retained_hook_contract(catalog, "codex", tmp_path)
+
+
+def test_stock_predecessor_flag_is_literal_except_normalized_inventory_keys():
+    health = PI._hook_health_module(ROOT)
+    python, script = "python.exe", "/owned/hook.py"
+    assert health._stock_hook_operand([python, script]) == script
+    assert health._stock_hook_operand([python, "-B", script]) == script
+    assert health._stock_hook_operand([python, "-b", script], windows_inventory_key=True) == script
+    for argv in ([python, "-b", script], [python, "-u", script], [python, "-B", "-B", script],
+                 [python, script, "extra"], ["other.exe", "-B", script]):
+        assert health._stock_hook_operand(argv) is None

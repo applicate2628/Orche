@@ -38,6 +38,8 @@ from typing import NamedTuple
 # Public POSIX launchers are catalogued by the production-entrypoint contract;
 # they are deliberately not part of this mirror set.
 HOOK_EXTS = (".py",)
+# Literal declaration doubles as the sealed retained catalog wire contract.
+REGISTERED_PYTHON_HOOK_FLAGS = ("-B",)
 
 # Python-owned production entrypoints that intentionally retain a thin POSIX
 # launcher but are not registered runtime hooks.  Hook health and wrapper
@@ -192,8 +194,12 @@ def registered_hook_specs(platform: str, installed_root: Path):
 
 
 def retained_hook_specs(catalog: Path, platform: str, installed_root: Path):
-    """Read the retained package catalog as data, without importing its code."""
-    names = {"REGISTERED_HOOK_STEMS_BY_PLATFORM", "HOOK_METADATA",
+    return retained_hook_contract(catalog, platform, installed_root)[1]
+
+
+def retained_hook_contract(catalog: Path, platform: str, installed_root: Path):
+    """Read exact invocation flags and hook specs as data; never import retained code."""
+    names = {"REGISTERED_PYTHON_HOOK_FLAGS", "REGISTERED_HOOK_STEMS_BY_PLATFORM", "HOOK_METADATA",
              "HOOK_DIRECTORY_OVERRIDES", "HOOK_SCRIPT_OVERRIDES"}
     with catalog.open("rb") as stream:
         source = stream.read(65537)
@@ -216,7 +222,14 @@ def retained_hook_specs(catalog: Path, platform: str, installed_root: Path):
         if (not isinstance(member, ast.Call) or not isinstance(member.func, ast.Name)
                 or member.func.id != "frozenset" or len(member.args) != 1 or member.keywords):
             raise ValueError("retained membership is not a literal frozenset")
-        return _catalog_specs(
+        # Earlier stock catalogs have no flag declaration. A present declaration
+        # must describe the supported stock format, never operator-selected flags.
+        flags = ()
+        if "REGISTERED_PYTHON_HOOK_FLAGS" in values:
+            flags = ast.literal_eval(values["REGISTERED_PYTHON_HOOK_FLAGS"])
+            if flags != REGISTERED_PYTHON_HOOK_FLAGS:
+                raise ValueError("unsupported retained Python hook flags")
+        return flags, _catalog_specs(
             platform, installed_root, frozenset(ast.literal_eval(member.args[0])),
             *(ast.literal_eval(values[name]) for name in
               ("HOOK_METADATA", "HOOK_DIRECTORY_OVERRIDES", "HOOK_SCRIPT_OVERRIDES")),
