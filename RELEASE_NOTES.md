@@ -17,7 +17,9 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   material, later unowned writers, stale revisions and unsupported cases
   keep the default strict path or refuse an explicit managed close. Unowned
   attachment groups, persisted generation, and existing mixed roots remain
-  unqualified. One exact independently accepted complete group from an actual
+  unqualified.
+
+- One exact independently accepted complete group from an actual
   foreign staged-start owner can now contribute its native member revisions
   through the existing retained-assessment writer and the same root/ledger
   transaction. Its actual report, custody, association and ledger remain
