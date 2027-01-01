@@ -208,6 +208,16 @@ class MiniMaxAcpExchange:
         # Never select an allow option, open login, or change global permissionMode.
         return {'outcome': {'outcome': 'cancelled'}}
 
+    async def _initialize_observation(self):
+        initialized = await self._call('initialize', 'initialize', protocol_version=1, client_capabilities={})
+        if type(initialized.get('protocolVersion')) is not int or initialized['protocolVersion'] != 1:
+            raise MiniMaxAcpError('minimax_protocol_incompatible')
+        if initialized.get('agentInfo', {}).get('name') != 'minimax-code':
+            raise MiniMaxAcpError('minimax_agent_mismatch')
+        if not isinstance(initialized.get('agentCapabilities', {}).get('sessionCapabilities', {}).get('close'), dict):
+            raise MiniMaxAcpError('minimax_close_unavailable')
+        return initialized
+
     async def run(self, request, connection):
         if not isinstance(request, ExecutionRequest) or request.provider != 'minimax':
             raise MiniMaxAcpError('unsupported_provider')
@@ -221,13 +231,7 @@ class MiniMaxAcpExchange:
             for name in ('initialize', 'new_session', 'set_config_option', 'prompt', 'cancel', 'close_session', 'close'):
                 if not callable(getattr(connection, name, None)):
                     raise MiniMaxAcpError('minimax_sdk_api_unavailable')
-            initialized = await self._call('initialize', 'initialize', protocol_version=1, client_capabilities={})
-            if type(initialized.get('protocolVersion')) is not int or initialized['protocolVersion'] != 1:
-                raise MiniMaxAcpError('minimax_protocol_incompatible')
-            if initialized.get('agentInfo', {}).get('name') != 'minimax-code':
-                raise MiniMaxAcpError('minimax_agent_mismatch')
-            if not isinstance(initialized.get('agentCapabilities', {}).get('sessionCapabilities', {}).get('close'), dict):
-                raise MiniMaxAcpError('minimax_close_unavailable')
+            await self._initialize_observation()
             # No terminal-auth capability or authenticate: login is separate.
             created = await self._call('new_session', 'session/new', cwd=request.cwd, mcp_servers=[])
             identity = created.get('sessionId')

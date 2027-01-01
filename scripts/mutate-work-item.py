@@ -6300,6 +6300,160 @@ def _managed_retained_group_append(root, args):
     return True
 
 
+class _ManagedOrdinaryAppendUnsettled(LifecycleError):
+    """A managed text contribution did not settle; retain the actual ledger outcome."""
+
+    def __init__(self, outcome):
+        super().__init__(_MANAGED_NAVIGATION_FAILURE,
+            f"managed ordinary ledger placement is {outcome}; no managed close credit; "
+            "reconcile the actual ledger before another attempt")
+        self.ledger_outcome = outcome
+
+
+class _ManagedOrdinaryLedgerIntake:
+    """Actual owner-scoped settlement of one already-enrolled ordinary text ledger."""
+
+    def __init__(self, domain, transaction, item, event):
+        self.domain, self.transaction, self.item, self.event = domain, transaction, item, event
+        self.ledger = item / "agent-runs.jsonl"
+        self.preimage = self.pending = None
+        self.placement_outcome = "unattempted"
+        self._verify()
+        domain.verify()
+        if self.ledger not in domain.files or item == domain.selected:
+            domain._fail("managed ordinary ledger is not an already enrolled source")
+
+    def _verify(self):
+        self.domain._require_owner()
+        if (self.domain.invalid or _CURRENT_MANAGED_NAVIGATION.get() is not self.domain
+                or _CURRENT_LIFECYCLE_TRANSACTION.get() is not self.transaction
+                or self.transaction.repository_root != self.domain.root):
+            self.domain._fail("managed ordinary ledger owner or transaction changed")
+        self.transaction.verify()
+
+    def _lock_matches(self, lock_path, lock_fd):
+        return (lock_path == self.ledger.with_suffix(".jsonl.lock")
+                and _lifecycle_file_identity(os.fstat(lock_fd)) == _lifecycle_file_identity(lock_path.lstat()))
+
+    def prepare(self, previous, event, lock_path, lock_fd):
+        self._verify()
+        domain = self.domain
+        if (self.preimage is not None or event is not self.event
+                or domain.files[self.ledger][0] != previous
+                or not self._lock_matches(lock_path, lock_fd)):
+            domain._fail("managed ordinary ledger lacks its actual writer preimage")
+        files, dirs = domain._known_layout()
+        if files != domain.files.keys() | domain.material.keys() | {lock_path} or dirs != domain.dirs:
+            domain._fail("managed ordinary ledger preparation contains an unrelated source")
+        self.preimage = previous
+
+    def observe_settlement(self, previous, candidate, blobs, lock_path, lock_fd):
+        self._verify()
+        domain = self.domain
+        if (self.preimage is None or previous != self.preimage or self.pending is not None
+                or blobs is not None or not self._lock_matches(lock_path, lock_fd)):
+            domain._fail("managed ordinary ledger settlement lacks its actual writer")
+        files, dirs = domain._layout()
+        if files != domain.files.keys() | domain.material.keys() | {lock_path} or dirs != domain.dirs:
+            domain._fail("managed ordinary ledger settlement does not cover its physical namespace")
+        retained = {path: value for path, value in domain.files.items() if path != self.ledger}
+        for path, (_data, revision) in retained.items():
+            if _managed_navigation_revision(path) != revision:
+                domain._fail("an independent managed source changed during ordinary append")
+        for path, revision in domain.material.items():
+            if _managed_navigation_revision(path) != revision:
+                domain._fail("managed retained member changed during ordinary append")
+        retained[self.ledger] = domain._postimage(self.ledger, candidate)
+        self.pending = retained, dirs
+
+    def settled_state(self):
+        self._verify()
+        if self.pending is None or self.placement_outcome != "published":
+            self.domain._fail("managed ordinary ledger writer did not settle")
+        retained, dirs = self.pending
+        files, observed_dirs = self.domain._layout()
+        if files != retained.keys() | self.domain.material.keys() or observed_dirs != dirs:
+            self.domain._fail("managed ordinary ledger final membership changed")
+        for path, (_data, revision) in retained.items():
+            if _managed_navigation_revision(path) != revision:
+                self.domain._fail("managed ordinary ledger final text revision changed")
+        for path, revision in self.domain.material.items():
+            if _managed_navigation_revision(path) != revision:
+                self.domain._fail("managed ordinary ledger final material revision changed")
+        return self.pending
+
+
+def _managed_ordinary_ledger_append(root, args):
+    """One actual ordinary append under its originating in-process owner, not a CLI route."""
+    domain = _CURRENT_MANAGED_NAVIGATION.get()
+    if type(domain) is not _ManagedNavigationDomain or _CURRENT_LIFECYCLE_TRANSACTION.get() is not None:
+        raise LifecycleError(_MANAGED_NAVIGATION_FAILURE, "managed ordinary ledger requires its originating owner session")
+    domain._require_owner()
+    if domain.invalid or Path(root) != domain.root:
+        domain._fail("managed ordinary ledger owner differs")
+    if (getattr(args, "command", None) != "append"
+            or getattr(args, "retained_work_attachment_assessment", False)
+            or getattr(args, "material_source_receipt", False)
+            or any(getattr(args, name, None) is not None for name in (
+                "source_worktree", "expected_source_worktree_id", "expected_reviewed_sha256",
+                "expected_ledger_sha256", "target_raw_line_sha256",
+                "ledger_max_events", "ledger_max_bytes", "transition_read_admission",
+                "transition_max_intent_bytes", "transition_max_inventory_bytes",
+                "transition_max_inventory_entries", "transition_output_max_intent_bytes",
+                "transition_output_max_inventory_bytes", "transition_output_max_inventory_entries"))):
+        domain._fail("managed ordinary ledger requires the supported default standalone writer")
+    ledger = _agent_run_ledger_module()
+    intake = None
+    try:
+        item = ledger.active_work_item(args, "append")
+        if item is None or item.parent != domain.work_items / "active" or item == domain.selected:
+            domain._fail("managed ordinary ledger is not a foreign active owner")
+        chain = _capture_path_parent_chain(item / "agent-runs.jsonl", _MANAGED_NAVIGATION_FAILURE)
+        with LifecycleTransaction(root, input_role="repository-root", binding_evidence=(("chain", chain),)) as transaction:
+            token = _CURRENT_LIFECYCLE_TRANSACTION.set(transaction)
+            try:
+                validator = _validator_module()
+
+                def verify_owner():
+                    transaction.verify()
+                    domain._require_owner()
+                    if ledger.active_work_item(args, "append") != item:
+                        domain._fail("managed ordinary ledger selected owner changed")
+                    _verify_captured_parent_chain(chain, _MANAGED_NAVIGATION_FAILURE)
+
+                verify_owner()
+                event = ledger.build_event(args, validator)
+                # The first ordinary contribution is text only. Never turn
+                # custody, review settlement or another source into ledger credit.
+                if (set(event) != {"schemaVersion", "runId", "workItem", "role", "executionRole",
+                        "status", "gate", "scope", "startedAt", "updatedAt", "eventKind"}
+                        or event["schemaVersion"] != 2 or event["workItem"] != item.name
+                        or event["eventKind"] != "standalone" or event["status"] != "completed"
+                        or event["gate"] != "none" or event["executionRole"] not in {"main", "internal"}):
+                    domain._fail("managed ordinary ledger event is outside the text-only standalone scope")
+                intake = _ManagedOrdinaryLedgerIntake(domain, transaction, item, event)
+                if not ledger._append_event_transaction(item, validator, lambda _previous: event,
+                        _managed_ordinary=intake):
+                    domain._fail("managed ordinary ledger writer did not place its real event")
+                settled = intake.settled_state()
+                verify_owner()
+            finally:
+                _CURRENT_LIFECYCLE_TRANSACTION.reset(token)
+    except BaseException as error:
+        domain.invalid = True
+        if intake is not None and intake.placement_outcome in {"published", "unknown"}:
+            failure = _ManagedOrdinaryAppendUnsettled(intake.placement_outcome)
+            if isinstance(error, Exception):
+                for note in getattr(error, "__notes__", ()):
+                    failure.add_note(note)
+                raise failure from error
+            BaseException.add_note(error, str(failure))
+        raise
+    # Owner credit is published only after the stock ledger and root have settled.
+    domain.files, domain.dirs = settled
+    return True
+
+
 @contextlib.contextmanager
 def _managed_navigation_domain(root, slug, terminal_instant):
     """Explicit in-process opt-in, not a cross-process or user JSON authority."""
