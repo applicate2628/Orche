@@ -254,9 +254,10 @@ def test_direct_exit_still_reaps_job_descendant(tmp_path: Path) -> None:
 @pytest.mark.parametrize("mode", [
     "pre", "complete", "incomplete", "raises", "restore_pre", "restore_post",
     "cleanup_interrupt", "enable_interrupt_pre", "restore_interrupt_pre", "restore_interrupt_post",
-    "restore_interrupt_close_pre",
+    "restore_interrupt_close_pre", "resume_scope_refused", "resume_scope_effect",
 ])
 def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
+    from contextlib import contextmanager
     from types import SimpleNamespace
     from unittest.mock import patch
 
@@ -274,7 +275,8 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
     interrupt = KeyboardInterrupt("inheritance call interrupted")
     handles = iter((11, 12, 13))
     enabled, cleared = [], []
-    seen = SimpleNamespace(created=False, close_called=False, owner=None, resume_called=False)
+    seen = SimpleNamespace(created=False, close_called=False, owner=None, resume_called=False, scope_active=False)
+    guarded_resume = mode.startswith("resume_scope_")
     class Fake:
         def CreateFileW(self, *_):
             return next(handles)
@@ -307,6 +309,9 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
             return True
         def ResumeThread(self, *_):
             seen.resume_called = True
+            if mode == "resume_scope_effect":
+                assert seen.scope_active
+                raise primary
             raise AssertionError("must not resume")
     api = SimpleNamespace(k32=Fake(), close=lambda _: True)
     for name in ("GENERIC_READ GENERIC_WRITE FILE_SHARE_READ FILE_SHARE_WRITE OPEN_EXISTING "
@@ -316,6 +321,15 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
         setattr(api, name, getattr(j.WindowsKernelV1, name))
     def stop(*_):
         raise primary
+    @contextmanager
+    def resume_scope():
+        if mode == "resume_scope_refused":
+            raise primary
+        seen.scope_active = True
+        try:
+            yield
+        finally:
+            seen.scope_active = False
     def close(owner):
         assert not seen.close_called, "uncertain settlement must not be retried"
         seen.close_called, seen.owner = True, owner
@@ -329,7 +343,8 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
                 cwd=None, environment=None, stdin="null", stdout="null", stderr="null",
                 api=api, coordinator=coordinator,
                 create_gate=stop if pre else None,
-                before_resume=stop, custody=custody)
+                before_resume=(lambda: None) if guarded_resume else stop, custody=custody,
+                **({"_resume_scope": resume_scope} if guarded_resume else {}))
         except (j.WindowsJobError, RuntimeError, KeyboardInterrupt) as error:
             closure = getattr(error, "windows_job_closure", None)
             if mode == "restore_post":
@@ -338,7 +353,8 @@ def test_launch_failure_keeps_original_cause_and_pending_owner(mode):
                 assert error is interrupt
             else:
                 assert error is primary
-            assert seen.close_called and not seen.resume_called
+            assert seen.close_called and seen.resume_called == (mode == "resume_scope_effect")
+            assert not seen.scope_active
             assert seen.created == (not pre)
             assert sorted(cleared) == sorted(enabled)
             assert coordinator.poisoned == fails_restore
