@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Refreshed the provider-prompt transport catalog for the already reviewed
+  managed-review process runner. The supplier can admit the exact current
+  source again and still refuses stale transport digests before assembly.
+  Runtime behavior, trust, and placement are unchanged.
+
 - The Codex installer can now account for local rules in a mixed global
   document before migration. It checks the historical receipt, selected
   stock changes and every retained byte without modifying the profile.
@@ -20,9 +25,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   before a lifecycle transaction. The projection avoids unneeded staged-start
   ledger reads while retaining positive link, board and receipt verification. Unknown
   material, later unowned writers, stale revisions and unsupported cases
-  keep the default strict path or refuse an explicit managed close. ZIP
-  attachment groups, persisted generation, and existing mixed roots are
-  not yet qualified.
+  keep the default strict path or refuse an explicit managed close. Unowned
+  attachment groups, persisted generation, and existing mixed roots remain
+  unqualified.
+
+- One exact independently accepted complete group from an actual
+  foreign staged-start owner can now contribute its native member revisions
+  through the existing retained-assessment writer and the same root/ledger
+  transaction. Its actual report, custody, association and ledger remain
+  navigation candidates; only the current reviewed opaque bodies are omitted
+  from selected close. Historical group receipts alone still refuse. Explicit
+  resource/admission options refuse before group intake; a failed post-placement
+  admission reports the actual stock ledger outcome and grants no close credit.
 
 - The SDK worker and the staged publication scanner now start Python
   with bytecode writes disabled even when the parent setting is absent.

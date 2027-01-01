@@ -1887,7 +1887,7 @@ class _RetainedAttachmentGroupRegistration:
     members: tuple[tuple[str, int, str], ...]
     reviewed: tuple[tuple[str, str], ...]
 
-    def verify(self):
+    def verify(self, *, _managed_observation=None):
         """Enroll exact current identities; do not inspect/decompress or judge member bodies."""
         lifecycle = load_lifecycle_owner()
         reviewed = dict(self.reviewed)
@@ -1905,7 +1905,8 @@ class _RetainedAttachmentGroupRegistration:
                 raise ValueError("WI-RETAINED-PREIMAGE: observed attachment representation differs")
         result = lifecycle.retained_attachment_inventory(
             self.item, self.directory, max_bytes=sum(size for size, _ in expected_members.values()),
-            _inspect_member=inspect, _expected_members=expected_members)
+            _inspect_member=inspect, _expected_members=expected_members,
+            **({"_managed_observation": _managed_observation} if _managed_observation is not None else {}))
         if not result["complete"] or result["manifestSha256"] != self.manifest_sha256:
             raise ValueError("WI-RETAINED-PREIMAGE: group inventory incomplete or changed")
 
