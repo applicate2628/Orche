@@ -26,7 +26,9 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   settles the archive, receipt and board. Mutable navigation no longer
   includes the superseded source. Unknown or replaced sources invalidate
   controlled credit; ordinary supersession and historical mixed-root
-  eligibility are unchanged.
+  eligibility are unchanged. Ordinary and controlled navigation recognize
+  only registered immutable archive roots; live nested directories named
+  archive retain incoming-link discovery and eligible link upkeep.
 
 ## 2027-01-01
 

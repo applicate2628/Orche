@@ -3906,6 +3906,11 @@ def test_close_descendant_links_preserve_suffixes_bom_crlf_and_sibling(tmp_path:
     before = b"\xef\xbb\xbf" + bug.read_bytes().replace(b"\n", b"\r\n")
     before += f"[Проверка]({href})\r\n[Repeat]({href})\r\n[Sibling]({noise})\r\n".encode()
     bug.write_bytes(before)
+    nested_consumer = sibling.parent / "archive" / "notes.md"
+    nested_href = f"../../{slug}/nested/evidence.md?check=1#section"
+    nested_before = f"Current review: [Evidence]({nested_href})\n".encode()
+    nested_consumer.parent.mkdir()
+    nested_consumer.write_bytes(nested_before)
     write_empty_bug_dispositions(root, slug, instant)
     module.refresh_readme(root)
     archived = module.close_item(root, slug, closure(instant).encode(), instant)
@@ -3914,8 +3919,14 @@ def test_close_descendant_links_preserve_suffixes_bom_crlf_and_sibling(tmp_path:
     assert (archived / "nested" / "evidence.md").read_bytes() == evidence_before
     assert sibling.read_bytes() == sibling_before
     receipt = json.loads((archived / module.BUG_DISPOSITIONS_RECEIPT).read_bytes())
-    assert receipt["linkMaintenance"]["consumers"][0]["uriChanges"] == [
+    rows = {row["source"]: row for row in receipt["linkMaintenance"]["consumers"]}
+    assert rows[bug.relative_to(root / "work-items").as_posix()]["uriChanges"] == [
         {"from": href, "to": relocated}, {"from": href, "to": relocated}
+    ]
+    nested_relocated = f"../../../archive/2026-10/{slug}/nested/evidence.md?check=1#section"
+    assert nested_consumer.read_bytes() == nested_before.replace(nested_href.encode(), nested_relocated.encode())
+    assert rows[nested_consumer.relative_to(root / "work-items").as_posix()]["uriChanges"] == [
+        {"from": nested_href, "to": nested_relocated}
     ]
 
 

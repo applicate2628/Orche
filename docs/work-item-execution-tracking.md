@@ -758,7 +758,9 @@ captured bytes, physical identities and parent chains. The existing physical
 transaction retains these preimages and settles the stock relocation, link
 postimages, board and receipt. Only its exact afterimages and removed current
 source advance the projection; the archived bug and receipt remain observed
-but are not mutable incoming consumers. An exact stock replay verifies the
+but are not mutable incoming consumers. This exclusion is anchored at the
+registered archive roots; ordinary nested live directories named archive
+retain the full navigation and owner checks. An exact stock replay verifies the
 already observed domain without enrolling new sources. An unknown or
 replaced source, incomplete observation or unsettled writer grants no managed
 close credit. Ordinary independent supersession is unchanged.

@@ -804,6 +804,10 @@ def test_managed_supersession_contributes_actual_current_source_changes(tmp_path
         successor_bytes = b"id: accepted-successor\nstatus: accepted\n"
         successor.write_bytes(successor_bytes)
         binding = successor_binding_bytes(slug, successor_bytes, operation)
+        if mode == "success":
+            decision = json.loads(binding)
+            decision["acceptanceEvidence"] += " Historical decision mentions work-item:closing."
+            binding = json.dumps(decision).encode("utf-8")
         inventory = successor_link_inventory_bytes(slug, source_before, binding, operation, [
             {"path": consumer.relative_to(root).as_posix(),
              "beforeSha256": digest(consumer_before), "afterSha256": digest(consumer_after),
@@ -855,8 +859,20 @@ def test_managed_supersession_contributes_actual_current_source_changes(tmp_path
             assert (root / "work-items/active/closing").is_dir()
             assert not (root / "work-items/archive/2026-10/closing").exists()
         else:
+            from unittest.mock import patch
             archive_before, receipt_before = archive.read_bytes(), receipt.read_bytes()
-            closed = module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+            assert b"work-item:closing" in archive_before and b"work-item:closing" in receipt_before
+            select = domain.candidates
+            observed = []
+
+            def observe_candidates(*call_args):
+                paths = select(*call_args)
+                observed.append(paths)
+                return paths
+
+            with patch.object(domain, "candidates", observe_candidates):
+                closed = module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+            assert len(observed) == 1 and archive not in observed[0] and receipt not in observed[0]
             assert closed == root / "work-items/archive/2026-10/closing"
             assert b"../../archive/2026-10/closing/status.md?q=1#anchor" in consumer.read_bytes()
             assert b"external-bug-registry#bug:accepted-successor" in consumer.read_bytes()

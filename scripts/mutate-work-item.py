@@ -6073,7 +6073,7 @@ class _ManagedNavigationDomain:
         candidates = []
         for path, (data, _revision) in self.files.items():
             # The stock mutable incoming scan never edits archived consumers.
-            if "archive" in path.relative_to(work_items).parts:
+            if _registered_archive_relative(path.relative_to(work_items).as_posix()):
                 continue
             try:
                 observed = _incoming_attachment_kind(data)
@@ -15292,8 +15292,9 @@ def _close_link_consumer_descriptor(relative: str) -> tuple[str, str, Category |
     """Describe a normalized current URI consumer without consulting live state."""
     if (not isinstance(relative, str) or not relative or "\\" in relative
         or PurePosixPath(relative).is_absolute()
-        or any(part in {"", ".", "..", "archive"} for part in relative.split("/"))
-        or re.match(r"^[A-Za-z]:", relative)):
+        or any(part in {"", ".", ".."} for part in relative.split("/"))
+        or re.match(r"^[A-Za-z]:", relative)
+        or _registered_archive_relative(relative)):
         return None
     parts = relative.split("/")
     if len(parts) == 2 and parts[1].endswith(".md") and is_valid_slug(parts[1][:-3]):
@@ -15445,7 +15446,7 @@ def _verify_close_link_maintenance(work_items: Path, slug: str, instant: str,
                 _legacy_relative("work-items/" + path)
             else:
                 _terminalization_bound_path(work_items, path, label="close link receipt")
-        if row["source"] in by_source or "archive" in PurePosixPath(row["source"]).parts:
+        if row["source"] in by_source or _registered_archive_relative(row["source"]):
             reject()
         authority = row["authority"]
         result = next((item for item in results.values() if item.get("source") == row["source"]), None)
@@ -18659,7 +18660,7 @@ def _physical_archive_link_plans(
     for row in references:
         if row["kind"] != "physical":
             continue
-        if "archive" in PurePosixPath(row["consumer"]).parts:
+        if _registered_archive_relative(row["consumer"]):
             raise LifecycleError(failure_id, "immutable archived consumer has a physical link")
         physical_paths.add(row["consumer"])
     referenced_paths = set(physical_paths)
@@ -23785,6 +23786,13 @@ def _incoming_consumer_failure_message(consumer_rel: str, phase: str) -> str:
 _INCOMING_OBSTACLE_REPORT_LIMIT = 512
 
 
+def _registered_archive_relative(relative: str) -> bool:
+    """Classify a work-items-relative path at its registered immutable archive anchor."""
+    path = PurePosixPath(relative)
+    return any(path.is_relative_to(PurePosixPath(category.current_root) / "archive")
+               for category in CATEGORIES.values())
+
+
 def _live_mutable_incoming_paths(work_items: Path) -> Iterable[Path]:
     """Prune registered immutable archives before walking the live navigation candidates."""
     archive_parents = {work_items / category.current_root for category in CATEGORIES.values()}
@@ -23794,9 +23802,9 @@ def _live_mutable_incoming_paths(work_items: Path) -> Iterable[Path]:
         try:
             with os.scandir(parent) as entries:
                 for entry in entries:
-                    if entry.name == "archive":
-                        continue
                     child = Path(entry.path)
+                    if _registered_archive_relative(child.relative_to(work_items).as_posix()):
+                        continue
                     yield child
                     # Match the ordinary recursive glob's no-symlink-descent policy.
                     if entry.is_dir(follow_symlinks=False):
@@ -24046,7 +24054,7 @@ def _incoming_link_result(
         if belongs_to_owned(consumer_resolved):
             continue
         consumer_rel = consumer.relative_to(work_items).as_posix()
-        if mutable_consumers_only and "archive" in Path(consumer_rel).parts:
+        if mutable_consumers_only and _registered_archive_relative(consumer_rel):
             continue
         if len(obstacles) >= _INCOMING_OBSTACLE_REPORT_LIMIT:
             scan_complete = False
