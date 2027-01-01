@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- The ordinary Codex hook-prerequisite regression now checks the two
+  existing persistent receipt-writer service markers on a late refusal,
+  while preserving the exact unchanged-fixture and no-client-launch checks.
+  This is a test-only correction; installed behavior and trust are unchanged.
+
 - Refresh the existing retained shared-hook selection draft's derived Lead
   successor trees for the combined source. The admitted origins and role
   pairs are unchanged; installed runtime selection and native hook trust

@@ -8,6 +8,7 @@ import json
 import os
 import signal
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1356,6 +1357,26 @@ def test_ordinary_codex_install_checks_hook_prerequisite_before_placement(
                 for p in watched.rglob("*") if ".git" not in p.relative_to(watched).parts}
 
     before = snapshot()
+    expected_after = dict(before)
+    domains = ()
+    if mode == "vanished-apply":
+        # The preflight admits both selected receipt writers before entering
+        # the transaction; their ordinary service markers intentionally persist
+        # when the later hook prerequisite disappears.
+        lease = PRODUCTION_INSTALLER._load_module_from_path(
+            "orche_prerequisite_receipt_writer_expectation",
+            ROOT / "scripts/installation/receipt_writer_lease.py",
+        )
+        domains = tuple(lease.bind_receipt(path, fresh_allowed=True) for path in (
+            watched / ".agents" / "skills" / PRODUCTION_INSTALLER._NONLEAD_RECEIPT_NAME,
+            watched / ".codex" / PRODUCTION_INSTALLER._PROVIDER_RECEIPT_NAME,
+        ))
+        assert len({domain.lock for domain in domains}) == 2
+        for domain in domains:
+            relative = domain.lock.relative_to(watched).as_posix()
+            assert relative not in expected_after
+            expected_after[relative] = domain.payload()
+
     transactions = []
     original_enter = PRODUCTION_INSTALLER._InstallTransaction.__enter__
     def observe_enter(transaction):
@@ -1372,7 +1393,14 @@ def test_ordinary_codex_install_checks_hook_prerequisite_before_placement(
     result = PRODUCTION_INSTALLER.install("codex", args)
     captured = capsys.readouterr()
     output = captured.out + captured.err
-    assert snapshot() == before
+    for domain in domains:
+        domain.assert_parent()
+        metadata = domain.lock.lstat()
+        assert stat.S_ISREG(metadata.st_mode) and metadata.st_ino and metadata.st_nlink == 1
+        assert not getattr(metadata, "st_file_attributes", 0) & getattr(
+            stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+        )
+    assert snapshot() == expected_after
     assert "private-codex-executable" not in output
     assert not ran.exists()
     if mode.endswith("apply"):
