@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- The data-only Windows x64 candidate receiver can retain one independently
+  selected development resident-host build without starting it. The exact
+  build record, fixed executable and notices must agree with the separately
+  selected candidate identity and complete payload seal. Missing or changed
+  inputs cannot start a receiver attempt. Ordinary launch and installation do
+  not accept this package, and older bundle formats retain their behavior.
 - The instruction validator can compare a plain Codex or Claude CLI
   probe against the full governed input offline. A replay missing the
   wrapper instructions now fails this comparison before model scoring.

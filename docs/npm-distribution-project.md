@@ -204,6 +204,7 @@ binding and historical deadline confer no launch or receiving authority.
 The resident startup and in-process Windows Hello adapter must be
 independently qualified before any real invocation. The independent
 capture and receiving owners remain separate from this process observation.
+See the [resident-host placement and qualification decision](resident-host-project.md).
 
 Source references: [WiX Package](https://docs.firegiant.com/wix/schema/wxs/package/),
 [WiX MediaTemplate](https://docs.firegiant.com/wix/schema/wxs/mediatemplate/),

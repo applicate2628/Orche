@@ -257,6 +257,15 @@ def native_operations_inputs(source: Path) -> dict:
             'reminderSourceSha256': _reminder_source_digest(source)}
 
 
+def _resident_source(source: Path, proof: dict) -> None:
+    crate = source / 'native/resident-host'
+    if os.path.lexists(crate / 'build.rs'):
+        raise ValueError('Resident host build script is outside the qualified input inventory')
+    actual = native_journal_inputs(crate, required=('main.rs',))
+    if actual != (proof['nativeSourceSha256'], proof['cargoLockSha256']):
+        raise ValueError('Resident host qualification differs from the admitted Cargo inputs')
+
+
 def build(source: Path, runtime: Path, output: Path, *, target: str, release: str,
           runtime_evidence: Path | None = None, publication_matcher: Path | None = None,
           publication_matcher_sha256: str | None = None,
@@ -266,6 +275,7 @@ def build(source: Path, runtime: Path, output: Path, *, target: str, release: st
           retained_copy_notices: Path | None = None, retained_copy_notices_sha256: str | None = None,
           journal_assets: Path | None = None, journal_build_sha256: str | None = None,
           native_operations_assets: Path | None = None, native_operations_build_sha256: str | None = None,
+          resident_host_assets: Path | None = None, resident_host_build_sha256: str | None = None,
           _retaining: bool = False, _development_operations: bool = False) -> Path:
     if target not in TARGETS or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}', release):
         raise ValueError('Explicit supported target and safe release identity required')
@@ -322,6 +332,15 @@ def build(source: Path, runtime: Path, output: Path, *, target: str, release: st
         operations = launcher.verify_native_operations(native_operations_assets, target, native_operations_build_sha256)
         operations_record = launcher._native_operations_record(
             target, operations['executableSha256'], operations['noticesSha256'], native_operations_build_sha256)
+    resident_record = None
+    if resident_host_assets is not None or resident_host_build_sha256 is not None:
+        if (not isinstance(resident_host_assets, Path) or release != 'development' or _development_operations
+                or any(r is not None for r in (matcher_record, retention_record, journal_record, operations_record))):
+            raise ValueError('Resident host requires a standalone development data-only package')
+        launcher = _launcher_module()
+        resident_record = launcher._resident_record(target, resident_host_build_sha256)
+        resident_host_assets = resident_host_assets.absolute()
+        resident = launcher.verify_resident_host(resident_host_assets, target, resident_host_build_sha256)
     output = output.absolute()
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
@@ -370,7 +389,18 @@ def build(source: Path, runtime: Path, output: Path, *, target: str, release: st
             raise ValueError('Native operations do not match the admitted source inputs')
         if journal:
             launcher._check_native_pair(operations, journal)
-    owner_required = any(record is not None for record in (retention_record, journal_record, operations_record))
+    if resident_record is not None:
+        if _retaining:
+            original = launcher._manifest(source.parent, retain_only=True,
+                                          resident_host_build_sha256=resident_host_build_sha256)
+            if (source.name != 'app' or resident_host_assets != source.parent / launcher.RESIDENT_PATH
+                    or runtime != source.parent / 'python' or runtime_evidence != source.parent / original['runtimeEvidence']
+                    or retained_candidate_inputs is None):
+                raise ValueError('Resident host retention requires the staged original candidate')
+        else:
+            _resident_source(source, resident)
+    owner_required = any(record is not None for record in (retention_record, journal_record, operations_record,
+                                                           resident_record))
     owner_paths = ('scripts/distribution/launch.py', 'scripts/distribution/build.py')
     selected_launcher = source / owner_paths[0]
     if retention_record is not None:
@@ -429,6 +459,12 @@ def build(source: Path, runtime: Path, output: Path, *, target: str, release: st
         ):
             if (output / relative).read_bytes() != expected:
                 raise ValueError('Unified bundle copied owner differs: ' + relative)
+    if resident_record is not None:
+        component = output / launcher.RESIDENT_PATH
+        component.mkdir(parents=True)
+        for name in launcher.RESIDENT_MEMBERS:
+            _copy_leaf(resident_host_assets / name, component / name)
+        launcher.verify_resident_host(component, target, resident_host_build_sha256)
     if matcher_record is not None:
         matcher_output = output / matcher_record['path']
         matcher_output.parent.mkdir()
@@ -492,6 +528,8 @@ def build(source: Path, runtime: Path, output: Path, *, target: str, release: st
     if operations_record is not None:
         manifest['schemaVersion'] = operations_version
         manifest['nativeOperations'] = operations_record
+    if resident_record is not None:
+        manifest.update(schemaVersion=11, residentHost=resident_record)
     with (output / 'bundle.json').open('x', encoding='utf-8') as stream:
         json.dump(manifest, stream, indent=2); stream.write('\n')
     return output
@@ -813,18 +851,44 @@ def _receiver_path_present(path: Path) -> bool:
     return True
 
 
-def _read_received_stage(attempt: Path, detached: Path, identity: str, pin: str):
+def _require_received_candidate(root: Path, seal: bytes, identity: str, resident_host_build_sha256) -> None:
+    """Complete detached seal and candidate ID first. A resident additionally needs its external build pin."""
+    _require_sealed_candidate(seal, identity)
+    launcher = _launcher_module()
+    if resident_host_build_sha256 is None:
+        # Presence in the already verified complete seal reserves this component
+        # regardless of whether the manifest describes it.
+        if any(name.casefold() == launcher.RESIDENT_PATH for name in json.loads(seal)['members']):
+            raise ValueError('Resident host requires an independently selected build record')
+        try:
+            manifest = launcher._read_bundle_manifest(root)
+        except (ValueError, UnicodeError, RecursionError):
+            # Staging ordinary opaque data never qualifies it as a launchable package.
+            return
+        if (type(manifest) is not dict or
+                (manifest.get('schemaVersion') != 11 and 'residentHost' not in manifest)):
+            return
+        raise ValueError('Resident host requires an independently selected build record')
+    if launcher._prepared_candidate_identity(root, retain_only=True,
+            resident_host_build_sha256=resident_host_build_sha256) != identity:
+        raise ValueError('Resident host candidate differs from the receiver selection')
+    if {p.name for p in (root / 'native').iterdir()} != {'resident-host'}:
+        raise ValueError('Resident host requires its single fixed native component')
+    launcher.verify_resident_host(root / launcher.RESIDENT_PATH, 'windows-x64', resident_host_build_sha256)
+
+
+def _read_received_stage(attempt: Path, detached: Path, identity: str, pin: str, resident_host_build_sha256=None):
     _ordinary_directory_path(attempt)
     if {path.name for path in attempt.iterdir()} != {'bundle'}:
         raise ValueError('Receiver-owned attempt does not contain exactly one bundle')
     staged = attempt / 'bundle'
     seal = verify_payload_seal_file(staged, detached, pin)
-    _require_sealed_candidate(seal, identity)
+    _require_received_candidate(staged, seal, identity, resident_host_build_sha256)
     return staged, seal
 
 
 def stage_received_candidate_data(store: Path, identity: str, expected_sha256: str, *,
-                                  attempt_id: str, resume: bool = False) -> Path:
+                                  attempt_id: str, resume: bool = False, resident_host_build_sha256=None) -> Path:
     """Prepare one inert retained copy in an already controlled receiver store.
 
     This internal operation requires a separately trusted caller and settled,
@@ -845,12 +909,12 @@ def stage_received_candidate_data(store: Path, identity: str, expected_sha256: s
         # Only the existing receiver owner may request this exact attempt.
         # Partial, foreign or changed attempts are preserved, never completed
         # or claimed by this read-only recovery path.
-        return _read_received_stage(attempt, detached, identity, expected_sha256)[0]
+        return _read_received_stage(attempt, detached, identity, expected_sha256, resident_host_build_sha256)[0]
     if _receiver_path_present(attempt):
         raise FileExistsError('Receiver attempt is occupied')
     selected = prepared / 'bundle'
     seal = verify_payload_seal_file(selected, detached, expected_sha256)
-    _require_sealed_candidate(seal, identity)
+    _require_received_candidate(selected, seal, identity, resident_host_build_sha256)
     # No input code is loaded; reuse the ordinary package copy and exact
     # whole-tree verifier. Keep a failed attempt separate from prior output.
     attempt.mkdir(exist_ok=False)
@@ -919,7 +983,7 @@ def _receiver_promotion_coordinates(store: Path, releases: Path, identity: str,
 
 
 def retain_staged_candidate_data(store: Path, releases: Path, identity: str, expected_sha256: str, *,
-                                 attempt_id: str, resume: bool = False) -> Path:
+                                 attempt_id: str, resume: bool = False, resident_host_build_sha256=None) -> Path:
     """Retain inert staged bytes under an already qualified Windows receiver.
 
     The calling release owner supplies both controlled roots and independent
@@ -963,7 +1027,7 @@ def retain_staged_candidate_data(store: Path, releases: Path, identity: str, exp
                 or generation(destination) != record['directoryGeneration']):
             raise ValueError('Receiver promotion remains unconfirmed or the retained owner differs')
         seal = verify_payload_seal_file(destination, detached, expected_sha256)
-        _require_sealed_candidate(seal, identity)
+        _require_received_candidate(destination, seal, identity, resident_host_build_sha256)
         if (generation(releases) != inputs['releasesGeneration']
                 or generation(destination) != record['directoryGeneration']):
             raise ValueError('Receiver promotion identity changed during readback')
@@ -976,12 +1040,22 @@ def retain_staged_candidate_data(store: Path, releases: Path, identity: str, exp
         return verify_final(recover_record())
     if any(_receiver_path_present(path) for path in (destination, pending, receipt)):
         raise FileExistsError('Receiver promotion destination or attempt is occupied')
-    staged, seal = _read_received_stage(root / attempt_name, detached, identity, expected_sha256)
-    if launcher._prepared_candidate_identity(staged, retain_only=True) != identity:
+    staged, seal = _read_received_stage(root / attempt_name, detached, identity, expected_sha256,
+                                        resident_host_build_sha256)
+    # The resident selection has already checked the same identity and its build input.
+    if resident_host_build_sha256 is None and launcher._prepared_candidate_identity(staged, retain_only=True) != identity:
         raise ValueError('Prepared candidate identity differs from the receiver selection')
     # Use the trusted receiver's existing stock retention owner explicitly,
     # never its default dynamic import of the received candidate's builder.
-    launcher.retain_bundle(staged, pending, builder=SimpleNamespace(build=build))
+    trusted = SimpleNamespace(build=build)
+    if resident_host_build_sha256 is None:
+        launcher.retain_bundle(staged, pending, builder=trusted)
+    else:
+        # The public bundled retention/launcher still refuses schema 11. Only this
+        # receiver has checked an independent candidate, entire seal and build record.
+        data = launcher._manifest(staged, retain_only=True, resident_host_build_sha256=resident_host_build_sha256)
+        launcher._assemble_retained_bundle(staged, pending, data, builder=trusted,
+                                           resident_host_build_sha256=resident_host_build_sha256)
     verify_payload_seal(pending, seal, expected_sha256)
     record = dict(inputs, directoryGeneration=generation(pending))
     _write_candidate_record(receipt, record)
@@ -1010,7 +1084,8 @@ class ReceivedCandidateData(NamedTuple):
     activation: Literal['not-attempted'] = 'not-attempted'
 
 
-def receive_candidate_data(store: Path, releases: Path, request: ReceiverHandoff) -> ReceivedCandidateData:
+def receive_candidate_data(store: Path, releases: Path, request: ReceiverHandoff, *,
+                           resident_host_build_sha256: str | None = None) -> ReceivedCandidateData:
     """Internal receiving entry for a separately qualified, trusted actor.
 
     The actor authenticates and authorizes the handoff, owns the attempt and
@@ -1024,11 +1099,12 @@ def receive_candidate_data(store: Path, releases: Path, request: ReceiverHandoff
             or request.intent not in ('fresh', 'recover')):
         raise ValueError('Expected an exact trusted receiving handoff selection')
     identity, pin, attempt_id, intent = request
+    selection = {} if resident_host_build_sha256 is None else {'resident_host_build_sha256': resident_host_build_sha256}
     selected = _receiver_promotion_coordinates(store, releases, identity, pin, attempt_id)
     if intent == 'fresh':
         if any(_receiver_path_present(path) for path in (selected.destination, selected.pending, selected.receipt)):
             raise FileExistsError('Receiver promotion destination or attempt is occupied')
-        stage_received_candidate_data(selected.store, identity, pin, attempt_id=attempt_id)
+        stage_received_candidate_data(selected.store, identity, pin, attempt_id=attempt_id, **selection)
         recover_promotion = False
     else:
         # A known promotion record only permits exact readback. Without it,
@@ -1037,7 +1113,7 @@ def receive_candidate_data(store: Path, releases: Path, request: ReceiverHandoff
         # staged bundle before proceeding. No unknown effect is repeated.
         recover_promotion = _receiver_path_present(selected.receipt)
     retained = retain_staged_candidate_data(selected.store, selected.releases, identity, pin,
-                                             attempt_id=attempt_id, resume=recover_promotion)
+                                             attempt_id=attempt_id, resume=recover_promotion, **selection)
     return ReceivedCandidateData(identity, pin, attempt_id, retained)
 
 
@@ -1131,7 +1207,26 @@ def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, opti
     if not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', commit):
         raise ValueError('Source must be an exact lowercase Git commit ID')
     output = output.absolute()
-    _committed_output_parent(repo, runtime, output)
+    parent = _committed_output_parent(repo, runtime, output)
+    selected = options.get('resident_host_assets'), options.get('resident_host_build_sha256')
+    if any(value is not None for value in selected):
+        assets, pin = selected
+        allowed = {'target', 'release', 'runtime_evidence', 'resident_host_assets', 'resident_host_build_sha256'}
+        if (not isinstance(assets, Path) or options.get('release') != 'development'
+                or any(value is not None for key, value in options.items() if key not in allowed)
+                or native_pcre2_evidence is not None or native_pcre2_evidence_sha256 is not None):
+            raise ValueError('Resident host requires a standalone exact development selection')
+        proof = _launcher_module().verify_resident_host(assets.absolute(), options['target'], pin)
+        # Keep one admitted source snapshot for the pre-effect input check and the actual build.
+        with _admitted_source_snapshot(repo, commit, parent, options['target']) as source:
+            _resident_source(source, proof)
+            return _prepare_admitted_candidate(repo, commit, runtime, output, options, source=source)
+    return _prepare_admitted_candidate(repo, commit, runtime, output, options, native_pcre2_evidence,
+                                       native_pcre2_evidence_sha256)
+
+
+def _prepare_admitted_candidate(repo, commit, runtime, output, options, native_pcre2_evidence=None,
+                                native_pcre2_evidence_sha256=None, *, source=None):
     evidence = options['runtime_evidence'].read_bytes()
     builder = _local_builder_identity()
     inputs = dict(schema='orche-candidate-inputs.v2', sourceCommit=commit, builder=builder,
@@ -1167,8 +1262,12 @@ def prepare_candidate(repo: Path, commit: str, runtime: Path, output: Path, opti
             evidence_path = work / 'runtime-evidence.json'
             evidence_path.write_bytes(evidence)
             bundle = work / 'bundle'
-            _build_committed(repo, commit, runtime, bundle, dict(options, runtime_evidence=evidence_path),
-                             begin_assembly=begin_assembly)
+            selection = dict(options, runtime_evidence=evidence_path)
+            if source is None:
+                _build_committed(repo, commit, runtime, bundle, selection, begin_assembly=begin_assembly)
+            else:
+                begin_assembly()
+                build(source, runtime, bundle, **selection)
             stage = 'seal'
             if expected_operations_size is not None:
                 launcher = _launcher_module()
@@ -1278,6 +1377,8 @@ def main() -> None:
     parser.add_argument('--native-operations-assets', type=Path, help='Qualified Windows x64 retention only')
     parser.add_argument('--native-operations-build-sha256')
     if prepare:
+        parser.add_argument('--resident-host-assets', type=Path, help='Fixed build members for data-only retention')
+        parser.add_argument('--resident-host-build-sha256', help='Independently selected resident build record')
         parser.add_argument('--native-operations-pcre2-evidence', type=Path,
                             help='Detached source evidence; never packed or treated as receiver authority')
         parser.add_argument('--native-operations-pcre2-evidence-sha256', help='Separately supplied exact SHA-256')
@@ -1294,6 +1395,9 @@ def main() -> None:
                    native_operations_assets=args.native_operations_assets,
                    native_operations_build_sha256=args.native_operations_build_sha256)
     if prepare:
+        if args.resident_host_assets is not None or args.resident_host_build_sha256 is not None:
+            options.update(resident_host_assets=args.resident_host_assets,
+                           resident_host_build_sha256=args.resident_host_build_sha256)
         if args.source_commit is None:
             parser.error('candidate preparation requires --source-commit')
         try:
