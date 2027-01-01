@@ -21,6 +21,9 @@ from typing import ContextManager, Protocol
 from . import process_runner as pr
 
 
+_MANAGED_REVIEW_OUTPUT_LIMIT = 2 * 1024 * 1024
+
+
 class OperatorVerification(Enum):
     """Terminal result of the host's OS verifier, not a grant or wire token."""
     VERIFIED = auto()
@@ -164,6 +167,25 @@ def _settlement(binding, state, result=None, observation=None):
     )
 
 
+def _qualified_settled_observation(actual, binding):
+    """Qualify an owner-read settled record; correspondence is not authority."""
+    if (type(actual) is not ReviewSettlement
+            or type(actual.binding) is not ReviewInvocationBinding or actual.binding != binding
+            or type(actual.state) is not str or actual.state != 'settled'):
+        return None
+    observation = actual.observation
+    if (type(observation) is not ReviewAssemblyObservation
+            or type(actual.exit_code) is not int or not 0 <= actual.exit_code <= 0xffffffff
+            or type(observation.exit_code) is not int or observation.exit_code != actual.exit_code
+            or type(observation.stdout) is not bytes or type(observation.stderr) is not bytes
+            or len(observation.stdout) + len(observation.stderr) > _MANAGED_REVIEW_OUTPUT_LIMIT
+            or not _digest(actual.stdout_sha256) or actual.stdout_sha256 != _sha(observation.stdout)
+            or not _digest(actual.stderr_sha256) or actual.stderr_sha256 != _sha(observation.stderr)
+            or not _digest(actual.run_token_sha256)):
+        return None
+    return observation
+
+
 def _matches_settlement(actual, expected):
     if (type(actual) is not ReviewSettlement
             or type(actual.binding) is not ReviewInvocationBinding
@@ -175,14 +197,11 @@ def _matches_settlement(actual, expected):
             actual.run_token_sha256, actual.observation)) and actual == expected)
     observation = actual.observation
     return (type(observation) is ReviewAssemblyObservation
-            and type(actual.exit_code) is int and 0 <= actual.exit_code <= 0xffffffff
-            and type(observation.exit_code) is int and observation.exit_code == actual.exit_code
             and type(observation.stdout) is bytes and type(observation.stderr) is bytes
             and len(observation.stdout) == len(expected.observation.stdout)
             and len(observation.stderr) == len(expected.observation.stderr)
-            and _digest(actual.stdout_sha256) and actual.stdout_sha256 == _sha(observation.stdout)
-            and _digest(actual.stderr_sha256) and actual.stderr_sha256 == _sha(observation.stderr)
-            and _digest(actual.run_token_sha256) and actual == expected)
+            and _qualified_settled_observation(actual, expected.binding) is observation
+            and actual == expected)
 
 
 def _record(owner, claim, settlement):
@@ -286,7 +305,7 @@ def _run_managed_review_once(owner: _ManagedReviewOwner | None, payload: bytes) 
                     request = pr._ManagedReviewAssemblyRequestV1(
                         1, argv, executable, str(executable.parent), (), payload,
                         binding.deadline_monotonic,
-                        pr.CapturePolicyV1('managed-review-assemble-v1', 2 * 1024 * 1024, 0, 0, 64 * 1024),
+                        pr.CapturePolicyV1('managed-review-assemble-v1', _MANAGED_REVIEW_OUTPUT_LIMIT, 0, 0, 64 * 1024),
                         sink, pr.SettlePolicyV1(5.0),
                         cancellation_probe=lambda: (
                             time.monotonic() >= execution_deadline or not _current(owner, binding, claim)),

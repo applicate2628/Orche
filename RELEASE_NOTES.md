@@ -7,6 +7,20 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Added a private, opt-in correspondence check for an existing prepared
+  Windows native-parser invocation. The same composition owner can match the
+  admitted immutable request and validated working directory to its fresh
+  closed memory capture and actual successful whole-Job result. An idle,
+  refused, uncertain, incomplete or foreign invocation has no correspondence.
+  The ordinary path and serialized receipt are unchanged. This is historical
+  local evidence, not parser, issuer, launch or receiving authority.
+
+- Added a Root-only, pre-claim-bound receiving callback for a previously
+  settled managed review. The actual owner-qualified compact review bytes reach
+  the independent receiver unchanged. Capture drift, incomplete results and
+  uncertain receiving do not authorize replay. The callback neither launches
+  an attempt nor establishes receiving or publication authority.
+
 - The private managed assembly controller returns only an exact separately
   read owner settlement, with the complete frozen invocation and settled
   observation bytes bound to the exit and digests. A missing or changed

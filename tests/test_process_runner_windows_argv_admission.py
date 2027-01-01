@@ -1507,3 +1507,155 @@ def test_runner_close_cancels_and_reaps_active_probe(
     assert results and results[0].failure_id == "PSV1-CANCELLED"
     assert results[0].tree.tree_empty
     assert results[0].resources_closed
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows owner-bound prepared result association")
+@pytest.mark.parametrize(
+    "case",
+    ("settled", "idle", "ordinary", "foreign-sink", "used-sink", "prefilled-sink",
+     "no-start", "uncertain", "partial", "wrong-output", "wrong-binding",
+     "wrong-event", "foreign-lifecycle", "missing-sink-custody"),
+)
+def test_prepared_settled_invocation_matches_only_actual_owner_result(
+    tmp_path: Path, monkeypatch, case
+) -> None:
+    module = _load_runner()
+    owner = module.ProcessRunnerV1()
+    foreign = module.ProcessRunnerV1()
+    executable = tmp_path / "inert-fixture.exe"
+    executable.write_bytes(b"non-executable synthetic owner fixture")
+    contract = module.accept_windows_parser_contract(
+        family="msvcrt-v1", domain="wide-utf16-v1", codec="msvcrt-v1",
+        basis="synthetic fixture for owner correspondence only",
+        origin="installed-integration",
+    )
+    argv = (str(executable), "fixture")
+    deadline = time.monotonic() + 30
+    prepared = owner.prepare_native_windows_launch(
+        argv=argv, deadline_monotonic=deadline, parser_contract=contract,
+        _associate_settled_result=case != "ordinary",
+    )
+    sink = (
+        foreign.mint_memory_capture_sink() if case == "foreign-sink"
+        else owner.mint_memory_capture_sink()
+    )
+    if case == "used-sink":
+        sink.close()
+    if case == "prefilled-sink":
+        sink.write("stdout", b"prior")
+    request = dataclasses.replace(
+        _request(module, owner, argv, "native-parser-contract-v1",
+                 cwd=tmp_path, expected_executable_binding=None),
+        environment=(module.EnvironmentRowV1("FIXTURE", "synthetic"),),
+        capture_sink_binding=sink,
+        deadline_monotonic=deadline, windows_parser_contract=contract,
+    )
+    calls = []
+    other_lifecycle = foreign._begin_lifecycle() if case == "foreign-lifecycle" else None
+    if case == "missing-sink-custody":
+        register = prepared.lifecycle.register_resource
+
+        def refuse_sink(name, *args, **kwargs):
+            if name == "capture-sink":
+                raise module.ProcessSupervisionError("PSV1-INTERNAL", "request-validation")
+            return register(name, *args, **kwargs)
+
+        monkeypatch.setattr(prepared.lifecycle, "register_resource", refuse_sink)
+
+    def synthetic_backend(self, actual, lifecycle, cwd, executable_owner,
+                          admission=None, **kwargs):
+        calls.append(actual)
+        assert actual is request and lifecycle is prepared.lifecycle
+        assert executable_owner is prepared.executable_owner
+        assert not executable_owner._closed
+        # This fixture consumes the actual stock admission; never creates a child.
+        self.admission_owner.consume(lifecycle, actual, admission, executable_owner)
+        assert prepared._settled_invocation_cwd(request, sink, None) is None
+        capture = module.BoundedCaptureV1(actual.capture_policy, actual.capture_sink_binding)
+        if case == "no-start":
+            raise module.ProcessSupervisionError("PSV1-CANCELLED", "cancellation")
+        capture.feed("stdout", b"synthetic output")
+        capture.feed("stderr", b"synthetic error")
+        result = module._result_from_parts(
+            actual, time.monotonic(), executable_identity_sha256=cwd.executable_identity_sha256,
+            backend="windows-job-v1", capture=capture, stdin_state={},
+            exit_code=0, failure_id=None, stage="execution", timed_out=False,
+            cancelled=False, ownership_confirmed=True,
+            settlement_state="AMBIGUOUS" if case == "uncertain" else "EMPTY",
+            direct_reaped=True, primary_thread_closed=True, job_handle_closed=True,
+            resources_closed=True, poisoned=False, cleanup_issues=(),
+        )
+        if case == "partial":
+            result = dataclasses.replace(result, stdout=dataclasses.replace(result.stdout, truncated=True))
+        if case == "wrong-output":
+            result = dataclasses.replace(result, stdout=dataclasses.replace(result.stdout, digest="0" * 64))
+        if case == "wrong-binding":
+            result = dataclasses.replace(result, executable_identity_sha256="0" * 64)
+        if case == "wrong-event":
+            result = dataclasses.replace(result, event_id="unrelated.synthetic.event", policy_id="other")
+        return result
+
+    monkeypatch.setattr(module._WindowsBackendV1, "run", synthetic_backend)
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *_a, **_k: pytest.fail("child creation"))
+    try:
+        if case == "idle":
+            prepared.close()
+            assert prepared.used and prepared.lifecycle.observation.resources_closed
+            assert prepared._settled_invocation_cwd(request, sink, None) is None
+            assert calls == []
+            return
+        result = owner.run(request, prepared_native_launch=prepared, lifecycle=other_lifecycle)
+        actual = prepared._settled_invocation_cwd(request, sink, result)
+        if case in {"foreign-lifecycle", "missing-sink-custody"}:
+            assert calls == [] and actual is None
+            assert result.outcome == "supervisor-failure"
+        elif case in {"foreign-sink", "used-sink", "prefilled-sink"}:
+            assert calls == [] and actual is None
+            assert result.failure_id == "PSV1-REQUEST-INVALID"
+        elif case == "settled":
+            assert calls == [request]
+            assert result.outcome == "success" and actual is not None
+            assert actual.canonical_absolute == str(tmp_path)
+            assert actual.identity == module.bind_cwd_identity(str(tmp_path))
+            assert actual.executable_identity_sha256 == result.executable_identity_sha256
+            assert sink.bytes_for("stdout") == b"synthetic output"
+            for replaced in (
+                dataclasses.replace(request),
+                dataclasses.replace(request, cwd=str(tmp_path.parent)),
+                dataclasses.replace(request, environment=(module.EnvironmentRowV1("FIXTURE", "other"),)),
+                dataclasses.replace(request, capture_sink_binding=owner.mint_memory_capture_sink()),
+            ):
+                assert prepared._settled_invocation_cwd(replaced, sink, result) is None
+            assert prepared._settled_invocation_cwd(request, owner.mint_memory_capture_sink(), result) is None
+            assert prepared._settled_invocation_cwd(request, sink, dataclasses.replace(result)) is None
+            assert dataclasses.replace(prepared)._settled_invocation_cwd(request, sink, result) is None
+            # Frozen is the supported API; deliberate fixture-only state drift
+            # must not turn the same Python object into a different admission.
+            rows = request.environment
+            try:
+                object.__setattr__(request, "environment", (module.EnvironmentRowV1("FIXTURE", "drift"),))
+                assert prepared._settled_invocation_cwd(request, sink, result) is None
+            finally:
+                object.__setattr__(request, "environment", rows)
+            duration = result.duration_seconds
+            try:
+                object.__setattr__(result, "duration_seconds", duration + 1)
+                assert prepared._settled_invocation_cwd(request, sink, result) is None
+            finally:
+                object.__setattr__(result, "duration_seconds", duration)
+            replay = owner.run(request, prepared_native_launch=prepared)
+            assert replay.outcome == "supervisor-failure" and calls == [request]
+            assert prepared._settled_invocation_cwd(request, sink, replay) is None
+            assert prepared._settled_invocation_cwd(request, sink, result) == actual
+            wire = module.safe_serialize_result(result)
+            assert set(wire) == module._SAFE_KEYS and wire["requestSha256"] is None
+            assert wire["authorizing"] is False
+        else:
+            assert calls == [request] and actual is None
+            if case == "ordinary":
+                assert result.outcome == "success"
+    finally:
+        prepared.close()
+        if other_lifecycle is not None:
+            _release(foreign, other_lifecycle)
+        assert owner.close().unsettled_run_token_sha256 == ()
+        assert foreign.close().unsettled_run_token_sha256 == ()
