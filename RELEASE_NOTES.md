@@ -5,6 +5,13 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2027-01-01
+
+- Updated the Windows Lead package checksums after integrating the Context
+  closure changes with staged Codex delivery. The 19 approved transitions
+  retain their original inputs and role pairs. This source update does not
+  install a package or confer trust on any hook.
+
 ## 2026-12-31
 
 - The Windows process contract test now checks the existing optional Job
