@@ -16,7 +16,7 @@ TASK_FAILURES = ("no-task", "start-only", "changed-task", "changed-task-id", "ex
 
 
 ANSWER_FAILURES = ("replaced-answer", "foreign-delta", "commentary-event",
-                   "commentary-summary", "missing-answer-id")
+                   "commentary-summary", "missing-answer-id", "changed-stream", "truncated-stream")
 SUCCESSES = ("pair", "early", "summary-only", "both", "streamed", "answer-summary")
 
 
@@ -115,14 +115,18 @@ class Pipe:
                     if self.fault == "late-task-start":
                         self.input.append(started)
             answer = dict(type="agentMessage", id="answer", text="GATE: REVISE")
-            if self.fault in ("replaced-answer", "foreign-delta", "streamed"):
+            if self.fault in ("replaced-answer", "foreign-delta", "streamed", "changed-stream", "truncated-stream"):
                 answer["phase"] = "final_answer"
                 start_id = "other" if self.fault == "replaced-answer" else answer["id"]
                 delta_id = "other" if self.fault == "foreign-delta" else answer["id"]
                 self.input.append(dict(method="item/started", params=dict(
                     threadId="t", turnId="one", item=dict(answer, id=start_id, text=""))))
-                self.input.append(dict(method="item/agentMessage/delta", params=dict(
-                    threadId="t", turnId="one", itemId=delta_id, delta=answer["text"])))
+                chunks = ["GATE: ", "BLOCKED" if self.fault == "changed-stream" else "REVISE"]
+                if self.fault == "truncated-stream":
+                    chunks.pop()
+                for chunk in chunks:
+                    self.input.append(dict(method="item/agentMessage/delta", params=dict(
+                        threadId="t", turnId="one", itemId=delta_id, delta=chunk)))
             notification = answer.copy()
             if self.fault == "conflict":
                 notification["text"] = "GATE: BLOCKED"

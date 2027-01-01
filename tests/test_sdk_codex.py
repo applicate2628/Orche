@@ -478,6 +478,23 @@ def test_interleaved_identity_rejected(mutation, error):
     assert result.execution_error == error
 
 
+@pytest.mark.parametrize("fault", ["changed", "orphan", "late", "malformed"])
+def test_answer_stream_must_match_its_own_completed_item(fault):
+    item = answer()
+    data = dict(threadId="thread-1", turnId="turn-1", itemId=item["id"], delta=item["text"])
+    if fault == "changed":
+        data["delta"] = item["text"].replace("PASS", "REVISE")
+    elif fault == "orphan":
+        data["itemId"] = "different"
+    elif fault == "malformed":
+        data["delta"] = None
+    events = successful_events(item)
+    events.insert(int(fault == "late"), event("item/agentMessage/delta", data))
+    result, _ = execute(FakeClient(events))
+    assert result.status == "incomplete" and result.review is None
+    assert result.execution_error == "inconsistent_answer_stream"
+
+
 def test_duplicate_completed_item_id_is_idempotent_but_disagreement_fails():
     payload = {"threadId": "thread-1", "turnId": "turn-1", "item": answer()}
     result, _ = execute(FakeClient([event("item/completed", payload), event("item/completed", payload), completed()]))

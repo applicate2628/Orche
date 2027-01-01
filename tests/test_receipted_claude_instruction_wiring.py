@@ -7,7 +7,9 @@ import ast
 from pathlib import Path
 import unittest
 
-from test_fresh_provider_wiring import calls, contains, expression, named, shape
+from test_fresh_provider_wiring import (
+    calls, contains, expression, install_transaction, named, require_receipt_settlement, shape,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,14 +45,27 @@ class ReceiptedClaudeInstructionWiringTests(unittest.TestCase):
                          ("append", [], "RECEIPT_SHA256"))
         self.assertIn("not historical ownership", kw["help"])
         install = self.fn("install")
-        guard = self.branch(install, 'args.replace_claude_receipted_instructions and (provider != "claude" or args.replace_claude_instruction)')
+        usage = self.fn("_install_usage_error")
+        guard = self.branch(usage, 'args.replace_claude_receipted_instructions and (provider != "claude" or args.replace_claude_instruction)')
         self.assertIsInstance(guard.body[-1], ast.Return)
+        code, message = ast.literal_eval(guard.body[-1].value)
+        self.assertEqual(code, 1)
+        self.assertIn("E_CLAUDE_RECEIPT_SELECTION_INVALID", message)
+        self.assertEqual(calls(usage, "_target"), [])
+        check = self.one(install, "_install_usage_error")
+        refusal = self.branch(install, "issue is not None")
+        assignment = install.body[install.body.index(refusal) - 1]
+        self.assertIs(assignment.value, check)
+        self.assertLess(check.lineno, refusal.lineno)
+        self.assertEqual(ast.unparse(assignment), "issue = _install_usage_error(provider, args, register_hooks)")
+        self.assertEqual(ast.unparse(refusal.body[0]), "code, message = issue")
+        self.assertEqual(ast.unparse(refusal.body[-1]), "return code")
         parse = self.one(install, "_parse_claude_receipt_grant")
         self.require(parse, "tuple(args.replace_claude_receipted_instructions)")
         targets = calls(install, "_target")
         self.assertTrue(targets)
-        self.assertTrue(all(guard.end_lineno < call.lineno for call in targets))
-        self.assertLess(guard.end_lineno, parse.lineno)
+        self.assertTrue(all(refusal.end_lineno < call.lineno for call in targets))
+        self.assertLess(refusal.end_lineno, parse.lineno)
         self.assertNotIn("force", ast.unparse(parse))
 
     def test_same_receipt_is_admitted_before_preparation_and_content_writes(self):
@@ -59,8 +74,9 @@ class ReceiptedClaudeInstructionWiringTests(unittest.TestCase):
         admit = self.branch(install, "selected_requested")
         self.require(admit, "transaction_paths.append(target / _PROVIDER_RECEIPT_NAME)")
         prepare = self.one(install, "_prepare_receipted_claude_instructions")
-        self.assertLess(admit.lineno, self.one(install, "_InstallTransaction").lineno)
-        self.assertLess(self.one(install, "_InstallTransaction").lineno, prepare.lineno)
+        transaction = install_transaction(install)
+        self.assertLess(admit.end_lineno, transaction.lineno)
+        self.assertLess(transaction.end_lineno, prepare.lineno)
         for name in ("_install_ui_continuity_contract", "_sync_tree",
                      "_normalize_agents_mode", "_apply_canonical_skills_plan"):
             found = calls(install, name)
@@ -132,8 +148,7 @@ class ReceiptedClaudeInstructionWiringTests(unittest.TestCase):
                          ["transaction", "create_only", "ownership_before"])
         self.assertEqual({item.arg: ast.unparse(item.value) for item in final.keywords}
                          ["selected_updates"], "selected_updates")
-        self.assertIs(scope.body[-2].value, final)
-        self.assertEqual(ast.unparse(scope.body[-1]), "transaction.commit()")
+        require_receipt_settlement(self, install, scope, final)
         self.assertEqual(calls(install, "_record_selected_provider_receipt"), [])
         self.assertEqual(calls(install, "_record_fresh_provider_receipt"), [])
         finalizer = self.fn("_record_provider_install")

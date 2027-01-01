@@ -177,6 +177,22 @@ struct Projection<'a> {
     spans: Vec<Span<'a>>,
 }
 
+// Check only for visible instructions. Never rewrite the delivered span.
+fn has_instructions(mut text: &str) -> bool {
+    let mut visible = String::new();
+    while let Some((before, comment)) = text.split_once("<!--") {
+        visible.push_str(before);
+        text = comment.split_once("-->").map_or("", |(_, after)| after);
+    }
+    visible.push_str(text);
+    visible.lines().any(|line| {
+        let line = line.trim_start();
+        let rest = line.trim_start_matches('#');
+        let heading = matches!(line.len() - rest.len(), 1..=6) && rest.starts_with([' ', '\t']);
+        !heading && line.chars().any(char::is_alphanumeric)
+    })
+}
+
 fn partition<'a>(
     key: &str,
     source: &'a str,
@@ -206,10 +222,10 @@ fn partition<'a>(
             if action.is_empty() || !triggers.insert(action) {
                 return Err("empty or duplicate procedure key");
             }
-            // A Markdown anchor can be only a prefix of the heading. Its
-            // subtitle is not a substitute for the procedure below it.
+            // A block comment can start on the heading and span later lines.
+            // Keep the heading until the visibility check has removed comments.
             let content = if anchor.starts_with('#') {
-                body.split_once('\n').map_or("", |(_, rest)| rest)
+                body
             } else if anchor.trim_start_matches("- ").starts_with("**") {
                 // Closing markup and the next bullet cannot replace the rule.
                 body[anchor.len()..]
@@ -220,14 +236,7 @@ fn partition<'a>(
             } else {
                 body[anchor.len()..].lines().next().unwrap_or("")
             };
-            // Subheadings can organize a procedure, but cannot supply its instructions.
-            if !content.lines().any(|line| {
-                let line = line.trim_start();
-                let rest = line.trim_start_matches('#');
-                let heading = matches!(line.len() - rest.len(), 1..=6)
-                    && rest.starts_with([' ', '\t']);
-                !heading && line.chars().any(char::is_alphanumeric)
-            }) {
+            if !has_instructions(content) {
                 return Err("empty procedure");
             }
             // Leave the notice where a heading or cross-reference would otherwise

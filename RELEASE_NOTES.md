@@ -5,6 +5,17 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2027-01-02
+
+- Codex reviewers using staged requests or the SDK now reject incomplete
+  or contradictory answer fragments even when the message ID matches.
+  Clients that send only a completed answer still work. The Rust rule
+  check also refuses a mandatory procedure containing only headings
+  and HTML comments, which a client may hide during automatic loading.
+- Installer tests now check receipt selection, the active transaction
+  and final receipt verification at their current owners. This restores
+  coverage after the addition of a separate read-only transaction.
+
 ## 2027-01-01
 
 - Tracked command-line runs now refuse successful settlement when the

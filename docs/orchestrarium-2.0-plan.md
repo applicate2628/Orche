@@ -1029,6 +1029,27 @@ from the launch's terminal event. An absent pair remains valid historical metada
 only. A mismatch withholds success without requesting a second execution.
 Keep the end-to-end installed receipt check open.
 
+**2 January · REF3/REF4 receiving.** A required section can contain a
+heading and comments with no instructions. Rust now checks for content
+outside those elements without editing the delivered spans. For Claude
+Code 2.1.358, compare the managed file on disk to its exact projection
+first. In a separate automatic-loading check, expect the two managed
+bodies in order. [Claude removes block comments](https://code.claude.com/docs/en/memory).
+The 15,646-byte file gave 15,471 visible bytes at both project depths.
+Comparing the request to the unprocessed file gave a false negative.
+Keep the explicit user-only launch separate. It carries the complete
+verified entry and procedures in its snapshot. One successful local
+automatic-loading challenge does not clear earlier user-only failures.
+
+For Codex, the staged adapter and SDK use the same per-turn check for
+optional answer fragments. Match the ordered UTF-8 text to its own
+completed message before accepting a result. Preserve clients that emit
+only the completed text. On the previous source, a different streamed
+decision could pass despite matching message IDs. Two isolated Codex
+0.180.0 runs with a synthetic responder produced three matching fragments
+each. This qualifies the observed event shape only. Keep the installed
+runtime, independent receipt and failure recovery checks open.
+
 **Staged task binding (REF3/REF4).** The process adapter now requires
 a completed user message for the exact task submitted after the rules.
 It reconciles the ID and full text input across notifications and the

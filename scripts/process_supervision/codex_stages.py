@@ -40,6 +40,27 @@ def _task_echo(item, expected, previous):
     return identity
 
 
+class AnswerDeltas:
+    """Reconcile optional Codex text fragments within one bounded turn."""
+
+    def __init__(self):
+        self._streams: dict[str, bytearray] = {}
+
+    def append(self, item_id: str, delta: object) -> bool:
+        if type(delta) is not str:
+            return False
+        self._streams.setdefault(item_id, bytearray()).extend(delta.encode())
+        return True
+
+    def matches(self, completed: dict[str, dict]) -> bool:
+        for item_id, streamed in self._streams.items():
+            item = completed.get(item_id)
+            if (not item or item.get("type") != "agentMessage"
+                    or type(item.get("text")) is not str or item["text"].encode() != streamed):
+                return False
+        return True
+
+
 class CodexStages:
     """No turn before all source checks and ordered client acknowledgements."""
 
@@ -56,6 +77,7 @@ class CodexStages:
         self._turn = None
         self._start_notified = False
         self._answer_id = None
+        self._deltas = AnswerDeltas()
         self._completed_answer = None
         self._output = None
         self.warnings = 0
@@ -152,6 +174,7 @@ class CodexStages:
                 if name == "item/agentMessage/delta":
                     _require(self._completed_answer is None)
                     self._bind_answer(info.get("itemId"))
+                    _require(self._deltas.append(self._answer_id, info.get("delta")))
 
     def _request(self, pipe, method, **params):
         self._send(pipe, method, params)
@@ -197,6 +220,7 @@ class CodexStages:
         answers = [item for item in items if item["type"] == "agentMessage"]
         _require(len(answers) == 1)
         text = self._answer_text(answers[0])
+        _require(self._deltas.matches({self._answer_id: answers[0]}))
         _require(self._completed_answer is None or self._completed_answer == text)
         self.recheck(pipe.check_active)
         self._output = text.encode()
