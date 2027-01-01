@@ -53,13 +53,15 @@ class ReviewInvocationBinding:
 
 @dataclass(frozen=True, repr=False)
 class ReviewSettlement:
-    attempt_id: str
-    request_sha256: str
+    """Private exact attempt correspondence, never a receiving or launch grant."""
+
+    binding: ReviewInvocationBinding
     state: str
     exit_code: int | None = None
     stdout_sha256: str | None = None
     stderr_sha256: str | None = None
     run_token_sha256: str | None = None
+    observation: ReviewAssemblyObservation | None = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -82,10 +84,17 @@ class _ManagedReviewOwner(Protocol):
     current_review_binding(claim) reads back its exact still-current binding.
     hold_claim_for_launch serializes the pending claim, owner admission,
     current resource/session and revocation through create/assign/resume;
-    it cannot suppress an exception. Settlement is durable exact readback,
-    not an authorization, and unavailable/uncertain claims are not replayed.
-    No concrete implementation of that external startup/journal is supplied
-    by this source module.
+    it cannot suppress an exception. The owner writes one exact immutable
+    terminal settlement; only a settled attempt retains the typed observation
+    and its exact bytes, exit and digests in the existing private custody.
+    The write acknowledgement is not readback. read_invocation_settlement
+    separately reads the current owner's actually retained record, and must
+    require owner admission for the actual read context. The full binding is
+    historical correspondence, not a bearer credential or a fresh launch grant;
+    an independently owner-admitted historical read is not new launch
+    admission at the old deadline. No unavailable/uncertain attempt is
+    replayed. No concrete external startup, storage or receiving owner is
+    supplied by this source module.
     """
     runner: pr.ProcessRunnerV1
 
@@ -95,6 +104,7 @@ class _ManagedReviewOwner(Protocol):
     def claim_invocation(self, binding: ReviewInvocationBinding) -> object | None: ...
     def hold_claim_for_launch(self, claim: object) -> ContextManager[ReviewInvocationBinding | None]: ...
     def settle_invocation(self, claim: object, settlement: ReviewSettlement) -> ReviewSettlement | None: ...
+    def read_invocation_settlement(self, binding: ReviewInvocationBinding) -> ReviewSettlement | None: ...
 
 
 class ManagedReviewError(ValueError):
@@ -144,22 +154,53 @@ def _current(owner, binding, claim=None):
         return False
 
 
-def _settlement(binding, state, result=None, stdout=None, stderr=None):
+def _settlement(binding, state, result=None, observation=None):
+    if state != 'settled':
+        return ReviewSettlement(binding, state)
     return ReviewSettlement(
-        binding.attempt_id, binding.request_sha256, state,
-        None if result is None else result.target_exit_code,
-        None if stdout is None else _sha(stdout),
-        None if stderr is None else _sha(stderr),
-        None if result is None else result.run_token_sha256,
+        binding, state, result.target_exit_code,
+        _sha(observation.stdout), _sha(observation.stderr),
+        result.run_token_sha256, observation,
     )
+
+
+def _matches_settlement(actual, expected):
+    if (type(actual) is not ReviewSettlement
+            or type(actual.binding) is not ReviewInvocationBinding
+            or type(actual.state) is not str or actual.state != expected.state):
+        return False
+    if actual.state != 'settled':
+        return (all(value is None for value in (
+            actual.exit_code, actual.stdout_sha256, actual.stderr_sha256,
+            actual.run_token_sha256, actual.observation)) and actual == expected)
+    observation = actual.observation
+    return (type(observation) is ReviewAssemblyObservation
+            and type(actual.exit_code) is int and 0 <= actual.exit_code <= 0xffffffff
+            and type(observation.exit_code) is int and observation.exit_code == actual.exit_code
+            and type(observation.stdout) is bytes and type(observation.stderr) is bytes
+            and len(observation.stdout) == len(expected.observation.stdout)
+            and len(observation.stderr) == len(expected.observation.stderr)
+            and _digest(actual.stdout_sha256) and actual.stdout_sha256 == _sha(observation.stdout)
+            and _digest(actual.stderr_sha256) and actual.stderr_sha256 == _sha(observation.stderr)
+            and _digest(actual.run_token_sha256) and actual == expected)
 
 
 def _record(owner, claim, settlement):
     try:
-        observed = owner.settle_invocation(claim, settlement)
-        return type(observed) is ReviewSettlement and observed == settlement
+        acknowledged = owner.settle_invocation(claim, settlement)
+        return _matches_settlement(acknowledged, settlement)
     except Exception:
         return False
+
+
+def _read_settled(owner, binding, settlement):
+    try:
+        readback = owner.read_invocation_settlement(binding)
+        if _matches_settlement(readback, settlement):
+            return readback.observation
+    except Exception:
+        pass
+    return None
 
 
 def _settled_observation(result, sink, request, prepared):
@@ -264,10 +305,16 @@ def _run_managed_review_once(owner: _ManagedReviewOwner | None, payload: bytes) 
                 except BaseException:
                     _record(owner, claim, _settlement(binding, 'uncertain' if attempted else 'not-started'))
                     raise ManagedReviewError('managed-review-reconciliation-required') from None
-                receipt = _settlement(binding, 'settled', result, observed.stdout, observed.stderr)
+                receipt = _settlement(binding, 'settled', result, observed)
                 if not _record(owner, claim, receipt) or not _current(owner, binding):
                     raise ManagedReviewError('managed-review-reconciliation-required')
-                return observed
+                # Still inside the selected owner scope. A write echo does not
+                # establish retained bytes; lost/invalid readback cannot replace
+                # the recorded terminal or justify repeating any effect.
+                retained = _read_settled(owner, binding, receipt)
+                if retained is None or not _current(owner, binding):
+                    raise ManagedReviewError('managed-review-reconciliation-required')
+                return retained
             finally:
                 if not prepared.used:
                     prepared.close()
