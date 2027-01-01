@@ -32,6 +32,11 @@ JOURNAL_BUILD_RECORD = 'hotship-journal-build.json'
 OPERATIONS_EXE = 'orche-native.exe'
 OPERATIONS_NOTICES = 'THIRD-PARTY-NOTICES.txt'
 OPERATIONS_BUILD_RECORD = 'orche-native-build.json'
+RESIDENT_PATH = 'native/resident-host'
+RESIDENT_EXE = 'orche-resident-host.exe'
+RESIDENT_NOTICES = 'RESIDENT-HOST-NOTICES.txt'
+RESIDENT_RECORD = 'resident-host-build.json'
+RESIDENT_MEMBERS = (RESIDENT_EXE, RESIDENT_NOTICES, RESIDENT_RECORD)
 _MANIFEST_V3_FIELDS = {'schemaVersion', 'product', 'release', 'target', 'python', 'entry',
                        'runtimeProfile', 'runtimeEvidence', 'runtimeEvidenceSha256'}
 
@@ -212,6 +217,25 @@ def verify_native_operations(directory: Path, target: str, digest: str) -> dict:
     return data
 
 
+def _resident_record(target: str, pin: object) -> dict:
+    if target != 'windows-x64' or type(pin) is not str or re.fullmatch(r'[0-9a-f]{64}', pin) is None:
+        raise ValueError('Resident host requires an independently selected Windows x64 build record')
+    return {'buildRecordSha256': pin}
+
+
+def verify_resident_host(directory: Path, target: str, pin: str) -> dict:
+    """Fixed ordinary data only. The caller selects the build record; no image is loaded."""
+    _resident_record(target, pin)
+    proof = _native_build_record(
+        directory / RESIDENT_RECORD, pin, label='Resident host', feature='resident-host-lifecycle',
+        hashes=('nativeSourceSha256', 'cargoLockSha256', 'executableSha256', 'noticesSha256'))
+    if {p.name for p in directory.iterdir()} != set(RESIDENT_MEMBERS):
+        raise ValueError('Resident host requires its three exact ordinary members')
+    _verify_windows_x64_executable(directory / RESIDENT_EXE, proof['executableSha256'], label='Resident host')
+    _verify_native_notices(directory / RESIDENT_NOTICES, proof['noticesSha256'], label='Resident host')
+    return proof
+
+
 def native_operations(root: Path, data: dict) -> dict | None:
     record = data.get('nativeOperations')
     if record is None:
@@ -245,7 +269,7 @@ def _member(root: Path, relative: object) -> Path:
     return result
 
 
-def _manifest(root: Path, *, retain_only: bool = False) -> dict:
+def _read_bundle_manifest(root: Path):
     with _member(root, 'bundle.json').open('rb') as stream:
         raw = stream.read(16385)
     if len(raw) > 16384:
@@ -257,13 +281,23 @@ def _manifest(root: Path, *, retain_only: bool = False) -> dict:
                 raise ValueError('Duplicate bundle field')
             result[key] = value
         return result
-    data = json.loads(raw, object_pairs_hook=unique)
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def _manifest(root: Path, *, retain_only: bool = False, resident_host_build_sha256: str | None = None) -> dict:
+    data = _read_bundle_manifest(root)
     version = data.get('schemaVersion') if type(data) is dict else None
     fields = _MANIFEST_V3_FIELDS
     matcher = version == 4 or (version in (6, 7) and 'publicationMatcher' in data)
     operations = version in (9, 10)
     retention = version == 6 or (version in (7, 9) and 'retainedCopy' in data)
     journal = version in (7, 10) or (version == 9 and 'nativeJournal' in data)
+    if version == 11 or resident_host_build_sha256 is not None:
+        if (version != 11 or retain_only is not True or data.get('release') != 'development'
+                or data.get('python') != 'python/python.exe' or data.get('residentHost') !=
+                    _resident_record(data.get('target'), resident_host_build_sha256)):
+            raise ValueError('Resident host requires the exact development data-only selection')
+        fields = fields | {'residentHost'}
     if operations:
         if version == 9 and (retain_only is not True or data.get('python') != 'python/python.exe'):
             raise ValueError('Native operations bundles are for retention only')
@@ -276,7 +310,7 @@ def _manifest(root: Path, *, retain_only: bool = False) -> dict:
         fields = fields | {'retainedCopy'}
     if journal:
         fields = fields | {'nativeJournal'}
-    if (type(version) is not int or version not in (3, 4, 6, 7, 9, 10)
+    if (type(version) is not int or version not in (3, 4, 6, 7, 9, 10, 11)
         or set(data) != fields
         or data['runtimeProfile'] != 'cpython-stdlib-only'
         or data['product'] != 'Orche' or type(data['release']) is not str or not data['release'].strip()
@@ -366,7 +400,7 @@ def _distribution_module(root: Path, relative: str, name: str):
     return module
 
 
-def _assemble_retained_bundle(root, destination, data, builder=None):
+def _assemble_retained_bundle(root, destination, data, builder=None, *, resident_host_build_sha256=None):
     helper = publication_matcher(root, data)
     helper_options = ({'publication_matcher': helper,
                        'publication_matcher_sha256': data['publicationMatcher']['sha256'],
@@ -389,6 +423,11 @@ def _assemble_retained_bundle(root, destination, data, builder=None):
             helper_options['_development_operations'] = True
         helper_options.update(native_operations_assets=root / 'native',
                               native_operations_build_sha256=data['nativeOperations']['buildRecordSha256'])
+    if data['schemaVersion'] == 11:
+        if builder is None:
+            raise ValueError('Resident host retention requires the independent data receiver')
+        helper_options.update(resident_host_assets=root / RESIDENT_PATH,
+                              resident_host_build_sha256=resident_host_build_sha256)
     if builder is None:
         builder = _distribution_module(root, 'app/scripts/distribution/build.py', 'orche_bundle_build')
     return builder.build(root / 'app', root / 'python', destination,
@@ -837,7 +876,7 @@ def _windows_known_folder(scope: str) -> Path:
         free(ctypes.cast(result, ctypes.c_void_p))
 
 
-def _prepared_candidate_identity(root: Path, *, retain_only: bool = False) -> str:
+def _prepared_candidate_identity(root: Path, *, retain_only: bool = False, resident_host_build_sha256=None) -> str:
     """Read the existing prepared-candidate identity and manifest binding only."""
     candidate = _member(root, 'candidate-inputs.json')
     if not _direct_regular_file(candidate.lstat()):
@@ -847,7 +886,7 @@ def _prepared_candidate_identity(root: Path, *, retain_only: bool = False) -> st
     if len(raw) > 16384:
         raise ValueError('Candidate inputs exceed their size limit')
     data = json.loads(raw)
-    manifest = _manifest(root, retain_only=True) if retain_only else _manifest(root)
+    manifest = _manifest(root, retain_only=retain_only, resident_host_build_sha256=resident_host_build_sha256)
     if (type(data) is not dict
             or set(data) != {'schema', 'sourceCommit', 'builder', 'target', 'release',
                              'runtimeEvidenceSha256', 'nativePins'}
@@ -861,6 +900,8 @@ def _prepared_candidate_identity(root: Path, *, retain_only: bool = False) -> st
             or any(type(data['builder'][field]) is not str for field in ('python', 'git'))
             or any(type(pin) is not str or re.fullmatch(r'[0-9a-f]{64}', pin) is None
                    for pin in (*data['builder']['filesSha256'].values(), *data['nativePins'].values()))
+            or (manifest['schemaVersion'] == 11 and
+                data['nativePins'] != {'resident_host_build_sha256': resident_host_build_sha256})
             or any(data[field] != manifest[field] for field in
                    ('target', 'release', 'runtimeEvidenceSha256'))
             or (json.dumps(data, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii') != raw):
