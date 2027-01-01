@@ -1715,7 +1715,7 @@ def _append_event_transaction(
     *, candidate_custody_blobs: dict[str, bytes] | None = None, before_replace: Any = None, ledger_resource_budget=None,
     transition_resource_budget=None, _replay_run_id: str | None = None,
     _factory_uses_parsed_events: bool = False, _source_observation_run_id: str | None = None,
-    _managed_group=None,
+    _managed_group=None, _managed_ordinary=None,
 ) -> bool:
     """Append one validator-approved event, or report an idempotent no-op.
 
@@ -1724,6 +1724,11 @@ def _append_event_transaction(
     """
     lifecycle = validator.load_lifecycle_owner()
     ledger_path = item / "agent-runs.jsonl"
+    if _managed_ordinary is not None:
+        if (_managed_group is not None or type(_managed_ordinary) is not lifecycle._ManagedOrdinaryLedgerIntake
+                or _managed_ordinary.ledger != ledger_path):
+            raise ValueError(f"{lifecycle._MANAGED_NAVIGATION_FAILURE}: ordinary ledger owner differs")
+        _managed_ordinary._verify()
     # Kill-safe old-or-new transaction (decision 2026-07-16-review-verdict-closure):
     # lock -> read -> merge -> write TEMP (same dir) -> validate the CANDIDATE ->
     # exact native placement -> unlock. NO automatic stale-lock takeover (the ABA reclamation
@@ -1784,6 +1789,8 @@ def _append_event_transaction(
         else:
             del previous_events
             event = event_factory(previous_bytes.decode("utf-8"))
+        if _managed_ordinary is not None:
+            _managed_ordinary.prepare(previous_bytes, event, lock_path, lock_fd)
         ledger_resource_budget, resource_inputs = lifecycle._admit_ledger_operation(
             item, ledger_path, previous_bytes, ledger_resource_budget=explicit_budget,
             known_row_bytes=() if event is None else ((serialize_event(event) + "\n").encode("utf-8"),),
@@ -1846,10 +1853,13 @@ def _append_event_transaction(
             if any(not predicate.qualify() for predicate in resource_inputs):
                 raise ValueError("WI-LEDGER-RESOURCE-DRIFT: selected participant changed before placement")
             publication.place_qualified_candidate(record, original)
-        # Only the existing managed producer observes the settled postimage
+        # Only an existing managed producer observes the settled postimage
         # here: the qualified publication has closed, the ledger lock is held.
         if _managed_group is not None:
             _managed_group.observe_settlement(previous_bytes, expected_candidate,
+                candidate_custody_blobs, lock_path, lock_fd)
+        if _managed_ordinary is not None:
+            _managed_ordinary.observe_settlement(previous_bytes, expected_candidate,
                 candidate_custody_blobs, lock_path, lock_fd)
     except BaseException as error:
         if on_abort is not None and (publication is None or publication.qualified_outcome in {"unattempted", "no-effect"}):
@@ -1868,6 +1878,8 @@ def _append_event_transaction(
             # The stock publication owns exact placement classification. Do
             # not infer it from the observer or from a later exception.
             _managed_group.placement_outcome = publication.qualified_outcome
+        if _managed_ordinary is not None and publication is not None:
+            _managed_ordinary.placement_outcome = publication.qualified_outcome
         os.close(lock_fd)
         lock_path.unlink(missing_ok=True)
 
