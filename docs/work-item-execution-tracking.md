@@ -671,6 +671,74 @@ its normal refresh and verification; the result reports
 separate board-owner contract before an incremental projection is possible.
 Ordinary close retains its existing association and freshness checks.
 
+Reopening an archived bug through the existing lifecycle owner creates its
+new current successor with the same native no-replace placement. A same-name
+record that appears after the initial availability check is preserved rather
+than overwritten. The existing successor record format, board refresh and
+selected path result remain unchanged; this is not a complete Context
+inventory or authority to replace a current source.
+
+### Controlled managed navigation (in-process owner prerequisite)
+
+The physical lifecycle owner has a source-only, explicit in-process managed
+navigation session for a newly created, empty ordinary `work-items/` root.
+The session selects exactly one closing work-item and terminal instant.
+It starts with an actual owner-bound empty namespace, not a declaration of
+completeness supplied by a caller. Each successful existing
+`create_candidate`, `start_item`, `update_status` and
+`create_current_bug_record` operation contributes its native committed
+postimages; an unsupported, changed or unowned external member leaves the
+session incomplete. The initial accepted staged-start ledger has only its
+actual standalone admission event, not arbitrary later history or attachment claims.
+
+An ordinary selected close inside that same session can project its incoming
+navigation candidates before per-owner ledger acquisition. The owner still
+parses actual selected source images, applies the original link/authority and
+URI target checks, and refreshes/verifies the complete canonical board and
+receipts. Only unneeded source records from these genuine managed producers
+can be skipped. An unknown member, changed native revision, unsafe/unbound
+local navigation, unsupported terminalized-bug transfer, or stale session
+refuses explicit managed close before unrelated bodies are acquired. A newly
+observed relevant member before transfer refuses; observation after transfer
+follows the existing guarded rollback. Ordinary callers do not opt in and
+retain their existing strict behavior.
+
+The native revision observations exclude access-time noise and do not equate
+timestamps with content hashes or claim atomic exclusion of direct editors.
+The owner session also retains the exact process, thread object, and physical
+repository/work-items parent chain. A copied or inherited context and a
+replacement repository around the same work-items subtree refuse before
+entering or reusing a lifecycle transaction.
+The controlled session can also receive one actual independent group
+assessment from a foreign active staged-start owner through the existing
+in-process retained-assessment writer. Its same lifecycle owner acquires
+the root transaction before the stock ledger writer; only the actual
+version-2 complete group with every member independently reviewed as
+non-applicable with complete reading for the selected move (or whole body)
+can contribute opaque-member revisions. The stock registration reads and
+verifies the exact group bodies and formats at intake. Final held member
+identity and native revision observations, complete recursive directory
+membership, and the actual report, ledger, custody copy and association
+postimages settle under that writer; the latter remain ordinary text
+navigation candidates. The selected close requalifies the exact complete
+managed membership and native revisions without rereading the unrelated
+reviewed bodies. A later changed member, source, receipt or unknown effect
+invalidates that session and leaves ordinary rollback and strict historical
+group behavior intact. This first private mode uses the stock derived default
+resource admission; explicit ledger caps, transition acquisition/output caps,
+or transition read admission refuse before source acquisition or effects.
+An unsettled managed admission after the stock ledger placement reports the
+actual native publication outcome (`published` or `unknown`) separately from
+a refusal before placement. It grants no managed close credit, preserves
+stock custody/placement and requires reconciliation rather than automatic replay.
+
+This contract is cooperative, current-process only; no persisted list,
+root JSON authorization, cross-process generation or populated mixed root
+is qualified. A ZIP attachment not received through the exact controlled
+producer remains unknown. The existing retained-assessment writer's
+one-emitted-revision receipt is not a complete owner generation. This stage
+does not archive an existing foreign task or authorize deployment to such a root.
+
 ### Close with current-bug dispositions
 
 The existing close command consumes the active item's `bug-dispositions.json`:
@@ -1436,8 +1504,15 @@ agent-run-ledger.py --work-item work-items/active/<attachment-owner> append \
 ```
 
 A writer integrating its material catalogue can add `--material-source-receipt`
-to the retained-assessment append. Only after the ledger and custody commit
-succeeds, the writer emits one `MATERIAL_SOURCE` JSON line for the immutable
+to the retained-assessment append. This opt-in producer joins the same physical
+root's existing LifecycleTransaction before assessment intake and the per-item
+ledger append, checking the selected active directory's captured parent chain
+before preparation, custody effects and settlement. A competing lifecycle owner
+refuses this contribution before assessment intake or custody placement; the
+ordinary append without a material receipt keeps its existing route. These
+checks do not establish atomic exclusion of independent direct editors. Only after
+ledger and custody commit and successful lifecycle owner verification and
+settlement does the writer emit one `MATERIAL_SOURCE` JSON line for the immutable
 copy it placed in `review-artifact-custody/<sha256>`, tied to its physical
 ledger record. For this producer the copy preserves historical evidence, not
 live navigation. The original report and reviewed files belong to their own

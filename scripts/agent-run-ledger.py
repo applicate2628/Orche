@@ -12,7 +12,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1715,6 +1715,7 @@ def _append_event_transaction(
     *, candidate_custody_blobs: dict[str, bytes] | None = None, before_replace: Any = None, ledger_resource_budget=None,
     transition_resource_budget=None, _replay_run_id: str | None = None,
     _factory_uses_parsed_events: bool = False, _source_observation_run_id: str | None = None,
+    _managed_group=None,
 ) -> bool:
     """Append one validator-approved event, or report an idempotent no-op.
 
@@ -1845,6 +1846,11 @@ def _append_event_transaction(
             if any(not predicate.qualify() for predicate in resource_inputs):
                 raise ValueError("WI-LEDGER-RESOURCE-DRIFT: selected participant changed before placement")
             publication.place_qualified_candidate(record, original)
+        # Only the existing managed producer observes the settled postimage
+        # here: the qualified publication has closed, the ledger lock is held.
+        if _managed_group is not None:
+            _managed_group.observe_settlement(previous_bytes, expected_candidate,
+                candidate_custody_blobs, lock_path, lock_fd)
     except BaseException as error:
         if on_abort is not None and (publication is None or publication.qualified_outcome in {"unattempted", "no-effect"}):
             try:
@@ -1858,6 +1864,10 @@ def _append_event_transaction(
             raise translated from error
         raise
     finally:
+        if _managed_group is not None and publication is not None:
+            # The stock publication owns exact placement classification. Do
+            # not infer it from the observer or from a later exception.
+            _managed_group.placement_outcome = publication.qualified_outcome
         os.close(lock_fd)
         lock_path.unlink(missing_ok=True)
 
@@ -2051,9 +2061,15 @@ def _retained_copy_fact(item: Path, event: dict, digest: str, raw_sha: str) -> d
             "association": f"review-artifact-custody/historical-pass/{raw_sha}.json"}
 
 
-def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any], profiles: list[tuple[dict, dict]], *, ledger_resource_budget=None, transition_resource_budget=None, material_sources_out=None) -> bool:
+def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any], profiles: list[tuple[dict, dict]], *, ledger_resource_budget=None, transition_resource_budget=None, material_sources_out=None, verify_material_owner=None, _managed_group=None) -> bool:
     """Extend the existing append/custody transaction, never the retained payload."""
     owner = validator.load_lifecycle_owner()
+
+    def verify_selection():
+        if verify_material_owner is not None:
+            verify_material_owner()
+
+    verify_selection()
     blobs: dict[str, bytes] = {}
     created_files: list[tuple[Path, bytes, tuple[int, int, int, int]]] = []
     created_directories: list[Path] = []
@@ -2063,6 +2079,7 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
 
     def prepare(previous: str) -> dict[str, Any]:
         nonlocal copy_fact
+        verify_selection()
         report_ref = profiles[0][1]["provenance"]["ref"]
         report = _capture_retained_stewardship_report(item, validator, report_ref)
         digest = hashlib.sha256(report.data).hexdigest()
@@ -2071,6 +2088,12 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
                 raise ValueError("WI-RETAINED-PREIMAGE: accepted report digest differs")
             captures.append(validator.capture_retained_preimage_payload(item, entry, profile, report_data=report.data))
         captures.append(report)
+        if _managed_group is not None:
+            if len(profiles) != 1 or not isinstance(captures[0], validator._RetainedAttachmentGroupRegistration):
+                raise ValueError("WI-RETAINED-PREIMAGE: managed intake requires one exact group")
+            assessment, _, _ = validator._read_group_assessment(
+                item, *profiles[0], report.data, run_id=event["runId"])
+            _managed_group.prepare(previous.encode("utf-8"), report, captures[0], assessment)
         line = serialize_event(event).encode("utf-8")
         candidate = _append_candidate_bytes(previous.encode("utf-8"), event)
         ordinal = len(candidate.splitlines(keepends=True))
@@ -2084,12 +2107,19 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
 
     def publish() -> None:
         for capture in captures:
-            validator.verify_retained_payload(capture)
+            if _managed_group is not None and isinstance(capture, validator._RetainedAttachmentGroupRegistration):
+                observation = []
+                capture.verify(_managed_observation=observation)
+                _managed_group.observe_registration(capture, observation)
+            else:
+                validator.verify_retained_payload(capture)
         for directory in (item / "review-artifact-custody", item / "review-artifact-custody" / "historical-pass"):
+            verify_selection()
             if not directory.exists():
                 directory.mkdir()
                 created_directories.append(directory)
         for key, data in blobs.items():
+            verify_selection()
             path = item / key
             if "/historical-pass/" in key:
                 identities: list[tuple[int, int, int, int]] = []
@@ -2109,6 +2139,7 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
                         if (info.st_dev, info.st_ino) != creator["snapshot"]:
                             raise ValueError("WI-RETAINED-PREIMAGE: snapshot creator identity changed")
                         created_files.append((path, data, _noncanonical_file_identity(info)))
+        verify_selection()
 
     def abort() -> None:
         clean = True
@@ -2124,7 +2155,7 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
 
     placed = _append_event_transaction(item, validator, prepare, on_abort=abort,
         candidate_custody_blobs=blobs, before_replace=publish, ledger_resource_budget=ledger_resource_budget,
-        transition_resource_budget=transition_resource_budget)
+        transition_resource_budget=transition_resource_budget, _managed_group=_managed_group)
     if placed and material_sources_out is not None and copy_fact is not None:
         material_sources_out.append(copy_fact)
     return placed
@@ -2178,6 +2209,32 @@ def _build_source_observation(args: argparse.Namespace, item: Path) -> dict[str,
     }
 
 
+@contextmanager
+def _material_source_root_owner(item, args, validator, *, ledger_resource_budget=None, transition_resource_budget=None):
+    """Serialize this opt-in producer with the already selected physical lifecycle owner."""
+    lifecycle = validator.load_lifecycle_owner()
+    failure_id = "WI-LIFECYCLE-LOCK-IDENTITY"
+    try:
+        chain = lifecycle._capture_path_parent_chain(item / "agent-runs.jsonl", failure_id)
+
+        def verify_selection():
+            if active_work_item(args, "append") != item:
+                raise lifecycle.LifecycleError(failure_id, "selected active material source changed")
+            lifecycle._verify_captured_parent_chain(chain, failure_id)
+
+        with lifecycle.LifecycleTransaction(item.parent.parent, input_role="work-items-root",
+                binding_evidence=(("chain", chain),), ledger_resource_budget=ledger_resource_budget,
+                transition_resource_budget=transition_resource_budget):
+            verify_selection()
+            yield verify_selection
+            verify_selection()
+    except lifecycle.LifecycleError as error:
+        translated = ValueError(f"{error.failure_id}: {error}")
+        for note in getattr(error, "__notes__", ()):
+            translated.add_note(note)
+        raise translated from error
+
+
 def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, transition_resource_budget=None) -> int:
     observation = getattr(args, "command", None) == "observe-source"
     item = active_work_item(args, "observe-source" if observation else "append")
@@ -2194,55 +2251,60 @@ def command_append(args: argparse.Namespace, *, ledger_resource_budget=None, tra
         material_sources = [] if getattr(args, "material_source_receipt", False) else None
         if material_sources is not None and not receive_attachment:
             raise ValueError("--material-source-receipt requires the retained-assessment writer")
-        if receive_attachment:
-            _receive_retained_attachment_assessment(item, validator, event, args)
-        retained_errors: list[str] = []
-        retained_profiles = validator.retained_preimage_profiles(event, item, retained_errors)
-        if retained_errors:
-            raise ValueError("; ".join(retained_errors))
-        if receive_attachment and len(retained_profiles) != 1:
-            raise ValueError("WI-RETAINED-PREIMAGE: receive exactly one attachment assessment")
-        custody_requested = any(getattr(args, name, None) is not None for name in (
-            "source_worktree", "expected_source_worktree_id", "expected_reviewed_sha256",
-            "expected_ledger_sha256", "target_raw_line_sha256",
-        ))
-        if retained_profiles and custody_requested:
-            raise ValueError("WI-RETAINED-PREIMAGE: retained stewardship cannot claim a linked review closer")
-        if retained_profiles:
-            _append_retained_preimage(item, validator, event, retained_profiles,
-                ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget,
-                material_sources_out=material_sources)
-        elif custody_requested:
-            if any(getattr(args, name, None) is None for name in (
+        material_owner = (_material_source_root_owner(item, args, validator,
+            ledger_resource_budget=ledger_resource_budget,
+            transition_resource_budget=transition_resource_budget)
+            if material_sources is not None else nullcontext())
+        with material_owner as verify_material_owner:
+            if receive_attachment:
+                _receive_retained_attachment_assessment(item, validator, event, args)
+            retained_errors: list[str] = []
+            retained_profiles = validator.retained_preimage_profiles(event, item, retained_errors)
+            if retained_errors:
+                raise ValueError("; ".join(retained_errors))
+            if receive_attachment and len(retained_profiles) != 1:
+                raise ValueError("WI-RETAINED-PREIMAGE: receive exactly one attachment assessment")
+            custody_requested = any(getattr(args, name, None) is not None for name in (
                 "source_worktree", "expected_source_worktree_id", "expected_reviewed_sha256",
                 "expected_ledger_sha256", "target_raw_line_sha256",
-            )):
-                raise ValueError("WI-LEDGER-CUSTODY-STALE-TARGET: all custody inputs are required")
-            owned: dict[str, Path] = {}
-            def abort_custody() -> None:
-                snapshot = owned.get("snapshot")
-                if snapshot is not None:
-                    snapshot.unlink(missing_ok=True)
-                    try:
-                        snapshot.parent.rmdir()
-                    except OSError:
-                        pass
-            _append_event_transaction(
-                item, validator,
-                lambda previous: _capture_review_custody(item, args, validator, previous, event, owned, ledger_resource_budget=ledger_resource_budget),
-                on_abort=abort_custody, ledger_resource_budget=ledger_resource_budget,
-                transition_resource_budget=transition_resource_budget,
-            )
-        else:
-            if "reviewClosureProofs" in event:
-                factory = lambda rows: _review_settlement_event_factory(event, rows)
+            ))
+            if retained_profiles and custody_requested:
+                raise ValueError("WI-RETAINED-PREIMAGE: retained stewardship cannot claim a linked review closer")
+            if retained_profiles:
+                _append_retained_preimage(item, validator, event, retained_profiles,
+                    ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget,
+                    material_sources_out=material_sources, verify_material_owner=verify_material_owner)
+            elif custody_requested:
+                if any(getattr(args, name, None) is None for name in (
+                    "source_worktree", "expected_source_worktree_id", "expected_reviewed_sha256",
+                    "expected_ledger_sha256", "target_raw_line_sha256",
+                )):
+                    raise ValueError("WI-LEDGER-CUSTODY-STALE-TARGET: all custody inputs are required")
+                owned: dict[str, Path] = {}
+                def abort_custody() -> None:
+                    snapshot = owned.get("snapshot")
+                    if snapshot is not None:
+                        snapshot.unlink(missing_ok=True)
+                        try:
+                            snapshot.parent.rmdir()
+                        except OSError:
+                            pass
+                _append_event_transaction(
+                    item, validator,
+                    lambda previous: _capture_review_custody(item, args, validator, previous, event, owned, ledger_resource_budget=ledger_resource_budget),
+                    on_abort=abort_custody, ledger_resource_budget=ledger_resource_budget,
+                    transition_resource_budget=transition_resource_budget,
+                )
             else:
-                factory = lambda _previous: event
-            _append_event_transaction(item, validator, factory,
-                ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget,
-                _replay_run_id=event["runId"] if "reviewClosureProofs" in event else None,
-                _factory_uses_parsed_events=observation or "reviewClosureProofs" in event,
-                _source_observation_run_id=event["runId"] if observation else None)
+                if "reviewClosureProofs" in event:
+                    factory = lambda rows: _review_settlement_event_factory(event, rows)
+                else:
+                    factory = lambda _previous: event
+                _append_event_transaction(item, validator, factory,
+                    ledger_resource_budget=ledger_resource_budget, transition_resource_budget=transition_resource_budget,
+                    _replay_run_id=event["runId"] if "reviewClosureProofs" in event else None,
+                    _factory_uses_parsed_events=observation or "reviewClosureProofs" in event,
+                    _source_observation_run_id=event["runId"] if observation else None)
     except (ValueError, LedgerWriteLockError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         for note in getattr(exc, "__notes__", ()):

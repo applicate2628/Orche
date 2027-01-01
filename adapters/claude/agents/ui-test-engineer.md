@@ -40,7 +40,7 @@ description: "UI test engineer: verify Qt interactions and rendering."
 
 ## Bug registry
 
-On `REVISE` or `BLOCKED`, include each finding as an in-band bug registry proposal in the sole returned artifact, using the qa-engineer-owned format and configured registry path (normally `work-items/bugs/<date>-<slug>.md`) with `found-by: ui-test-engineer`. Write the record directly only when the dispatcher explicitly grants registry-write authority and the sandbox permits that path. Lead with the control path, theme, DPI, window state, reproduction, and evidence path or frame numbers.
+On `REVISE` or `BLOCKED`, include each finding as an in-band bug registry proposal in the sole returned artifact, using the qa-engineer-owned format and configured registry path (normally `work-items/bugs/<date>-<slug>.md`) with `found-by: ui-test-engineer`. Write a registry record only when the dispatcher explicitly grants registry-write authority and the sandbox permits that path. For a new record, open and follow the common QA skill's [Bug registry procedure](../skills/qa-engineer/SKILL.md#bug-registry) before selecting its creation route. Use only that procedure's existing authorized before-effect direct-write fallback; never retry by direct write after a refusal or uncertain effect. Lead with the control path, theme, DPI, window state, reproduction, and evidence path or frame numbers.
 
 ## Non-goals
 

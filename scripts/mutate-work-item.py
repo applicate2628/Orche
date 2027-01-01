@@ -2436,6 +2436,11 @@ def _lifecycle_participant(function, *, input_role: str = "caller-root", subject
         return {"selected_transition": value}, {}
     @functools.wraps(function)
     def wrapper(root: Path, *args, **kwargs):
+        managed_domain = _CURRENT_MANAGED_NAVIGATION.get()
+        if managed_domain is not None:
+            # A copied context must not borrow an inherited lifecycle lock or
+            # acquire a new transaction under another physical owner.
+            managed_domain._require_owner()
         ledger_resource_budget = kwargs.get("ledger_resource_budget")
         transition_resource_budget = kwargs.pop("transition_resource_budget", None)
         transition_output_ceiling = kwargs.pop("transition_output_ceiling", None)
@@ -2526,6 +2531,7 @@ def _lifecycle_participant(function, *, input_role: str = "caller-root", subject
         transaction_token = None
         composer_token = _CURRENT_LIFECYCLE_OUTCOME_COMPOSER.set(composer)
         entered = False
+        managed_writer = None
         try:
             _lifecycle_reject_unreduced_reparse(
                 Path(root),
@@ -2560,8 +2566,25 @@ def _lifecycle_participant(function, *, input_role: str = "caller-root", subject
                 request_arguments = signature.bind(transaction.repository_root, *args, **kwargs)
                 request_arguments.apply_defaults()
                 transaction._selected_ledger_request = (function, request_arguments)
+                domain = _CURRENT_MANAGED_NAVIGATION.get()
+                if domain is not None and domain.root == transaction.repository_root and function.__name__ != "close_item":
+                    try:
+                        if domain.prepare_writer(function):
+                            managed_writer = domain
+                        else:
+                            domain.invalid = True
+                    except Exception:
+                        domain.invalid = True
                 composer.propose_result(function(transaction.repository_root, *args, **kwargs))
                 transaction.complete_selected_ledger_scope()
+                if managed_writer is not None:
+                    try:
+                        managed_writer.record_writer(function, request_arguments)
+                    except Exception:
+                        # A settled ordinary writer is not rolled back by a
+                        # failed optional generation observation. No managed
+                        # close may consume the incomplete session.
+                        managed_writer.invalid = True
             except BaseException as exc:
                 composer.capture_primary(exc)
         except BaseException as exc:
@@ -2586,6 +2609,8 @@ def _lifecycle_participant(function, *, input_role: str = "caller-root", subject
             else:
                 diagnostic_observer._deliver(correlation, bundle)
         if top_level is not None:
+            if managed_writer is not None:
+                managed_writer.invalid = True
             raise top_level
         result = bundle.result
         if isinstance(result, PartialRecoveryCommittedCandidate):
@@ -5833,6 +5858,463 @@ class ProjectTopology:
             read_model_roots=frozenset({historical_storage}),
             root_contract_present=self.root_contract_present,
         )
+
+
+
+_MANAGED_NAVIGATION_FAILURE = "WI-MANAGED-NAVIGATION-INCOMPLETE"
+_CURRENT_MANAGED_NAVIGATION = contextvars.ContextVar("work_items_managed_navigation", default=None)
+
+
+def _managed_navigation_revision(path: Path):
+    """A bounded local observation, never proof against arbitrary direct writers."""
+    revisions = []
+    address = _capture_retained_address(path, directory=False,
+        failure_id=_MANAGED_NAVIGATION_FAILURE, _revision_out=revisions)
+    if len(revisions) != 1:
+        raise LifecycleError(_MANAGED_NAVIGATION_FAILURE, "native revision is unavailable")
+    return address, revisions[0]
+
+
+class _ManagedNavigationDomain:
+    """A fresh cooperative producer session; no serialized membership is admitted."""
+
+    def __init__(self, transaction, slug, instant):
+        self.root = transaction.repository_root
+        self.work_items = transaction.work_items_root
+        self.selected = self.work_items / "active" / slug
+        self.archive = self.work_items / "archive" / archive_month(instant) / slug
+        self.slug, self.instant = slug, instant
+        self.process, self.thread = os.getpid(), threading.current_thread()
+        self.parent_chain = _capture_path_parent_chain(
+            self.work_items / ".identity-observation", _MANAGED_NAVIGATION_FAILURE)
+        self.identity = _lifecycle_file_identity(self.work_items.lstat())
+        self.files = {}         # canonical committed postimages and observed revisions
+        self.material = {}      # exact opaque group revisions; no body retained
+        self.dirs = {}
+        self.invalid = False
+        self.close_transaction = None
+        topology = _read_project_topology_at(self.work_items)
+        if topology.root_contract_present or any(self.work_items.iterdir()):
+            raise LifecycleError(_MANAGED_NAVIGATION_FAILURE, "managed session requires a fresh empty work-items root")
+
+    def _fail(self, reason):
+        self.invalid = True
+        raise LifecycleError(_MANAGED_NAVIGATION_FAILURE, reason)
+
+    def _require_owner(self):
+        if self.process != os.getpid() or self.thread is not threading.current_thread():
+            # A refused borrower must not invalidate the actual thread's lease.
+            raise LifecycleError(_MANAGED_NAVIGATION_FAILURE, "managed session belongs to another process or thread")
+        try:
+            _verify_captured_parent_chain(self.parent_chain, _MANAGED_NAVIGATION_FAILURE)
+        except LifecycleError:
+            self.invalid = True
+            raise
+
+    def _layout(self):
+        # This is metadata-only. The selected close owns its own full subtree;
+        # all other current paths must be accounted for, including unknown paths.
+        self._require_owner()
+        if (self.invalid
+                or _lifecycle_file_identity(self.work_items.lstat()) != self.identity
+                or _lifecycle_path_has_reparse(self.work_items)):
+            self._fail("managed root or owner session changed")
+        files, dirs = set(), {}
+        pending = [self.work_items]
+        while pending:
+            for path in pending.pop().iterdir():
+                info = path.lstat()
+                if stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400):
+                    self._fail("managed namespace contains an unadmitted link")
+                if stat.S_ISDIR(info.st_mode):
+                    dirs[path] = _lifecycle_file_identity(info)
+                    if path not in (self.selected, self.archive):
+                        pending.append(path)
+                elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                    if path != self.work_items / "README.md":
+                        files.add(path)
+                else:
+                    self._fail("managed namespace contains an unadmitted member")
+        return files, dirs
+
+    def _known_layout(self):
+        files, dirs = self._layout()
+        if (not (self.files.keys() | self.material.keys()) <= files
+                or any(dirs.get(path) != identity for path, identity in self.dirs.items())):
+            self._fail("managed known members or directory identity changed")
+        for path, (_data, revision) in self.files.items():
+            if _managed_navigation_revision(path) != revision:
+                self._fail("managed source revision changed")
+        for path, revision in self.material.items():
+            if _managed_navigation_revision(path) != revision:
+                self._fail("managed retained member revision changed")
+        return files, dirs
+
+    def verify(self):
+        files, dirs = self._known_layout()
+        if files != self.files.keys() | self.material.keys() or dirs != self.dirs:
+            self._fail("managed member inventory changed or contains an unowned source")
+
+    def _postimage(self, path, data):
+        revision = _managed_navigation_revision(path)
+        capture = _capture_file_snapshot(path, failure_id=_MANAGED_NAVIGATION_FAILURE,
+            maximum_bytes=len(data), require_single_link=True)
+        if (capture.data != data or capture.identity != revision[0].identity
+                or _managed_navigation_revision(path) != revision):
+            self._fail("managed producer postimage changed")
+        return data, revision
+
+    def _advance(self, writes, removals=(), added_dirs=(), removed_dirs=(), *, moved=False):
+        if self.material.keys() & (set(removals) | writes.keys()):
+            self._fail("a managed ordinary writer cannot replace reviewed opaque members")
+        expected_files = (self.files.keys() | self.material.keys()).difference(removals) | writes.keys()
+        expected_dirs = set(self.dirs).difference(removed_dirs) | set(added_dirs)
+        files, dirs = self._layout()
+        if files != expected_files or set(dirs) != expected_dirs:
+            self._fail("managed producer effects do not cover its physical namespace")
+        for path, identity in self.dirs.items():
+            if path not in removed_dirs and dirs[path] != identity:
+                self._fail("managed directory identity changed")
+        if moved and dirs[self.archive] != self.dirs[self.selected]:
+            self._fail("managed selected archive identity changed")
+        retained = {p: value for p, value in self.files.items() if p not in removals and p not in writes}
+        for path, (_data, revision) in retained.items():
+            if _managed_navigation_revision(path) != revision:
+                self._fail("an independent managed source changed")
+        for path, revision in self.material.items():
+            if _managed_navigation_revision(path) != revision:
+                self._fail("an independent managed retained member changed")
+        retained.update((path, self._postimage(path, data)) for path, data in writes.items())
+        self.files, self.dirs = retained, dirs
+
+    def prepare_writer(self, function):
+        name = function.__name__
+        if (name not in {"create_candidate", "start_item", "update_status", "create_current_bug_record"}
+                or getattr(globals().get(name), "__wrapped__", None) is not function):
+            return False
+        self.verify()
+        return True
+
+    def record_writer(self, function, arguments):
+        slug = arguments.arguments["slug"]
+        active = self.work_items / "active" / slug
+        backlog = self.work_items / "backlog" / f"{slug}.md"
+        writes, removals, added = {}, (), ()
+        if function.__name__ == "create_candidate":
+            writes[backlog] = arguments.arguments["data"]
+            added = (backlog.parent,)
+        elif function.__name__ == "start_item":
+            candidate = self.files.get(backlog)
+            if candidate is None:
+                self._fail("managed candidate producer is absent")
+            removals, added = (backlog,), (active.parent, active)
+            status = arguments.arguments["status_data"]
+            if active != self.selected:
+                writes.update({active / "admission.md": candidate[0], active / "status.md": status})
+                if _parse_fields(status.decode("utf-8")).get("template") == "staged":
+                    writes[active / "agent-runs.jsonl"] = _staged_admission_ledger_bytes(slug, status)
+        elif function.__name__ == "update_status":
+            if active != self.selected:
+                writes[active / "status.md"] = arguments.arguments["status_data"]
+        elif function.__name__ == "create_current_bug_record":
+            bugs = self.work_items / "bugs"
+            writes[bugs / f"{slug}.md"] = arguments.arguments["record_data"]
+            added = (bugs,)
+        self._advance(writes, removals, added)
+
+    def begin_close(self, root, slug, instant, transaction):
+        if root != self.root or slug != self.slug or instant != self.instant or self.close_transaction is not None:
+            self._fail("selected managed close differs or was already attempted")
+        self.verify()
+        self.close_transaction = transaction
+
+    def candidates(self, work_items, reference, relocation):
+        if (self.close_transaction is not _CURRENT_LIFECYCLE_TRANSACTION.get()
+                or work_items != self.work_items or reference != f"work-item:{self.slug}"
+                or relocation != (self.selected.relative_to(work_items).as_posix(),
+                                  self.archive.relative_to(work_items).as_posix())):
+            self._fail("managed incoming projection escaped its selected owner")
+        self.verify()
+        # Every text postimage, including actual group report, owner ledger
+        # and custody/association, remains an ordinary navigation candidate.
+        # Exact reviewed opaque members have revisions only, never text bodies.
+        candidates = []
+        for path, (data, _revision) in self.files.items():
+            try:
+                observed = _incoming_attachment_kind(data)
+                if observed.identity is not None or observed.cause is not None:
+                    self._fail("managed source representation is not a declared navigation record")
+                text = (data.decode("utf-8") if path.name == "status.md"
+                        else _IncomingConsumerImage(data, path.suffix).view)
+                # Keep the stock arbitrary logical substring semantics.
+                if reference in text:
+                    candidates.append(path)
+                    continue
+                for link in _markdown_local_links(text):
+                    pieces = _local_markdown_href_parts(link.href)
+                    if pieces is None:
+                        continue
+                    destination = path.parent / pieces[0]
+                    cursor, crossed_selected = path.parent, False
+                    for part in Path(pieces[0]).parts:
+                        cursor = cursor.parent if part == ".." else cursor / part
+                        if not cursor.is_relative_to(work_items):
+                            self._fail("managed local navigation escapes its observed namespace")
+                        crossed_selected |= cursor.is_relative_to(self.selected)
+                    _lifecycle_reject_unreduced_reparse(destination,
+                        failure_id=_MANAGED_NAVIGATION_FAILURE, message="managed local navigation crosses a link")
+                    resolved = _input_resolve(destination)
+                    if cursor != resolved:
+                        self._fail("managed local navigation has an unbound address")
+                    if resolved.is_relative_to(self.selected):
+                        candidates.append(path)
+                        break
+                    if crossed_selected:
+                        self._fail("managed local navigation crosses an unobserved selected subtree")
+            except (UnicodeError, ValueError, LifecycleError, OSError):
+                self._fail("managed navigation representation or relationship could not be qualified")
+        return tuple(candidates)
+
+    def before_move(self, links):
+        self._advance({row["path"]: row["after"] for row in links},
+            added_dirs=(self.archive.parent.parent, self.archive.parent))
+
+    def after_move(self):
+        self._advance({}, added_dirs=(self.archive,), removed_dirs=(self.selected,), moved=True)
+
+
+class _ManagedGroupAppendUnsettled(LifecycleError):
+    """The native ledger owner observed placement or cannot establish its result."""
+
+    def __init__(self, outcome):
+        super().__init__(_MANAGED_NAVIGATION_FAILURE,
+            f"managed group ledger placement is {outcome}; no managed close credit; "
+            "reconcile the actual ledger before another attempt")
+        self.ledger_outcome = outcome
+
+
+class _ManagedRetainedGroupIntake:
+    """One actual same-module producer settlement, not a standalone group authority."""
+
+    def __init__(self, domain, transaction, item, event):
+        self.domain, self.transaction, self.item, self.event = domain, transaction, item, event
+        self.ledger = item / "agent-runs.jsonl"
+        self.report = self.registration = self.observation = self.pending = None
+        self.placement_outcome = "unattempted"
+        self._verify()
+
+    def _verify(self):
+        self.domain._require_owner()
+        if (self.domain.invalid or _CURRENT_MANAGED_NAVIGATION.get() is not self.domain
+                or _CURRENT_LIFECYCLE_TRANSACTION.get() is not self.transaction
+                or self.transaction.repository_root != self.domain.root):
+            self.domain._fail("managed group owner or transaction changed")
+        self.transaction.verify()
+
+    def _ancestors(self, paths):
+        dirs = set()
+        for path in paths:
+            if not path.is_relative_to(self.item) or path == self.item:
+                self.domain._fail("managed group source escaped its owner")
+            parent = path.parent
+            while parent != self.item:
+                dirs.add(parent)
+                parent = parent.parent
+        return dirs
+
+    def prepare(self, previous, report, registration, assessment):
+        self._verify()
+        domain = self.domain
+        preimage = domain.files.get(self.ledger)
+        if (self.report is not None or domain.material or self.item == domain.selected
+                or preimage is None or preimage[0] != previous):
+            domain._fail("managed group lacks its actual staged-start owner preimage")
+        lines = previous.splitlines()
+        if len(lines) != 1:
+            domain._fail("managed group requires one actual staged-start event")
+        event = json.loads(lines[0])
+        if (event.get("runId") != f"{self.item.name}-lifecycle-start"
+                or event.get("eventKind") != "standalone" or event.get("role") != "lead"
+                or event.get("status") != "completed"):
+            domain._fail("managed group owner ledger is not the observed staged start")
+        target = {"source": domain.selected.relative_to(domain.work_items).as_posix(),
+                  "destination": domain.archive.relative_to(domain.work_items).as_posix()}
+        if (assessment["relationshipApplicability"] != "non-applicable"
+                or assessment["applicableReading"] != "complete"
+                or assessment["relationshipTarget"] not in ("whole-body", target)
+                or set(dict(registration.reviewed)) != {row[0] for row in registration.members}):
+            domain._fail("managed group is not fully reviewed for this exact relocation")
+        group = self.item / registration.directory
+        material = {self.item / row[0] for row in registration.members}
+        if (registration.item != self.item or not material
+                or report.path != self.item / self.event["artifact"]
+                or report.path in material or report.path.is_relative_to(group)
+                or report.path.is_relative_to(self.item / "review-artifact-custody")):
+            domain._fail("managed group report or exact material owner differs")
+        # No arbitrary source adoption. The only new files before actual
+        # intake are this complete assessed set, its actual original report,
+        # and the stock writer's current lock; final held observations and
+        # the exact post-effect inventory below still have to qualify.
+        files, dirs = domain._known_layout()
+        expected = material | {report.path, self.ledger.with_suffix(".jsonl.lock")}
+        if files - domain.files.keys() != expected:
+            domain._fail("managed group preparation contains an unrelated source")
+        ancestors = self._ancestors(material | {report.path})
+        if any(path not in ancestors and not path.is_relative_to(group)
+               for path in dirs.keys() - domain.dirs.keys()):
+            domain._fail("managed group preparation contains an unrelated directory")
+        self.report, self.registration = report, registration
+
+    def observe_registration(self, registration, observations):
+        self._verify()
+        if (registration is not self.registration or self.observation is not None or len(observations) != 1):
+            self.domain._fail("managed final group registration is unavailable")
+        material, dirs = observations[0]
+        expected = {self.item / row[0] for row in registration.members}
+        if (material.keys() != expected or not dirs
+                or self.item / registration.directory not in dirs):
+            self.domain._fail("managed final group inventory differs")
+        self.observation = material, dirs
+
+    def observe_settlement(self, previous, candidate, blobs, lock_path, lock_fd):
+        self._verify()
+        domain = self.domain
+        if (self.observation is None or self.pending is not None
+                or domain.files[self.ledger][0] != previous
+                or lock_path != self.ledger.with_suffix(".jsonl.lock")
+                or _lifecycle_file_identity(os.fstat(lock_fd)) != _lifecycle_file_identity(lock_path.lstat())):
+            domain._fail("managed group settlement lacks its actual ledger writer")
+        material, group_dirs = self.observation
+        writes = {self.report.path: self.report.data, self.ledger: candidate}
+        writes.update((self.item / ref, data) for ref, data in blobs.items())
+        if (len(blobs) != 2 or set(writes) & material.keys()
+                or any(path != self.ledger and path in domain.files for path in writes)):
+            domain._fail("managed group settlement postimage roles differ")
+        files, dirs = domain._layout()
+        expected_dirs = domain.dirs.keys() | group_dirs.keys() | self._ancestors(writes.keys()) | self._ancestors(group_dirs.keys())
+        if (files != domain.files.keys() | material.keys() | writes.keys() | {lock_path}
+                or dirs.keys() != expected_dirs
+                or any(dirs.get(p) != identity for p, identity in domain.dirs.items())
+                or any(dirs.get(p) != identity for p, identity in group_dirs.items())):
+            domain._fail("managed group settlement does not cover its physical namespace")
+        retained = {path: value for path, value in domain.files.items() if path not in writes}
+        for path, (_data, revision) in retained.items():
+            if _managed_navigation_revision(path) != revision:
+                domain._fail("an independent managed text source changed during group intake")
+        for path, revision in material.items():
+            if _managed_navigation_revision(path) != revision:
+                domain._fail("managed group member changed after final registration")
+        retained.update((path, domain._postimage(path, data)) for path, data in writes.items())
+        self.pending = retained, material, dirs
+
+    def settled_state(self):
+        self._verify()
+        if self.pending is None:
+            self.domain._fail("managed group writer did not settle")
+        retained, material, dirs = self.pending
+        observed_files, observed_dirs = self.domain._layout()
+        if observed_files != retained.keys() | material.keys() or observed_dirs != dirs:
+            self.domain._fail("managed group final source membership changed")
+        for path, (_data, revision) in retained.items():
+            if _managed_navigation_revision(path) != revision:
+                self.domain._fail("managed group final text revision changed")
+        for path, revision in material.items():
+            if _managed_navigation_revision(path) != revision:
+                self.domain._fail("managed group final material revision changed")
+        return self.pending
+
+
+def _managed_retained_group_append(root, args):
+    """Explicit in-process owner bridge for one actual retained assessment writer.
+
+    There is no CLI claim or historical receipt promotion. Ordinary append is
+    unchanged; this owner selects its current root and existing ledger writer.
+    """
+    domain = _CURRENT_MANAGED_NAVIGATION.get()
+    if type(domain) is not _ManagedNavigationDomain or _CURRENT_LIFECYCLE_TRANSACTION.get() is not None:
+        raise LifecycleError(_MANAGED_NAVIGATION_FAILURE, "managed group requires its originating owner session")
+    domain._require_owner()
+    if domain.invalid or Path(root) != domain.root or not getattr(args, "retained_work_attachment_assessment", False):
+        domain._fail("managed group owner or retained writer selection differs")
+    if (getattr(args, "command", None) != "append" or getattr(args, "material_source_receipt", False)
+            or any(getattr(args, name, None) is not None for name in (
+                "source_worktree", "expected_source_worktree_id", "expected_reviewed_sha256",
+                "expected_ledger_sha256", "target_raw_line_sha256"))):
+        domain._fail("managed group uses only the ordinary retained-assessment writer")
+    # This first controlled mode uses the stock default resource admission.
+    # Never discard an explicit stock CLI bound or read-admission request.
+    if any(getattr(args, name, None) is not None for name in (
+            "ledger_max_events", "ledger_max_bytes", "transition_read_admission",
+            "transition_max_intent_bytes", "transition_max_inventory_bytes",
+            "transition_max_inventory_entries", "transition_output_max_intent_bytes",
+            "transition_output_max_inventory_bytes", "transition_output_max_inventory_entries")):
+        domain._fail("managed group does not support explicit resource or read admission options")
+    ledger = _agent_run_ledger_module()
+    intake = None
+    try:
+        item = ledger.active_work_item(args, "append")
+        if item is None or item.parent != domain.work_items / "active" or item == domain.selected:
+            domain._fail("managed group source is not a foreign active owner")
+        chain = _capture_path_parent_chain(item / "agent-runs.jsonl", _MANAGED_NAVIGATION_FAILURE)
+        with LifecycleTransaction(root, input_role="repository-root", binding_evidence=(("chain", chain),)) as transaction:
+            token = _CURRENT_LIFECYCLE_TRANSACTION.set(transaction)
+            try:
+                validator = _validator_module()
+                def verify_owner():
+                    transaction.verify()
+                    domain._require_owner()
+                    if ledger.active_work_item(args, "append") != item:
+                        domain._fail("managed group selected owner changed")
+                    _verify_captured_parent_chain(chain, _MANAGED_NAVIGATION_FAILURE)
+                verify_owner()
+                event = ledger.build_event(args, validator)
+                ledger._receive_retained_attachment_assessment(item, validator, event, args)
+                errors = []
+                profiles = validator.retained_preimage_profiles(event, item, errors)
+                if errors or len(profiles) != 1:
+                    domain._fail("managed group actual assessment is not one qualified retained event")
+                intake = _ManagedRetainedGroupIntake(domain, transaction, item, event)
+                if not ledger._append_retained_preimage(item, validator, event, profiles,
+                        verify_material_owner=verify_owner, _managed_group=intake):
+                    domain._fail("managed group writer did not place its real event")
+                settled = intake.settled_state()
+                verify_owner()
+            finally:
+                _CURRENT_LIFECYCLE_TRANSACTION.reset(token)
+    except BaseException as error:
+        domain.invalid = True
+        # The production writer reports its own actual qualified native
+        # placement outcome, even if its lock or this root fails to settle.
+        # Preserve its event/custody under the existing writer contract.
+        if intake is not None and intake.placement_outcome in {"published", "unknown"}:
+            failure = _ManagedGroupAppendUnsettled(intake.placement_outcome)
+            if isinstance(error, Exception):
+                for note in getattr(error, "__notes__", ()):
+                    failure.add_note(note)
+                raise failure from error
+            BaseException.add_note(error, str(failure))
+        raise
+    # Publish the optional in-memory owner facts only after whole root and
+    # ledger settlement. Unknown/partial effects never create a close credit.
+    domain.files, domain.material, domain.dirs = settled
+    return True
+
+
+@contextlib.contextmanager
+def _managed_navigation_domain(root, slug, terminal_instant):
+    """Explicit in-process opt-in, not a cross-process or user JSON authority."""
+    _validate_slug(slug)
+    if _CURRENT_MANAGED_NAVIGATION.get() is not None or _CURRENT_LIFECYCLE_TRANSACTION.get() is not None:
+        raise LifecycleError(_MANAGED_NAVIGATION_FAILURE, "nested managed owner sessions are unsupported")
+    with LifecycleTransaction(root, input_role="repository-root") as transaction:
+        domain = _ManagedNavigationDomain(transaction, slug, terminal_instant)
+    token = _CURRENT_MANAGED_NAVIGATION.set(domain)
+    try:
+        yield
+    finally:
+        domain.invalid = True
+        _CURRENT_MANAGED_NAVIGATION.reset(token)
+
 
 
 def _verify_project_binding_evidence(evidence: tuple, failure_id: str) -> None:
@@ -15125,6 +15607,8 @@ def _plan_parent_archive_links(
         mutable_consumers_only=True, strict_consumer_reads=True,
         retained_trees=retained_trees, ledger_resource_budget=incoming_ceiling,
         retained_relocation=(source.relative_to(work_items).as_posix(), target.relative_to(work_items).as_posix()),
+        _managed_navigation=(domain if (domain := _CURRENT_MANAGED_NAVIGATION.get()) is not None
+            and domain.close_transaction is transaction else None),
     )
     images = {plan.source: plan for plan in bug_plans}
     links = _physical_archive_link_plans(
@@ -15221,6 +15705,8 @@ def close_item(root, slug, closure_data, terminal_instant, *, inject_readme_fail
                inject_bug_failure_after=None, allow_protected_uri_updates=False,
                legacy_evidence_data=None, apply=False, inject_failure_at=None, ledger_resource_budget=None,):
     if legacy_evidence_data is not None:
+        if _CURRENT_MANAGED_NAVIGATION.get() is not None:
+            raise LifecycleError(_MANAGED_NAVIGATION_FAILURE, "legacy close is not a managed navigation operation")
         return _close_legacy_flat_entry(root, slug, closure_data, terminal_instant, legacy_evidence_data,
             apply=apply, authority=allow_protected_uri_updates,
             inject_failure_at=inject_failure_at or ("after-board" if inject_readme_failure else None), ledger_resource_budget=ledger_resource_budget)
@@ -15262,6 +15748,9 @@ def _close_item_directory(
     archived_closure_data = _stamp_schema_marker(closure_data, "closure.md")
     root = Path(os.path.abspath(root))
     work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget)
+    managed = _CURRENT_MANAGED_NAVIGATION.get()
+    if managed is not None:
+        managed.begin_close(root, slug, terminal_instant, _CURRENT_LIFECYCLE_TRANSACTION.get())
     locations = _category_locations(root, CATEGORIES["work-item"], slug, ledger_resource_budget=ledger_resource_budget)
     if len(locations) > 1:
         raise LifecycleError("WI-CATEGORY-DUAL-LOCATION", f"duplicate slug: {slug}")
@@ -15356,6 +15845,8 @@ def _close_item_directory(
     )
     contexts, = context_snapshots
     retired_contexts = frozenset(plan.bug_id for plan in bug_plans if plan.action == "terminalize")
+    if managed is not None and retired_contexts:
+        managed._fail("this managed producer session cannot yet project terminalized bug moves")
     _preflight_readme(root, ledger_resource_budget=ledger_resource_budget)
     closure_path = active / "closure.md"
     held = _CURRENT_LIFECYCLE_TRANSACTION.get()
@@ -15467,6 +15958,8 @@ def _close_item_directory(
     # Check the selected relationship, including a formerly empty namespace,
     # before a planned result can authorize the first canonical write.
     contexts.verify()
+    if managed is not None:
+        managed.verify()
     # Every selected bug and link belongs to this close, including its inverses.
     held.bind_operation(link_plan)
     try:
@@ -15523,8 +16016,12 @@ def _close_item_directory(
         _atomic_write(status_path, status_after)
         LifecycleWriteTarget.make_directories(target.parent, _CURRENT_LIFECYCLE_TRANSACTION.get(), created=created_dirs)
         contexts.verify(retired_contexts)
+        if managed is not None:
+            managed.before_move(links)
         _replace_lifecycle_directory(active, target)
         item_moved = True
+        if managed is not None:
+            managed.after_move()
         if inject_readme_failure:
             raise LifecycleError("WI-README-STALE", "injected failure after canonical success")
         readme_sha256 = refresh_readme(root, ledger_resource_budget=ledger_resource_budget)
@@ -15586,6 +16083,8 @@ def _close_item_directory(
             _verify_settlement(root, settlement_path, json.loads(settlement_data), ledger_resource_budget=ledger_resource_budget)
         held.verify()
         contexts.verify(retired_contexts)
+        if managed is not None:
+            managed.verify()
     except BaseException as exc:
         composer = _CURRENT_LIFECYCLE_OUTCOME_COMPOSER.get()
         composer.capture_primary(exc)
@@ -21925,7 +22424,7 @@ def _retained_manifest_sha256(manifest):
 
 def retained_attachment_inventory(
     item: Path, directory: str, *, max_entries: int | None = None, max_bytes: int | None = None,
-    _inspect_member=None, _expected_members=None,
+    _inspect_member=None, _expected_members=None, _managed_observation=None,
 ) -> dict:
     """Capture identity; only registration supplies previously reviewed member identities."""
     failure_id = "WI-RETAINED-ATTACHMENT-INVENTORY"
@@ -21946,6 +22445,9 @@ def retained_attachment_inventory(
     pending = [selected]
     entry_count = identity_bytes = 0
     unknown_remainder = False
+    revisions = {}
+    if _managed_observation is not None and (_expected_members is None or _inspect_member is None):
+        raise ValueError(f"{failure_id}: managed observation requires an exact reviewed registration")
 
     def observe_file(path, advertised, expected_sha=None):
         nonlocal identity_bytes
@@ -21955,6 +22457,11 @@ def retained_attachment_inventory(
             key = _lifecycle_file_snapshot_key
             if key(advertised) != key(observed):
                 raise LifecycleError(failure_id, "file changed since enumeration")
+            revision = None
+            if _managed_observation is not None:
+                revision = _managed_navigation_revision(path)
+                if revision[0].identity != _lifecycle_file_identity(opened):
+                    raise LifecycleError(failure_id, "managed revision differs from retained descriptor")
             digest = hashlib.sha256()
             remaining = advertised.st_size
             while remaining:
@@ -21972,6 +22479,10 @@ def retained_attachment_inventory(
             if key(opened) != key(os.fstat(fd)) or key(observed) != key(path.lstat()):
                 raise LifecycleError(failure_id, "file changed during read")
             _verify_captured_parent_chain(chain, failure_id)
+            if revision is not None:
+                if _managed_navigation_revision(path) != revision:
+                    raise LifecycleError(failure_id, "managed retained revision changed")
+                revisions[path] = revision
             return content_sha
         finally:
             os.close(fd)
@@ -22040,6 +22551,14 @@ def retained_attachment_inventory(
         "selection": "all-ordinary-files-recursive",
         "members": sorted(members, key=lambda row: row["ref"]),
     }
+    if _managed_observation is not None and not issues:
+        # The exact body/format acquisition above held the member descriptor.
+        # Retain only that native revision and complete verified directory
+        # membership, never the opaque attachment bytes.
+        if set(revisions) != {item / row["ref"] for row in members}:
+            raise LifecycleError(failure_id, "managed retained observation is incomplete")
+        _managed_observation.append((revisions, {
+            snapshot.path: _lifecycle_file_identity(snapshot.metadata) for snapshot in captures}))
     return {**manifest, "complete": not issues,
         "manifestSha256": None if issues else _retained_manifest_sha256(manifest),
         "identityBytesRead": identity_bytes, "unknownRemainder": unknown_remainder,
@@ -23025,8 +23544,14 @@ def _incoming_link_result(
     strict_consumer_reads: bool = False,
     acquired_input=None, retained_trees=None, ledger_resource_budget=None,
     retained_relocation: tuple[str, str] | None = None,
+    _managed_navigation=None,
 ) -> dict:
     work_items = _work_items_root(root, acquired_input=acquired_input, ledger_resource_budget=ledger_resource_budget)
+    if _managed_navigation is not None and (type(_managed_navigation) is not _ManagedNavigationDomain
+            or _managed_navigation is not _CURRENT_MANAGED_NAVIGATION.get()
+            or not mutable_consumers_only or not strict_consumer_reads or acquired_input is not None
+            or not scan_markdown_links or tuple(literal_path_references)):
+        raise LifecycleError(_MANAGED_NAVIGATION_FAILURE, "managed navigation is not this ordinary close scope")
     physical: list[dict[str, str]] = []
     logical: list[dict[str, str]] = []
     unverified_consumers: list[dict[str, str]] = []
@@ -23231,7 +23756,9 @@ def _incoming_link_result(
     obstacles: dict[tuple[str, str], LifecycleDiagnosticDetail] = {}
     first_failure: LifecycleError | None = None
     scan_complete = True
-    paths = (_live_mutable_incoming_paths(work_items)
+    paths = (_managed_navigation.candidates(work_items, reference, retained_relocation)
+             if _managed_navigation is not None else
+             _live_mutable_incoming_paths(work_items)
              if mutable_consumers_only and strict_consumer_reads and acquired_input is None
              else _input_descendants(work_items, acquired_input))
     for consumer in sorted(path for path in paths if _input_is_file(path, acquired_input)):
@@ -23697,7 +24224,7 @@ class _RetainedAddress:
     identity: tuple[int, int]
 
 
-def _capture_retained_address(path: Path, *, directory: bool, failure_id: str) -> _RetainedAddress:
+def _capture_retained_address(path: Path, *, directory: bool, failure_id: str, _revision_out=None) -> _RetainedAddress:
     """One owner-bound native metadata address, with no sibling or payload reads."""
     path = _lifecycle_unresolved_absolute(path)
     target = LifecycleWriteTarget(path / ".identity-observation" if directory else path,
@@ -23712,6 +24239,17 @@ def _capture_retained_address(path: Path, *, directory: bool, failure_id: str) -
             if os.name == "nt":
                 handle = target._windows_child(target._parent, path.name, metadata_only=True)
                 identity = target._identity(handle)
+                if _revision_out is not None:
+                    c, w, k, _nt, _types = target._native
+                    class BasicInfo(c.Structure):
+                        _fields_ = [("creation", c.c_longlong), ("access", c.c_longlong),
+                                    ("write", c.c_longlong), ("change", c.c_longlong), ("attributes", w.DWORD)]
+                    def native_revision():
+                        value = BasicInfo()
+                        if not k.GetFileInformationByHandleEx(handle, 0, c.byref(value), c.sizeof(value)) or value.change <= 0:
+                            raise OSError("native change revision unavailable")
+                        return value.creation, value.write, value.change, value.attributes
+                    native_before = native_revision()
             else:
                 if os.stat not in os.supports_dir_fd or os.stat not in os.supports_follow_symlinks:
                     raise OSError("native relative metadata unavailable")
@@ -23727,6 +24265,17 @@ def _capture_retained_address(path: Path, *, directory: bool, failure_id: str) -
                 after = os.stat(path.name, dir_fd=target._parent, follow_symlinks=False)
                 if not stat.S_ISREG(after.st_mode) or _lifecycle_file_identity(after) != identity:
                     raise OSError("selected metadata address changed")
+            if _revision_out is not None:
+                if current.st_nlink != 1:
+                    raise OSError("managed source has another link")
+                if os.name == "nt":
+                    if native_revision() != native_before:
+                        raise OSError("native change revision changed while sampled")
+                    _revision_out.append((current.st_size, current.st_mode, native_before))
+                else:
+                    if _lifecycle_file_snapshot_key(before) != _lifecycle_file_snapshot_key(after) or _lifecycle_file_snapshot_key(current) != _lifecycle_file_snapshot_key(before):
+                        raise OSError("native change revision changed while sampled")
+                    _revision_out.append(_lifecycle_file_snapshot_key(before))
         target._verify_owned()
         if not identity[1]:
             raise OSError("native selected identity unavailable")
@@ -27040,7 +27589,22 @@ def reopen_category_record(
         if record.legacy_read_only or record.raw_status not in category.current_statuses:
             raise LifecycleError("WI-CATEGORY-STATUS-INVALID", "decision successor requires writable current structure")
     _preflight_readme(root, ledger_resource_budget=ledger_resource_budget)
-    _atomic_write(target, current_data)
+    if category.name == "bug":
+        # Reopening creates a new current identity. Like the existing native
+        # bug producer, it must never replace an independently placed source.
+        owner = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        with _admit_lifecycle_write_target(target, failure_id="WI-BUG-SOURCE-DRIFT",
+                _operation_owner=owner) as writer:
+            image = writer.stage_create(current_data)
+            try:
+                writer.promote_create(image)
+            except BaseException as exc:
+                BaseException.add_note(exc, "create-only stage locator for reconciliation; promotion outcome unconfirmed: "
+                    + Path(image["stagePath"]).name)
+                raise
+        owner.verify()
+    else:
+        _atomic_write(target, current_data)
     try:
         refresh_readme(root, ledger_resource_budget=ledger_resource_budget)
     except LifecycleError as exc:

@@ -16,7 +16,7 @@ import os
 import subprocess
 import threading
 import time
-from typing import Callable, Iterator, Literal, Mapping, Sequence
+from typing import Callable, ContextManager, Iterator, Literal, Mapping, Sequence
 
 
 WINDOWS_JOB_MODULE_CONTRACT_V1 = "orchestrarium.windows-job.module.v1"
@@ -632,6 +632,7 @@ class WindowsJobOwnerV1:
         job_memory_limit_bytes: int | None = None,
         no_console: bool = False,
         deadline: float | None = None,
+        _resume_scope: Callable[[], ContextManager[None]] | None = None,
     ) -> WindowsJobProcessV1:
         """Optionally bound launch and owner-side rollback by one monotonic deadline.
 
@@ -825,7 +826,14 @@ class WindowsJobOwnerV1:
             if custody is not None:
                 # Transfer cleanup responsibility before the target can run.
                 custody.owner = process
-            if k.ResumeThread(h["thread"]) != 1:
+            # An internal lifecycle owner may serialize cancellation with
+            # this single native effect. Ordinary launches keep the same call.
+            if _resume_scope is None:
+                resumed = k.ResumeThread(h["thread"])
+            else:
+                with _resume_scope():
+                    resumed = k.ResumeThread(h["thread"])
+            if resumed != 1:
                 raise WindowsJobError("WJOB-RESUME", "process-resume")
             process._close_handle("thread")
             if process._issues:
