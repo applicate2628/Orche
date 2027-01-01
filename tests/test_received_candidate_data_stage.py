@@ -24,6 +24,27 @@ def candidate(store, *, foreign=False):
     return root, identity, hashlib.sha256(seal).hexdigest(), seal
 
 
+@pytest.mark.parametrize(("manifest", "component"), [
+    (b'{"schemaVersion":3}\n', "native/resident-host"),
+    (b'[]\n', "native/resident-host"),
+    (b'{}\n', "native/resident-host"),
+    pytest.param(b'{}\n', "Native/Resident-Host", id="windows-case"),
+])
+def test_reserved_resident_component_requires_selection_before_stage(tmp_path, manifest, component):
+    root, identity, _, _ = candidate(tmp_path)
+    bundle = root / "prepared/bundle"
+    (bundle / "bundle.json").write_bytes(manifest)
+    resident = bundle / component
+    resident.mkdir(parents=True)
+    (resident / "RESIDENT-HOST-NOTICES.txt").write_bytes(b"Inert test fixture\n")
+    seal = build.payload_seal(bundle)
+    (root / "prepared/payload-seal.json").write_bytes(seal)
+    with pytest.raises(ValueError, match="Resident host"):
+        build.stage_received_candidate_data(tmp_path, identity, hashlib.sha256(seal).hexdigest(),
+                                            attempt_id="control")
+    assert [path.name for path in root.iterdir()] == ["prepared"]
+
+
 def test_stage_received_copy_is_inert_and_exact(tmp_path):
     root, identity, pin, seal = candidate(tmp_path)
     source = root / "prepared" / "bundle"

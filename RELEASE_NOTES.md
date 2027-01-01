@@ -5,6 +5,15 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2027-01-02
+
+- The data-only Windows x64 candidate receiver can retain one independently
+  selected development resident-host build without starting it. The exact
+  build record, fixed executable and notices must agree with the separately
+  selected candidate identity and complete payload seal. Missing or changed
+  inputs cannot start a receiver attempt. Ordinary launch and installation do
+  not accept this package, and older bundle formats retain their behavior.
+
 ## 2027-01-01
 
 - Optional Windows process diagnostics no longer turn an observer timeout or
