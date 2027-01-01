@@ -978,6 +978,38 @@ hook commands, shared Lead update and per-host selection remain with
 [#201](https://github.com/applicate2628/Orche/pull/201). Require the same
 complete payload seal before and after use. Do not exempt existing caches.
 
+**Retained Python child processes.** The SDK worker and repository staged
+scanner now request bytecode suppression directly. A parent flag alone
+did not cover either launch. A redirected cache on Windows went from 115
+files to zero for the worker refusal and 126 to zero for the scanner's
+single-path check. Both returned identical output and status. The worker
+metadata probe retains its original command. Keep the exact inventory
+requirement for installed acceptance. Matching module names cannot
+identify the writer of an earlier cache.
+
+**Global migration rehearsal (REF3/REF4).** Before replacing a legacy
+entry, split its managed block by source and account for every local
+difference. A historical match identifies provenance only. The current
+shared and client sources own the procedures. Keep unmatched rules
+separate for owner review, including their placement and dependencies.
+Do not replace the global policy for sessions without managed delivery.
+
+On Windows, a 90,112-byte linked entry included two unmatched lines
+totalling 965 bytes. The local comparison used the shared source at
+`0332ede6` and the Codex source at the first parent of `be8c9577`.
+Two other changed lines matched current shared rules exactly. No local
+content was published. An isolated Codex 0.180.0 thread accepted a
+synthetic 965-byte global entry followed by the 14,936-byte projected
+project entry. It acknowledged all four review frames and all five
+resume frames in separate sessions. Replacing the global bytes at
+constant size after the first frame stopped each route before the next
+frame. All trials stopped before inference. The peak was 29,267 of
+32,768 bytes. The Rust chain check accepted a 4,466-byte global layer
+at this peak frame size and refused one additional byte. Recompute the
+limit for each actual project, selected rules and client configuration.
+Keep the active link, installation, independent receiving and rollback
+open under the existing owners.
+
 **Managed result and restart (REF3/REF4).** The CLI wrapper reuses the
 instruction owner’s snapshot check before receipt commit. Windows tests
 with synthetic Codex and Claude children cover disappearance, cancellation,

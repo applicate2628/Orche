@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- The SDK worker and the staged publication scanner now start Python
+  with bytecode writes disabled even when the parent setting is absent.
+  This protects the retained interpreter during these calls. Scanner
+  inputs, refusal codes and publication requirements stay unchanged.
+
 - An explicitly commissioned owner-local private history capture can now
   retain its separate, bounded original in the existing protected local
   namespace, alongside the unchanged compact witness. The trusted owner

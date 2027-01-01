@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(str(exc))
 
     scanner = root / "src.codex" / "skills" / "lead" / "scripts" / "check-publication-safety.py"
-    scan = subprocess.run([sys.executable, str(scanner)], cwd=root)
+    scan = subprocess.run([sys.executable, "-B", str(scanner)], cwd=root)
     if scan.returncode:
         return scan.returncode
 

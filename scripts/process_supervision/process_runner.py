@@ -172,12 +172,11 @@ class SdkWorkerWindowsProfileV1:
     @staticmethod
     def build_argv() -> tuple[str, ...]:
         worker = Path(__file__).resolve().parents[1] / "sdk_execution" / "worker.py"
-        return (os.path.abspath(sys.executable), "-I", "-u", str(worker))
+        return (os.path.abspath(sys.executable), "-B", "-I", "-u", str(worker))
 
     @classmethod
     def build_metadata_probe_argv(cls) -> tuple[str, ...]:
-        executable, *argv = cls.build_argv()
-        return (executable, "-B", *argv, "--probe-copilot-byok-sdk")
+        return (*cls.build_argv(), "--probe-copilot-byok-sdk")
 
 
 _WINDOWS_ARGV_PROFILES = _WINDOWS_ARGV_PROFILES | frozenset(

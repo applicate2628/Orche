@@ -85,8 +85,7 @@ def test_fixed_worker_request_has_no_prompt_argv_or_ambient_environment(monkeypa
     owner = runner.ProcessRunnerV1()
     value = build(owner, environment=(runner.EnvironmentRowV1("SYSTEMROOT", "fixture"),))
     assert value.argv == runner.SdkWorkerWindowsProfileV1.build_argv()
-    assert value.argv[1:3] == ("-I", "-u")
-    assert value.argv[3] == str(ROOT / "scripts/sdk_execution/worker.py")
+    assert value.argv[1:] == ("-B", "-I", "-u", str(ROOT / "scripts/sdk_execution/worker.py"))
     assert value.environment == (runner.EnvironmentRowV1("SYSTEMROOT", "fixture"),)
     assert value.stdin_bytes is None
     assert value.capture_policy.aggregate_persisted_limit == runner.MAX_STDIN_BYTES
@@ -299,17 +298,21 @@ def test_worker_rejects_oversized_frame_before_json_parse(monkeypatch):
         worker.decode_frame(b" " * 33 + b"\n")
 
 
-def test_worker_entrypoint_rejects_missing_selection_before_provider_initialization():
+def test_worker_entrypoint_rejects_missing_selection_before_provider_initialization(tmp_path):
     # Windows runtime initialization needs SystemRoot, not the caller's full env.
     environment = {"SYSTEMROOT": os.environ["SYSTEMROOT"]} if os.name == "nt" else {}
     value = request()
+    # Redirect caches so a regression cannot dirty a retained package.
+    executable, *args = runner.SdkWorkerWindowsProfileV1.build_argv()
+    cache = tmp_path / "worker-cache"
     completed = subprocess.run(
-        runner.SdkWorkerWindowsProfileV1.build_argv(),
+        [executable, "-X", f"pycache_prefix={cache}", *args],
         input=worker.encode_frame({"kind": "execute", "request": value.to_dict()}),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10, env=environment, cwd=ROOT,
     )
     assert completed.returncode == 2
     assert completed.stderr == b""
+    assert not any(cache.rglob("*.pyc"))
     assert worker.decode_frame(completed.stdout) == {
         "kind": "unavailable", "reason": "runtime_selection_required",
         "pre_effect_request_sha256": worker.request_binding(value),
