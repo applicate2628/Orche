@@ -2164,7 +2164,9 @@ def _installer_failure_text(error: BaseException) -> str:
                     "copy-close", "scalar-parent-close", "descriptor-read-reset", "scalar-close", "scalar-acquisition",
                     "file-copy", "file-acquisition", "file-close", "construction", "disposal-close", "snapshot-acquisition",
                     "residual-creator", "retention-acquisition", "migration-stage", "capability", "prepared", "projection-set", "security-creation",
-                    "reviewed-document-manifest", "reviewed-document-predecessor", "reviewed-document-token", "reviewed-document-alias"}
+                    "reviewed-document-manifest", "reviewed-document-predecessor", "reviewed-document-token", "reviewed-document-alias",
+                    "reviewed-receipt-missing", "reviewed-receipt-unclaimed",
+                    "reviewed-document-section", "reviewed-document-residual"}
         def safe_context(value):
             return value if type(value) is str and value in contexts else "unavailable"
         filesystem_types = (
@@ -16589,7 +16591,11 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         inputs.update({ui_canonical: read(ui_canonical), ui_local: ordinary(ui_local)})
         if inputs[ui_canonical][0][0] != canonical / UI_CONTINUITY_CONTRACT_TARGET:
             fail("canonical contract has an unselected redirected leaf")
-    inputs[receipt] = ordinary(receipt)
+    # A linked document does not move installation authority to its backing directory.
+    try:
+        inputs[receipt] = ordinary(receipt)
+    except FileNotFoundError:
+        fail("profile receipt missing", context="reviewed-receipt-missing")
 
     def assert_rule_only_disjoint():
         if include_ui:
@@ -16635,6 +16641,8 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
     prior_pack, _ = _codex_instruction_pack(root, document, *prior_texts, prefer_global=False)
     stock_claim = configuration.block_digest(prior_pack, "codex", _markdown_document_context)
     old_claim = record.get("configs", {}).get(".codex/AGENTS.md")
+    if old_claim is None:
+        fail("no profile claim for the Codex document", context="reviewed-receipt-unclaimed")
     if stock_claim is None or old_claim != {"kind": "block", "blockKind": "codex", "sha256": stock_claim}:
         fail("historical Codex receipt does not corroborate selected predecessor",
              context="reviewed-document-predecessor")

@@ -987,6 +987,25 @@ metadata probe retains its original command. Keep the exact inventory
 requirement for installed acceptance. Matching module names cannot
 identify the writer of an earlier cache.
 
+**Profile receipt recovery (REF3/REF4).** Two Windows hosts share
+identical document bytes through linked storage. Only one logical profile
+had the predecessor claim. The backing receipt covered a UI contract
+only. The other profile must remain blocked even if the documents match.
+See [receipt recovery](../INSTALL.md#recover-a-missing-codex-document-receipt).
+
+On both hosts, isolated ordinary profiles started without a receipt.
+The rehearsal put a reviewed copy of the 966 local bytes before the
+selected frame. A full installer preview and explicit selected replacement
+produced a fresh profile receipt and a 97,033-byte document with the
+local content exactly once. The receipt-verified preview predicted
+966 bytes. Full test-profile removal left exactly those bytes on both
+hosts. This verifies preservation across the installer lifecycle only.
+It does not qualify removing a live provider, transferring a receipt,
+or moving instructions across scopes. Keep independent recovery and
+review of shared-link consumers open before any active switch.
+The separate installed selection work in [#201](https://github.com/applicate2628/Orche/pull/201)
+still requires per-host direct and SDK confirmation.
+
 **Receipt-verified global rehearsal (REF3/REF4).** The
 [installer preview](../INSTALL.md#check-the-local-rules-before-a-codex-migration)
 now verifies the previous pack against its installation receipt. Every

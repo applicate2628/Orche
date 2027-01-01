@@ -74,13 +74,31 @@ class ReviewedRules(unittest.TestCase):
             self.assertEqual(preview["retainedSha256"], digest(retained))
             self.assertEqual(preview["retainedBytes"], len(retained))
             self.assertFalse(preview["authorizing"])
-            for changes in ({"apply": True}, {"retainedLines": [pos]}, {"retainedLines": [True]},
+            with self.assertRaises(installer._InstallFailure) as omitted:
+                observe(retainedLines=[pos])
+            self.assertIn("context=reviewed-document-residual", installer._installer_failure_text(omitted.exception))
+            for changes in ({"apply": True}, {"retainedLines": [True]},
                             {"retainedLines": [pos, pos]}, {"retainedLines": [pos + 1, pos]},
                             {"reviewedRules": []}, {"documentSha256": "0" * 64},
                             {"previousSharedSha256": "0" * 64}):
                 with self.subTest(changes=changes), self.assertRaises(installer._InstallFailure):
                     observe(**changes)
             self.assertEqual({p: p.read_bytes() for p in home.rglob("*") if p.is_file()}, inventory)
+            # A linked document can share its backing folder with a receipt
+            # from another installation. Only the logical profile can attest it.
+            receipt.rename(arena / "other-receipt")
+            with self.assertRaises(installer._InstallFailure) as missing:
+                observe()
+            self.assertIn("context=reviewed-receipt-missing", installer._installer_failure_text(missing.exception))
+            self.assertFalse(receipt.exists())
+            unrelated = installer._provider_ownership_module(ROOT).encode_record(
+                {".codex/contracts/ui-transition-continuity.md": "a" * 64}, "codex", "global")
+            receipt.write_bytes(unrelated)
+            with self.assertRaises(installer._InstallFailure) as unclaimed:
+                observe()
+            self.assertIn("context=reviewed-receipt-unclaimed", installer._installer_failure_text(unclaimed.exception))
+            self.assertEqual(receipt.read_bytes(), unrelated)
+            self.assertEqual(document.read_bytes(), before)
             wrong = installer._provider_ownership_module(ROOT).encode_record(
                 {}, "codex", "global", configs={".codex/AGENTS.md": {
                     "kind": "block", "blockKind": "codex", "sha256": "0" * 64}})
@@ -91,7 +109,7 @@ class ReviewedRules(unittest.TestCase):
             receipt.write_bytes(inventory[receipt])
             drift = before.replace(rule.encode(), b"  **QA/correction.** Unreviewed change.")
             document.write_bytes(drift)
-            with self.assertRaises(installer._InstallFailure):
+            with self.assertRaisesRegex(installer._InstallFailure, "unverified stock amendment"):
                 observe(documentSha256=digest(drift))
             self.assertEqual(document.read_bytes(), drift)
 
@@ -198,8 +216,9 @@ class ReviewedRules(unittest.TestCase):
                 self.assertEqual(before.count(raw_gap), 1)
                 html = before.replace(raw_gap, b"<pre>\r\n" + raw_gap + b"\r\n</pre>", 1)
                 document.write_bytes(html)
-                with self.assertRaisesRegex(installer._InstallFailure, "anchor is absent or ambiguous"):
+                with self.assertRaisesRegex(installer._InstallFailure, "anchor is absent or ambiguous") as gap:
                     observe()
+                self.assertIn("context=reviewed-document-section", installer._installer_failure_text(gap.exception))
                 self.assertEqual(document.read_bytes(), html)
                 self.assertEqual(set(home.rglob("*")), original_inventory)
                 configuration = installer._provider_configuration_module(ROOT)

@@ -123,6 +123,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   closure changes with staged Codex delivery. The 19 approved transitions
   retain their original inputs and role pairs. This source update does not
   install a package or confer trust on any hook.
+- Codex reviewed-document checks now distinguish a missing profile receipt
+  from a receipt that covers other files but has no claim for the rules.
+  Installers also report which check rejected local insertions or section
+  anchors. These diagnostics expose no document text and grant no write access.
 
 ## 2026-12-31
 

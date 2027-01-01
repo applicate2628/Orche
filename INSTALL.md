@@ -799,6 +799,34 @@ The digest describes a candidate. Check headings, scope, dependencies,
 instruction budget and the effective delivery route before using it.
 Keep full instructions available to clients without managed delivery.
 
+### Recover a missing Codex document receipt
+
+An installation receipt belongs to the selected profile. A link to a
+shared document does not transfer that authority. The reviewed-document
+command stops before returning a selection in each of these cases.
+
+| Diagnostic context | What to verify |
+| --- | --- |
+| `reviewed-receipt-missing` | The logical profile's receipt was absent at read time. Recover the matching profile and its receipt together. |
+| `reviewed-receipt-unclaimed` | A valid receipt exists but has no claim for this document. Check the original installation scope. A contract-only receipt cannot establish ownership of rules. |
+| `reviewed-document-predecessor` | Check the chosen sources and the recorded predecessor digest. |
+| `reviewed-document-residual` | Check the exact local insertions and the amended historical text. |
+| `reviewed-document-section` | Check the selected section and its neighboring anchors. |
+
+Never borrow another host's receipt or redirect the check to the document's
+backing directory. Without a matching recovery set, rehearse a fresh install
+in a separate ordinary profile. Keep the original linked profile intact.
+Preserve reviewed local instructions outside the selected frame before an
+[explicit replacement](docs/provider-receipt-planning.md#explicit-selected-current-codex-document-replacement).
+Review the new document digest and character interval after this preparation.
+An ordinary replacement may discard any custom lines left inside the frame.
+
+Check the resulting receipt with a separate copy of the exact source pair.
+Verify the remaining bytes, rule order, scope, client delivery and rollback.
+A new receipt covers only the newly installed profile. It cannot prove
+historical ownership or authorize switching a live profile. Uninstalling
+the entire provider to shorten a working instruction file is unsafe.
+
 ## Quick install
 
 From the repository root, preview only the selected clients. POSIX global
