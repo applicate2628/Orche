@@ -80,7 +80,7 @@
     "sdk_execution/copilot.py": {
       "source": "scripts/sdk_execution/copilot.py",
       "destination": "scripts/sdk_execution/copilot.py",
-      "sha256": "b4e64b93e5798dee41daa0e672f232c2e97f9236c0b1e033d243f7eda31c9523"
+      "sha256": "c34f8db09ac65c0655eb776c0ef4185f331a8f089baf10be74a0ace0a06a2cc6"
     },
     "sdk_execution/codex.py": {
       "source": "scripts/sdk_execution/codex.py",
@@ -169,7 +169,7 @@
     },
     "process_supervision/codex_stages.py": {
       "source": "scripts/process_supervision/codex_stages.py",
-      "sha256": "6e4648fc61647353d57585e64c458b4036e206bccc36adebaa495ae790a41f0b",
+      "sha256": "54e097fc4e76e9efbd67d6ffaebf71aa23713d5df70146a6c76ec76494b1d041",
       "destination": "scripts/process_supervision/codex_stages.py"
     }
   }

@@ -55,10 +55,22 @@ class CodexStages:
         self._settings = None
         self._turn = None
         self._start_notified = False
+        self._answer_id = None
         self._completed_answer = None
         self._output = None
         self.warnings = 0
         self._digest = hashlib.sha256()
+
+    def _bind_answer(self, value):
+        identity = _identifier(value)
+        _require(self._answer_id is None or self._answer_id == identity)
+        self._answer_id = identity
+
+    def _answer_text(self, item):
+        self._bind_answer(item.get("id"))
+        text = item.get("text")
+        _require(item.get("phase") in (None, "final_answer") and type(text) is str and text.strip())
+        return text
 
     def _send(self, pipe, method, params):
         self._sent += 1
@@ -104,9 +116,12 @@ class CodexStages:
                     _require(not task_completed and (task_id is None or name == "item/completed"))
                     task_id = _task_echo(info["item"], expected_input, task_id)
                     task_completed = name == "item/completed"
-                if name == "item/completed" and info["item"]["type"] == "agentMessage":
+                if info["item"]["type"] == "agentMessage":
                     _require(self._completed_answer is None)
-                    self._completed_answer = (_identifier(info["item"]["id"]), info["item"]["text"])
+                    if name == "item/started":
+                        self._bind_answer(info["item"].get("id"))
+                    else:
+                        self._completed_answer = self._answer_text(info["item"])
             elif name == "turn/started":
                 # The start notification can race its RPC reply. It never
                 # authorizes items or completion before that reply.
@@ -134,6 +149,9 @@ class CodexStages:
                 if name.startswith("item/") or name == "thread/tokenUsage/updated":
                     _require(terminal and info.get("threadId") == self._thread
                              and info.get("turnId") == self._turn)
+                if name == "item/agentMessage/delta":
+                    _require(self._completed_answer is None)
+                    self._bind_answer(info.get("itemId"))
 
     def _request(self, pipe, method, **params):
         self._send(pipe, method, params)
@@ -178,12 +196,10 @@ class CodexStages:
         _require(all(item["type"] in ("userMessage", "reasoning", "agentMessage") for item in items))
         answers = [item for item in items if item["type"] == "agentMessage"]
         _require(len(answers) == 1)
-        answer = answers[0]
-        _require(type(answer["text"]) is str and answer["text"].strip())
-        if self._completed_answer is not None:
-            _require(self._completed_answer == (_identifier(answer["id"]), answer["text"]))
+        text = self._answer_text(answers[0])
+        _require(self._completed_answer is None or self._completed_answer == text)
         self.recheck(pipe.check_active)
-        self._output = answer["text"].encode()
+        self._output = text.encode()
 
     def result(self, raw: bytes, limit: int) -> bytes:
         # Never reinterpret partial, trailing or foreign capture as an exec transcript.

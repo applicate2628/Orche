@@ -987,6 +987,22 @@ metadata probe retains its original command. Keep the exact inventory
 requirement for installed acceptance. Matching module names cannot
 identify the writer of an earlier cache.
 
+**Procedure and answer acceptance (REF3/REF4).** The Rust partitioner
+refuses a mandatory section with only subheadings. The staged Codex
+adapter binds answer starts, deltas and completion to the final item
+and rejects nonfinal phases. Check an interrupted stream and a fresh
+restart on the installed path. Keep the existing receipt, hook and
+inventory requirements.
+
+**Copilot Host verification.** Two separately admitted synthetic tasks
+completed through the existing SDK Host on Windows with SDK 2.0.1,
+CLI 1.0.129 and two explicit registry profiles. Each sent once and
+returned the expected nonauthorizing result through the original
+executor after ledger settlement. A third profile returned HTTP 401.
+Keep that route on hold. See [SDK selection](sdk-execution.md#explicit-copilot-read-only-execution).
+These checks cover fresh prompt-only calls. They grant no production
+installation, continuation or private review authority.
+
 **Staged task binding (REF3/REF4).** The process adapter now requires
 a completed user message for the exact task submitted after the rules.
 It reconciles the ID and full text input across notifications and the

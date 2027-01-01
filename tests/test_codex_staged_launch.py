@@ -15,6 +15,11 @@ TASK_FAILURES = ("no-task", "start-only", "changed-task", "changed-task-id", "ex
                  "repeated-task", "late-task-start", "changed-summary", "duplicate-summary")
 
 
+ANSWER_FAILURES = ("replaced-answer", "foreign-delta", "commentary-event",
+                   "commentary-summary", "missing-answer-id")
+SUCCESSES = ("pair", "early", "summary-only", "both", "streamed", "answer-summary")
+
+
 class Pipe:
     def __init__(self, root, fault):
         self.root = root
@@ -110,13 +115,28 @@ class Pipe:
                     if self.fault == "late-task-start":
                         self.input.append(started)
             answer = dict(type="agentMessage", id="answer", text="GATE: REVISE")
+            if self.fault in ("replaced-answer", "foreign-delta", "streamed"):
+                answer["phase"] = "final_answer"
+                start_id = "other" if self.fault == "replaced-answer" else answer["id"]
+                delta_id = "other" if self.fault == "foreign-delta" else answer["id"]
+                self.input.append(dict(method="item/started", params=dict(
+                    threadId="t", turnId="one", item=dict(answer, id=start_id, text=""))))
+                self.input.append(dict(method="item/agentMessage/delta", params=dict(
+                    threadId="t", turnId="one", itemId=delta_id, delta=answer["text"])))
             notification = answer.copy()
             if self.fault == "conflict":
                 notification["text"] = "GATE: BLOCKED"
             if self.fault == "wrong-id":
                 notification["id"] = "another"
-            self.input.append(dict(method="item/completed",
-                                   params=dict(threadId="t", turnId="one", item=notification)))
+            if self.fault == "commentary-event":
+                notification["phase"] = "commentary"
+            if self.fault == "commentary-summary":
+                answer["phase"] = "commentary"
+            if self.fault == "missing-answer-id":
+                del answer["id"]
+            if self.fault not in ("missing-answer-id", "answer-summary"):
+                self.input.append(dict(method="item/completed",
+                                       params=dict(threadId="t", turnId="one", item=notification)))
             items = [answer]
             if self.fault in ("summary-only", "both", "duplicate-summary"):
                 items.insert(0, task)
@@ -139,9 +159,9 @@ class Pipe:
 
 @pytest.mark.parametrize("fault", [
     "extra-source", "replay", "interrupted", "server-request", "settings", "drift",
-    "pair", "reversed", "duplicate", "missing-global",
+    "reversed", "duplicate", "missing-global",
     "two", "tool", "foreign", "conflict", "wrong-id", "cancelled",
-    "early", *START_FAILURES, *TASK_FAILURES, "summary-only", "both", None,
+    *START_FAILURES, *TASK_FAILURES, *ANSWER_FAILURES, *SUCCESSES, None,
 ])
 def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
     pipe = Pipe(tmp_path, fault)
@@ -156,12 +176,13 @@ def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
     home = tmp_path / "home" / "AGENTS.md" if fault in ("pair", "reversed", "duplicate", "missing-global") else None
     stage = CodexStages(("a", "b"), tmp_path / "AGENTS.md", check, global_entry=home)
     args = dict(cwd=tmp_path, model="m", effort="high", body=b"task")
-    if fault and fault not in ("pair", "early", "summary-only", "both"):
+    if fault and fault not in SUCCESSES:
         with pytest.raises((ValueError, InterruptedError)):
             stage.run(pipe, **args)
         if fault == "cancelled":
             assert len(pipe.sent) == 4
-        if fault not in ("two", "tool", "foreign", "conflict", "wrong-id", *START_FAILURES, *TASK_FAILURES):
+        if fault not in ("two", "tool", "foreign", "conflict", "wrong-id", *START_FAILURES,
+                         *TASK_FAILURES, *ANSWER_FAILURES):
             assert all(row["method"] != "turn/start" for row in pipe.sent)
         with pytest.raises(ValueError):
             stage.result(pipe.raw, 512)

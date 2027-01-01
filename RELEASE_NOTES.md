@@ -137,6 +137,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Staged Codex now checks the completed user message against the
   submitted task before returning an answer. Missing, duplicate or
   inconsistent task evidence stops acceptance.
+- Reject required procedures that contain only nested headings. Staged
+  Codex delivery now checks one answer identity through streaming and
+  completion and refuses commentary as the final answer.
+- Copilot users with one explicitly selected custom provider can now
+  verify a fully qualified model when the client omits a separate
+  provider ID. Check custom-provider status and the uncached session
+  catalog before sending and again before accepting the answer.
 
 ## 2026-12-31
 

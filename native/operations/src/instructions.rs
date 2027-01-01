@@ -220,7 +220,14 @@ fn partition<'a>(
             } else {
                 body[anchor.len()..].lines().next().unwrap_or("")
             };
-            if !content.chars().any(char::is_alphanumeric) {
+            // Subheadings can organize a procedure, but cannot supply its instructions.
+            if !content.lines().any(|line| {
+                let line = line.trim_start();
+                let rest = line.trim_start_matches('#');
+                let heading = matches!(line.len() - rest.len(), 1..=6)
+                    && rest.starts_with([' ', '\t']);
+                !heading && line.chars().any(char::is_alphanumeric)
+            }) {
                 return Err("empty procedure");
             }
             // Leave the notice where a heading or cross-reference would otherwise

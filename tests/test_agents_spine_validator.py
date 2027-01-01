@@ -271,6 +271,8 @@ def test_native_instructions_keep_one_review_owner_and_reject_damaged_sources() 
         label_only("shared", "- `quick-fix`:"),
         label_only("codex", "Hook authors must expect"),
         {"codex": empty_bootstrap},
+        {"codex": empty_bootstrap.replace(
+            "### Codex hook requirements", "#### Before launch\n\n### Codex hook requirements")},
         {"shared": inputs["shared"].replace("### Scope and ownership discipline", "### Missing scope")},
         {"shared": inputs["shared"] + "\n- **Repository orientation; duplicate"},
         {"shared": inputs["shared"].replace("### Behavior and contract discipline", "### Missing contract")},

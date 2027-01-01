@@ -1350,6 +1350,28 @@ It does not import CLI preferences, grant access, run credential commands,
 discover ambient settings, or select a fallback. The command-line wrapper
 does not discover a registry from `accountBinding`.
 
+**Checking the selected model.** The Copilot adapter checks the current
+model and effort before and after the call. A separate provider ID must
+match the one registered by Orche. Some protocol-4 sessions return a
+null provider ID and put the provider in the model name. In this case
+require all of the following on both reads.
+
+- The exact qualified ID is `orche-byok/<local ID>` with one separator.
+- `session.provider.getStatus` confirms a custom provider for the selection.
+- An uncached `session.model.list` has exactly that single entry, no
+  competing provider attribution, no account provider roster and no Auto
+  selection.
+
+A missing field, changed attribution form, unqualified model without a
+provider or failed check cannot authorize a send or release a result.
+These checks identify the selected route. They cannot establish the
+identity of the remote account. No failure selects a second account.
+Use a fresh task for each independently admitted operation.
+
+See the SDK 2.0.1 contracts for [selection](https://github.com/microsoft/copilot-sdk/blob/v2.0.1/java/sdk/src/generated/java/com/microsoft/copilot/generated/rpc/SessionModelGetCurrentResult.java),
+[provider status](https://github.com/microsoft/copilot-sdk/blob/v2.0.1/java/sdk/src/generated/java/com/microsoft/copilot/generated/rpc/SessionProviderGetStatusResult.java)
+and [catalog](https://github.com/microsoft/copilot-sdk/blob/v2.0.1/java/sdk/src/generated/java/com/microsoft/copilot/generated/rpc/SessionModelListResult.java).
+
 For an explicit Copilot BYOK selection, Orche checks the SDK package and import
 origin in the selected worker's isolated Python (`-I`) before a coordinator model
 call or a new task launch. A Host-only user-site or `PYTHONPATH` package cannot pass
