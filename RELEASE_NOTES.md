@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- The optional retained-assessment material-source receipt writer now joins
+  the selected physical lifecycle transaction before assessment intake and
+  ledger/custody publication. A competing lifecycle operation refuses this
+  catalogue contribution without emitting a receipt; ordinary non-receipt
+  append and the one-emitted-revision scope remain unchanged. This is a
+  producer coordination prerequisite, not a complete navigation inventory.
+
 - The ordinary Codex hook-prerequisite regression now checks the two
   existing persistent receipt-writer service markers on a late refusal,
   while preserving the exact unchanged-fixture and no-client-launch checks.
