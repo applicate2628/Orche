@@ -678,6 +678,45 @@ than overwritten. The existing successor record format, board refresh and
 selected path result remain unchanged; this is not a complete Context
 inventory or authority to replace a current source.
 
+### Controlled managed navigation (in-process owner prerequisite)
+
+The physical lifecycle owner has a source-only, explicit in-process managed
+navigation session for a newly created, empty ordinary `work-items/` root.
+The session selects exactly one closing work-item and terminal instant.
+It starts with an actual owner-bound empty namespace, not a declaration of
+completeness supplied by a caller. Each successful existing
+`create_candidate`, `start_item`, `update_status` and
+`create_current_bug_record` operation contributes its native committed
+postimages; an unsupported, changed or unowned external member leaves the
+session incomplete. The accepted staged-start ledger has only its actual
+standalone admission event, not arbitrary later history or attachment claims.
+
+An ordinary selected close inside that same session can project its incoming
+navigation candidates before per-owner ledger acquisition. The owner still
+parses actual selected source images, applies the original link/authority and
+URI target checks, and refreshes/verifies the complete canonical board and
+receipts. Only unneeded source records from these genuine managed producers
+can be skipped. An unknown member, changed native revision, unsafe/unbound
+local navigation, unsupported terminalized-bug transfer, or stale session
+refuses explicit managed close before unrelated bodies are acquired. A newly
+observed relevant member before transfer refuses; observation after transfer
+follows the existing guarded rollback. Ordinary callers do not opt in and
+retain their existing strict behavior.
+
+The native revision observations exclude access-time noise and do not equate
+timestamps with content hashes or claim atomic exclusion of direct editors.
+The owner session also retains the exact process, thread object, and physical
+repository/work-items parent chain. A copied or inherited context and a
+replacement repository around the same work-items subtree refuse before
+entering or reusing a lifecycle transaction.
+This initial contract is cooperative, current-process only; no persisted list,
+root JSON authorization, cross-process generation, populated mixed root,
+or material/group-assessment membership is qualified. In particular, a ZIP
+attachment introduced outside the named managed producers remains unknown.
+The existing retained-assessment writer's one-emitted-revision receipt is
+not a complete owner generation. This stage does not archive an existing
+foreign task or authorize deployment to such a root.
+
 ### Close with current-bug dispositions
 
 The existing close command consumes the active item's `bug-dispositions.json`:
