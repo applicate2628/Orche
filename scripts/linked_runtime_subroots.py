@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import re
 import stat
 
 
@@ -18,9 +19,38 @@ LinkWitness = tuple[str, Identity, str, str]
 
 
 def _lexical_absolute(path: Path) -> Path:
-    value = os.path.abspath(os.path.expanduser(str(path)))
+    value = os.path.expanduser(str(path))
+    native_input = os.name == "nt" and value.startswith("\\\\?\\")
+    if not native_input:
+        value = os.path.abspath(value)
     if os.name == "nt" and value.startswith("\\\\?\\"):
-        value = value[4:]
+        drive, tail = os.path.splitdrive(value)
+        native_anchor = drive[4:]
+        if not tail.startswith("\\"):
+            raise ValueError("E_RUNTIME_SUBROOT_TARGET_INVALID: native absolute anchor")
+        if re.fullmatch(r"[A-Za-z]:", native_anchor):
+            # Existing drive-letter substitute names have ordinary DOS parity.
+            value = (os.path.abspath(value) if native_input else value)[4:]
+        else:
+            # UNC and volume-GUID names need their native absolute anchor.
+            # Stripping it produces a relative path, not the same directory.
+            volume = re.fullmatch(
+                r"Volume\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}",
+                native_anchor, flags=re.IGNORECASE,
+            )
+            unc = native_anchor.split("\\")
+            valid_unc = (
+                len(unc) == 3 and unc[0].casefold() == "unc"
+                and all(part not in {"", ".", ".."} and not re.search(r'[/:*?"<>|\x00-\x1f]', part)
+                        for part in unc[1:])
+            )
+            if not (volume or valid_unc):
+                raise ValueError("E_RUNTIME_SUBROOT_TARGET_INVALID: unsupported native namespace")
+            # Extended names are not DOS-normalized. Never collapse a parent
+            # component into a potentially different selected physical object.
+            if ".." in tail.split("\\"):
+                raise ValueError("E_RUNTIME_SUBROOT_TARGET_INVALID: noncanonical native component")
+            return Path(value)
     return Path(os.path.normpath(value))
 
 

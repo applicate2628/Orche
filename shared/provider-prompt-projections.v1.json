@@ -14,7 +14,7 @@
     },
     "process_supervision/process_runner.py": {
       "source": "scripts/process_supervision/process_runner.py",
-      "sha256": "d32cb5fae4d46a1b5de217944288ebbc07b3ce85b46aa8a29fa236746a993583",
+      "sha256": "ae29bba7da0386ed2a0b027fa4488bda38fab1fa34ac2cc2e96cfe82bd3653fa",
       "destination": "scripts/process_supervision/process_runner.py"
     },
     "invoke-codex-prompt.py": {
@@ -95,7 +95,7 @@
     "sdk_execution/dispatch.py": {
       "source": "scripts/sdk_execution/dispatch.py",
       "destination": "scripts/sdk_execution/dispatch.py",
-      "sha256": "b160d9ae578a54ccbe72486f28be4f116248aa9ee8fc7e061157b02d882b1c82"
+      "sha256": "2ad9047b8da0c369400e9dfac95a5a792ab106d6e9b6760d403a9f56f7c8d7ae"
     },
     "sdk_execution/contracts.py": {
       "source": "scripts/sdk_execution/contracts.py",

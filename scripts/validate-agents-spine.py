@@ -548,6 +548,11 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     return bundle, delivery, rendered
 
 
+def _managed_input(args) -> bool:
+    """Use the same route, project binding and budgets for launch and input comparison."""
+    return args.launch_action is not None or args.check_launch_input is not None
+
+
 def _delivers_action_text(args) -> bool:
     """A single action-bound lookup releases procedure text just like the full set."""
     return bool(args.for_action and (args.deliver_action or args.procedure is not None))
@@ -616,7 +621,7 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool, guard=None) ->
     }
     budget = 32768 if args.codex_budget is None else args.codex_budget
     if (args.for_action and args.for_action[0] == "codex"
-            and (_delivers_action_text(args) or args.stage_action or args.launch_action is not None)):
+            and (_delivers_action_text(args) or args.stage_action or _managed_input(args))):
         # A file can tighten the conservative chain estimate, never raise it.
         # Recheck even absent inputs after a blocking task or frame read.
         if _delivers_action_text(args) and (home is None or args.codex_cwd is None):
@@ -859,14 +864,9 @@ def _prompt_hook(args, selected: bytes, encoded: bytes, recheck: Callable[[], No
     sys.stdout.buffer.write(json.dumps({"hookSpecificOutput": context}).encode())
 
 
-def _launch_action(client: str, options: list[str], selected: bytes, recheck: Callable[[], None]) -> int:
-    """Hand off only to the existing source wrapper, with no alternate prompt source."""
-    from provider_prompt import PROMPT_SNAPSHOT_MAX_BYTES, launch, parse_control, validate_snapshot_control
+def _read_action_snapshot(selected: bytes, recheck: Callable[[], None]) -> bytes:
+    from provider_prompt import PROMPT_SNAPSHOT_MAX_BYTES
 
-    control = parse_control(options, provider=client)
-    validate_snapshot_control(client, control)
-    if not control.topic or not control.terminal_receipt:
-        raise ValueError("expected managed CLI options and a task on stdin")
     prefix = selected + b"\n\n"
     limit = PROMPT_SNAPSHOT_MAX_BYTES - len(prefix)
     if limit <= 0 or sys.stdin.isatty():
@@ -875,11 +875,23 @@ def _launch_action(client: str, options: list[str], selected: bytes, recheck: Ca
     if len(task) > limit or not task.decode("utf-8").strip():
         raise ValueError("invalid task input")
     recheck()
+    return prefix + task
+
+
+def _launch_action(client: str, options: list[str], selected: bytes, recheck: Callable[[], None]) -> int:
+    """Hand off only to the existing source wrapper, with no alternate prompt source."""
+    from provider_prompt import launch, parse_control, validate_snapshot_control
+
+    control = parse_control(options, provider=client)
+    validate_snapshot_control(client, control)
+    if not control.topic or not control.terminal_receipt:
+        raise ValueError("expected managed CLI options and a task on stdin")
+    snapshot = _read_action_snapshot(selected, recheck)
     # Enter the same launch owner as invoke-{client}-prompt.py. A second
     # Python process could be killed by its parent on Ctrl+C before the
     # reserved terminal receipt is committed.
     return launch(client, options, runtime_namespace=Path(__file__).resolve().parent,
-                  stdin_snapshot=prefix + task, recheck_snapshot=recheck)
+                  stdin_snapshot=snapshot, recheck_snapshot=recheck)
 
 
 def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None], *, task_follows=False) -> None:
@@ -903,7 +915,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
 
     # A caller may measure larger documents offline, never raise the
     # instruction limit for a managed Codex handoff.
-    if (args.launch_action is not None and args.for_action[0] == "codex"
+    if (_managed_input(args) and args.for_action[0] == "codex"
             and args.codex_budget is not None and args.codex_budget > 32768):
         raise ValueError("managed launch cannot raise the Codex budget")
 
@@ -911,7 +923,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
     profile = _rule_profile(args.rule_profile) if args.rule_profile or args.list_rules else None
     bundle, delivery, rendered = _project_instructions(
         root, args.native_projection, args.for_action,
-        retrieval_only=args.launch_action is None and not (args.hook or args.check_hook_settings),
+        retrieval_only=not _managed_input(args) and not (args.hook or args.check_hook_settings),
         codex_text=args.stage_action == "codex_text" and not args.staged_launch,
         profile=profile, guard=guard,
     )
@@ -956,7 +968,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             }, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
             for index, key in enumerate(delivery, 1)
         )
-    elif args.deliver_action or args.hook or args.check_hook_settings or args.launch_action is not None:
+    elif args.deliver_action or args.hook or args.check_hook_settings or _managed_input(args):
         # The dispatcher owns membership and order. Preserve each complete
         # source span, including its own trailing whitespace.
         selected = b"\n\n".join(procedures[key].encode() for key in delivery)
@@ -992,7 +1004,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
                 root, cwd = args.project.absolute(), Path.cwd()
                 # From outside a project only its root and ancestors are in scope.
                 _check_claude_sources(root, cwd if cwd.is_relative_to(root) else root, isolated=False)
-        if args.stage_action or args.hook or args.check_hook_settings or args.launch_action is not None:
+        if args.stage_action or args.hook or args.check_hook_settings or _managed_input(args):
             cwd = Path.cwd()
             if not cwd.is_relative_to(args.project.absolute()) or _contains_reparse(cwd):
                 raise ValueError("unbound project directory")
@@ -1004,7 +1016,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             elif not expanded:
                 raise ValueError("missing or changed project entry")
             else:
-                _check_claude_sources(args.project.absolute(), cwd, isolated=args.launch_action is None)
+                _check_claude_sources(args.project.absolute(), cwd, isolated=not _managed_input(args))
         codex = _render_codex_document(codex_entry, docs["AGENTS.md"])
         if delivering and args.for_action[0] == "codex":
             # Rendering can repair a damaged block for measurement. The client
@@ -1021,7 +1033,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         entry = "AGENTS.md" if args.for_action[0] == "codex" else ".claude/CLAUDE.md"
         # Separate retrievals must each fit, including the entire wire frame.
         sizes[entry] += max(map(len, selected)) if isinstance(selected, tuple) else len(selected)
-        if args.launch_action is not None and args.for_action[0] == "claude":
+        if _managed_input(args) and args.for_action[0] == "claude":
             # The fixed --setting-sources user profile omits the project
             # entry. Carry the verified expansion once in the same snapshot.
             selected = docs[entry].encode() + b"\n\n" + selected
@@ -1139,6 +1151,14 @@ def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None
             return 130
     elif args.hook or args.check_hook_settings:
         _prompt_hook(args, selected, encoded, recheck, bind)
+    elif args.check_launch_input is not None:
+        from provider_prompt import assemble_external_prompt
+
+        body = assemble_external_prompt(_read_action_snapshot(selected, recheck))
+        if hashlib.sha256(body).hexdigest() != args.check_launch_input:
+            print("FAIL: managed client input mismatch", file=sys.stderr)
+            return 1
+        print(f"Matched {len(body)} managed input bytes (offline comparison only)", file=sys.stderr)
     elif args.launch_action is not None:
         return _launch_action(args.for_action[0], args.launch_action, selected, recheck)
     elif args.deliver_action or args.procedure is not None:
@@ -1206,6 +1226,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Bind staged launch to the reviewed global AGENTS.md bytes.")
     parser.add_argument("--staged-launch", action="store_true",
                         help="Require staged readback and a JSON task before managed Codex review or resume.")
+    output.add_argument("--check-launch-input", metavar="SHA256",
+                        help="Compare observed plain CLI input to the governed task from stdin without launching.")
     output.add_argument("--launch-action", nargs=argparse.REMAINDER, metavar="WRAPPER_OPTION",
                         help="Run the managed CLI with verified procedures and a task from stdin. Must be last.")
     parser.add_argument("--for-action", nargs=2, metavar=("CLIENT", "ACTION"),
@@ -1219,6 +1241,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.launch_action is None:
             parser.error("-- requires --launch-action")
         args.launch_action.extend(argv[separator:])
+    if args.check_launch_input is not None and (
+        not args.project or not args.for_action or not re.fullmatch(r"[0-9a-f]{64}", args.check_launch_input)
+    ):
+        parser.error("--check-launch-input requires --project, --for-action and a lowercase SHA-256")
     if args.codex_global_sha256 is not None and not args.staged_launch:
         parser.error("--codex-global-sha256 requires --staged-launch")
     if args.staged_launch:

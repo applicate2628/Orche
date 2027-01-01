@@ -1037,9 +1037,14 @@ first. In a separate automatic-loading check, expect the two managed
 bodies in order. [Claude removes block comments](https://code.claude.com/docs/en/memory).
 The 15,646-byte file gave 15,471 visible bytes at both project depths.
 Comparing the request to the unprocessed file gave a false negative.
-Keep the explicit user-only launch separate. It carries the complete
-verified entry and procedures in its snapshot. One successful local
-automatic-loading challenge does not clear earlier user-only failures.
+Keep the explicit user-only launch separate. Compare the client input
+against the complete governed request before scoring a model response.
+The earlier three unsuccessful probes replayed an inner snapshot only.
+For the 407-byte challenge, that snapshot was 38,085 bytes. The wrapper
+adds 14,001 bytes, giving 52,086 bytes at the client. Claude Code
+2.1.358 sent that input once to a local test responder. The offline
+comparison rejected the shorter replay and matched the complete input.
+Keep model behavior, installed trust and recovery as separate checks.
 
 For Codex, the staged adapter and SDK use the same per-turn check for
 optional answer fragments. Match the ordered UTF-8 text to its own

@@ -390,7 +390,20 @@ class CancellationProbeV1(Protocol):
 
 
 class DiagnosticPortV1(Protocol):
+    """Optional observer; no launch, cancellation or settlement authority."""
+
     def emit(self, event_id: str, fields: Mapping[str, object]) -> None: ...
+
+
+def _emit_optional_diagnostic(
+    port: DiagnosticPortV1, event_id: str, fields: Mapping[str, object],
+) -> None:
+    # A diagnostic outage is not a process failure. Preserve explicit
+    # interruptions and keep actual owner checks outside this observer call.
+    try:
+        port.emit(event_id, fields)
+    except Exception:
+        pass
 
 
 class CaptureSinkV1(Protocol):
@@ -3872,7 +3885,8 @@ class _WindowsBackendV1:
                     with lifecycle._managed_review_effect_scope(request.launch_deadline_monotonic):
                         pass
                 if request.diagnostic_port is not None:
-                    request.diagnostic_port.emit(
+                    _emit_optional_diagnostic(
+                        request.diagnostic_port,
                         "process.supervision.windows.job-verified.v1",
                         {"ownershipConfirmed": True},
                     )
@@ -4952,13 +4966,11 @@ class ProcessRunnerV1:
                 pass
         if (windows_backend is not None and windows_backend.grace_diagnostic is not None
                 and request.diagnostic_port is not None):
-            # Cleanup has already run; ignore ordinary observer errors, not interruptions.
-            try:
-                request.diagnostic_port.emit(
-                    "process.supervision.windows.job-grace.v1", windows_backend.grace_diagnostic,
-                )
-            except Exception:
-                pass
+            # Cleanup has already run; diagnostics remain nonauthoritative.
+            _emit_optional_diagnostic(
+                request.diagnostic_port,
+                "process.supervision.windows.job-grace.v1", windows_backend.grace_diagnostic,
+            )
         return result
 
 

@@ -387,6 +387,15 @@ installer templates separately.
   `--codex-cwd PROJECT_SUBDIR`. Without a project the validator stops before
   reading the task or reserving a receipt. Offline projection comparison
   and source retrieval remain available without a project.
+  To check a plain CLI probe offline, use `--check-launch-input SHA256`
+  instead of `--launch-action` with the same project, checked projection,
+  action and UTF-8 task on stdin. Supply the lowercase SHA-256 of the
+  exact bytes independently observed at the client's stdin, including
+  the outer governance frame. A task snapshot or an HTTP request hashes
+  different bytes. Exit 0 means input equality only. This comparison
+  starts no client, issues no receipt and cannot validate trust, model
+  behavior or staged delivery.
+
   Append `--launch-action TOPIC --terminal-receipt PATH` after the validator
   options. Put the remaining wrapper options last and
   supply the plain UTF-8 task on standard input. This **starts a real

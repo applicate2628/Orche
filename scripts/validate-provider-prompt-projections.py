@@ -92,7 +92,7 @@ _CROSS_HOST_MARKERS = (
     "src.codex/skills/lead/scripts/provider_prompt",
 )
 _LINKED_RUNTIME_SUBROOTS_SHA256 = (
-    "eaf91693f8ccd63c23206e95175f353b503b9cb45e643a25fad82f918fbb26e0"
+    "a1bb740ab6ca673f2236fcab4202dc3c4cf6c0bfba9514a7db974ec82b115361"
 )
 
 

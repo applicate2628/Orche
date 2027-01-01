@@ -1539,7 +1539,7 @@ def test_global_scope_rejects_linked_leaf_below_authorized_canonical_agents_root
 
 def test_linked_runtime_subroots_helper_is_pinned_to_canonical_digest() -> None:
     validator = _load_validator()
-    expected_digest = "eaf91693f8ccd63c23206e95175f353b503b9cb45e643a25fad82f918fbb26e0"
+    expected_digest = "a1bb740ab6ca673f2236fcab4202dc3c4cf6c0bfba9514a7db974ec82b115361"
 
     assert validator._LINKED_RUNTIME_SUBROOTS_SHA256 == expected_digest
     assert _sha((ROOT / "scripts" / "linked_runtime_subroots.py").read_bytes()) == expected_digest

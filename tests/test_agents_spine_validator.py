@@ -676,6 +676,7 @@ def test_codex_refuses_linked_home_before_reading_its_settings(tmp_path, monkeyp
 
 
 def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, capsysbinary) -> None:
+    import hashlib
     import io
 
     binary = _dispatcher()
@@ -762,6 +763,20 @@ def test_automatic_delivery_blocks_before_handoff(tmp_path: Path, monkeypatch, c
         assert result["status"] == "blocked" and not result["resultText"]
         options[-1] = str(tmp_path / "unused.receipt")
         assert body == expected + b"\n\n" + task and task.decode() not in argv
+        # The wrapper snapshot is not yet the bytes received by the client.
+        framed = provider_prompt.assemble_external_prompt(body)
+        check = [*request, "--check-launch-input"]
+        capsysbinary.readouterr()
+        for observed, status in ((body, 1), (framed, 0), (framed + b"\n", 1)):
+            monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
+            digest = hashlib.sha256(observed).hexdigest()
+            assert validator.main([*check, digest]) == status
+            out, err = capsysbinary.readouterr()
+            assert not out and task not in err and digest.encode() not in err
+            assert not calls and not Path(options[-1]).exists()
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
+        assert validator.main([*request[:-1], "project", "--check-launch-input", digest]) == 1
+        assert sys.stdin.buffer.tell() == 0 and not calls
         for flag in ("--prompt-file", "-PromptFile", "--sdk-review-binding", "--sdk-task-binding"):
             monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(task)))
             assert validator.main([*request, *options, flag, "other"]) == 1
