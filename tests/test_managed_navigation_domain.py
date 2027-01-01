@@ -366,3 +366,263 @@ def _fork_managed_owner(tmp):
         assert not result["admissions"], result
         assert not tuple(items.iterdir())
         module._CURRENT_MANAGED_NAVIGATION.get().verify()
+
+
+@pytest.mark.parametrize("count,mode", [(1, "close"), (378, "close"), (1, "revision"), (2, "unreviewed"),
+                                        (1, "late-before"), (1, "late-after"), (1, "bounded"),
+                                        (1, "post-placement"), (1, "unknown-placement")])
+def test_managed_group_intake_actual_owner(tmp_path, count, mode):
+    # The observer is child-only, like the existing H50 controlled cases.
+    result = subprocess.run([sys.executable, "-B", "-c",
+        "import sys; from pathlib import Path; from test_managed_navigation_domain import _run_group_intake; "
+        "_run_group_intake(Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3])",
+        str(tmp_path), str(count), mode], cwd=Path(__file__).parent,
+        capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0, result.stdout + result.stderr
+    print(result.stdout)
+
+
+@pytest.mark.parametrize("option,value", [
+    ("--ledger-max-events", "1"),
+    ("--ledger-max-bytes", "1"),
+    ("--transition-max-intent-bytes", "1"),
+    ("--transition-max-inventory-bytes", "1"),
+    ("--transition-max-inventory-entries", "1"),
+    ("--transition-output-max-intent-bytes", "1"),
+    ("--transition-output-max-inventory-bytes", "1"),
+    ("--transition-output-max-inventory-entries", "1"),
+    ("--transition-read-admission", "selected-native"),
+])
+def test_managed_group_refuses_explicit_resource_field(tmp_path, option, value):
+    from unittest.mock import patch
+    root = tmp_path / "owner"
+    (root / "work-items").mkdir(parents=True)
+    module = load_module()
+    with module._managed_navigation_domain(root, "closing", INSTANT):
+        ledger = module._agent_run_ledger_module()
+        args = ledger.build_parser().parse_args([
+            "--work-item", str(root / "work-items/active/payload-owner"),
+            "append", "--role", "knowledge-archivist", "--execution-role", "internal",
+            "--status", "completed", "--gate", "PASS", "--scope", "fixtures",
+            "--retained-work-attachment-assessment", option, value,
+        ])
+        domain = module._CURRENT_MANAGED_NAVIGATION.get()
+        with patch.object(module, "_agent_run_ledger_module") as selected:
+            selected.side_effect = AssertionError("explicit resource input reached source selection")
+            with pytest.raises(module.LifecycleError, match="explicit resource or read admission"):
+                module._managed_retained_group_append(root, args)
+            selected.assert_not_called()
+        assert domain.invalid and not domain.files and not domain.material
+        assert not tuple((root / "work-items").iterdir())
+
+
+def _run_group_intake(tmp_path, count, mode):
+    """Actual stock group intake, then separately measured selected close."""
+    from test_retained_group_assessment import group_case
+    from unittest.mock import patch
+    import hashlib
+
+    names = tuple(f"{index:03}" for index in range(count))
+    reviewed = names[:-1] if mode == "unreviewed" else names
+    source = tmp_path / "ordinary-group-template"
+    source.mkdir()
+    _, _, source_item, group, _ = group_case(source, names=names, reviewed=reviewed)
+    root = tmp_path / "managed-group"
+    (root / "work-items").mkdir(parents=True)
+    module = load_module()
+    with module._managed_navigation_domain(root, "closing", INSTANT):
+        status = _seed_managed(module, root)
+        foreign = root / "work-items/active/payload-owner"
+        active = root / "work-items/active/closing"
+        fixture_dir = foreign / "inputs/fixtures"
+        fixture_dir.mkdir(parents=True)
+        for name in names:
+            leaf = name + ".zip"
+            (fixture_dir / leaf).write_bytes((source_item / "fixtures" / leaf).read_bytes())
+        group.update(workItem="payload-owner", memberDependency="exact-set",
+                     inventory=module.retained_attachment_inventory(foreign, "inputs/fixtures"),
+                     reviewedMembers=[{"ref": f"inputs/fixtures/{name}.zip", "representation": "zip"} for name in reviewed],
+                     relationshipTarget={"source": "active/closing", "destination": "archive/2026-10/closing"},
+                     relationshipEvidence="All listed synthetic fixture content contains no resolvable link to closing.")
+        report = foreign / "batch-assessment.json"
+        report.write_text(json.dumps(group), encoding="utf-8")
+        digest = hashlib.sha256(report.read_bytes()).hexdigest()
+        ledger_path = foreign / "agent-runs.jsonl"
+        ledger_before = ledger_path.read_bytes()
+        ledger = module._agent_run_ledger_module()
+        args = ledger.build_parser().parse_args([
+            "--work-item", str(foreign), "append", "--role", "knowledge-archivist",
+            "--execution-role", "internal", "--status", "completed", "--gate", "PASS",
+            "--event-kind", "standalone", "--run-id", group["runId"], "--scope", group["inventory"]["directory"],
+            "--artifact", report.name, "--artifact-revision", digest,
+            "--started-at", "2026-10-04T00:00:00Z", "--updated-at", "2026-10-04T00:00:05Z",
+            "--retained-work-attachment-assessment",
+            *(["--ledger-max-events", "1", "--ledger-max-bytes", "1"] if mode == "bounded" else []),
+        ])
+        domain = module._CURRENT_MANAGED_NAVIGATION.get()
+        if mode == "bounded":
+            before = tree_file_bytes(foreign)
+            with (patch.object(module, "_agent_run_ledger_module", side_effect=AssertionError("source selected")),
+                  patch.object(module, "LifecycleTransaction", side_effect=AssertionError("root transaction entered"))):
+                with pytest.raises(module.LifecycleError, match="explicit resource or read admission"):
+                    module._managed_retained_group_append(root, args)
+            assert domain.invalid and not domain.material
+            assert tree_file_bytes(foreign) == before
+            assert ledger_path.read_bytes() == ledger_before
+            assert not (foreign / "review-artifact-custody").exists()
+            print(json.dumps({"mode": mode, "count": count, "qualifiedIntake": False, "effects": 0}))
+            return
+        if mode in ("post-placement", "unknown-placement"):
+            def refuse_managed_settlement(_intake, *_args):
+                raise module.LifecycleError(module._MANAGED_NAVIGATION_FAILURE,
+                                            "synthetic post-placement admission refusal")
+            original_observe = module.LifecycleWriteTarget._observe_qualified_placement
+            def unavailable_native_observation(target, record, original):
+                if target.path == ledger_path:
+                    raise OSError("synthetic native placement observation unavailable")
+                return original_observe(target, record, original)
+            with (patch.object(module._ManagedRetainedGroupIntake, "observe_settlement",
+                               refuse_managed_settlement) if mode == "post-placement"
+                  else patch.object(module.LifecycleWriteTarget, "_observe_qualified_placement",
+                                    unavailable_native_observation)):
+                with pytest.raises(module.LifecycleError, match="ledger placement") as refused:
+                    module._managed_retained_group_append(root, args)
+            expected_outcome = "published" if mode == "post-placement" else "unknown"
+            assert refused.value.ledger_outcome == expected_outcome
+            assert domain.invalid and not domain.material
+            # Real stock placement happened before the injected observation
+            # failure. The managed refusal must not erase the event/custody.
+            ledger_after = ledger_path.read_bytes()
+            assert ledger_after.startswith(ledger_before)
+            assert len(ledger_after.splitlines()) == len(ledger_before.splitlines()) + 1
+            assert json.loads(ledger_after.splitlines()[-1])["runId"] == group["runId"]
+            copy = foreign / "review-artifact-custody" / digest
+            association = copy.parent / "historical-pass" / (hashlib.sha256(ledger_after.splitlines()[-1]).hexdigest() + ".json")
+            assert copy.read_bytes() == report.read_bytes() and association.is_file()
+            with pytest.raises(module.LifecycleError):
+                module._managed_retained_group_append(root, args)
+            assert ledger_path.read_bytes() == ledger_after
+            assert active.is_dir() and not domain.archive.exists()
+            print(json.dumps({"mode": mode, "count": count, "qualifiedIntake": False,
+                              "ledgerOutcome": expected_outcome, "retainedEvents": 1, "replayed": False}))
+            return
+        if mode == "unreviewed":
+            with pytest.raises((module.LifecycleError, ValueError), match="not fully reviewed"):
+                module._managed_retained_group_append(root, args)
+            assert domain.invalid and not domain.material and ledger_path.read_bytes() == ledger_before
+            assert not (foreign / "review-artifact-custody").exists()
+            print(json.dumps({"mode": mode, "count": count, "qualifiedIntake": False}))
+            return
+        # Existing actual append, locks and final registration produce proof;
+        # the caller never supplies a list of accepted source postimages.
+        intake_reads = []
+        inventory_owner = module.retained_attachment_inventory
+        def observe_intake(*parameters, **options):
+            result = inventory_owner(*parameters, **options)
+            intake_reads.append({"bytes": result["identityBytesRead"], "complete": result["complete"],
+                                 "finalManagedDescriptor": options.get("_managed_observation") is not None})
+            return result
+        with patch.object(module, "retained_attachment_inventory", observe_intake):
+            assert module._managed_retained_group_append(root, args)
+        assert intake_reads and all(row["complete"] for row in intake_reads)
+        assert [row["finalManagedDescriptor"] for row in intake_reads] == [False, True]
+        assert all(row["bytes"] == group["inventory"]["identityBytesRead"] for row in intake_reads)
+        assert not domain.invalid
+        domain.verify()
+        ledger_after = ledger_path.read_bytes()
+        assert ledger_after.startswith(ledger_before)
+        raw_event = ledger_after.splitlines(keepends=True)[-1]
+        event = json.loads(raw_event)
+        assert event["runId"] == group["runId"]
+        copy_path = foreign / "review-artifact-custody" / digest
+        association = foreign / "review-artifact-custody" / "historical-pass" / (hashlib.sha256(ledger_after.splitlines()[-1]).hexdigest() + ".json")
+        assert copy_path.read_bytes() == report.read_bytes()
+        assert association.is_file()
+        assert set(domain.material) == {fixture_dir / (name + ".zip") for name in names}
+        # No blanket suffix/custody classification: every actual text role
+        # is enrolled from its exact observed source and may be a candidate.
+        assert {report, copy_path, association, ledger_path} <= domain.files.keys()
+        if mode == "revision":
+            leaf = fixture_dir / (names[0] + ".zip")
+            before = leaf.stat()
+            leaf.write_bytes(b"0" * before.st_size)
+            os.utime(leaf, ns=(before.st_atime_ns, before.st_mtime_ns))
+            def refused():
+                with pytest.raises(module.LifecycleError) as error:
+                    module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+                assert error.value.failure_id == module._MANAGED_NAVIGATION_FAILURE
+            readings = _ordinary_close_io_probe(root, module, refused)
+            assert active.exists() and domain.invalid
+            _meter_assert_no_foreign_body(readings)
+            print(json.dumps({"mode": mode, "count": count, "qualifiedIntake": True, "closeRefused": True, **readings}))
+            return
+        selected_before = tree_file_bytes(active)
+        status_before = status.read_bytes()
+        board = root / "work-items/README.md"
+        board_before = board.read_bytes()
+        if mode.startswith("late-"):
+            # A non-cooperating editor replaces exactly one reviewed physical
+            # member before/after transfer. Prepare its inert bytes outside
+            # the observed root so the selected-close meter observes no test
+            # body read/write on the watched member.
+            watched = fixture_dir / (names[0] + ".zip")
+            replacement = tmp_path / "later-member"
+            replacement_data = b"changed synthetic member"
+            replacement.write_bytes(replacement_data)
+            old_plan = module._plan_parent_archive_links
+            old_move = module._replace_lifecycle_directory
+            def after_plan(*args, **kwargs):
+                result = old_plan(*args, **kwargs)
+                os.replace(replacement, watched)
+                return result
+            def after_move(source, target, *args, **kwargs):
+                result = old_move(source, target, *args, **kwargs)
+                if source == active:
+                    os.replace(replacement, watched)
+                return result
+            def refused():
+                with pytest.raises(module.LifecycleError) as error:
+                    module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+                assert error.value.failure_id == module._MANAGED_NAVIGATION_FAILURE
+            with (patch.object(module, "_plan_parent_archive_links", after_plan if mode == "late-before" else old_plan),
+                  patch.object(module, "_replace_lifecycle_directory", after_move if mode == "late-after" else old_move)):
+                readings = _ordinary_close_io_probe(root, module, refused)
+            readings["firstLedgerStack"] = dict(readings["firstLedgerStack"])
+            _meter_assert_no_foreign_body(readings)
+            assert domain.invalid and active.exists()
+            assert not (root / "work-items/archive/2026-10/closing").exists()
+            assert tree_file_bytes(active) == selected_before
+            assert status.read_bytes() == status_before and board.read_bytes() == board_before
+            assert watched.read_bytes() == replacement_data
+            assert ledger_path.read_bytes() == ledger_after
+            print(json.dumps({"mode": mode, "count": count, "qualifiedIntake": True,
+                              "closeRefused": True, "rollbackSelectedBytesExact": True,
+                              "foreignReplacementPreserved": True, "intakeReads": intake_reads, **readings}))
+            return
+        # Same actual accepted group and same physical input, but the stock
+        # strict close does not have the explicit managed source session.
+        # This is an independent refusal control, outside measured intake/close.
+        token = module._CURRENT_MANAGED_NAVIGATION.set(None)
+        try:
+            with pytest.raises(module.LifecycleError) as historical:
+                module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+            assert historical.value.failure_id == "WI-CATEGORY-MIGRATION-INVENTORY"
+            assert "historical group relationship" in str(historical.value)
+        finally:
+            module._CURRENT_MANAGED_NAVIGATION.reset(token)
+        assert tree_file_bytes(active) == selected_before and status.read_bytes() == status_before
+        assert board.read_bytes() == board_before
+        domain.verify()
+        def close():
+            archive = module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+            assert archive.is_dir() and not active.exists()
+        readings = _ordinary_close_io_probe(root, module, close)
+        readings["firstLedgerStack"] = dict(readings["firstLedgerStack"])
+        _meter_assert_no_foreign_body(readings)
+        assert any(row[2:4] == ["zip", "metadata-revision"] and row[4] > 0 for row in readings["io"]), readings
+        output = _outputs(module, root, status)
+        assert b"../../archive/2026-10/closing/status.md?q=1#anchor" in output[-1]
+        assert ledger_path.read_bytes() == ledger_after and report.read_bytes() == copy_path.read_bytes()
+        print(json.dumps({"mode": mode, "count": count, "qualifiedIntake": True,
+                          "strictHistoricalRefusal": True, "selectedOutputReference": True,
+                          "intakeReads": intake_reads, **readings}))

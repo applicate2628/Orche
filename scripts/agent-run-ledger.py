@@ -1715,6 +1715,7 @@ def _append_event_transaction(
     *, candidate_custody_blobs: dict[str, bytes] | None = None, before_replace: Any = None, ledger_resource_budget=None,
     transition_resource_budget=None, _replay_run_id: str | None = None,
     _factory_uses_parsed_events: bool = False, _source_observation_run_id: str | None = None,
+    _managed_group=None,
 ) -> bool:
     """Append one validator-approved event, or report an idempotent no-op.
 
@@ -1845,6 +1846,11 @@ def _append_event_transaction(
             if any(not predicate.qualify() for predicate in resource_inputs):
                 raise ValueError("WI-LEDGER-RESOURCE-DRIFT: selected participant changed before placement")
             publication.place_qualified_candidate(record, original)
+        # Only the existing managed producer observes the settled postimage
+        # here: the qualified publication has closed, the ledger lock is held.
+        if _managed_group is not None:
+            _managed_group.observe_settlement(previous_bytes, expected_candidate,
+                candidate_custody_blobs, lock_path, lock_fd)
     except BaseException as error:
         if on_abort is not None and (publication is None or publication.qualified_outcome in {"unattempted", "no-effect"}):
             try:
@@ -1858,6 +1864,10 @@ def _append_event_transaction(
             raise translated from error
         raise
     finally:
+        if _managed_group is not None and publication is not None:
+            # The stock publication owns exact placement classification. Do
+            # not infer it from the observer or from a later exception.
+            _managed_group.placement_outcome = publication.qualified_outcome
         os.close(lock_fd)
         lock_path.unlink(missing_ok=True)
 
@@ -2051,7 +2061,7 @@ def _retained_copy_fact(item: Path, event: dict, digest: str, raw_sha: str) -> d
             "association": f"review-artifact-custody/historical-pass/{raw_sha}.json"}
 
 
-def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any], profiles: list[tuple[dict, dict]], *, ledger_resource_budget=None, transition_resource_budget=None, material_sources_out=None, verify_material_owner=None) -> bool:
+def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any], profiles: list[tuple[dict, dict]], *, ledger_resource_budget=None, transition_resource_budget=None, material_sources_out=None, verify_material_owner=None, _managed_group=None) -> bool:
     """Extend the existing append/custody transaction, never the retained payload."""
     owner = validator.load_lifecycle_owner()
 
@@ -2078,6 +2088,12 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
                 raise ValueError("WI-RETAINED-PREIMAGE: accepted report digest differs")
             captures.append(validator.capture_retained_preimage_payload(item, entry, profile, report_data=report.data))
         captures.append(report)
+        if _managed_group is not None:
+            if len(profiles) != 1 or not isinstance(captures[0], validator._RetainedAttachmentGroupRegistration):
+                raise ValueError("WI-RETAINED-PREIMAGE: managed intake requires one exact group")
+            assessment, _, _ = validator._read_group_assessment(
+                item, *profiles[0], report.data, run_id=event["runId"])
+            _managed_group.prepare(previous.encode("utf-8"), report, captures[0], assessment)
         line = serialize_event(event).encode("utf-8")
         candidate = _append_candidate_bytes(previous.encode("utf-8"), event)
         ordinal = len(candidate.splitlines(keepends=True))
@@ -2091,7 +2107,12 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
 
     def publish() -> None:
         for capture in captures:
-            validator.verify_retained_payload(capture)
+            if _managed_group is not None and isinstance(capture, validator._RetainedAttachmentGroupRegistration):
+                observation = []
+                capture.verify(_managed_observation=observation)
+                _managed_group.observe_registration(capture, observation)
+            else:
+                validator.verify_retained_payload(capture)
         for directory in (item / "review-artifact-custody", item / "review-artifact-custody" / "historical-pass"):
             verify_selection()
             if not directory.exists():
@@ -2134,7 +2155,7 @@ def _append_retained_preimage(item: Path, validator: Any, event: dict[str, Any],
 
     placed = _append_event_transaction(item, validator, prepare, on_abort=abort,
         candidate_custody_blobs=blobs, before_replace=publish, ledger_resource_budget=ledger_resource_budget,
-        transition_resource_budget=transition_resource_budget)
+        transition_resource_budget=transition_resource_budget, _managed_group=_managed_group)
     if placed and material_sources_out is not None and copy_fact is not None:
         material_sources_out.append(copy_fact)
     return placed

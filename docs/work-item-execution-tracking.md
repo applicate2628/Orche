@@ -688,8 +688,8 @@ completeness supplied by a caller. Each successful existing
 `create_candidate`, `start_item`, `update_status` and
 `create_current_bug_record` operation contributes its native committed
 postimages; an unsupported, changed or unowned external member leaves the
-session incomplete. The accepted staged-start ledger has only its actual
-standalone admission event, not arbitrary later history or attachment claims.
+session incomplete. The initial accepted staged-start ledger has only its
+actual standalone admission event, not arbitrary later history or attachment claims.
 
 An ordinary selected close inside that same session can project its incoming
 navigation candidates before per-owner ledger acquisition. The owner still
@@ -709,13 +709,35 @@ The owner session also retains the exact process, thread object, and physical
 repository/work-items parent chain. A copied or inherited context and a
 replacement repository around the same work-items subtree refuse before
 entering or reusing a lifecycle transaction.
-This initial contract is cooperative, current-process only; no persisted list,
-root JSON authorization, cross-process generation, populated mixed root,
-or material/group-assessment membership is qualified. In particular, a ZIP
-attachment introduced outside the named managed producers remains unknown.
-The existing retained-assessment writer's one-emitted-revision receipt is
-not a complete owner generation. This stage does not archive an existing
-foreign task or authorize deployment to such a root.
+The controlled session can also receive one actual independent group
+assessment from a foreign active staged-start owner through the existing
+in-process retained-assessment writer. Its same lifecycle owner acquires
+the root transaction before the stock ledger writer; only the actual
+version-2 complete group with every member independently reviewed as
+non-applicable with complete reading for the selected move (or whole body)
+can contribute opaque-member revisions. The stock registration reads and
+verifies the exact group bodies and formats at intake. Final held member
+identity and native revision observations, complete recursive directory
+membership, and the actual report, ledger, custody copy and association
+postimages settle under that writer; the latter remain ordinary text
+navigation candidates. The selected close requalifies the exact complete
+managed membership and native revisions without rereading the unrelated
+reviewed bodies. A later changed member, source, receipt or unknown effect
+invalidates that session and leaves ordinary rollback and strict historical
+group behavior intact. This first private mode uses the stock derived default
+resource admission; explicit ledger caps, transition acquisition/output caps,
+or transition read admission refuse before source acquisition or effects.
+An unsettled managed admission after the stock ledger placement reports the
+actual native publication outcome (`published` or `unknown`) separately from
+a refusal before placement. It grants no managed close credit, preserves
+stock custody/placement and requires reconciliation rather than automatic replay.
+
+This contract is cooperative, current-process only; no persisted list,
+root JSON authorization, cross-process generation or populated mixed root
+is qualified. A ZIP attachment not received through the exact controlled
+producer remains unknown. The existing retained-assessment writer's
+one-emitted-revision receipt is not a complete owner generation. This stage
+does not archive an existing foreign task or authorize deployment to such a root.
 
 ### Close with current-bug dispositions
 
