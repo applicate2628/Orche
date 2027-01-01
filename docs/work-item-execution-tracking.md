@@ -758,6 +758,121 @@ producer remains unknown. The existing retained-assessment writer's
 one-emitted-revision receipt is not a complete owner generation. This stage
 does not archive an existing foreign task or authorize deployment to such a root.
 
+### Architecture decision: recovering current attachment groups in an existing root
+
+**Decision (2027-01-02; design contract, not an implemented mode).** Separate
+historical owner recovery from continuous original-writer enrollment. The
+fresh-root prerequisite above must not be removed by trusting a stored list,
+an earlier positive review, a locator, or an idle directory watcher. The
+existing physical lifecycle owner remains the sole admitting consumer.
+Ordinary closure and historical group refusal remain unchanged until a
+qualified recovery path exists.
+
+**Why a read-only Windows observer is insufficient.** The required interval
+starts before final content and membership verification and ends after the
+actual relocation, dependent effects and verified terminal or rollback
+settlement. These are published platform limits, not new Orchestrarium
+runtime test results:
+
+- Microsoft's
+  [directory-change notification API](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-readdirectorychangesexw)
+  does not describe mutations to the watched directory itself; notification of
+  data size or write time can lag cached writes, and notification-buffer loss
+  is possible. An empty, drained or non-overflowed buffer is not a synchronous
+  statement about all current content, namespace and aliases.
+- Microsoft's
+  [opportunistic-lock API](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_request_oplock)
+  permits directory membership changes without waiting for the directory
+  lock owner's acknowledgment. A directory oplock (opportunistic lock) is
+  consequently a notification, not a recursively exclusive namespace hold.
+- The
+  [change journal](https://learn.microsoft.com/en-us/windows/win32/fileio/change-journal-records)
+  records the first mutation of a given reason during an open interval and may
+  combine later changes of that reason rather than emit an individual record.
+  Reading its
+  [volume journal](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_usn_journal)
+  is also not an ordinary group-scoped primitive; the documented
+  [journal operations require administrative authority](https://learn.microsoft.com/en-us/windows/win32/fileio/using-the-change-journal-identifier).
+  The last per-file journal position or a fresh directory generation
+  sample is not a complete nonlossy witness for an open mutation interval.
+
+Holding the existing lifecycle lock file does not exclude writers that do
+not participate in that lock. The stock retained-group registration verifies
+an exact current inventory and representations at intake; its body and
+directory-reader handles are then released. Repeating those reads or
+retaining snapshot observations at transaction boundaries does not add the
+missing exclusive authority or continuous mutation witness. The ordinary
+private publication namespace is not authority over an existing foreign
+material tree. Do not introduce volume-wide collection, privilege changes,
+access-control changes or mandatory monitoring to qualify this operation.
+
+**Next implementation, one owner boundary.** The actual material owner, not
+the closing card or a supplied manifest, must integrate its named original
+writer (or a genuinely authorized owner-recovery operation) with the
+existing physical lifecycle transaction. Before enabling this path:
+
+1. Establish that writer's actual publication/replacement/removal, import,
+   move and role-change paths for one complete, ordinary owner-relative
+   group. Bind one physical repository, work-item, directory, all current
+   members (including relevant aliases), complete versioned membership,
+   actual source revisions, typed material roles and declared outgoing
+   navigation. Include the authoritative ledger, original report and
+   immutable custody/association evidence in the protected source
+   generation. Existing ledger/custody rules remain authoritative.
+2. For historical recovery use the real owner and existing independent
+   group assessment and receiver: the current version-2 assessment must
+   cover the whole body or this exact source/destination relocation, and
+   complete applicable reading and non-applicability must actually cover
+   every member proposed for exclusion. A historical positive assessment
+   alone, an incomplete set, a different move, a missing owner, or an
+   unknown/manual source is not authority. One actual complete group is
+   the unit of recovery, not one fictitious run or review per attachment.
+   Reuse a genuine prior independent decision only within its proven scope.
+3. Select an actual owner-controlled storage/writer path that can retain
+   exclusive authority over this exact group, source ledger and custody,
+   or demonstrate a platform-qualified complete mutation witness. The
+   supported writer must settle outstanding mutations and prevent or
+   reliably detect out-of-owner ones. Unknown direct writers, unqualified
+   aliases, or an unavailable physical hold keep this path ineligible.
+   Do not declare the existing directory exclusive by configuration.
+   Acquire the real resource under the physical lifecycle owner before the
+   final stock group verification; retain it across admission, every
+   dependent effect, final verification and any necessary guarded rollback.
+   If the resource cannot be retained or its result cannot be established,
+   grant no close credit and report the affected source owner/version.
+4. Use the existing group report, validator, ledger, custody and parent
+   relocation transaction rather than a second ledger or generic role flag.
+   A historical recovery may need a full current body/digest acquisition and
+   directory traversal through the stock exact-group verifier. A future
+   continuously enrolled producer may avoid rereading independently
+   qualified unchanged opaque bodies only when it proves the same complete
+   current generation through its actual owner-controlled writes. Neither
+   path exempts ordinary report, ledger, custody or independent navigation
+   records; unadmitted sources continue through the strict ordinary scan.
+   Do not add an accepting interface before a real writer/resource
+   implements and can demonstrate this contract.
+
+**Observable acceptance before runtime admission.** A controlled populated
+root with a real owner and one current complete independently assessed group
+must close normally with all real links repaired, unrelated bytes unchanged
+and the existing unique closure, board and settlement verified. A genuine
+declared incoming link outside or alongside the group must not be lost.
+Missing, partial, nonpositive or wrong-move assessments; unowned direct writes;
+member addition, removal or replacement (including same-size content drift);
+ambiguous aliases; changed ledger/custody; and loss of the owner generation
+or observation resource must refuse the path. Exercise changes before
+admission, between link planning and effect, during settlement and on retry:
+preserve foreign bytes, use existing guarded rollback for an admitted effect,
+distinguish uncertain settlement from a before-effect refusal, and do not
+invent a successful receipt. Reuse the existing zero/one/many unrelated-member
+differential for future continuous producer qualification only. Do not claim
+a zero-read historical recovery.
+
+The original material writers and their qualified current generation in the
+existing affected root have not been identified. This decision provides no
+eligibility for that root, no historical data reprocessing, no privilege
+grant, and no approval to close an actual work item.
+
 ### Close with current-bug dispositions
 
 The existing close command consumes the active item's `bug-dispositions.json`:

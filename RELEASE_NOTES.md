@@ -14,6 +14,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   inputs cannot start a receiver attempt. Ordinary launch and installation do
   not accept this package, and older bundle formats retain their behavior.
 
+- Recorded the [historical attachment-group recovery contract](docs/work-item-execution-tracking.md#architecture-decision-recovering-current-attachment-groups-in-an-existing-root).
+  Recovery of an existing group requires its real owner, complete current
+  membership, independent relationship assessment and continuously retained
+  writer authority or qualified mutation evidence. Ordinary closure behavior,
+  existing historical groups and zero-read eligibility are unchanged.
+
 ## 2027-01-01
 
 - Optional Windows process diagnostics no longer turn an observer timeout or
