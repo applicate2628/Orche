@@ -5,6 +5,13 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2027-01-01
+
+- The ordinary Codex hook-prerequisite regression now checks the two
+  existing persistent receipt-writer service markers on a late refusal,
+  while preserving the exact unchanged-fixture and no-client-launch checks.
+  This is a test-only correction; installed behavior and trust are unchanged.
+
 ## 2026-12-31
 
 - Closing a work item now respects newer group reviews of the same retained
