@@ -178,8 +178,8 @@ def test_host_selected_registry_relative_link_is_stable_during_read(tmp_path, mo
     assert dict(resolve(path)._source) == dict(resolve(target)._source)
     original = dispatch._read_sdk_json
 
-    def change_link_after_read(registry, limit):
-        value = original(registry, limit)
+    def change_link_after_read(registry, limit, **kwargs):
+        value = original(registry, limit, **kwargs)
         path.unlink()
         path.symlink_to(replacement)
         return value
@@ -228,6 +228,73 @@ def test_host_registry_link_support_does_not_change_strict_request_binding(tmp_p
     create_fixture_symlink(path, target)
     with pytest.raises(dispatch.DispatchError, match='^E_CODEX_SDK_BINDING_INVALID$'):
         dispatch.read_binding(path)
+
+
+def test_host_selected_registry_rejects_stable_read_of_different_file(tmp_path, monkeypatch):
+    from sdk_execution import dispatch
+    from sdk_execution.contracts import json_text
+    from test_sdk_ledger import create_fixture_symlink
+
+    selected = replace(selection(tmp_path), auth_mode=owner.COPILOT_BYOK_AUTH_MODE, byok_base_url=ENDPOINT)
+    admitted = request(account_binding='named-provider')
+    target = tmp_path / 'registry-data.json'
+    other = tmp_path / 'other-fixture.json'
+    path = tmp_path / 'providers.json'
+    provider = dict(name=admitted.account_binding, baseUrl=ENDPOINT, apiKey=KEY, wireApi='responses')
+    model = dict(provider=admitted.account_binding, id=admitted.model)
+    payload = json_text(dict(providers=[provider], models=[model]))
+    target.write_text(payload, encoding='utf-8')
+    other.write_text(payload, encoding='utf-8')
+    create_fixture_symlink(path, target)
+    original = dispatch._read_sdk_json
+
+    # Controlled ordinary fixture: the stable reader observes another file.
+    # No actual race or change to the selected link is needed.
+    def different_file(registry, limit, **kwargs):
+        return original(other, limit, **kwargs)
+
+    monkeypatch.setattr(dispatch, '_read_sdk_json', different_file)
+    with pytest.raises(dispatch.DispatchError, match='^E_COPILOT_SDK_REGISTRY_PROFILE_INVALID$'):
+        dispatch.resolve_copilot_registry_profile(
+            admitted.account_binding, path=path, request=admitted, selection=selected,
+            revision='revision-1', source_environment={},
+        )
+
+
+def test_host_registry_expected_open_identity_refuses_before_payload(tmp_path, monkeypatch):
+    from pathlib import Path
+    from sdk_execution import dispatch
+
+    target = tmp_path / 'registry-data.json'
+    other = tmp_path / 'other-fixture.json'
+    target.write_text('{}', encoding='utf-8')
+    other.write_text('{}', encoding='utf-8')
+    info = target.lstat()
+    expected = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    original = Path.open
+
+    with other.open('rb') as opened:
+        class UnexpectedStream:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def fileno(self):
+                return opened.fileno()
+
+            def read(self, *args):
+                pytest.fail('Mismatched opened file must not be read')
+
+        def different_opened_file(registry, *args, **kwargs):
+            if registry == target:
+                return UnexpectedStream()
+            return original(registry, *args, **kwargs)
+
+        monkeypatch.setattr(Path, 'open', different_opened_file)
+        with pytest.raises(ValueError):
+            dispatch._read_sdk_json(target, 256, _expected_path_identity=expected)
 
 def test_named_host_profiles_bind_distinct_private_sources_before_effect(tmp_path, monkeypatch):
     selected = replace(selection(tmp_path), auth_mode="copilot-byok-openai", byok_base_url=ENDPOINT)

@@ -162,15 +162,30 @@ def _text(value: object) -> bool:
             and not any(ord(char) < 32 for char in value))
 
 
-def _read_sdk_json(path: Path, limit: int) -> Any:
+def _sdk_json_path_identity(value: os.stat_result) -> tuple[int, int, int, int]:
+    return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns
+
+
+def _read_sdk_json(
+    path: Path, limit: int, *,
+    _expected_path_identity: tuple[int, int, int, int] | None = None,
+) -> Any:
     """Read a bounded, stable JSON snapshot without following reparse points."""
     owner = _owner()
     owner.validate_no_reparse_components(path)
     before = path.lstat()
-    if not stat.S_ISREG(before.st_mode):
+    if (not stat.S_ISREG(before.st_mode)
+            or (_expected_path_identity is not None
+                and _sdk_json_path_identity(before) != _expected_path_identity)):
         raise ValueError()
     with path.open("rb") as stream:
         opened = os.fstat(stream.fileno())
+        # A Host-selected link binds this exact opened ordinary object,
+        # not merely an independently stable subsequent read.
+        if (_expected_path_identity is not None
+                and (not stat.S_ISREG(opened.st_mode)
+                     or _sdk_json_path_identity(opened) != _expected_path_identity)):
+            raise ValueError()
         raw = stream.read(limit + 1)
         after = os.fstat(stream.fileno())
     current = path.lstat()
@@ -182,10 +197,9 @@ def _read_sdk_json(path: Path, limit: int) -> Any:
     # Python/Windows path stat and handle fstat expose different ctime
     # semantics. Compare ctime only between handle observations, as the
     # runtime executable owner does; retain independent path identity.
-    path_identity = lambda value: (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns)
-    handle_identity = lambda value: (*path_identity(value), value.st_ctime_ns)
+    handle_identity = lambda value: (*_sdk_json_path_identity(value), value.st_ctime_ns)
     if (len(raw) > limit
-        or len({path_identity(v) for v in (before, opened, after, current, reopened)}) != 1
+        or len({_sdk_json_path_identity(v) for v in (before, opened, after, current, reopened)}) != 1
         or len({handle_identity(v) for v in (opened, after, reopened)}) != 1):
         raise ValueError()
     return strict_json(raw.decode("utf-8"), max_bytes=limit)
@@ -237,11 +251,11 @@ def _read_host_selected_json(path: Path, limit: int) -> Any:
             raise ValueError()
         if identity(path.lstat()) != link_identity or os.readlink(path) != destination:
             raise ValueError()
-        return target, (link_identity, destination, identity(final))
+        return target, _sdk_json_path_identity(final), (link_identity, destination, identity(final))
 
-    target, witness = selected_link()
-    value = _read_sdk_json(target, limit)
-    if selected_link() != (target, witness):
+    target, expected_identity, witness = selected_link()
+    value = _read_sdk_json(target, limit, _expected_path_identity=expected_identity)
+    if selected_link() != (target, expected_identity, witness):
         raise ValueError()
     return value
 

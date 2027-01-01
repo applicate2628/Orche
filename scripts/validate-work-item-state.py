@@ -10725,9 +10725,12 @@ def obligation_transfer_id(
 def _transfer_status_relation(
     item: Path, errors: list[str], *, _inputs=None, selected_status_bytes: bytes | None = None
 ) -> tuple[str, str] | None:
-    status = item if item.is_file() else item / "status.md"
-    if not status.is_file():
-        return None
+    # Supplied bytes are the caller's captured status authority. The owner
+    # still verifies its physical identity/currentness independently.
+    if selected_status_bytes is None:
+        status = item if item.is_file() else item / "status.md"
+        if not status.is_file():
+            return None
     try:
         if selected_status_bytes is not None:
             if not isinstance(selected_status_bytes, bytes):

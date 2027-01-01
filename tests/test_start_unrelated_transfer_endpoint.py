@@ -102,3 +102,44 @@ def test_unrelated_start_cannot_ignore_unknown_or_changed_transfer_endpoint(tmp_
     else:
         assert successor.read_bytes() == changed
     assert all(p.read_bytes() == data for p, data in retained.items())
+
+def test_captured_transfer_relation_does_not_depend_on_new_name_probe(tmp_path):
+    fixture, module, root, validator, slug, candidate, proposal, successor, retained = _setup(tmp_path)
+    original = successor.read_bytes()
+    expected = (fixture["slug"], fixture["operationId"])
+    errors = []
+    assert validator._transfer_status_relation(successor, errors) == expected
+    assert not errors
+
+    # A parser-only name observation is deliberately unavailable in this
+    # benign fixture. The real owner already captured the complete bytes;
+    # stock physical capture/verification outside the parser is unchanged.
+    relation_reader = validator._transfer_status_relation
+    path_type = type(successor)
+    is_file = path_type.is_file
+    captured = []
+
+    def unavailable_name(path, *args, **kwargs):
+        if path == successor or path == successor / "status.md":
+            return False
+        return is_file(path, *args, **kwargs)
+
+    def read_relation(item, errors, **kwargs):
+        if item != successor or kwargs.get("selected_status_bytes") is None:
+            return relation_reader(item, errors, **kwargs)
+        assert kwargs["selected_status_bytes"] == original
+        captured.append(item)
+        with patch.object(path_type, "is_file", unavailable_name):
+            return relation_reader(item, errors, **kwargs)
+
+    observations = []
+    with patch.object(validator, "_transfer_status_relation", read_relation):
+        errors = validator.validate_obligation_transfer_ownership(
+            root, _ordinary_start_backlog=candidate,
+            _disjoint_endpoint_observations_out=observations)
+    assert captured == [successor]
+    assert errors == []
+    assert observations == [], "complete relation was incorrectly observed as absent"
+    assert successor.read_bytes() == original
+    assert candidate.is_file()
+    assert all(p.read_bytes() == data for p, data in retained.items())
