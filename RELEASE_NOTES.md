@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Refreshed the provider-prompt transport catalog for the already reviewed
+  managed-review process runner. The supplier can admit the exact current
+  source again and still refuses stale transport digests before assembly.
+  Runtime behavior, trust, and placement are unchanged.
+
 - Added an explicit, source-only managed navigation owner session for a
   fresh empty controlled root. Actual committed candidate, start, status,
   and current-bug producers can provide an in-process navigation projection
