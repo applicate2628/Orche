@@ -21686,11 +21686,6 @@ def test_successor_terminal_removal_defers_after_owned_image_release_failure(tmp
     assert native_owners[0]._directories == [] and native_owners[0]._parent is None
 
 
-for _name, _function in tuple(globals().items()):
-    if _name.startswith("test_") and callable(_function):
-        setattr(_UnittestAdapter, _name, _adapt_test(_function))
-
-
 def test_registered_archive_anchor_respects_native_storage_equivalence(tmp_path):
     module = load_module()
     work_items = tmp_path / "repo/work-items"
@@ -21716,3 +21711,8 @@ def test_registered_archive_anchor_respects_native_storage_equivalence(tmp_path)
         assert len(locations) == 1 and locations[0].samefile(flat)
     else:
         assert locations == []
+
+
+for _name, _function in tuple(globals().items()):
+    if _name.startswith("test_") and callable(_function):
+        setattr(_UnittestAdapter, _name, _adapt_test(_function))
