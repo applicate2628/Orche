@@ -548,7 +548,8 @@ ADDITIONAL_STOCK_SKILL_ACCEPTED_PRIOR_TREE_SHA256 = {
                              '000eb22bcaee14899d2945c0d78c146a1b1305760a1c86ed98c85094d98f40c1': '34961cb0291fb0810cb3338c6da9f89803b00f0cd2a37445055cc469b61c5278',
                              '3fe339f5922ac264581a22e070ba096761d7f6daf87ae63bdf3700c60c568348': '4654d2c6d2d76b9620f33c6473f19f0bd3e994488db238a2a3d49640fedcc1cd',
                              '7f44a8193059be78d011f5a8225fef16c2a4b542c1f9cbafa521d0da84b609fb': '8f164a6f5a7ed065017d00e5c504e08071434e58234dcd9f73974015017678e5',
-                             '49d575ee6ab431d05f779c7e2bed5d8a03a05a346617c2db7fb7f45a78a4673c': '4b1f9243dae23f8683837ac73822d95696af2bffac95fe4d94ba9cce77d2957f'},
+                             '49d575ee6ab431d05f779c7e2bed5d8a03a05a346617c2db7fb7f45a78a4673c': '4b1f9243dae23f8683837ac73822d95696af2bffac95fe4d94ba9cce77d2957f',
+                             '8308833df96cd94487aaac5a2f125bc78ccf1dd9c8aade7cc5558257e04d02dd': 'ab9b32478b38b040af9a8abb0b3d2dda189f944d1131260247b0d31dce395fcd'},
  'manual-repo-transfer': {'03c0c2fd12a8273f8325fb145dc2b8e9e97502e497649fc2d474988a9f95070b': '5131cc4d18265cba6d7abf10225d717e3d8ac2a8b0f683efc803ca610dc95674',
                           '08adbe09ea67b47c77d5dc9c29965c1b487e9e7ea373dbea27da04266b6af632': '0da6838dff54201df4bf0c8e646d026d482ed8927ca095c083faaa6c9f9b1584',
                           '45fc1efc9f0558664afb1f386c5fc7ac2692a607fb8c7be6265b2cfc4d10029b': 'b77943d890facaec63168048fcc9f16d9e8f2ac4b66aac8783a9eaf751ceaa86',
@@ -583,7 +584,8 @@ ADDITIONAL_STOCK_SKILL_ACCEPTED_PRIOR_TREE_SHA256 = {
                            '7811b4e5e0323d6db1f6fb43ce4f681dbd20cf85d157191ffc748ab25ef43130': 'bed17414aed90df60b6bb251f0ac8be0c545eed44e121757f8d706f2974dd138',
                            '0c2c48c856bef241047085c7deb500a2e9075d3697dc380cd393ea1339b5fe69': 'e3cb1b642b4430ea7acc56f09ee54e0291af842cbefb6692f721901424e7fe21',
                            '34577dffab5499f8c750cdf8a373809e83ecf2448faf39e38b9927e85de7a605': '83f281367d007d9fd222394331807c245e13c0bbdf357303e8b7474dde01dc35',
-                            '2c6b9629fe528192ea37a74a8150920e4a3db4800af018bdf198ed9723b32764': '7bd5c181a8f3a3d8aef98ba313e6d291c992fd92f8a2b87276096108ba3d4a7c'},
+                            '2c6b9629fe528192ea37a74a8150920e4a3db4800af018bdf198ed9723b32764': '7bd5c181a8f3a3d8aef98ba313e6d291c992fd92f8a2b87276096108ba3d4a7c',
+                           'd47194322234f195904f5fc6b688ec46a1fda5739dcab9eceecf9839608244d5': '1c526aa7079600bb5c00a038fd67ec7696a9178bfdbd7c01062545fc12cff0f1'},
  'second-opinion': {'b82628910567799a6f03962f3ec0289cb47b4607093c074466b1a2656b53f432': 'b8b8d488ce57f60d19afcf2ccf152be16e9f47c096638b06317cb21882238825',
                     'd3f1e93ddb6641b21e05c13e28e1f291137e608922c00c00a59fa28ccad54741': '2f65f8de5fca6dee975bd01859e60527d15208325339e2dbf50d916d5e1d10b5',
                     'f9a2114c8baead9ec8a259288ff74e157af60864c9f3d70ba0bcc52154b2b4b6': '7be172e27fac00bd7bfde542d7bd87b9a1dd874caee15b90c06d0b292201fc60',
@@ -1287,19 +1289,29 @@ class _WindowsBoundNode:
         if self.handle is not None or self.descriptor is not None:
             return self
         ctypes, _wintypes, kernel, *_rest = self._api()
-        if self.purpose not in {"observe", "parent", "attributes", "dispose", "scalar-writer", "readonly", "readonly-metadata"}:
+        if self.purpose not in {"observe", "parent", "attributes", "dispose", "scalar-writer", "readonly",
+                                "readonly-metadata", "receipt-writer"}:
             raise ValueError("E_MUTABLE_PATH_POSTCONDITION: missing native creator custody")
+        if self.purpose == "receipt-writer" and (self.follow or self.read_security):
+            raise ValueError("E_MUTABLE_PATH_POSTCONDITION: invalid receipt writer observation")
         access = (0x12019F if self.purpose == "parent" else
                   0x80 if self.purpose == "readonly-metadata" else 0x81 | (0x10100 if self.purpose == "dispose" else 0)
                   | (0x100 if self.purpose == "attributes" else 0))
         if self.purpose == "scalar-writer":
             # Ordinary byte mutation and READ_CONTROL only: no security mutation rights.
             access = 0x120083  # SYNCHRONIZE | READ_CONTROL | READ_ATTRIBUTES | READ/WRITE_DATA
+        if self.purpose == "receipt-writer":
+            access = 0x100083  # SYNCHRONIZE | READ_ATTRIBUTES | READ/WRITE_DATA
         if self.read_security:
             access |= 0x20000  # READ_CONTROL; no WRITE_DAC/WRITE_OWNER or privilege.
         share = 7 if self.purpose in {"observe", "parent"} else 1
         flags = 0x2000000 | (0 if self.follow else 0x200000)
-        if self.purpose in {"readonly", "readonly-metadata"}:
+        if self.purpose == "receipt-writer":
+            # Peer writers use the existing byte lock, not exclusive file
+            # sharing. Do not follow, create, permit deletion or open directories.
+            share = 3
+            flags = 0x200000  # FILE_FLAG_OPEN_REPARSE_POINT
+        if self.purpose in {"readonly", "readonly-metadata", "receipt-writer"}:
             flags |= 0x00100000  # FILE_FLAG_OPEN_NO_RECALL; never a hydration request.
         handle = kernel.CreateFileW(str(self.path), access, share, None, 3, flags, None)
         if handle == ctypes.c_void_p(-1).value:
@@ -2270,6 +2282,23 @@ def _installer_failure_text(error: BaseException) -> str:
                      or (identity == "E_CANONICAL_SKILL_ADOPTION_REQUIRED" and adoption[0] != "lead"))):
                 prefix = "" if adoption[0] == "lead" else adoption[0] + "="
                 additions.append("adoption=" + prefix + "tree-v2:" + adoption[1])
+        if typed and attributes is not None and identity == "E_WINDOWS_SECURITY_CREATION_MISMATCH" and context == "security-creation":
+            evidence = dict.get(attributes, "_windows_security_creation_diagnostic")
+            if type(evidence) is tuple and len(evidence) == 7:
+                node, owner, group, dacl, control, control_class, ordinal = evidence
+                matches = (owner, group, dacl, control)
+                if (type(node) is str and node in {"file", "directory"}
+                        and all(type(value) is bool for value in matches) and not all(matches)
+                        and type(control_class) is str
+                        and control_class in {"equal", "automatic-inheritance-only", "other-difference"}
+                        and control == (control_class == "equal")
+                        and (ordinal is None or type(ordinal) is int and 1 <= ordinal <= 0x7FFFFFFF)):
+                    values = tuple("true" if value else "false" for value in matches)
+                    ordinal_text = "unavailable" if ordinal is None else str(ordinal)
+                    additions.append(
+                        f"windows-security-creation=node:{node};ordinal:{ordinal_text};owner-equal:{values[0]}"
+                        f";group-equal:{values[1]};ordered-dacl-equal:{values[2]};control-equal:{values[3]}"
+                        f";control-class:{control_class}")
         if typed and attributes is not None and identity == "E_HOOK_HEALTH_FAILED" and context == "health":
             cleanup = dict.get(attributes, "_posix_hook_health_cleanup")
             if cleanup is None:
@@ -2454,6 +2483,47 @@ class _InstallFailure(RuntimeError):
         error._receipt_drift_diagnostic = _InstallFailure.receipt_drift_value
         return error
 
+    @staticmethod
+    def windows_security_creation_mismatch(kind: str, expected: _WindowsSecurityImage,
+                                           created: _WindowsSecurityImage) -> "_InstallFailure":
+        """Capture only passive equality results from the two already-read policy images."""
+        node = kind if type(kind) is str and kind in {"file", "directory"} else None
+        error = _InstallFailure("E_WINDOWS_SECURITY_CREATION_MISMATCH", "security-creation",
+                                ValueError("security creation" if node is None else node + " security creation"))
+        try:
+            if node is None or type(expected) is not _WindowsSecurityImage or type(created) is not _WindowsSecurityImage:
+                return error
+            before, after = expected.policy, created.policy
+            if any(type(policy) is not tuple or len(policy) != 4
+                   or any(type(member) not in (bytes, type(None)) for member in policy[:3])
+                   or type(policy[3]) is not int or not 0 <= policy[3] <= 0xFFFF
+                   for policy in (before, after)):
+                return error
+            matches = tuple(left == right for left, right in zip(before, after))
+            if not all(matches):
+                control_class = ("equal" if matches[3] else "automatic-inheritance-only"
+                                 if before[3] ^ after[3] == 0x0400 else "other-difference")
+                error._windows_security_creation_diagnostic = (node, *matches, control_class, None)
+        except BaseException:
+            pass  # Optional evidence must never replace the original refusal.
+        return error
+
+    def _record_windows_creation_ordinal(self, ordinal: int) -> None:
+        try:
+            storage = _passive_owner_storage(BaseException, self)
+            if (type(self) is not _InstallFailure or storage is None
+                    or type(dict.get(storage, "stable_id")) is not str
+                    or dict.get(storage, "stable_id") != "E_WINDOWS_SECURITY_CREATION_MISMATCH"
+                    or type(dict.get(storage, "context")) is not str
+                    or dict.get(storage, "context") != "security-creation"):
+                return
+            evidence = dict.get(storage, "_windows_security_creation_diagnostic")
+            if (type(evidence) is tuple and len(evidence) == 7 and evidence[-1] is None
+                    and type(ordinal) is int and 1 <= ordinal <= 0x7FFFFFFF):
+                dict.__setitem__(storage, "_windows_security_creation_diagnostic", (*evidence[:-1], ordinal))
+        except BaseException:
+            pass  # The nearest valid construction observation wins; refusal is unchanged.
+
     severity = "fatal"
 
     def __init__(
@@ -2525,6 +2595,12 @@ class _InstallFailure(RuntimeError):
             retained_errors=(self,) if _copy_setter_operation_errors(self) else (), association_source=self,
             adoption=dict.get(source, "_installer_adoption"),
             peer_receipt_lookup_not_found=dict.get(source, "_installer_peer_receipt_lookup_not_found"))
+        if (type(self) is _InstallFailure and type(dict.get(source, "stable_id")) is str
+                and dict.get(source, "stable_id") == "E_WINDOWS_SECURITY_CREATION_MISMATCH"
+                and type(dict.get(source, "context")) is str and dict.get(source, "context") == "security-creation"):
+            evidence = dict.get(source, "_windows_security_creation_diagnostic")
+            if type(evidence) is tuple:
+                result._windows_security_creation_diagnostic = evidence
         return result
 
 
@@ -4864,8 +4940,8 @@ class _InstallTransaction:
                             node = replace(node, security=created.security_image())
                             record(path, node)
                     if security_image is not None and node.security != security_image:
-                        raise _InstallFailure("E_WINDOWS_SECURITY_CREATION_MISMATCH", "security-creation",
-                                              ValueError("directory security creation"))
+                        raise _InstallFailure.windows_security_creation_mismatch(
+                            "directory", security_image, node.security)
                 return node
         if parent_descriptor is None:
             os.mkdir(path, mode)
@@ -5014,8 +5090,8 @@ class _InstallTransaction:
                                 node = replace(node, security=created.security_image())
                                 record(target, node)
                         if security_image is not None and node.security != security_image:
-                            raise _InstallFailure("E_WINDOWS_SECURITY_CREATION_MISMATCH", "security-creation",
-                                                  ValueError("file security creation"))
+                            raise _InstallFailure.windows_security_creation_mismatch(
+                                "file", security_image, node.security)
                     fill(incoming, created.descriptor, node.security)
             else:
                 outgoing = (os.open(target.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -5294,6 +5370,10 @@ class _InstallTransaction:
             return actual
         except BaseException as exc:
             original = exc
+            if type(exc) is _InstallFailure:
+                # Each mismatch producer records its newly created member before
+                # refusing. Later observations replace that unique map key.
+                exc._record_windows_creation_ordinal(len(actual))
             raise
         finally:
             failures = []
@@ -14764,9 +14844,15 @@ def _install_hooks(
     codex_command = None
     if health_module is not None and not preview:
         codex_command = _resolve_codex_hook_client(health_module)
+    # Same-release native selection owns only its marker, not sibling commands or trust keys.
+    native_only_marker = (
+        native.marker if native is not None and prior_installed_root == installed_root else None
+    )
     selected_by_marker = {spec[0]: spec for spec in selected_specs}
     relocated = set()
     for marker, event, expected_entry in scoped_transitions:
+        if native_only_marker is not None and marker != native_only_marker:
+            continue
         successor = selected_by_marker.get(marker)
         if successor is not None and successor[2] == event:
             # The update owner carries handler metadata to the new matcher.
@@ -14819,6 +14905,8 @@ def _install_hooks(
         )
     for marker, script, event, matcher in selected_specs:
         if marker in relocated:
+            continue
+        if native_only_marker is not None and marker != native_only_marker:
             continue
         if owned or preview:
             install_selected((marker, script, event, matcher))
@@ -15205,7 +15293,41 @@ def _verify_files(
 
 def _declared_legacy_consumer_paths(base: Path, logical: str) -> list[Path]:
     peer = base / logical
-    return [peer, *peer.iterdir()] if peer.is_dir() else [peer]
+    try:
+        try:
+            info = peer.stat()
+        except FileNotFoundError:
+            return [peer]  # The lexical link can still be a declared consumer.
+        return [peer, *peer.iterdir()] if stat.S_ISDIR(info.st_mode) else [peer]
+    except OSError as exc:
+        raise _InstallFailure("E_SHARED_LAYOUT_MIGRATION_REQUIRED", "migration", exc) from exc
+
+
+def _posix_peer_manifest_present(manifest: Path) -> bool:
+    """Distinguish an absent name from an unresolved peer namespace."""
+    try:
+        try:
+            manifest.lstat()
+        except FileNotFoundError:
+            for parent in manifest.parents:
+                try:
+                    info = parent.lstat()
+                except FileNotFoundError:
+                    continue
+                # A dangling directory link cannot vouch for an absent child.
+                if stat.S_ISLNK(info.st_mode):
+                    info = parent.stat()
+                if not stat.S_ISDIR(info.st_mode):
+                    raise NotADirectoryError(errno.ENOTDIR, "peer manifest parent is not a directory")
+                try:
+                    manifest.lstat()
+                except FileNotFoundError:
+                    return False
+                return True
+            raise
+        return True
+    except OSError as exc:
+        raise _InstallFailure("E_SHARED_LAYOUT_MIGRATION_REQUIRED", "migration", exc) from exc
 
 
 def _claude_transport_layout_slot(path: Path, *, allow_absent: bool = False) -> bool:
@@ -15370,7 +15492,7 @@ def _require_provider_copy_isolation(root, provider, mode, target, project, *, r
             manifest = transport / "shared" / TRANSPORT_PROJECTION_MANIFEST
             observation = (
                 _hold_windows_peer_manifest(root, base, mode, client, manifest)
-                if os.name == "nt" else nullcontext(manifest.exists() or manifest.is_symlink())
+                if os.name == "nt" else nullcontext(_posix_peer_manifest_present(manifest))
             )
             with observation as present:
                 if present:
@@ -16573,8 +16695,51 @@ def _install_receipt_writers(root: Path, paths, *, dry_run: bool, fresh_allowed:
             domains = tuple(module.bind_receipt(path, fresh_allowed=fresh_allowed) for path in paths)
         except FileNotFoundError as error:
             raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY") from error
-        with module.receipt_writers(domains) as check:
+        native_namespace = (_load_module_from_path(
+            "orche_install_private_namespace", root / "scripts/private_object_namespace.py")
+            if os.name == "nt" else None)
+
+        @contextmanager
+        def open_marker(path):
+            def direct_proof(handle):
+                attributes, tag = _WindowsBoundNode.attribute_tag_from_handle(handle)
+                if attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY) or tag:
+                    raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
+                return _WindowsBoundNode.proof_from_handle(handle)
+
+            # Default Windows lstat may disguise a cloud placeholder. Keep
+            # the original metadata reference through the native data-open,
+            # which must itself neither follow nor recall the final entry.
+            with ExitStack() as owned:
+                try:
+                    with _exposed_hook_snapshot_placeholders():
+                        with native_namespace.WindowsPrivateObjectOwnerV1.hold_metadata_absolute(path) as handle:
+                            if handle is None:
+                                raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
+                            proof = direct_proof(handle)
+                            bound = owned.enter_context(_WindowsBoundNode(path, purpose="receipt-writer"))
+                            if direct_proof(bound.live_handle) != proof or not bound.ordinary_single_link():
+                                raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
+                            bound.python_metadata(writable=True)
+                except ValueError as error:
+                    raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_UNAVAILABLE") from error
+
+                def verify_opened(fd):
+                    try:
+                        with _exposed_hook_snapshot_placeholders():
+                            if (fd != bound.descriptor or direct_proof(bound.live_handle) != proof
+                                    or not bound.ordinary_single_link()):
+                                raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_IDENTITY")
+                    except ValueError as error:
+                        raise module.LeaseError("E_INSTALL_RECEIPT_WRITER_UNAVAILABLE") from error
+
+                # The same native data handle is converted once, then held for
+                # payload admission, the existing peer lock and settlement.
+                yield bound.descriptor, verify_opened
+
+        with module.receipt_writers(domains, open_marker=open_marker if native_namespace is not None else None) as check:
             yield check
+
     except module.LeaseError as error:
         raise _InstallFailure(str(error), "transaction", error) from error
 

@@ -32,3 +32,8 @@ pub use transfer_copy::{copy_private_tree, CopyMode, PublishedStep, Receipt as C
 // Pure observation only; this does not grant authority to install or recover.
 #[path = "hotship/journal.rs"]
 pub mod hotship;
+
+#[cfg(feature = "native-dispatcher")]
+mod preview;
+#[cfg(feature = "native-dispatcher")]
+pub use preview::review::{ReviewProgress, assemble_review};

@@ -3452,6 +3452,8 @@ class _WindowsBackendV1:
         exit_code: int | None = None
         reader_threads: list[threading.Thread] = []
         writer_thread: threading.Thread | None = None
+        launch_custody = job_helper.WindowsJobLaunchCustodyV1()
+        launch_handoff_complete = False
         job_process: Any | None = None
         helper: Any | None = None
 
@@ -3602,6 +3604,10 @@ class _WindowsBackendV1:
             return thread
 
         def cleanup_windows_backend(remaining: float) -> None:
+            nonlocal job_process
+            # The caller-owned slot survives interruption before launch returns.
+            if job_process is None:
+                job_process = launch_custody.owner
             before = len(issues)
             deadline = min(final_cleanup_deadline(), time.monotonic() + remaining)
             threads = (*reader_threads, *((writer_thread,) if writer_thread else ()))
@@ -3611,7 +3617,11 @@ class _WindowsBackendV1:
                     issues.append("PSV1-RESOURCE-CLOSE")
             if job_process is not None:
                 closure = job_process.settle(deadline, terminate=True)
-                if not closure.complete:
+                if not launch_handoff_complete and launch_custody.owner is job_process:
+                    record_job_closure(closure)
+                    if not closure.complete and not closure.issues:
+                        issues.append("PSV1-TREE-SETTLEMENT")
+                elif not closure.complete:
                     issues.extend(closure.issues or ("PSV1-TREE-SETTLEMENT",))
             for name in (
                 "thread",
@@ -3661,6 +3671,7 @@ class _WindowsBackendV1:
                     )
 
             job_process = helper.WindowsJobOwnerV1.launch(
+                custody=launch_custody,
                 executable=str(request.resolved_executable),
                 argv=request.argv,
                 cwd=validated_cwd.canonical_absolute,
@@ -3679,6 +3690,7 @@ class _WindowsBackendV1:
             ownership_confirmed = True
             for name in handles:
                 register_handle(name, handles[name])
+            launch_handoff_complete = True
             primary_thread_closed = handles["thread"] is None
             def take_parent(name: str) -> tuple[int, str]:
                 resource_name = f"{handle_prefix}{name}_parent"
@@ -3868,6 +3880,8 @@ class _WindowsBackendV1:
             closure = getattr(exc, "windows_job_closure", None)
             if closure is not None:
                 record_job_closure(closure)
+            elif not pending and not launch_handoff_complete and launch_custody.owner is not None:
+                lifecycle.close_resource(backend_resource_name, final_cleanup_deadline())
             elif job_process is not None and not pending:
                 record_job_closure(job_process.settle(final_cleanup_deadline(), terminate=True))
         except BaseException as exc:
@@ -3890,7 +3904,11 @@ class _WindowsBackendV1:
                 if closure is not None:
                     record_job_closure(closure)
             else:
-                if job_process is not None and not pending:
+                if not pending and not launch_handoff_complete and launch_custody.owner is not None:
+                    # Retain an uncertain close in the existing lifecycle without
+                    # replacing the interruption or retrying an ambiguous effect.
+                    lifecycle.close_resource(backend_resource_name, final_cleanup_deadline())
+                elif job_process is not None and not pending:
                     job_process.settle(final_cleanup_deadline(), terminate=True)
                 raise
         if internal_probe:

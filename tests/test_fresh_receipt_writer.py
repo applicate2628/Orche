@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -40,6 +41,91 @@ def snapshot(home):
 
 
 class FreshWriterTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows native marker observation")
+    def test_native_cloud_marker_refuses_before_payload_open(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            (home / ".claude").mkdir()
+            slot = home / ".claude" / PROVIDER
+            marker = lease.bind_receipt(slot, native_only=True).lock
+            marker.write_bytes(b"ORCHE RECEIPT WRITER LEASE v1\n")
+            before = snapshot(home)
+            ordinary = marker.lstat()
+            self.assertFalse(ordinary.st_file_attributes & 0x400)
+            real_open = os.open
+
+            def guard_data_open(path, flags, *args, **kwargs):
+                if Path(path) == marker and flags & os.O_RDWR:
+                    self.fail("unadmitted marker reached the data-open boundary")
+                return real_open(path, flags, *args, **kwargs)
+
+            # Only the native metadata observation reports an invalid opaque
+            # marker. Python's ordinary lstat sees a direct regular fixture.
+            # No real cloud object or sync provider is created or accessed.
+            with mock.patch.object(installer._WindowsBoundNode, "attribute_tag_from_handle",
+                                   return_value=(0x80420, 0x9000601A)):
+                with mock.patch.object(os, "open", side_effect=guard_data_open):
+                    with self.assertRaisesRegex(installer._InstallFailure,
+                                                "E_INSTALL_RECEIPT_WRITER_IDENTITY"):
+                        with installer._install_receipt_writers(ROOT, (slot,), dry_run=False):
+                            self.fail("invalid native marker acquired a writer")
+            self.assertEqual(snapshot(home), before)
+
+    @unittest.skipUnless(os.name == "nt", "Windows native marker observation")
+    def test_marker_change_at_data_handle_admission_refuses_before_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            (home / ".claude").mkdir()
+            slot = home / ".claude" / PROVIDER
+            marker = lease.bind_receipt(slot, native_only=True).lock
+            marker.write_bytes(b"ORCHE RECEIPT WRITER LEASE v1\n")
+            before = snapshot(home)
+            real_tag = installer._WindowsBoundNode.attribute_tag_from_handle
+            real_open = os.open
+            kernel = installer._WindowsBoundNode._api()[2]
+            real_create = kernel.CreateFileW
+            observed = []
+            data_opens = []
+
+            def marker_metadata(handle):
+                if not observed:
+                    observed.append(True)
+                    return real_tag(handle)
+                # Synthetic classification drift only; the physical fixture is
+                # an ordinary file throughout this test.
+                return 0x80420, 0x9000601A
+
+            def guard_path_open(path, flags, *args, **kwargs):
+                if Path(path) == marker and flags & os.O_RDWR:
+                    self.fail("ordinary marker reopen reached unqualified data access")
+                return real_open(path, flags, *args, **kwargs)
+
+            def guard_native_open(path, access, share, security, disposition, flags, template):
+                if Path(path) == marker:
+                    # Inspect the actual final-entry request before calling the
+                    # real native API: data/attributes + synchronize, peer
+                    # read/write sharing, OPEN_EXISTING, no-follow/no-recall.
+                    self.assertEqual((access, share, disposition, flags), (0x100083, 3, 3, 0x300000))
+                    self.assertIsNone(security)
+                    self.assertIsNone(template)
+                    data_opens.append(True)
+                return real_create(path, access, share, security, disposition, flags, template)
+
+            with (mock.patch.object(installer._WindowsBoundNode, "attribute_tag_from_handle",
+                                    side_effect=marker_metadata),
+                  mock.patch.object(kernel, "CreateFileW", side_effect=guard_native_open),
+                  mock.patch.object(os, "open", side_effect=guard_path_open),
+                  mock.patch.object(os, "read", side_effect=AssertionError("unadmitted marker payload read"))):
+                with self.assertRaisesRegex(installer._InstallFailure,
+                                            "E_INSTALL_RECEIPT_WRITER_IDENTITY"):
+                    with installer._install_receipt_writers(ROOT, (slot,), dry_run=False):
+                        self.fail("invalid native marker acquired a writer")
+            self.assertEqual(data_opens, [True])
+            self.assertEqual(snapshot(home), before)
+            with installer._install_receipt_writers(ROOT, (slot,), dry_run=False) as check:
+                check()
+            self.assertEqual(snapshot(home), before)
+
     def test_contention_before_and_during_first_materialization(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory).resolve()
@@ -60,6 +146,20 @@ class FreshWriterTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(snapshot(home), before)
             self.assertFalse(list((home / ".agents/skills").iterdir()))
+
+    def test_exception_releases_established_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            (home / ".agents").mkdir()
+            (home / ".codex").mkdir()
+            with self.assertRaisesRegex(RuntimeError, "fixture interruption"):
+                with scope(home, False) as check:
+                    check()
+                    before = snapshot(home)
+                    raise RuntimeError("fixture interruption")
+            result = attempt(home, fresh=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(snapshot(home), before)
 
     def test_newly_observed_parent_cannot_be_substituted(self):
         with tempfile.TemporaryDirectory() as directory:

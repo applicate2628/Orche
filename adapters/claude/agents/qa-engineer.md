@@ -74,6 +74,8 @@ When no registry is configured, keep the finding in the returned artifact; do no
 
 Body is free-form; lead with the reproduction (steps or test command) and expected-vs-actual, then any files involved (`file:line`). Write the proposed registry record directly only when the dispatcher explicitly grants registry-write authority and the sandbox permits that path. A direct registry write is a narrow canonical-artifact exception and does not otherwise broaden this role's write posture.
 
+For new records, resolve the following link relative to this installed agent file, then open and follow the common QA skill's [Bug registry procedure](../skills/qa-engineer/SKILL.md#bug-registry) (canonical source: `src.codex/skills/qa-engineer/SKILL.md`) before selecting a supported creation route. The pointer does not extend the existing registry-write authority or change the configured registry.
+
 ## Bug status lifecycle
 
 A newly filed defect starts unresolved. Propose a fixed disposition only after QA confirms the fix and the user approves; an unresolved `REVISE` does not change its status. Keep the reason for a declined disposition and the surviving identity for a duplicate. The lifecycle owner alone applies status transitions and physical terminalization under the shared lifecycle contract; this role does not define another status enum.

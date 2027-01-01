@@ -5,7 +5,161 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2026-12-31
+
+- Closing a work item now respects newer group reviews of the same retained
+  attachment. An applicable or unresolved finding for the current move cannot
+  be overridden by an older individual approval. A group receipt alone still
+  does not prove that the attachment and its inventory are current.
+
+- Retained group review distinguishes proven separate namespace entries from
+  ambiguous alternate spellings before reusing an individual decision.
+  A group review of another relocation no longer overrides ordinary native
+  attachment admission and owner-journal verification.
+
+- Retained group closure now checks selected current native address identities
+  without a spelling-only shortlist or sibling inventory. This includes
+  available alternate directory/member spellings, and leaves unresolved
+  address evidence held only for the affected current owner decision.
+
+- A missing historical group member no longer vetoes an independently
+  admitted native format outside the ZIP/Word group review domain. Possible
+  ZIP/Word members and exact individual claims retain their required checks;
+  uncertain overlap does not displace an older confirmed group hold.
+
+- Deferring an unresolved group no longer treats an alternate native
+  spelling of an individual attachment as absence. Proven unrelated
+  native directories remain outside this check.
+
+- Strict incoming-link verification preserves the authoritative UTF-8 codec
+  for live status records even when they contain no links. Malformed status
+  metadata is refused rather than treated as opaque prose; ordinary Markdown
+  keeps its reversible decoding. This preserves the required status guard
+  of the reviewed retained-attachment changes.
+
+- Incoming-link regression coverage now verifies the existing typed refusal
+  for an unreadable owning ledger, including its ledger identity, read phase,
+  and original cause. Invalid attachment payloads remain separately refused;
+  this reconciles the test with the existing operator diagnostic contract
+  without changing production behavior.
+
+- Exact-commit preparation checks the assembled EXE size when binding a
+  detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
+  without shipping the source-evidence file or authorizing a receiver.
+
+- Windows installation checks the native type of its existing receipt writer
+  marker and opens it without following or recalling the final entry, before
+  checking or locking that same data handle. A cloud or other reparse marker
+  is preserved and refused even when ordinary metadata disguises it; ordinary
+  markers keep their existing physical identity and peer writer exclusion.
+
+- The isolated Windows receipt-writer regression also verifies the actual
+  existing-file native open request, including no-follow/no-recall and peer
+  sharing, before exercising refusal without payload access. This is test
+  evidence on an ordinary fixture, not qualification of a synced profile.
+
+- Both QA entrypoints now discover the same optional current-bug creation
+  procedure from the canonical common skill. For a new canonical bug an
+  available installed lifecycle owner is preferred; older helpers and
+  other configured registries retain the existing authorized write route.
+  An attempted or uncertain creation is not retried as a direct write.
+
+- Windows installer security-creation refusals now report bounded node type,
+  construction member ordinal when available, and component equality outcomes.
+  They expose no access-control values or paths and keep exact creation
+  checks, refusal, inheritance handling and rollback unchanged.
+
+- Creation-security diagnostics ignore malformed identity metadata rather than
+  evaluating it, preserving the original refusal and its recovery outcome.
+
+- In-process ledger validation now drops its temporary row snapshots after
+  each projection instead of keeping them alive until a later garbage
+  collection. Journal checks, diagnostics and written bytes are unchanged.
+
+- Hook-health failures with diagnostic text that cannot be encoded as UTF-8
+  still produce the bounded fatal result, keeping the existing failure identity
+  and using a fixed cause instead of an encoding traceback. Existing control,
+  refusal and installation behavior is unchanged.
+
+- Source-pack validation binds the exact Codex addendum already accepted in
+  PR #218, including its unpinned Astra latest-version guidance. The existing
+  normalized fingerprint now matches that source; routing, approval and
+  integrity checks are unchanged.
+
+- Regenerated the two selected Lead successor tree digests for the exact
+  checked validator. All 19 admitted origins and both approved companion
+  pairs retain the existing decisions.
+
+- The shared Goal rule distinguishes an ordinary Lead-only wait from stopping
+  already-running bounded specialist assignments. Where the host supports
+  continued execution, they may finish their existing authorized work before
+  the Lead reconciles their results on resume. No new dispatch or expanded
+  effects are admitted; explicit stops, native Goal pauses, authority, resource
+  bounds, custody and host cancellation remain binding.
+
+- Codex routing contract checks now distinguish the existing configuration-driven
+  provider selection from separately selected SDK routes. The test expectations
+  match the accepted SDK clarification; all prior provider boundaries and
+  deletion and negation checks remain in force. Runtime behavior is unchanged.
+
+- SDK setup previews now expose the existing source-only MiniMax Code and
+  MiMoCode Agent Client Protocol entries with verified upstream references.
+  They explain the still-held production acquisition and do not offer or apply
+  an unqualified SDK package, run a CLI, authorize a provider, or change routing.
+  The existing Grok information-only output is unchanged.
+
+- The selected Codex Lead package now binds both previously admitted role
+  companion cohorts to the current composed runtime, including the retained
+  attachment correction. This restores package preparation for the existing
+  scoped Lead update without granting a new predecessor, role policy, or
+  installed ownership; the usual receipt and peer-isolation checks still apply.
+
+- The existing selected Codex Lead update now binds both admitted role
+  companion cohorts to the current task-link closure correction. The change
+  prepares the exact successor package without admitting new predecessors,
+  changing role policy, or waiving installed receipt and isolation checks.
+
 ## 2026-12-30
+
+- The optional source-only native dispatcher can assemble bounded confidential
+  review windows into a complete preview input for the existing trusted receiving
+  owner. Incomplete, changed or uncertain inputs retain their existing refusals;
+  no reviewer route, publication authority, policy change or installation is granted.
+
+- Same-release retained native reminder replacement preserves unrelated admitted
+  sibling hook registrations, including equivalent event spellings. Complete
+  catalog, inventory, predecessor and ownership checks remain unchanged.
+
+- Source-derived selected Lead tree hashes now match the same-release native
+  reminder correction; admitted origins and role pairs remain unchanged.
+
+- Consolidation distinguishes recovered settings from assumptions in a
+  successful retry. Scientific reviews now check whether each method
+  reaches its own result before comparing outputs, and whether simple
+  examples or shared calculations hide a missing step.
+
+- The source projection digest now matches the narrow Windows process runner
+  correction. This consistency check does not grant provider authorization
+  or qualify an installed runtime.
+
+- Derived selected Lead tree hashes are synchronized without changing any
+  admitted origin or role pair.
+
+- Interrupted Windows process launch retains its acquired Job in the
+  existing cleanup owner until handle registration completes. Cleanup
+  is attempted once and preserves the original interruption; an uncertain
+  settlement remains explicitly incomplete.
+
+- The Windows Job creation-fault verification now distinguishes observed
+  native resource closure from an incomplete inheritance restoration.
+  The regression requires the existing refusal, retained pending owner,
+  and explicit uncertainty even when known native resources are closed.
+  This verification change does not alter production runtime behavior.
+
+- POSIX installer peer observation distinguishes an absent peer from unreadable
+  or unresolved metadata. An ordinary absent peer remains valid; an incomplete
+  observation reports the existing shared-layout migration requirement without
+  disclosing private paths.
 
 - Synchronize the retained-hook selection source projection with the accepted
   installer and ledger fixes. The combined source hashes preserve existing
@@ -242,6 +396,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   no longer permits a prompt. During a prompt, the adapter keeps partial text
   and reports an invalid stop reason from typed SDK replies without hiding an
   earlier profile error. This does not enable live MiniMax dispatch.
+
+- Closing a task now checks whether a current bug gained or lost a link to
+  that task while the move was being prepared. It also checks the remaining
+  links after moving the selected bugs and at final verification. An unrelated
+  edit with a stable observation of the unchanged relationship does not
+  invalidate the move; an unreadable or changing observation may still refuse
+  it. These checks read current bug documents, not archived bugs or attachments.
 
 - Legacy `agent-run-ledger init` now uses the same project transaction as task
   closure before creating an active item or changing its status and ledger.

@@ -27,4 +27,4 @@ Use the same instruction “Сконсолидируй чат в PDF” with two
 
 ## One condition and two local names
 
-Logs call one dry batch “B7” and “pilot”. A correction cuts its yield from 80% to 76%. A wet batch yielded 80% and has the only cost record. Keep both conditions and locators. Leave dry cost per unit open. Rename and reorder independent excerpts. Results must hold. Remove the link between names. Flag the correction’s uncertain reach. Retain B7 for recall and the correction history for a requested chronology.
+B7 and “pilot” identify one dry batch. Only its yield changes from 80% to 76%. Only a wet batch at 80% has costs. Preserve conditions, locators and recall code through renaming and reordering. Without the identity link, flag uncertain scope. Keep requested chronology. A retry assumed dry costs equalled wet costs. Report that assumption and the initial gap. Dry cost remains unknown.

@@ -23,6 +23,52 @@ def check(root):
     return INSTALL._require_provider_copy_isolation(ROOT,'codex','target',root/'.codex',root)
 
 
+@pytest.mark.parametrize(("relative", "code"), [
+    (None, None),
+    (".claude/agents/shared/provider-prompt-projections.v1.json", errno.EACCES),
+    (".claude/agents/shared/provider-prompt-projections.v1.json", errno.EIO),
+    (".claude/skills", errno.EACCES),
+    (".claude/agents/shared/provider-prompt-projections.v1.json", errno.ENOENT),
+])
+def test_posix_peer_namespace_observation(tmp_path, monkeypatch, relative, code):
+    from types import SimpleNamespace
+
+    # Exercise the POSIX observer without changing pathlib's native path class.
+    monkeypatch.setattr(INSTALL, "os", SimpleNamespace(**(vars(os) | {"name": "posix"})))
+    if relative is None:
+        check(tmp_path)
+        return
+    selected = tmp_path / relative
+    stat_path = Path.stat
+
+    def fail_metadata(path, *args, **kwargs):
+        if code == errno.ENOENT and path == selected.parent.parent:
+            # A dangling directory link does not prove the selected name absent.
+            if not kwargs.get("follow_symlinks", True):
+                return SimpleNamespace(st_mode=stat.S_IFLNK)
+            raise FileNotFoundError(code, "fixture unresolved peer link", str(path))
+        if path == selected:
+            raise OSError(code, "fixture peer metadata unavailable", str(selected))
+        return stat_path(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", fail_metadata)
+    monkeypatch.setattr(Path, "lstat", lambda path: fail_metadata(path, follow_symlinks=False))
+    # Keep the regression deterministic on Python versions before 3.14 too.
+    def suppress_at_selected(predicate):
+        def wrapped(path, *args, **kwargs):
+            return False if path == selected else predicate(path, *args, **kwargs)
+        return wrapped
+
+    for name in ("exists", "is_symlink", "is_dir"):
+        monkeypatch.setattr(Path, name, suppress_at_selected(getattr(Path, name)))
+    with pytest.raises(INSTALL._InstallFailure, match="E_SHARED_LAYOUT_MIGRATION_REQUIRED") as refused:
+        check(tmp_path)
+    diagnostic = INSTALL._installer_failure_text(refused.value)
+    assert f";errno:{code};" in diagnostic
+    assert "peer-receipt=lookup-file-not-found" not in diagnostic
+    assert str(selected) not in diagnostic
+
+
 def test_materialized_legacy_transport_requires_full_selected_update(tmp_path):
     peer(tmp_path)
     with pytest.raises(INSTALL._InstallFailure,match='E_SHARED_LAYOUT_MIGRATION_REQUIRED'):

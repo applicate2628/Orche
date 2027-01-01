@@ -1141,6 +1141,8 @@ class LifecycleTransaction:
         if kind == "membership":
             path, names = value
             return tuple(path / name for name in set(names) ^ {entry.name for entry in path.iterdir()}) or (path,)
+        if kind == "retained-address" and type(value) is _RetainedAddress:
+            return (Path(value.path),)
         if kind == "node":
             path = value[0]
             directory = self._retained_observations.get(path)
@@ -2079,7 +2081,9 @@ class LifecycleTransaction:
     def _retain_namespace(self, evidence) -> None:
         """Keep the location owner's presence, absence and membership proof through an effect."""
         rows = tuple(row for row in evidence if row not in self._retained_namespace_evidence)
-        if any(kind not in {"absent", "chain", "membership", "node", "non-directory"} for kind, _ in rows):
+        if any(kind not in {"absent", "chain", "membership", "node", "non-directory", "retained-address"}
+                or (kind == "retained-address" and (type(value) is not _RetainedAddress
+                    or not Path(value.path).is_relative_to(self.repository_root))) for kind, value in rows):
             raise LifecycleError("WI-CATEGORY-MIGRATION-INVENTORY", "invalid retained namespace evidence")
         _verify_project_binding_evidence(tuple(evidence), "WI-CATEGORY-MIGRATION-INVENTORY")
         self._binding_evidence += tuple(row for row in rows if row not in self._binding_evidence)
@@ -5841,6 +5845,10 @@ def _verify_project_binding_evidence(evidence: tuple, failure_id: str) -> None:
             value.verify()
         elif kind == "node":
             _verify_structural_node(value, failure_id)
+        elif kind == "retained-address":
+            if type(value) is not _RetainedAddress or _capture_retained_address(
+                    Path(value.path), directory=value.directory, failure_id=failure_id) != value:
+                raise LifecycleError(failure_id, "retained native address changed")
         elif kind == "non-directory":
             if _category_archive_slot_is_directory(value, failure_id) is not False:
                 raise LifecycleError(failure_id, f"selected archive slot no longer excludes a directory: {value.name}")
@@ -8686,7 +8694,7 @@ class LifecycleWriteTarget:
     def _failure(self, stage: str, cause: BaseException) -> LifecycleError:
         return LifecycleError("WI-LIFECYCLE-WRITE-BOUNDARY", f"{stage}: {cause}")
 
-    def _acquire_existing_parents(self, *, creation_owner=None, borrowed=None):
+    def _acquire_existing_parents(self, *, creation_owner=None, borrowed=None, metadata_only=False):
         """Acquire the directory reader's native chain without namespace effects.
 
         The read consumer owns finally-close, including partial acquisition.
@@ -8696,11 +8704,13 @@ class LifecycleWriteTarget:
             raise self._failure("existing-parent acquisition", OSError("native owner is already active"))
         if creation_owner is not None and borrowed is None:
             raise LifecycleError("WI-LIFECYCLE-EFFECT", "creation observation lacks borrowed ancestry")
+        if metadata_only and creation_owner is not None:
+            raise LifecycleError("WI-LIFECYCLE-EFFECT", "metadata observation cannot borrow creator authority")
         if self._creation_process is None:
             self._creation_process, self._creation_thread = os.getpid(), threading.current_thread()
         if os.name == "nt":
             self._initialize_windows()
-            handle = self._windows_root(self.path.anchor)
+            handle = self._windows_root(self.path.anchor, **({"metadata_only": True} if metadata_only else {}))
         else:
             handle = os.open(self.path.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         cursor = Path(self.path.anchor)
@@ -8714,7 +8724,8 @@ class LifecycleWriteTarget:
                 identity = creation_owner._identity(child)
                 borrowed.append((record, cursor, identity))
             elif os.name == "nt":
-                child = self._windows_child(handle, part, directory=True, create=False)
+                child = self._windows_child(handle, part, directory=True, create=False,
+                    **({"metadata_only": True} if metadata_only else {}))
             else:
                 child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=handle)
             if record is None:
@@ -9454,29 +9465,35 @@ class LifecycleWriteTarget:
                 raise FileNotFoundError(code, stage)
             raise OSError(code, f"{stage} NTSTATUS=0x{status & 0xffffffff:08x}")
 
-    def _windows_check(self, handle, *, directory):
+    def _windows_check(self, handle, *, directory, metadata_only=False):
         c, w, k, _nt, _types = self._native
         value = _LifecycleTag()
         if not k.GetFileInformationByHandleEx(handle, 9, c.byref(value), c.sizeof(value)):
             raise OSError(c.get_last_error(), "native child attributes unavailable")
-        if value.Attributes & 0x400 or bool(value.Attributes & 0x10) != directory:
+        if (value.Attributes & 0x400 or bool(value.Attributes & 0x10) != directory
+                or (metadata_only and value.Attributes & (0x1000 | 0x40000 | 0x400000))):
             raise OSError("child is not the admitted ordinary kind")
         if not k.SetHandleInformation(handle, 1, 0):
             raise OSError(c.get_last_error(), "cannot make native handle non-inheritable")
 
-    def _windows_root(self, anchor):
+    def _windows_root(self, anchor, *, metadata_only=False):
         c, w, k, _nt, _types = self._native
-        handle = k.CreateFileW(anchor, 0x1000a0, 3, None, 3, 0x02200000, None)
+        # The metadata reader has no data/list/creation access and must not
+        # request recall. Ordinary lifecycle readers/writers are unchanged.
+        handle = k.CreateFileW(anchor, 0x100080 if metadata_only else 0x1000a0, 3, None, 3,
+            0x02300000 if metadata_only else 0x02200000, None)
         if handle == w.HANDLE(-1).value:
             raise OSError(c.get_last_error(), "native volume directory open failed")
         try:
-            self._windows_check(handle, directory=True)
+            self._windows_check(handle, directory=True, **({"metadata_only": True} if metadata_only else {}))
             return handle
         except BaseException as primary:
             self._release_handle(handle, primary); raise
 
-    def _windows_child(self, parent, leaf, *, directory=False, create=False, exclusive=False, delete=False, write=False, _creation=None, _link_entry=None):
+    def _windows_child(self, parent, leaf, *, directory=False, create=False, exclusive=False, delete=False, write=False, _creation=None, _link_entry=None, metadata_only=False):
         self._check_leaf(leaf)
+        if metadata_only and (create or exclusive or delete or write or _creation is not None or _link_entry is not None):
+            raise LifecycleError("WI-LIFECYCLE-EFFECT", "metadata observation cannot request mutation authority")
         if _link_entry is not None and (
                 type(_link_entry) is not _CapturedLinkEntry or self.path != _link_entry.path
                 or leaf != self.leaf or parent != self._parent or directory or create
@@ -9500,8 +9517,14 @@ class LifecycleWriteTarget:
         options = 0x200020 | (1 if directory else 0x40)
         if _link_entry is not None:
             access, options = 0x110080, 0x200020  # DELETE/read attributes; OPEN_REPARSE_POINT.
+        if metadata_only:
+            # FILE_READ_ATTRIBUTES | SYNCHRONIZE; OPEN_REPARSE_POINT |
+            # OPEN_NO_RECALL | SYNCHRONOUS_IO_NONALERT. As in the canonical
+            # metadata reader, qualify the selected kind on the held handle,
+            # not through a data-open kind option.
+            access, options = 0x100080, 0x600020
         result = nt.NtCreateFile(c.byref(output), access, c.byref(attributes), c.byref(status), None, 0x80,
-                                 3 if directory or create else 7, disposition, options, None, 0)
+                                 3 if metadata_only or directory or create else 7, disposition, options, None, 0)
         try:
             self._windows_status(result, "relative child open")
             if _creation is not None:
@@ -9513,7 +9536,7 @@ class LifecycleWriteTarget:
             if _creation is not None and not _creation.creator:
                 raise LifecycleError("WI-LIFECYCLE-EFFECT", "native request did not create the admitted object")
             if _link_entry is None:
-                self._windows_check(output.value, directory=directory)
+                self._windows_check(output.value, directory=directory, **({"metadata_only": True} if metadata_only else {}))
             else:
                 value = _LifecycleTag()
                 _c, _w, kernel, _nt, _types = self._native
@@ -14153,36 +14176,80 @@ def create_current_bug_record(
     }
 
 
+class _SelectedBugContexts:
+    """Current navigation projection for one close; never authority for arbitrary attachment bodies."""
+
+    def __init__(self, directory: Path, slug: str, placeholders: frozenset[str]):
+        self.directory, self.slug, self.placeholders = directory, slug, placeholders
+        self.parsed: dict[Path, tuple[str, tuple[str, ...]]] = {}
+        self.initial = self._read()
+
+    def _read(self) -> dict[str, tuple[Path, str]]:
+        failure_id = "WI-BUG-DISPOSITIONS-INVALID"
+        directory = self.directory
+        _lifecycle_reject_unreduced_reparse(directory, failure_id=failure_id,
+            message="current bug navigation directory is unsafe")
+        try:
+            entries = os.scandir(directory)
+        except FileNotFoundError:
+            return {}  # An absent namespace is also checked again at the effect.
+        except OSError as exc:
+            raise _bug_disposition_fail(failure_id, "current bug navigation directory is unreadable") from exc
+        result = {}
+        try:
+            with entries:
+                for entry in entries:
+                    path = directory / entry.name
+                    if not path.match("*.md") or not entry.is_file(follow_symlinks=False):
+                        continue  # The current flat bug owner does not descend into archive or evidence.
+                    size = entry.stat(follow_symlinks=False).st_size
+                    data = _capture_file_snapshot(path, failure_id="WI-BUG-DISPOSITIONS-DRIFT",
+                        maximum_bytes=max(size, 1)).data
+                    digest = _sha256_bytes(data)
+                    cached = self.parsed.get(path)
+                    if cached is None or cached[0] != digest:
+                        occurrences = []
+                        try:
+                            _parse_fields(data.decode("utf-8"), occurrences_out=occurrences)
+                        except UnicodeError as exc:
+                            raise _bug_disposition_fail(failure_id, f"current bug record is not readable UTF-8: {path.name}") from exc
+                        contexts = tuple(value for _, name, value, _ in occurrences if name == "context")
+                        self.parsed[path] = digest, contexts
+                    else:
+                        contexts = cached[1]
+                    if not any(value == self.slug or (path.stem in self.placeholders
+                               and value in BUG_DISPOSITION_PLACEHOLDER_CONTEXTS) for value in contexts):
+                        continue
+                    if len(set(contexts)) != 1:
+                        raise _bug_disposition_fail(failure_id, f"ambiguous Context for current bug: {path.name}")
+                    _validate_slug(path.stem)
+                    if path.stem in result:
+                        raise _bug_disposition_fail("WI-BUG-DISPOSITIONS-INCOMPLETE",
+                            f"duplicate context-linked bug identity: {path.stem}")
+                    result[path.stem] = path, contexts[0]
+        except OSError as exc:
+            name = Path(exc.filename).name if exc.filename else directory.name
+            raise _bug_disposition_fail(failure_id, f"current bug navigation is unreadable: {name}") from exc
+        return result
+
+    def verify(self, retired: Iterable[str] = ()) -> None:
+        # Compare this relationship, not all bytes or names in the directory:
+        # a stable unrelated edit is allowed; _read may refuse an unreadable or
+        # changing observation before the relationship can be established.
+        observed = self._read()
+        excluded = frozenset(retired)
+        expected = {key: value for key, value in self.initial.items() if key not in excluded}
+        if observed != expected:
+            changed = sorted(key for key in observed.keys() | expected.keys()
+                             if observed.get(key) != expected.get(key))
+            raise _bug_disposition_fail("WI-BUG-DISPOSITIONS-DRIFT",
+                f"current bug Context changed for work-item:{self.slug}: {', '.join(changed)}")
+
 def _context_bug_files(root: Path, slug: str, *, selected_placeholders: frozenset[str],
                        ledger_resource_budget=None) -> dict[str, tuple[Path, str]]:
     """Select exact contexts and explicitly named placeholders from one pass."""
-    bug_root = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES["bug"].current_root
-    result: dict[str, tuple[Path, str]] = {}
-    if not bug_root.is_dir():
-        return result
-    for path in sorted(bug_root.glob("*.md")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
-            raise _bug_disposition_fail(
-                "WI-BUG-DISPOSITIONS-INVALID",
-                f"current bug record is not readable UTF-8: {path.name}",
-            ) from exc
-        fields = _parse_fields(text)
-        context = fields.get("context")
-        if context != slug and not (path.stem in selected_placeholders
-                                    and context in BUG_DISPOSITION_PLACEHOLDER_CONTEXTS):
-            continue
-        _validate_slug(path.stem)
-        if path.stem in result:
-            raise _bug_disposition_fail(
-                "WI-BUG-DISPOSITIONS-INCOMPLETE",
-                f"duplicate context-linked bug identity: {path.stem}",
-            )
-        result[path.stem] = path, context
-    return result
+    directory = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES['bug'].current_root
+    return _SelectedBugContexts(directory, slug, selected_placeholders).initial
 
 
 def _terminal_bug_bytes(
@@ -14276,7 +14343,7 @@ def _prepare_bug_dispositions(
     terminal_instant: str,
     *,
     allow_placeholder_context: bool = False,
-    manifest_snapshot=None, ledger_resource_budget=None,
+    manifest_snapshot=None, ledger_resource_budget=None, context_snapshot_out: list[_SelectedBugContexts] | None = None,
 ) -> tuple[Path, bytes, tuple[BugDispositionPlan, ...]]:
     manifest, manifest_data, payload = _load_bug_disposition_manifest(
         item, slug, terminal_instant, manifest_snapshot=manifest_snapshot
@@ -14298,8 +14365,11 @@ def _prepare_bug_dispositions(
             "WI-BUG-DISPOSITIONS-INVALID",
             "bug disposition ids must be unique canonical slugs",
         )
-    selected = _context_bug_files(root, slug, selected_placeholders=frozenset(ids) if schema_version == 2 else frozenset(),
-                                  ledger_resource_budget=ledger_resource_budget)
+    directory = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES["bug"].current_root
+    contexts = _SelectedBugContexts(directory, slug, frozenset(ids) if schema_version == 2 else frozenset())
+    selected = contexts.initial
+    if context_snapshot_out is not None:
+        context_snapshot_out.append(contexts)
     if set(ids) != set(selected):
         missing = sorted(set(selected) - set(ids))
         extra = sorted(set(ids) - set(selected))
@@ -15275,13 +15345,17 @@ def _close_item_directory(
         retention_paths=frozenset(plan.path for plan in evidence_retention), ledger_resource_budget=ledger_resource_budget,
         selection_out=scratch_selection
     )
+    context_snapshots = []
     _manifest, manifest_data, bug_plans = _prepare_bug_dispositions(
         root,
         active,
         slug,
         terminal_instant,
-        allow_placeholder_context=True, ledger_resource_budget=ledger_resource_budget
+        allow_placeholder_context=True, ledger_resource_budget=ledger_resource_budget,
+        context_snapshot_out=context_snapshots,
     )
+    contexts, = context_snapshots
+    retired_contexts = frozenset(plan.bug_id for plan in bug_plans if plan.action == "terminalize")
     _preflight_readme(root, ledger_resource_budget=ledger_resource_budget)
     closure_path = active / "closure.md"
     held = _CURRENT_LIFECYCLE_TRANSACTION.get()
@@ -15390,6 +15464,9 @@ def _close_item_directory(
     for scratch in scratch_plan:
         if scratch.disposition == "completed-disposal":
             _recheck_completed_disposal(root, scratch, ledger_resource_budget=ledger_resource_budget)
+    # Check the selected relationship, including a formerly empty namespace,
+    # before a planned result can authorize the first canonical write.
+    contexts.verify()
     # Every selected bug and link belongs to this close, including its inverses.
     held.bind_operation(link_plan)
     try:
@@ -15445,6 +15522,7 @@ def _close_item_directory(
         _atomic_write(closure_path, archived_closure_data)
         _atomic_write(status_path, status_after)
         LifecycleWriteTarget.make_directories(target.parent, _CURRENT_LIFECYCLE_TRANSACTION.get(), created=created_dirs)
+        contexts.verify(retired_contexts)
         _replace_lifecycle_directory(active, target)
         item_moved = True
         if inject_readme_failure:
@@ -15507,6 +15585,7 @@ def _close_item_directory(
             held.observe_retained_inputs((settlement_capture,))
             _verify_settlement(root, settlement_path, json.loads(settlement_data), ledger_resource_budget=ledger_resource_budget)
         held.verify()
+        contexts.verify(retired_contexts)
     except BaseException as exc:
         composer = _CURRENT_LIFECYCLE_OUTCOME_COMPOSER.get()
         composer.capture_primary(exc)
@@ -22245,6 +22324,9 @@ class _RetainedConsumerScanPreparation:
         self._retained_claim_targets: dict[Path, frozenset[str] | None] = {}
         self._observed_claim_indices: set[Path] = set()
         self._current_attachment_events: dict[Path, dict[str, list[int]]] = {}
+        self._group_events: dict[Path, dict[str, list[int]]] = {}
+        self._group_reports = {}  # Historical membership/decision only, never a live grant.
+        self._group_addresses = {}  # Invocation-only exact requested locators; no historical identity grant.
         self.current_attachment_consumers: dict[Path, str] = {}
 
     def validator(self):
@@ -22372,6 +22454,7 @@ class _RetainedConsumerScanPreparation:
             self._retained_claim_targets[item] = None
             prepared = self.item(item)
             self._current_attachment_events[item] = {}
+            self._group_events[item] = {}
             if prepared is None:
                 self._retained_claim_targets[item] = frozenset()
             else:
@@ -22393,12 +22476,14 @@ class _RetainedConsumerScanPreparation:
                         ref = entry.get("ref")
                         if isinstance(ref, str):
                             targets.add(ref)
-                            if (profile.get("purpose") == "retained-work-attachment"
+                            purpose = profile.get("purpose")
+                            if (purpose in ("retained-work-attachment", self.validator()._RETAINED_GROUP)
                                     and event.get("scope") == [ref]
                                     and self.validator().retained_stewardship_event(event)):
-                                # Keep ledger order. Only a fully qualified assessment of
-                                # another move may be passed over for a previous candidate.
-                                self._current_attachment_events[item].setdefault(ref, []).append(ordinal)
+                                if purpose == self.validator()._RETAINED_GROUP:
+                                    self._group_events[item].setdefault(ref, []).append(ordinal)
+                                else:
+                                    self._current_attachment_events[item].setdefault(ref, []).append(ordinal)
                         provenance = profile.get("provenance")
                         if isinstance(provenance, dict) and isinstance(provenance.get("snapshot"), str):
                             targets.add(provenance["snapshot"])
@@ -22411,6 +22496,192 @@ class _RetainedConsumerScanPreparation:
     def attachment_event_ordinals(self, item: Path, relative: str) -> list[int]:
         self.retained_claim_targets(item)
         return self._current_attachment_events.get(item, {}).get(relative, [])
+
+    def address(self, item, ref, directory):
+        key = (item.as_posix(), ref, directory)
+        if key not in self._group_addresses:
+            failure_id = "WI-CATEGORY-MIGRATION-INVENTORY"
+            try:
+                parts = _legacy_projection_path_parts(ref, (), failure_id)
+                if os.name == "nt" and any(part.endswith((" ", ".")) or
+                        (getattr(os.path, "isreserved", lambda value: False)(part)) for part in parts):
+                    raise ValueError("nonordinary selected address")
+                path = item.joinpath(*parts)
+                if self.acquired_input is None:
+                    witness = _capture_retained_address(path, directory=directory, failure_id=failure_id)
+                    transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+                    if transaction is not None:
+                        transaction._retain_namespace((("retained-address", witness),))
+                elif type(self.acquired_input) is AcquiredWorkItemInputV1:
+                    # Use only exact native owner snapshots already acquired by
+                    # this port, never probe live alternative names or bodies.
+                    rows = self.acquired_input.directories if directory else self.acquired_input.files
+                    row = rows.get(path)
+                    if row is None or row.original.path.as_posix() != path.as_posix():
+                        raise ValueError("address not in captured exact namespace")
+                    original = row.original
+                    identity = _lifecycle_file_identity(original.metadata) if directory else original.identity
+                    witness = _RetainedAddress(path.as_posix(), directory,
+                        tuple((p.as_posix(), i) for p, i in original.parent_chain.participants), identity)
+                else:
+                    raise ValueError("address identity not available from acquired input")
+                if not witness.identity[1] or not any(p == item.as_posix() for p, _ in witness.parents):
+                    raise ValueError("address is not bound to the selected owner")
+            except (OSError, ValueError, LifecycleError):
+                witness = None
+            self._group_addresses[key] = witness
+        return self._group_addresses[key]
+
+    def possible_individual_address(self, item, relative):
+        """Prove absence of an alternate current individual address before deferring."""
+        refs = self._current_attachment_events.get(item)
+        if not refs:
+            return False
+        actual = self.address(item, relative, False)
+        if actual is None:
+            return True
+        actual_parent = actual.parents[-1][1]
+        actual_ancestors = {identity for _, identity in actual.parents}
+        owner_identity = next((identity for path, identity in actual.parents if path == item.as_posix()), None)
+        if owner_identity is None:
+            return True
+        actual_parent_ref = relative.rpartition("/")[0]
+        failure_id = "WI-CATEGORY-MIGRATION-INVENTORY"
+        for ref in refs:
+            try:
+                parts = _legacy_projection_path_parts(ref, (), failure_id)
+            except ValueError:
+                return True
+            parent_ref = "/".join(parts[:-1])
+            if parent_ref == actual_parent_ref:
+                parent_identity = actual_parent
+            elif not parent_ref:
+                parent_identity = owner_identity
+            else:
+                parent = self.address(item, parent_ref, True)
+                if parent is None:
+                    disjoint = False
+                    if os.name == "nt":
+                        # A proven disjoint ordinary ancestor cannot be a
+                        # direct Windows directory alias of the actual path.
+                        # Unsupported reparse paths are never ordinary claims.
+                        for end in range(len(parts) - 2, 0, -1):
+                            ancestor = self.address(item, "/".join(parts[:end]), True)
+                            if ancestor is not None:
+                                disjoint = ancestor.identity not in actual_ancestors
+                                break
+                    if disjoint:
+                        continue
+                    # Incomplete native evidence (including possible POSIX
+                    # mount aliases) cannot prove an absence in this scope.
+                    return True
+                parent_identity = parent.identity
+            if parent_identity != actual_parent:
+                # A different current native parent is a different locator.
+                # Do not open its individual payload or leaf metadata.
+                continue
+            selected = self.address(item, ref, False)
+            if (selected is None or selected.parents[-1][1] != parent_identity
+                    or selected.identity == actual.identity):
+                return True
+        return False
+
+    def group_ordinals(self, item, relative):
+        scopes = self._group_events.get(item)
+        if not scopes or self.validator().retained_attachment_has_text_suffix(relative):
+            return []
+        # A spelling shortlist cannot establish that a current namespace
+        # excludes an alternate address (including Windows short names).
+        return sorted({ordinal for ordinals in scopes.values() for ordinal in ordinals})
+
+    def bound_event(self, item, selected_item, ordinal, profile):
+        carrier, events, metadata, _ = self.item(item)
+        event, identity = events[ordinal], metadata[ordinal]
+        run_id = event.get("runId")
+        if not isinstance(run_id, str) or sum(isinstance(row.get("runId"), str)
+                and row["runId"].casefold() == run_id.casefold() for row in events) != 1:
+            return None
+        key = f"review-artifact-custody/historical-pass/{identity['sha256']}.json"
+        snapshot = profile["provenance"]["snapshot"]
+        validator = self.validator()
+        association = _capture_file_snapshot(item / key, failure_id="WI-CATEGORY-MIGRATION-INVENTORY",
+            maximum_bytes=validator.MAX_LEDGER_LINE_BYTES, acquired_input=self.acquired_input)
+        provenance = _capture_file_snapshot(item / snapshot, failure_id="WI-CATEGORY-MIGRATION-INVENTORY",
+            acquired_input=self.acquired_input)
+        custody, errors = validator.resolve_historical_pass_custody(
+            selected_item, carrier.data, events, metadata, selected_association=key,
+            candidate_blobs={key: association.data, snapshot: provenance.data},
+            ledger_resource_budget=self._ledger_images[item][1])
+        locator = custody.get((identity["line"], identity["sha256"], run_id, event.get("artifact")))
+        return None if errors or locator != snapshot else (association, provenance, locator)
+
+    def observe(self, captures):
+        for snapshot in captures:
+            _verify_captured_file(snapshot, "WI-CATEGORY-MIGRATION-INVENTORY", acquired_input=self.acquired_input)
+        transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        if transaction is not None:
+            transaction.observe_retained_inputs(captures if self.acquired_input is None else
+                tuple(_call_acquired_input(self.acquired_input, "current_capture", snapshot)
+                      if _settled_history_input(self.acquired_input) is not None else self.acquired_input.files[snapshot.path].current
+                      for snapshot in captures))
+
+    def bound_group_report(self, item, selected_item, ordinal, relocation):
+        key = (item, ordinal, relocation)
+        validator = self.validator()
+        if key not in self._group_reports:
+            self._observed_claim_indices.add(item)
+            carrier, events, metadata, diagnostics = self.item(item)
+            event = events[ordinal]
+            errors = []
+            profiles = [(entry, profile) for entry, profile in validator.retained_preimage_profiles(event, selected_item, errors)
+                        if profile["purpose"] == validator._RETAINED_GROUP]
+            if diagnostics or len(events) != len(metadata) or errors or len(profiles) != 1:
+                return None, "group-unqualified"
+            entry, profile = profiles[0]
+            binding = self.bound_event(item, selected_item, ordinal, profile)
+            if binding is None:
+                return None, "group-unqualified"
+            association, provenance, locator = binding
+            if not validator._validate_event(event, selected_item, set(), errors,
+                    historical_pass_snapshot=locator, retained_payloads={entry["ref"]: None}) or errors:
+                return None, "group-unqualified"
+            _, _, selected = validator._read_group_assessment(selected_item, entry, profile,
+                provenance.data, run_id=event["runId"])
+            self.observe((carrier, association, provenance))
+            state = validator.retained_attachment_relationship(provenance.data, relocation)
+            # A past positive group does not prove present member or namespace currency.
+            self._group_reports[key] = (frozenset(selected), "group-currentness-unavailable" if state == "non-applicable" else state)
+        return self._group_reports[key]
+
+    def group_relationship(self, item, selected_item, ordinal, relative, relocation):
+        # Group ordinals are drawn from genuine exact owner/scope declarations.
+        event = self.item(item)[1][ordinal]
+        directory = self.address(item, event["scope"][0], True)
+        actual = self.address(item, relative, False)
+        if directory is not None and actual is not None:
+            if directory.identity not in {identity for _, identity in actual.parents}:
+                # Proved disjoint current directory: do not read any group report/member.
+                self._observed_claim_indices.add(item)
+                return None
+        selected, state = self.bound_group_report(item, selected_item, ordinal, relocation)
+        if state == "scope-mismatch":
+            return state
+        if directory is None or actual is None or selected is None:
+            return "group-unqualified"
+        if relative in selected:
+            # The actual consumer already supplies the exact selected address.
+            return state
+        uncertain = False
+        for ref in selected:
+            member = self.address(item, ref, False)
+            if member is None or directory.identity not in {identity for _, identity in member.parents}:
+                uncertain = True
+            elif member.identity == actual.identity:
+                return state
+        # Only metadata for declared reviewed member addresses was needed to
+        # exclude overlap. An unavailable selected address is not non-membership,
+        # but it is not a confirmed member of this authenticated group either.
+        return "group-address-uncertain" if uncertain else None
 
 
 def _owned_work_item_leaf_location(
@@ -22455,6 +22726,42 @@ def _retained_preimage_consumer(
     selected_item = item if acquired_input is None else _call_acquired_input(acquired_input, "validator_path", item, validator)
     try:
         addressed = preparation.attachment_event_ordinals(item, relative)
+        groups = preparation.group_ordinals(item, relative)
+
+        def held_by_newer_group(after):
+            deferred = False
+            while groups and groups[-1] > after:
+                ordinal = groups.pop()
+                # If this candidate cannot be qualified, do not resurrect an older PASS.
+                # A verified report can instead prove non-membership or a different move.
+                try:
+                    state = preparation.group_relationship(item, selected_item, ordinal, relative, retained_relocation)
+                except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
+                    state = "group-unqualified"
+                if state is not None and state != "scope-mismatch":
+                    if state == "group-address-uncertain":
+                        if not addressed:
+                            # Potential overlap alone is deferable, but it
+                            # cannot erase an older confirmed group hold.
+                            deferred = True
+                            continue
+                        # An older exact individual claim still requires its own
+                        # verification; native admission cannot release that hold.
+                        state = "group-unqualified"
+                    preparation.current_attachment_consumers[consumer] = state
+                    return True
+                # A qualified decision for a different relocation is not a
+                # current veto or a grant. Preserve ordinary admission checks.
+            if deferred:
+                # Literal absence alone cannot release an individual claim
+                # addressed through another spelling of this native locator.
+                preparation.current_attachment_consumers[consumer] = (
+                    "group-unqualified" if preparation.possible_individual_address(item, relative)
+                    else "group-address-uncertain")
+            return deferred
+
+        if not addressed and groups and held_by_newer_group(-1):
+            return False
         if addressed:
             preparation.current_attachment_consumers[consumer] = "unqualified"
         elif trees is not None:
@@ -22478,8 +22785,11 @@ def _retained_preimage_consumer(
             # the *current* attachment decision cannot omit unparsed later rows.
             preparation.current_attachment_consumers[consumer] = "ledger-unread"
             return False
-        candidates = ((events[i], metadata[i]) for i in reversed(addressed)) if addressed else zip(events, metadata)
-        for event, identity in candidates:
+        candidates = reversed(addressed) if addressed else range(min(len(events), len(metadata)))
+        for ordinal in candidates:
+            if addressed and groups and held_by_newer_group(ordinal):
+                return False
+            event = events[ordinal]
             profile_errors: list[str] = []
             profiles = validator.retained_preimage_profiles(event, selected_item, profile_errors)
             if profile_errors:
@@ -22505,30 +22815,12 @@ def _retained_preimage_consumer(
                         continue
                 elif relative not in {entry["ref"], profile["provenance"]["snapshot"]}:
                     continue
-                run_id = event.get("runId")
-                if not isinstance(run_id, str) or sum(isinstance(row.get("runId"), str)
-                    and row["runId"].casefold() == run_id.casefold() for row in events) != 1:
+                binding = preparation.bound_event(item, selected_item, ordinal, profile)
+                if binding is None:
                     if addressed:
                         return False
                     continue
-                association_key = f"review-artifact-custody/historical-pass/{identity['sha256']}.json"
-                association = _capture_file_snapshot(item / association_key, failure_id="WI-CATEGORY-MIGRATION-INVENTORY",
-                                                     maximum_bytes=validator.MAX_LEDGER_LINE_BYTES, acquired_input=acquired_input)
-                provenance = _capture_file_snapshot(item / profile["provenance"]["snapshot"],
-                                                     failure_id="WI-CATEGORY-MIGRATION-INVENTORY", acquired_input=acquired_input)
-                # Resolve exactly the captured association/snapshot; unrelated
-                # declarations and legacy rows cannot become a new veto.
-                custody, custody_errors = validator.resolve_historical_pass_custody(
-                    selected_item, carrier.data, events, metadata, selected_association=association_key,
-                    candidate_blobs={association_key: association.data,
-                                     profile["provenance"]["snapshot"]: provenance.data},
-                    ledger_resource_budget=preparation._ledger_images[item][1],
-                )
-                locator = custody.get((identity["line"], identity["sha256"], run_id, event.get("artifact")))
-                if custody_errors or locator != profile["provenance"]["snapshot"]:
-                    if addressed:
-                        return False
-                    continue
+                association, provenance, locator = binding
                 try:
                     payload = validator.capture_retained_preimage_payload(
                         selected_item, entry, profile, report_data=provenance.data
@@ -22545,14 +22837,7 @@ def _retained_preimage_consumer(
                         return False
                     continue
                 captures = (carrier, association, provenance) if tree else (carrier, association, provenance, payload)
-                for snapshot in captures:
-                    _verify_captured_file(snapshot, "WI-CATEGORY-MIGRATION-INVENTORY", acquired_input=acquired_input)
-                transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
-                if transaction is not None:
-                    transaction.observe_retained_inputs(captures if acquired_input is None else
-                        tuple(_call_acquired_input(acquired_input, "current_capture", snapshot)
-                              if _settled_history_input(acquired_input) is not None else acquired_input.files[snapshot.path].current
-                              for snapshot in captures))
+                preparation.observe(captures)
                 if tree:
                     members = frozenset(name for name, _ in payload.members)
                     if consumer.relative_to(payload.path).as_posix() not in members:
@@ -22568,6 +22853,8 @@ def _retained_preimage_consumer(
                             continue
                         return False
                 return True
+        if addressed and groups:
+            held_by_newer_group(-1)
     except (OSError, ValueError, LifecycleError, validator.load_lifecycle_owner().LifecycleError):
         # Failed admission is not an exemption. The caller retains its existing
         # native/UTF-8/reference checks and strict refusal for unreadable input.
@@ -22790,10 +23077,12 @@ def _incoming_link_result(
                                       ledger_resource_budget=ledger_resource_budget, retained_relocation=retained_relocation):
             return
         current_assessment = preparation.current_attachment_consumers.get(consumer)
+        deferred_group = current_assessment == "group-address-uncertain"
         phase = "read"
         try:
             relationship_pending = current_assessment in {
                 "verified-nonpositive", "scope-unbound", "scope-mismatch", "content-mismatch", "ledger-unread",
+                "group-unqualified", "group-currentness-unavailable",
             }
             if not relationship_pending:
                 if leaf_location is not None and leaf_location[1] == "agent-runs.jsonl":
@@ -22816,8 +23105,14 @@ def _incoming_link_result(
                 classify_attachment = current_assessment or consumer.suffix.lower() not in {".md", ".json", ".jsonl"}
                 if classify_attachment or strict_consumer_reads:
                     observed = _incoming_attachment_kind(consumer_bytes)
-                    relationship_pending = current_assessment is not None and observed.identity is not None
-                    if classify_attachment and not current_assessment and observed.admitted is not None:
+                    relationship_pending = deferred_group or (
+                        current_assessment is not None and observed.identity is not None)
+                    # A verified group's missing member is not a veto on an
+                    # independently admitted native format outside ZIP/Word.
+                    # Word, ZIP, unreadable and unknown bodies stay held.
+                    independent_admission = observed.admitted is not None and (
+                        not current_assessment or (deferred_group and observed.admitted != "word-ooxml"))
+                    if classify_attachment and independent_admission:
                         # Word, unlike the other native opaque formats here,
                         # supports a retained current attachment assessment.
                         # Its ordinary admission is conditional on the owner's
@@ -22833,7 +23128,13 @@ def _incoming_link_result(
                     if strict_consumer_reads and observed.identity == "zip" and observed.cause is None:
                         relationship_pending = True
             if not relationship_pending:
-                text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
+                # The live status is authoritative metadata even when it has no
+                # links. Preserve reversible decoding for ordinary Markdown prose.
+                if (strict_consumer_reads and leaf_location is not None
+                        and leaf_location[1] == "status.md" and consumer_rel.startswith("active/")):
+                    text = consumer_bytes.decode("utf-8")
+                else:
+                    text = _IncomingConsumerImage(consumer_bytes, consumer.suffix).view
         except LifecycleError as exc:
             if exc.detail is not None and exc.detail.kind == "incoming-owner-ledger":
                 raise
@@ -22868,6 +23169,11 @@ def _incoming_link_result(
                     if leaf_location is not None:
                         detail += (("owner", leaf_location[0].relative_to(work_items).as_posix()),
                                    ("attachmentRef", leaf_location[1]))
+                elif current_assessment in {"group-unqualified", "group-address-uncertain", "group-currentness-unavailable"}:
+                    group_cause = "group-unqualified" if deferred_group else current_assessment
+                    reason = ("group relationship evidence could not be qualified" if group_cause == "group-unqualified"
+                              else "historical group relationship does not establish the current member and source inventory")
+                    detail += (("cause", "attachment-" + group_cause),)
                 elif not current_assessment:
                     reason = "unsupported zip as a navigation document; verify the body's live relationships"
                     if leaf_location is not None:
@@ -23381,6 +23687,64 @@ def _capture_file_identity_prefix(path: Path, *, failure_id: str,
         if descriptor >= 0:
             os.close(descriptor)
         raise LifecycleError(failure_id, "file snapshot identity cannot be captured") from exc
+
+
+@dataclass(frozen=True)
+class _RetainedAddress:
+    path: str
+    directory: bool
+    parents: tuple[tuple[str, tuple[int, int]], ...]
+    identity: tuple[int, int]
+
+
+def _capture_retained_address(path: Path, *, directory: bool, failure_id: str) -> _RetainedAddress:
+    """One owner-bound native metadata address, with no sibling or payload reads."""
+    path = _lifecycle_unresolved_absolute(path)
+    target = LifecycleWriteTarget(path / ".identity-observation" if directory else path,
+                                  failure_id=failure_id)
+    primary = None
+    handle = None
+    try:
+        chain = target._acquire_existing_parents(metadata_only=True)
+        if directory:
+            identity = chain.participants[-1][1]
+        else:
+            if os.name == "nt":
+                handle = target._windows_child(target._parent, path.name, metadata_only=True)
+                identity = target._identity(handle)
+            else:
+                if os.stat not in os.supports_dir_fd or os.stat not in os.supports_follow_symlinks:
+                    raise OSError("native relative metadata unavailable")
+                before = os.stat(path.name, dir_fd=target._parent, follow_symlinks=False)
+                if not stat.S_ISREG(before.st_mode):
+                    raise OSError("selected metadata is not an ordinary file")
+                identity = _lifecycle_file_identity(before)
+            current = path.lstat()
+            if (not stat.S_ISREG(current.st_mode) or _lifecycle_path_has_reparse(path)
+                    or _lifecycle_file_identity(current) != identity):
+                raise OSError("selected metadata address differs")
+            if os.name != "nt":
+                after = os.stat(path.name, dir_fd=target._parent, follow_symlinks=False)
+                if not stat.S_ISREG(after.st_mode) or _lifecycle_file_identity(after) != identity:
+                    raise OSError("selected metadata address changed")
+        target._verify_owned()
+        if not identity[1]:
+            raise OSError("native selected identity unavailable")
+        return _RetainedAddress(path.as_posix(), directory,
+            tuple((p.as_posix(), value) for p, value in chain.participants), identity)
+    except OSError as exc:
+        primary = LifecycleError(failure_id, "retained address metadata cannot be acquired")
+        raise primary from exc
+    except BaseException as exc:
+        primary = exc
+        raise
+    finally:
+        try:
+            if handle is not None:
+                target._release_handle(handle, primary)
+        finally:
+            target.__exit__(type(primary) if primary is not None else None, primary,
+                            primary.__traceback__ if primary is not None else None)
 
 
 def _capture_structural_node(path: Path, failure_id: str) -> tuple:

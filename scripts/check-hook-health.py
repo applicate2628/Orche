@@ -143,11 +143,17 @@ def _failure_envelope_bytes(failure: _HookHealthFailure) -> bytes:
     stable_id = failure.stable_id
     context = failure.context
     cause = failure.cause
+    try:
+        cause_size = len(cause.encode("utf-8", errors="strict"))
+    except UnicodeEncodeError:
+        # Keep the fatal identity without emitting unencodable native diagnostic text.
+        cause = "failure-cause-invalid-utf8"
+        cause_size = len(cause)
     valid = (
         stable_id in HEALTH_FAILURE_IDS
         and context in {"inventory", "health"}
         and ((stable_id == "E_HOOK_INVENTORY_TARGET_INVALID") == (context == "inventory"))
-        and len(cause.encode("utf-8", errors="strict")) <= FAILURE_CAUSE_MAX_BYTES
+        and cause_size <= FAILURE_CAUSE_MAX_BYTES
     )
     if not valid:
         stable_id = "E_HOOK_HEALTH_FAILED"
