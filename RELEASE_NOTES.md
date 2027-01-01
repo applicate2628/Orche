@@ -7,6 +7,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Added an explicit, source-only managed navigation owner session for a
+  fresh empty controlled root. Actual committed candidate, start, status,
+  and current-bug producers can provide an in-process navigation projection
+  to ordinary selected close. The exact process/thread and physical parent
+  chain remain bound; inherited contexts or replacement repositories refuse
+  before a lifecycle transaction. The projection avoids unneeded staged-start
+  ledger reads while retaining positive link, board and receipt verification. Unknown
+  material, later unowned writers, stale revisions and unsupported cases
+  keep the default strict path or refuse an explicit managed close. ZIP
+  attachment groups, persisted generation, and existing mixed roots are
+  not yet qualified.
+
 - The SDK worker and the staged publication scanner now start Python
   with bytecode writes disabled even when the parent setting is absent.
   This protects the retained interpreter during these calls. Scanner
