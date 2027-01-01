@@ -12,6 +12,7 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   retrieval still has to fit the configured Codex instruction limit.
   Conflicting completed answers block acceptance. In-flight native checks
   observe dialogue cancellation and deadlines and reap a stopped worker.
+- Refreshed all 19 Windows Lead successor hashes for the revised launch checks.
 
 - Updated the Windows Lead package checksums after integrating the Context
   closure changes with staged Codex delivery. The 19 approved transitions
