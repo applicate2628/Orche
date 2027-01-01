@@ -56,6 +56,12 @@ TRANSPORT_FILES = (
     "sdk_execution/native_binding.py",
     "process_supervision/codex_stages.py",
 )
+ADDITIONS_SINCE_PRE_COPILOT = frozenset({
+    "invoke-copilot-prompt.py",
+    "sdk_execution/copilot.py",
+    "sdk_execution/native_binding.py",
+    "process_supervision/codex_stages.py",
+})
 SDK_TRANSPORT_FILES = tuple(
     name for name in TRANSPORT_FILES
     if name.startswith("sdk_execution/") or name in {"process_supervision/sdk_worker.py", "invoke-copilot-prompt.py"}
@@ -3509,7 +3515,7 @@ def test_unknown_current_transport_preview_reports_only_coherent_complete_candid
     old = json.loads(source_manifest.read_bytes())
     names = _load_validator().PRE_COPILOT_TRANSPORT_FILES
     pending = set(TRANSPORT_FILES) - set(names)
-    assert len(names) == 30 and len(pending) == 3
+    assert len(names) == 30 and pending == ADDITIONS_SINCE_PRE_COPILOT
     old["files"] = {name: old["files"][name] for name in names}
     sentinel = b"unclassified operator-local fixture"
     (peer / "provider_prompt.py").write_bytes(sentinel)
@@ -3550,7 +3556,8 @@ def test_unknown_current_transport_preview_reports_only_coherent_complete_candid
         installer._stage_claude_transport_projection(source, canonical, peer, describe_unknown=True)
     observed = capsys.readouterr().out
     if shape == "coherent":
-        assert "29 unchanged, 2 replacements, 3 additions, 0 removals" in observed
+        additions = len(ADDITIONS_SINCE_PRE_COPILOT)
+        assert f"29 unchanged, 2 replacements, {additions} additions, 0 removals" in observed
         assert "diagnostic only" in observed
         assert str(peer) not in observed and sentinel.decode() not in observed
     else:
@@ -3584,7 +3591,8 @@ def test_mixed_receipted_transport_replaces_and_rolls_back_through_linked_root(
     retained = frozenset(old_names[:10])
     added = set(TRANSPORT_FILES) - set(old_names)
     changed = set(old_names) - retained
-    assert (len(retained), len(changed), len(added)) == (10, 20, 3)
+    assert (len(retained), len(changed)) == (10, 20)
+    assert added == ADDITIONS_SINCE_PRE_COPILOT
     canonical = tmp_path / "installed" / "skills"
     lead = canonical / "lead"
     old_manifest = json.loads(source_manifest.read_bytes())
@@ -3759,7 +3767,8 @@ def test_global_claude_reviewed_transport_uses_normal_installer(
     out = capsys.readouterr().out
     match = re.search(r"--replace-current-claude-transport (v1:[0-9a-f]{64})", out)
     assert match is not None, out
-    assert "10 unchanged, 21 replacements, 3 additions, 0 removals" in out
+    additions = len(ADDITIONS_SINCE_PRE_COPILOT)
+    assert f"10 unchanged, 21 replacements, {additions} additions, 0 removals" in out
     changes = tuple(line for line in out.splitlines() if line.startswith("  [dry-run] transport change: "))
     expected = {
         "  [dry-run] transport change: " + ("replace " if name in old_names else "add ")

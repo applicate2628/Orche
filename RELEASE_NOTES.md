@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Claude upgrade tests now check the four transport files added since the
+  pre-Copilot release, including the staged Codex adapter. Preview, refusal,
+  commit and rollback use the same expected file set.
+
 - The optional retained-assessment material-source receipt writer now joins
   the selected physical lifecycle transaction before assessment intake and
   ledger/custody publication. A competing lifecycle operation refuses this
