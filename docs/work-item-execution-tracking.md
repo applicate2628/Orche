@@ -1443,8 +1443,15 @@ agent-run-ledger.py --work-item work-items/active/<attachment-owner> append \
 ```
 
 A writer integrating its material catalogue can add `--material-source-receipt`
-to the retained-assessment append. Only after the ledger and custody commit
-succeeds, the writer emits one `MATERIAL_SOURCE` JSON line for the immutable
+to the retained-assessment append. This opt-in producer joins the same physical
+root's existing LifecycleTransaction before assessment intake and the per-item
+ledger append, checking the selected active directory's captured parent chain
+before preparation, custody effects and settlement. A competing lifecycle owner
+refuses this contribution before assessment intake or custody placement; the
+ordinary append without a material receipt keeps its existing route. These
+checks do not establish atomic exclusion of independent direct editors. Only after
+ledger and custody commit and successful lifecycle owner verification and
+settlement does the writer emit one `MATERIAL_SOURCE` JSON line for the immutable
 copy it placed in `review-artifact-custody/<sha256>`, tied to its physical
 ledger record. For this producer the copy preserves historical evidence, not
 live navigation. The original report and reviewed files belong to their own

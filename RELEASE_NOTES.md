@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- The optional retained-assessment material-source receipt writer now joins
+  the selected physical lifecycle transaction before assessment intake and
+  ledger/custody publication. A competing lifecycle operation refuses this
+  catalogue contribution without emitting a receipt; ordinary non-receipt
+  append and the one-emitted-revision scope remain unchanged. This is a
+  producer coordination prerequisite, not a complete navigation inventory.
+
 - Reopening an archived bug now places its new current record with the
   existing native create-only lifecycle writer. If an independent writer
   creates the same identity first, its record is retained and reopening
