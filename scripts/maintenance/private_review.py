@@ -8,6 +8,7 @@ No provider, transport, model or authority can be selected by the packet.
 from __future__ import annotations
 
 from asyncio import CancelledError
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -126,5 +127,167 @@ def local_review_receiver(scanner, *, dispatcher: Path, session, receive_result,
         received = review, receiving, artifact
         pending = False
         return received
+
+    return receive
+
+
+def _managed_capture_digest(policy, identity):
+    return hashlib.sha256(policy.C(identity)).hexdigest()
+
+
+def managed_review_capture_sha256(scanner, material):
+    """Exact correlation for the original owner binding, never admission."""
+    policy = scanner._load_review_policy_module()
+    identity = scanner._private_capture_material(material, policy)
+    return _managed_capture_digest(policy, identity)
+
+
+def _require_complete_managed_request(policy, material, identity, request):
+    # Only the existing complete original request form is understood here.
+    # Its exact bytes must already belong to the selected managed invocation.
+    body = policy.C({k: v for k, v in material["packet"].items() if k != "packetId"}).decode("ascii")
+    try:
+        if type(request) is not bytes or not 0 < len(request) <= 1024 * 1024:
+            raise ValueError
+        decoded = json.loads(request.decode("utf-8"))
+        if (type(decoded) is not dict
+                or set(decoded) != {"packetId", "packetBody", "windowSize", "windows"}
+                or decoded["packetId"] != identity["packetId"] or decoded["packetBody"] != body):
+            raise ValueError
+        size, windows = decoded["windowSize"], decoded["windows"]
+        if (type(size) is not int or size < 1 or type(windows) is not list
+                or len(windows) != (identity["occurrences"] + size - 1) // size
+                or any(type(window) is not str for window in windows)
+                or _request(identity["packetId"], body, size, windows) != request):
+            raise ValueError
+    except (UnicodeError, TypeError, ValueError, RecursionError):
+        raise ValueError("private-review-binding") from None
+
+
+def _require_complete_managed_result(policy, material, identity, raw):
+    # Source correspondence before giving the exact original bytes to the
+    # independent receiver. The final scanner/policy still owns acceptance.
+    try:
+        if not raw.startswith(b"{") or not raw.endswith(b"}"):
+            raise ValueError
+        decoded = policy._materialize(json.loads(raw.decode("utf-8", errors="strict"),
+            object_pairs_hook=policy._JSONObject, parse_int=policy._IntegerToken,
+            parse_float=policy._FloatToken, parse_constant=policy._FloatToken))
+        if (type(decoded) is not dict
+                or set(decoded) != {"packetId", "decisions", "removalCondition"}
+                or decoded["packetId"] != identity["packetId"]
+                or type(decoded["decisions"]) is not list
+                or len(decoded["decisions"]) != identity["occurrences"]
+                or type(decoded["removalCondition"]) is not str
+                or not decoded["removalCondition"].strip()):
+            raise ValueError
+        for actual, expected in zip(decoded["decisions"], material["packet"]["occurrences"]):
+            if (type(actual) is not dict or set(actual) != {"id", "verdict", "reason"}
+                    or actual["id"] != expected["id"]
+                    or actual["verdict"] not in ("approve", "reject")
+                    or type(actual["reason"]) is not str or not actual["reason"].strip()):
+                raise ValueError
+    except (UnicodeError, TypeError, ValueError, RecursionError):
+        raise ValueError("unverified-review-result") from None
+
+
+def managed_review_receiver(scanner, *, managed_owner, material, request, session, receive_result):
+    """Prebind one original capture before claim; consume its owner-retained result.
+
+    Root must already hold the authentic local session, independent receiver
+    and managed owner. The frozen capture hash must have been selected by
+    that owner from managed_review_capture_sha256 before the first effect.
+    No launch, claim, journal or historical read admission is supplied here.
+    Invoke the returned callback only in the owner's independently admitted
+    read context, through the existing private scanner preview.
+    """
+    from scripts.process_supervision import managed_review_controller as controller
+
+    if (managed_owner is None or type(getattr(managed_owner, "runner", None)) is not controller.pr.ProcessRunnerV1
+            or not callable(getattr(managed_owner, "read_invocation_settlement", None))
+            or not callable(getattr(session, "admitted_local", None)) or not callable(receive_result)):
+        raise ValueError("private-review-binding")
+    policy = scanner._load_review_policy_module()
+    try:
+        identity = scanner._private_capture_material(material, policy)
+        capture_sha = _managed_capture_digest(policy, identity)
+        _require_complete_managed_request(policy, material, identity, request)
+    except Exception:
+        raise ValueError("private-review-binding") from None
+    packet_id, total = identity["packetId"], identity["occurrences"]
+
+    def require_original(value):
+        try:
+            if value is not material or scanner._private_capture_material(material, policy) != identity:
+                raise ValueError
+        except Exception:
+            raise ValueError("private-review-drift") from None
+
+    def require_admission():
+        if session.admitted_local(packet_id, 0, total) is not True:
+            raise ValueError("private-review-unavailable")
+        require_original(material)
+
+    # This stock lease refuses a claimed/settled/unknown invocation. An old
+    # record with a matching digest cannot be retroactively enrolled.
+    binding = None
+    try:
+        with managed_owner.hold_selected_review() as selected:
+            observed = controller._selected_binding(selected, request)
+            if observed.capture_sha256 != capture_sha or not controller._current(managed_owner, observed):
+                raise ValueError
+            require_admission()
+            if not controller._current(managed_owner, observed):
+                raise ValueError
+            binding = observed
+    except (Exception, CancelledError, SystemExit):
+        raise ValueError("private-review-binding") from None
+    if binding is None:
+        raise ValueError("private-review-binding")
+
+    lock = Lock()
+    pending = False
+    received = None
+
+    def receive(value):
+        nonlocal pending, received
+        if not lock.acquire(blocking=False):
+            raise ValueError("private-review-busy")
+        try:
+            require_original(value)
+            if pending:
+                raise ValueError("private-review-reconciliation-required")
+            if received is not None:
+                return received
+            # A refusal before actual owner read makes no uncertain operation.
+            require_admission()
+            pending = True
+            try:
+                receipt = managed_owner.read_invocation_settlement(binding)
+                observation = controller._qualified_settled_observation(receipt, binding)
+                if (observation is None or observation.exit_code != 0
+                        or observation.stderr or not observation.stdout):
+                    raise ValueError("unverified-review-result")
+                raw = observation.stdout
+                require_original(material)
+                _require_complete_managed_result(policy, material, identity, raw)
+                require_admission()
+                review, receiving, artifact = receive_result(packet_id, raw)
+                if (type(review) is not bytes or review != raw
+                        or type(receiving) is not str or not receiving.strip()
+                        or type(artifact) is not str or not artifact.strip()):
+                    raise ValueError("private-review-receipt-mismatch")
+                require_admission()
+            except (Exception, CancelledError, SystemExit):
+                # One owner read/receiver call may have occurred. Never replay
+                # it implicitly, rebind the capture or replace the settlement.
+                raise ValueError("private-review-reconciliation-required") from None
+            received = review, receiving, artifact
+            pending = False
+            return received
+        except (CancelledError, SystemExit):
+            raise ValueError("private-review-interrupted") from None
+        finally:
+            lock.release()
 
     return receive
