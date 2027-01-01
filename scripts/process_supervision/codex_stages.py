@@ -31,11 +31,12 @@ def _identifier(value):
 class CodexStages:
     """No turn before all source checks and ordered client acknowledgements."""
 
-    def __init__(self, frames: tuple[str, ...], entry: Path, recheck: Callable[[Callable[[], None]], None]):
+    def __init__(self, frames: tuple[str, ...], entry: Path, recheck: Callable[[Callable[[], None]], None],
+                 *, global_entry: Path | None = None):
         _require(type(frames) is tuple and frames and callable(recheck))
         _require(all(type(s) is str and s.strip() for s in frames))
         self.frames = frames
-        self.entry = entry
+        self.sources = (entry,) if global_entry is None else (global_entry, entry)
         self.recheck = recheck
         self._sent = 0
         self._thread = None
@@ -115,7 +116,7 @@ class CodexStages:
         _require(started["model"] == model and Path(started["cwd"]) == cwd
                  and started["approvalPolicy"] == "untrusted"
                  and started["sandbox"] == {"type": "readOnly", "networkAccess": False}
-                 and [Path(x) for x in started["instructionSources"]] == [self.entry])
+                 and tuple(Path(x) for x in started["instructionSources"]) == self.sources)
         self._settings = dict(model=model, modelProvider=started["modelProvider"],
                               cwd=started["cwd"], sandboxPolicy=started["sandbox"],
                               approvalPolicy=started["approvalPolicy"], effort=effort)

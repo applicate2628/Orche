@@ -32,6 +32,12 @@ class Pipe:
             result = dict(thread={"id": "t"}, cwd=str(self.root), model="m", modelProvider="p",
                           approvalPolicy="untrusted", sandbox=dict(type="readOnly", networkAccess=False),
                           instructionSources=[str(self.root / "AGENTS.md")])
+            if self.fault in ("pair", "reversed", "duplicate"):
+                result["instructionSources"].insert(0, str(self.root / "home" / "AGENTS.md"))
+                if self.fault == "reversed":
+                    result["instructionSources"].reverse()
+                if self.fault == "duplicate":
+                    result["instructionSources"][0] = result["instructionSources"][1]
             if self.fault == "extra-source":
                 result["instructionSources"].append(str(self.root / "more"))
         elif method == "thread/inject_items" and seq == 5:
@@ -72,6 +78,7 @@ class Pipe:
 
 @pytest.mark.parametrize("fault", [
     "extra-source", "replay", "interrupted", "server-request", "settings", "drift",
+    "pair", "reversed", "duplicate", "missing-global",
     "two", "tool", "foreign", "conflict", "wrong-id", "cancelled", None,
 ])
 def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
@@ -84,9 +91,10 @@ def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
         if fault == "drift" and len(checks) == 3:
             raise ValueError("changed")
 
-    stage = CodexStages(("a", "b"), tmp_path / "AGENTS.md", check)
+    home = tmp_path / "home" / "AGENTS.md" if fault in ("pair", "reversed", "duplicate", "missing-global") else None
+    stage = CodexStages(("a", "b"), tmp_path / "AGENTS.md", check, global_entry=home)
     args = dict(cwd=tmp_path, model="m", effort="high", body=b"task")
-    if fault:
+    if fault and fault != "pair":
         with pytest.raises((ValueError, InterruptedError)):
             stage.run(pipe, **args)
         if fault == "cancelled":

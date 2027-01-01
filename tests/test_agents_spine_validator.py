@@ -1119,6 +1119,10 @@ def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatc
         assert provider == "codex" and "task" not in argv
         assert kwargs["stdin_snapshot"] == b"task"
         assert kwargs["codex_stages"].recheck is kwargs["recheck_snapshot"]
+        expected = [project / "AGENTS.md"]
+        if (home / "AGENTS.md").exists():
+            expected.insert(0, home / "AGENTS.md")
+        assert kwargs["codex_stages"].sources == tuple(expected)
         calls.append(kwargs["codex_stages"].frames)
         return 130
 
@@ -1163,6 +1167,27 @@ def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatc
             limits.setattr(provider_prompt, "PROMPT_SNAPSHOT_MAX_BYTES", total - len(task))
             assert exchange(action, task) == 1
             assert not frames and not calls
+    import hashlib
+
+    local = home / "AGENTS.md"
+    local.write_bytes(b"Local review guard.\r\n")
+    pin = hashlib.sha256(local.read_bytes()).hexdigest()
+    task = b'{"task":"task"}'
+    assert exchange("review", task) == 1
+    assert not frames and not calls
+    assert exchange("review", task, "--codex-global-sha256", pin) == 130
+    assert calls.pop() == tuple(f["codex_text"] for f in frames)
+    override = home / "AGENTS.override.md"
+    override.write_bytes(local.read_bytes())
+    assert exchange("review", task, "--codex-global-sha256", pin) == 1
+    assert not frames and not calls
+    override.unlink()
+    local.write_bytes(b"Local review guard.\n")
+    assert exchange("review", task, "--codex-global-sha256", pin) == 1
+    assert not frames and not calls
+    local.unlink()
+    assert exchange("review", task, "--codex-global-sha256", pin) == 1
+    assert not frames and not calls
     for body in (b"", b'{"task":"x","task":"task"}', b'{"task":"task"}{}'):
         assert exchange("review", body) == 1
         assert not calls

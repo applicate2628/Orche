@@ -970,6 +970,18 @@ regular-file profile with full rule coverage and fresh trust verification
 before the managed client run. Do not transfer trust, omit global rules
 or count the explicit hook check as launch acceptance.
 
+**Global entry admission.** Codex 0.180.0 in an isolated local thread
+reported the nonblank global base first and the project entry second.
+Check that exact order and the independently pinned global bytes on the
+[staged route](../native/operations/README.md#automatic-delivery-for-one-admitted-action).
+An empty global base produced only the project source. The 32,768-byte
+limit remains an Orche admission rule even when client diagnostics show
+larger input. An observed clean base plus a 965-byte test layer leaves
+3,501 bytes at the 29,267-byte peak. This measures capacity only. Review
+local differences and their owners before adopting any replacement.
+Keep the linked profile and retained registration unchanged until their
+installation and rollback have been verified.
+
 **Observed boundary on Windows before #250.** An isolated Codex 0.180.0 thread
 received all five engineering procedures in order after local readback.
 Changing a child override after the first frame discarded the buffer

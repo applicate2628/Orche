@@ -1037,6 +1037,18 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         layers, peak = _check_codex_chain(args, sizes["AGENTS.md"], report=report, guard=guard)
         existing.update(layers)
         if args.staged_launch:
+            # Never accept an incidental second source. Only a separately
+            # reviewed, byte-pinned global base may precede the project entry.
+            home = args.codex_home.absolute()
+            base = layers[home / "AGENTS.md"]
+            pin = args.codex_global_sha256
+            if layers[home / "AGENTS.override.md"] is not None:
+                raise ValueError("unsupported global Codex override")
+            if pin is not None:
+                if not base or not base.strip() or hashlib.sha256(base.encode()).hexdigest() != pin:
+                    raise ValueError("missing or changed reviewed global Codex instructions")
+            elif base is not None and base.strip():
+                raise ValueError("unreviewed global Codex instructions")
             # Rust already counted the largest wire frame with all selected
             # instruction layers. Count those layers once across the exchange.
             lengths = [len(frame) for frame in selected]
@@ -1091,7 +1103,9 @@ def _launch_staged(args, frames, recheck, staged_bytes):
         raise ValueError("expected one staged task")
     recheck()
     stages = CodexStages(tuple(json.loads(frame)["codex_text"] for frame in frames),
-                         args.project.absolute() / "AGENTS.md", recheck)
+                         args.project.absolute() / "AGENTS.md", recheck,
+                         global_entry=(args.codex_home.absolute() / "AGENTS.md"
+                                       if args.codex_global_sha256 is not None else None))
     return launch("codex", args.launch_action, runtime_namespace=Path(__file__).resolve().parent,
                   stdin_snapshot=envelope["task"].encode(), recheck_snapshot=recheck,
                   codex_stages=stages)
@@ -1185,6 +1199,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Check the isolated Claude publication hook pair and emit the file SHA-256.")
     parser.add_argument("--hook-run-dir", type=Path, metavar="DIR",
                         help="Private directory supplied by the caller for this process only.")
+    parser.add_argument("--codex-global-sha256", metavar="HEX",
+                        help="Bind staged launch to the reviewed global AGENTS.md bytes.")
     parser.add_argument("--staged-launch", action="store_true",
                         help="Require staged readback and a JSON task before managed Codex review or resume.")
     output.add_argument("--launch-action", nargs=argparse.REMAINDER, metavar="WRAPPER_OPTION",
@@ -1200,6 +1216,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.launch_action is None:
             parser.error("-- requires --launch-action")
         args.launch_action.extend(argv[separator:])
+    if args.codex_global_sha256 is not None and not args.staged_launch:
+        parser.error("--codex-global-sha256 requires --staged-launch")
     if args.staged_launch:
         if (args.launch_action is None or not args.project or not args.check_projection
                 or args.for_action not in (["codex", "review"], ["codex", "resume"])):

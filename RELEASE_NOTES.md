@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Staged Windows Codex review and resume can now bind a separately reviewed
+  regular global instruction file before the project entry. Both limits still
+  apply. Unexpected files, reordered sources and changed bytes stop delivery.
+
 - Staged Codex review and resume now include the selected instruction files
   in the cumulative input limit alongside all frames and the task. Each
   retrieval still has to fit the configured Codex instruction limit.

@@ -312,6 +312,16 @@ retrieval, the selected instruction layers plus one complete wire frame
 must fit the configured Codex limit (at most 32,768 bytes). Separately,
 the 16 MiB input limit covers the layers once, all wire frames and the
 raw task envelope. Neither byte count measures model context.
+The default staged source list is the project entry alone. When a separate
+global entry is required, pass `--codex-global-sha256 HEX` before
+`--launch-action`. Supply the lowercase digest of the independently reviewed
+UTF-8 bytes, including line endings. Never derive the expected digest from
+the running client. The regular global base must fit the same limits.
+A global override, link, missing pin for a nonblank base or any source
+mismatch stops launch. Codex must report exactly the reviewed global file
+followed by the project file. This option does not migrate a shared profile,
+select a hook runtime or authorize any provider.
+
 An isolated local receiver checks each line against the reviewed route,
 echoes it byte for byte immediately, then sends one UTF-8 JSON object
 `{"task":"..."}` and closes its input to Orche. Read the terminal receipt
