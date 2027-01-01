@@ -978,6 +978,16 @@ hook commands, shared Lead update and per-host selection remain with
 [#201](https://github.com/applicate2628/Orche/pull/201). Require the same
 complete payload seal before and after use. Do not exempt existing caches.
 
+**Managed result and restart (REF3/REF4).** The CLI wrapper reuses the
+instruction owner’s snapshot check before receipt commit. Windows tests
+with synthetic Codex and Claude children cover disappearance, cancellation,
+a fresh retry and preservation of earlier failures. A separate forced stop
+before writing or after durable readback left the reserved path unavailable
+for reuse in both cases. File presence alone proves no delivery. Keep
+installed client acceptance open until an independent receiver verifies
+the exact receipt against the terminal ledger event, including interrupted
+delivery and recovery. This is part of the existing acceptance work.
+
 **Staged client and inference boundary.** The [isolated budget check](https://github.com/applicate2628/Orche/pull/202#issuecomment-8280091947)
 showed that even workspace path length could change the admission result.
 A requests a reduced client tool set for the single read-only thread and

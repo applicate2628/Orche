@@ -354,10 +354,14 @@ reference and its sources together still fails if the projection differs
 from the one checked before the read. Managed CLI delivery also rechecks
 the same inputs after provider preflight, prompt capture and any launch
 ledger admission, immediately before requesting the client process.
-Late refusal closes the existing reservation without attempting the
-provider. Check its blocked receipt and cleanup status. Restore the
-reviewed inputs and use a fresh receipt for a new attempt. This check
-does not monitor changes after the process starts. On a submit hook, inspect the
+A refusal before launch closes the reservation without starting the client.
+For managed Codex and Claude CLI results, the wrapper rechecks the same
+inputs after scanning the serialized line and before committing the receipt.
+A mismatch withholds the text and clears the verdict. Check the blocked
+receipt, primary failure and cleanup status. Restore the reviewed inputs
+and use a fresh receipt for a new attempt. These checks sample the inputs
+at specific points. They cannot detect a change reverted between checks
+or guarantee stability during the write. On a submit hook, inspect the
 observed request and block reason. The outer CLI may exit successfully
 after the handler blocks a prompt.
 

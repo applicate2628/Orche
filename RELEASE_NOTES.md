@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Managed Codex and Claude CLI runs recheck the reviewed instructions
+  after scanning the result. If the inputs no longer match, the wrapper
+  withholds the text and invalidates the verdict before writing a receipt.
+  A prior failure remains visible. Recovery requires a fresh attempt.
+
 - Claude upgrade tests now check the four transport files added since the
   pre-Copilot release, including the staged Codex adapter. Preview, refusal,
   commit and rollback use the same expected file set.

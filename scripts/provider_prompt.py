@@ -7767,6 +7767,7 @@ def finalize_reserved_run_once(
     runner: ProcessRunnerV1 | None = None,
     launch_flags: tuple[str, ...] | list[str] | None = None,
     stable_failure_id: str | None = None,
+    recheck_snapshot: Callable[[], None] | None = None,
     kimi_observed: dict[str, object] | None = None,
 ) -> int:
     terminal_receipt = reserved_run.receipt
@@ -8047,6 +8048,7 @@ def finalize_reserved_run_once(
         kimi_observed_evidence = empty_kimi_observed_receipt()
     else:
         kimi_observed_evidence = kimi_observed
+    build_failure = None
     try:
         line = build_provider_result_line(
             provider,
@@ -8068,14 +8070,13 @@ def finalize_reserved_run_once(
             process_result=process_result,
         )
     except Exception:
-        terminal_outcome = serialized_safety_failure_outcome(
-            outcome, "E_EXTERNAL_PROVIDER_TERMINAL_BUILD_FAILED"
-        )
+        build_failure = "E_EXTERNAL_PROVIDER_TERMINAL_BUILD_FAILED"
+        terminal_outcome = serialized_safety_failure_outcome(outcome, build_failure)
         line = build_minimal_provider_failure_line(
             provider,
             model,
             effort,
-            stable_id="E_EXTERNAL_PROVIDER_TERMINAL_BUILD_FAILED",
+            stable_id=build_failure,
             exit_code=terminal_outcome.exit_code,
             cancelled=cancelled,
             timed_out=timed_out,
@@ -8085,16 +8086,32 @@ def finalize_reserved_run_once(
             primary_outcome=terminal_outcome,
         )
 
-    serialized_scan = _provider_terminal_line_safety(provider, credential_needles, line)
-    if serialized_scan is not None:
+    release_failure = _provider_terminal_line_safety(provider, credential_needles, line)
+    # A refused line can still carry a primary verdict from before the
+    # source changed. Invalidate that verdict but preserve prior failures.
+    if recheck_snapshot is not None and (result_text or outcome.primary_gate != "none"):
+        try:
+            recheck_snapshot()
+        except (Exception, KeyboardInterrupt) as exc:
+            cancelled = cancelled or isinstance(exc, KeyboardInterrupt)
+            reason = "E_EXTERNAL_PROVIDER_CANCELLED" if cancelled else "E_EXTERNAL_PROMPT_INVALID"
+            release_failure = release_failure or build_failure or scan_outcome or reason
+            if cancelled:
+                outcome = replace(outcome, exit_code=130)
+            if outcome.primary_status != "blocked" or outcome.primary_gate != "none":
+                outcome = replace(
+                    outcome, primary_status="blocked", primary_gate="none",
+                    primary_token=f"UNVERIFIED:{reason}", primary_note=reason,
+                )
+    if release_failure is not None:
         result_text = ""
         public_stream = None
-        terminal_outcome = serialized_safety_failure_outcome(outcome, serialized_scan)
+        terminal_outcome = serialized_safety_failure_outcome(outcome, release_failure)
         line = build_minimal_provider_failure_line(
             provider,
             model,
             effort,
-            stable_id=serialized_scan,
+            stable_id=release_failure,
             exit_code=terminal_outcome.exit_code,
             cancelled=cancelled,
             timed_out=timed_out,
@@ -8997,6 +9014,7 @@ def _launch_with_runner(
         process_result=process_result,
         runner=runner,
         launch_flags=launch_flags,
+        recheck_snapshot=recheck_snapshot,
         kimi_observed=(
             kimi_exchange.observed_receipt()
             if kimi_exchange is not None

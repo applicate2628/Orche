@@ -816,6 +816,100 @@ def test_supported_opaque_transport_executes_synthetic_child_and_delivers_exact_
     assert list(output_root.iterdir()) == []
 
 
+@pytest.mark.parametrize("fault", ["nonzero", "build", "scan"])
+def test_late_rule_failure_preserves_existing_failure(tmp_path, monkeypatch, fault):
+    lifecycle = _lifecycle(tmp_path, monkeypatch)
+    _write_result(lifecycle, b"sample\nGATE: PASS\n")
+    output = _BinaryOutput()
+    monkeypatch.setattr(owner.sys, "stdout", output)
+    expected = "E_EXTERNAL_PROMPT_INVALID"
+    if fault == "build":
+        expected = "E_EXTERNAL_PROVIDER_TERMINAL_BUILD_FAILED"
+
+        def fail_build(*args, **kwargs):
+            raise ValueError("build failed")
+
+        monkeypatch.setattr(owner, "build_provider_result_line", fail_build)
+    elif fault == "scan":
+        expected = "E_EXTERNAL_PROVIDER_OUTPUT_SCAN_UNAVAILABLE"
+        scan = owner._provider_terminal_line_safety
+
+        def reject_full(client, needles, line):
+            if owner.parse_provider_result(line)["resultText"]:
+                return expected
+            return scan(client, needles, line)
+
+        monkeypatch.setattr(owner, "_provider_terminal_line_safety", reject_full)
+
+    def missing():
+        raise FileNotFoundError("reviewed source missing")
+
+    path = (tmp_path / "failure.receipt").resolve()
+    child_exit = 23 if fault == "nonzero" else 0
+    with owner.TerminalReceiptV1.reserve(path) as receipt:
+        code = _finalize_observed_fixture(
+            owner.Control(terminal_receipt=path), "claude", "fixture", "high", "fixture", "",
+            _initialized_reserved(receipt, lifecycle), child_exit, recheck_snapshot=missing,
+        )
+    assert code == (child_exit or 1) and path.read_bytes() == output.getvalue().encode()
+    record = owner.parse_provider_result(output.getvalue())
+    primary = record["primaryOutcome"]
+    assert record["token"] == "UNVERIFIED:" + expected and record["resultText"] == ""
+    assert primary["status"] == "blocked" and primary["gate"] == record["gate"] == "none"
+    if child_exit:
+        assert primary["exitCode"] == child_exit and primary["token"] == "FAILED:nonzero-exit"
+
+
+@pytest.mark.parametrize("provider", ["codex", "claude"])
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_managed_result_requires_current_instructions_at_receipt(tmp_path, monkeypatch, provider, interrupt):
+    reference = tmp_path / "reviewed"
+    reference.write_bytes(b"reviewed")
+    fake = _make_fake_provider(tmp_path, provider)
+    executable = Path(sys.executable).resolve()
+    monkeypatch.setenv(OUTPUT_ENV[provider], str(tmp_path / "captures"))
+    monkeypatch.setattr(owner, "resolve_provider_command", lambda _: owner.ResolvedProviderCommand(
+        (str(executable), str(fake)), executable, "explicit-absolute-binding"))
+    monkeypatch.setattr(owner, "resolve_provider_auth_configuration", lambda _: owner.ProviderAuthConfiguration(
+        "codex-api-key" if provider == "codex" else "claude-bedrock", {}, (), "environment-exact"))
+    monkeypatch.setattr(owner, "require_codex_hook_trust", lambda *a, **kw: 0)
+    scan = owner._provider_terminal_line_safety
+
+    def remove_after_scan(client, needles, line):
+        result = scan(client, needles, line)
+        if owner.parse_provider_result(line)["resultText"]:
+            reference.unlink()
+        return result
+
+    def recheck():
+        if interrupt and not reference.exists():
+            raise KeyboardInterrupt
+        if reference.read_bytes() != b"reviewed":
+            raise ValueError("changed reference")
+
+    def attempt(name):
+        output = _BinaryOutput()
+        monkeypatch.setattr(owner.sys, "stdout", output)
+        path = (tmp_path / name).resolve()
+        code = owner.launch(provider, ["test", "--terminal-receipt", str(path)],
+                            stdin_snapshot=b"Read only.", recheck_snapshot=recheck)
+        assert path.read_bytes() == output.getvalue().encode()
+        return code, owner.parse_provider_result(output.getvalue())
+
+    monkeypatch.setattr(owner, "_provider_terminal_line_safety", remove_after_scan)
+    code, blocked = attempt("stale.receipt")
+    assert not reference.exists()
+    reason = "E_EXTERNAL_PROVIDER_CANCELLED" if interrupt else "E_EXTERNAL_PROMPT_INVALID"
+    assert code == (130 if interrupt else 1) and blocked["cancelled"] is interrupt
+    assert blocked["token"] == "UNVERIFIED:" + reason
+    assert blocked["resultText"] == "" and blocked["gate"] == blocked["primaryOutcome"]["gate"] == "none"
+    assert not blocked["authorizing"] and blocked["cleanupStatus"] == "complete"
+    monkeypatch.setattr(owner, "_provider_terminal_line_safety", scan)
+    reference.write_bytes(b"reviewed")
+    code, fresh = attempt("fresh.receipt")
+    assert code == 0 and fresh["resultText"].strip() == "GATE: PASS" and not fresh["authorizing"]
+
+
 def test_codex_hook_trust_uses_target_sidecar_and_ignores_helper_sibling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
