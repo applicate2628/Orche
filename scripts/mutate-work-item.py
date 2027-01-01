@@ -5889,7 +5889,7 @@ class _ManagedNavigationDomain:
             self.work_items / ".identity-observation", _MANAGED_NAVIGATION_FAILURE)
         self.identity = _lifecycle_file_identity(self.work_items.lstat())
         self.files = {}         # canonical committed postimages and observed revisions
-        self.material = {}      # exact opaque group revisions; no body retained
+        self.material = {}      # exact opaque retained revisions; no body retained
         self.dirs = {}
         self.invalid = False
         self.close_transaction = None
@@ -6037,7 +6037,8 @@ class _ManagedNavigationDomain:
         self.verify()
         # Every text postimage, including actual group report, owner ledger
         # and custody/association, remains an ordinary navigation candidate.
-        # Exact reviewed opaque members have revisions only, never text bodies.
+        # Exact individually or group-reviewed opaque members have revisions only,
+        # never text bodies.
         candidates = []
         for path, (data, _revision) in self.files.items():
             try:
@@ -6094,12 +6095,13 @@ class _ManagedGroupAppendUnsettled(LifecycleError):
 
 
 class _ManagedRetainedGroupIntake:
-    """One actual same-module producer settlement, not a standalone group authority."""
+    """One actual same-module retained producer settlement, not a separate authority."""
 
     def __init__(self, domain, transaction, item, event):
         self.domain, self.transaction, self.item, self.event = domain, transaction, item, event
         self.ledger = item / "agent-runs.jsonl"
         self.report = self.registration = self.observation = self.pending = None
+        self.single = False
         self.placement_outcome = "unattempted"
         self._verify()
 
@@ -6122,7 +6124,7 @@ class _ManagedRetainedGroupIntake:
                 parent = parent.parent
         return dirs
 
-    def prepare(self, previous, report, registration, assessment):
+    def prepare(self, previous, report, registration, assessment, *, single_ref=None):
         self._verify()
         domain = self.domain
         preimage = domain.files.get(self.ledger)
@@ -6139,16 +6141,28 @@ class _ManagedRetainedGroupIntake:
             domain._fail("managed group owner ledger is not the observed staged start")
         target = {"source": domain.selected.relative_to(domain.work_items).as_posix(),
                   "destination": domain.archive.relative_to(domain.work_items).as_posix()}
-        if (assessment["relationshipApplicability"] != "non-applicable"
-                or assessment["applicableReading"] != "complete"
-                or assessment["relationshipTarget"] not in ("whole-body", target)
-                or set(dict(registration.reviewed)) != {row[0] for row in registration.members}):
-            domain._fail("managed group is not fully reviewed for this exact relocation")
-        group = self.item / registration.directory
-        material = {self.item / row[0] for row in registration.members}
-        if (registration.item != self.item or not material
-                or report.path != self.item / self.event["artifact"]
-                or report.path in material or report.path.is_relative_to(group)
+        if single_ref is None:
+            if (assessment["relationshipApplicability"] != "non-applicable"
+                    or assessment["applicableReading"] != "complete"
+                    or assessment["relationshipTarget"] not in ("whole-body", target)
+                    or set(dict(registration.reviewed)) != {row[0] for row in registration.members}):
+                domain._fail("managed group is not fully reviewed for this exact relocation")
+            group = self.item / registration.directory
+            material = {self.item / row[0] for row in registration.members}
+            if registration.item != self.item or not material:
+                domain._fail("managed group report or exact material owner differs")
+        else:
+            # Only the stock single-attachment payload capture reaches this
+            # branch; a historical V1 or another relocation supplies no credit.
+            group = None
+            material = {self.item / single_ref}
+            if (type(registration) is not CapturedFileSnapshot
+                    or registration.path != self.item / single_ref
+                    or _validator_module().retained_attachment_relationship(
+                        report.data, (target["source"], target["destination"])) != "non-applicable"):
+                domain._fail("managed single attachment is not fully reviewed for this exact relocation")
+        if (report.path != self.item / self.event["artifact"]
+                or report.path in material or (group is not None and report.path.is_relative_to(group))
                 or report.path.is_relative_to(self.item / "review-artifact-custody")):
             domain._fail("managed group report or exact material owner differs")
         # No arbitrary source adoption. The only new files before actual
@@ -6160,14 +6174,16 @@ class _ManagedRetainedGroupIntake:
         if files - domain.files.keys() != expected:
             domain._fail("managed group preparation contains an unrelated source")
         ancestors = self._ancestors(material | {report.path})
-        if any(path not in ancestors and not path.is_relative_to(group)
+        if any(path not in ancestors and (group is None or not path.is_relative_to(group))
                for path in dirs.keys() - domain.dirs.keys()):
             domain._fail("managed group preparation contains an unrelated directory")
         self.report, self.registration = report, registration
+        self.single = single_ref is not None
 
     def observe_registration(self, registration, observations):
         self._verify()
-        if (registration is not self.registration or self.observation is not None or len(observations) != 1):
+        if (self.single or registration is not self.registration
+                or self.observation is not None or len(observations) != 1):
             self.domain._fail("managed final group registration is unavailable")
         material, dirs = observations[0]
         expected = {self.item / row[0] for row in registration.members}
@@ -6175,6 +6191,24 @@ class _ManagedRetainedGroupIntake:
                 or self.item / registration.directory not in dirs):
             self.domain._fail("managed final group inventory differs")
         self.observation = material, dirs
+
+    def observe_single_registration(self, capture, revision):
+        self._verify()
+        # The existing stock payload verifier ran between the two native
+        # revision observations; use its actual captured identity and parents.
+        # Retain only the exact physical member revision, not the body.
+        if (not self.single or capture is not self.registration or self.observation is not None
+                or revision[0].identity != capture.identity
+                or revision[0].parents != tuple((path.as_posix(), identity)
+                                                for path, identity in capture.parent_chain.participants)
+                or _managed_navigation_revision(capture.path) != revision):
+            self.domain._fail("managed single attachment changed during final registration")
+        parents = {Path(path): identity for path, identity in revision[0].parents}
+        ancestors = self._ancestors({capture.path})
+        if not ancestors <= parents.keys():
+            self.domain._fail("managed single attachment parent identity is unavailable")
+        self.observation = ({capture.path: revision},
+                            {path: parents[path] for path in ancestors})
 
     def observe_settlement(self, previous, candidate, blobs, lock_path, lock_fd):
         self._verify()
