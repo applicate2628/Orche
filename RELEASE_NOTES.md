@@ -10,6 +10,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Staged Windows Codex review and resume can now bind a separately reviewed
   regular global instruction file before the project entry. Both limits still
   apply. Unexpected files, reordered sources and changed bytes stop delivery.
+- Updated the Windows Lead package checksums for the two-source adapter.
+  The 19 admitted transitions and their roles are unchanged.
 
 - Staged Codex review and resume now include the selected instruction files
   in the cumulative input limit alongside all frames and the task. Each

@@ -566,6 +566,11 @@ def _git_marker(directory: Path) -> bool:
     return True
 
 
+def _codex_nonblank(value: str | None) -> bool:
+    # Rust treats four ASCII separators as content even though Python strips them.
+    return bool(value and (value.strip() or any("\x1c" <= c <= "\x1f" for c in value)))
+
+
 def _check_codex_chain(args, proposal_size: int, *, report: bool, guard=None) -> tuple[dict[Path, str | None], int]:
     """Observe explicit layers only. Client-specific framing is not a file."""
     from production_installer import _contains_reparse
@@ -588,9 +593,7 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool, guard=None) ->
             value = inputs[directory / name]
             if value is None:
                 return None
-            # Python alone treats the four ASCII separators as whitespace.
-            nonblank = value.strip() or any("\x1c" <= c <= "\x1f" for c in value)
-            return len(value.encode()) if nonblank else 0
+            return len(value.encode()) if _codex_nonblank(value) else 0
 
         return {
             "base": (size("AGENTS.md") or 0) if proposal is None else proposal,
@@ -1045,9 +1048,9 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             if layers[home / "AGENTS.override.md"] is not None:
                 raise ValueError("unsupported global Codex override")
             if pin is not None:
-                if not base or not base.strip() or hashlib.sha256(base.encode()).hexdigest() != pin:
+                if not _codex_nonblank(base) or hashlib.sha256(base.encode()).hexdigest() != pin:
                     raise ValueError("missing or changed reviewed global Codex instructions")
-            elif base is not None and base.strip():
+            elif _codex_nonblank(base):
                 raise ValueError("unreviewed global Codex instructions")
             # Rust already counted the largest wire frame with all selected
             # instruction layers. Count those layers once across the exchange.

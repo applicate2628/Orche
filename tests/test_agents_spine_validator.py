@@ -1182,6 +1182,13 @@ def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatc
     assert exchange("review", task, "--codex-global-sha256", pin) == 1
     assert not frames and not calls
     override.unlink()
+    # A separator-only base is a source to Codex even though str.strip removes it.
+    local.write_bytes(bytes([28]))
+    assert exchange("resume", task) == 1
+    assert not frames and not calls
+    separator_pin = hashlib.sha256(local.read_bytes()).hexdigest()
+    assert exchange("resume", task, "--codex-global-sha256", separator_pin) == 130
+    assert calls.pop() == tuple(f["codex_text"] for f in frames)
     local.write_bytes(b"Local review guard.\n")
     assert exchange("review", task, "--codex-global-sha256", pin) == 1
     assert not frames and not calls
