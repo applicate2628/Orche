@@ -760,7 +760,14 @@ postimages, board and receipt. Only its exact afterimages and removed current
 source advance the projection; the archived bug and receipt remain observed
 but are not mutable incoming consumers. This exclusion is anchored at the
 registered archive roots; ordinary nested live directories named archive
-retain the full navigation and owner checks. An exact stock replay verifies the
+retain the full navigation and owner checks. A differently spelled native
+Windows-equivalent anchor is omitted from a live scan only after the existing
+owner proves the same physical directory and ancestry, retaining the exact
+observations through settlement. Distinct paths remain incoming candidates;
+unavailable native or acquired-input evidence does not authorize omission.
+Structural guards without that physical proof conservatively refuse the
+native-equivalent archive spelling rather than grant write authority. An exact
+stock replay verifies the
 already observed domain without enrolling new sources. An unknown or
 replaced source, incomplete observation or unsettled writer grants no managed
 close credit. Ordinary independent supersession is unchanged.

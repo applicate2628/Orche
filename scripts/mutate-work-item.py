@@ -1621,6 +1621,8 @@ class LifecycleTransaction:
                                 raise LifecycleError("WI-LIFECYCLE-EFFECT", "native move cannot redefine archive meaning")
             elif kind == "chain":
                 selected = any(intersects(p) for p, _identity in value.participants)
+            elif kind == "retained-address":
+                selected = intersects(Path(value.path))
             else:
                 p = value.path if kind == "file" else value[1].path if kind == "intent" else value[0] if kind in {"node", "membership"} else value
                 selected = intersects(p)
@@ -1845,6 +1847,11 @@ class LifecycleTransaction:
             return value
         def rows(kind, value):
             if kind in {"owned-effect", "integrity-failure"}:
+                return ((kind, value),)
+            if kind == "retained-address":
+                # A retained address qualifies the same physical object and
+                # spelling, never a newly relocated or replacement object.
+                _verify_project_binding_evidence(((kind, value),), "WI-LIFECYCLE-EFFECT")
                 return ((kind, value),)
             if kind == "file":
                 result = file(value)
@@ -6073,7 +6080,7 @@ class _ManagedNavigationDomain:
         candidates = []
         for path, (data, _revision) in self.files.items():
             # The stock mutable incoming scan never edits archived consumers.
-            if _registered_archive_relative(path.relative_to(work_items).as_posix()):
+            if _registered_archive_relative(path.relative_to(work_items).as_posix(), work_items=work_items):
                 continue
             try:
                 observed = _incoming_attachment_kind(data)
@@ -18655,12 +18662,13 @@ def _physical_archive_link_plans(
     include_descendants: bool = False,
     consumer_images: Mapping[Path, BugDispositionPlan] | None = None, ledger_resource_budget=None,
 ) -> list[dict]:
-    repository = _work_items_root(root, ledger_resource_budget=ledger_resource_budget).parent
+    work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget)
+    repository = work_items.parent
     physical_paths: set[str] = set()
     for row in references:
         if row["kind"] != "physical":
             continue
-        if _registered_archive_relative(row["consumer"]):
+        if _registered_archive_relative(row["consumer"], work_items=work_items):
             raise LifecycleError(failure_id, "immutable archived consumer has a physical link")
         physical_paths.add(row["consumer"])
     referenced_paths = set(physical_paths)
@@ -23786,11 +23794,50 @@ def _incoming_consumer_failure_message(consumer_rel: str, phase: str) -> str:
 _INCOMING_OBSTACLE_REPORT_LIMIT = 512
 
 
-def _registered_archive_relative(relative: str) -> bool:
-    """Classify a work-items-relative path at its registered immutable archive anchor."""
+def _registered_archive_relative(relative: str, *, work_items: Path | None = None,
+                                 acquired_input=None) -> bool:
+    """Classify registered archive anchors, proving native differently-spelled exclusions."""
     path = PurePosixPath(relative)
-    return any(path.is_relative_to(PurePosixPath(category.current_root) / "archive")
-               for category in CATEGORIES.values())
+    native_path = Path(relative)
+    for category in CATEGORIES.values():
+        anchor = PurePosixPath(category.current_root) / "archive"
+        if path.is_relative_to(anchor):
+            return True
+        if not native_path.is_relative_to(Path(anchor)):
+            continue
+        # A structural guard without physical input may conservatively refuse
+        # this native-equivalent spelling. A live scan must prove the same object
+        # before omitting a differently-spelled path (Windows can be case-sensitive).
+        if work_items is None:
+            return True
+        failure = "WI-CATEGORY-MIGRATION-INVENTORY"
+        if acquired_input is not None:
+            raise LifecycleError(failure, "registered archive spelling has no acquired native identity witness")
+        actual = work_items.joinpath(*path.parts[:len(anchor.parts)])
+        registered = work_items.joinpath(*anchor.parts)
+        evidence = []
+        actual_address = _capture_retained_address(actual, directory=True, failure_id=failure)
+        evidence.append(("retained-address", actual_address))
+        registered_info = _observe_project_path_at(registered, "directory", evidence, failure)
+        if registered_info is None:
+            _verify_project_binding_evidence(tuple(evidence), failure)
+            return False
+        registered_address = _capture_retained_address(registered, directory=True, failure_id=failure)
+        if registered_address.identity != _lifecycle_file_identity(registered_info):
+            raise LifecycleError(failure, "registered archive identity changed")
+        evidence.append(("retained-address", registered_address))
+        if (actual_address.identity != registered_address.identity
+                or tuple(identity for _name, identity in actual_address.parents)
+                    != tuple(identity for _name, identity in registered_address.parents)):
+            _verify_project_binding_evidence(tuple(evidence), failure)
+            return False
+        transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        if transaction is None:
+            _verify_project_binding_evidence(tuple(evidence), failure)
+        else:
+            transaction._retain_namespace(tuple(evidence))
+        return True
+    return False
 
 
 def _live_mutable_incoming_paths(work_items: Path) -> Iterable[Path]:
@@ -23803,7 +23850,7 @@ def _live_mutable_incoming_paths(work_items: Path) -> Iterable[Path]:
             with os.scandir(parent) as entries:
                 for entry in entries:
                     child = Path(entry.path)
-                    if _registered_archive_relative(child.relative_to(work_items).as_posix()):
+                    if _registered_archive_relative(child.relative_to(work_items).as_posix(), work_items=work_items):
                         continue
                     yield child
                     # Match the ordinary recursive glob's no-symlink-descent policy.
@@ -24054,7 +24101,8 @@ def _incoming_link_result(
         if belongs_to_owned(consumer_resolved):
             continue
         consumer_rel = consumer.relative_to(work_items).as_posix()
-        if mutable_consumers_only and _registered_archive_relative(consumer_rel):
+        if mutable_consumers_only and _registered_archive_relative(
+                consumer_rel, work_items=work_items, acquired_input=acquired_input):
             continue
         if len(obstacles) >= _INCOMING_OBSTACLE_REPORT_LIMIT:
             scan_complete = False

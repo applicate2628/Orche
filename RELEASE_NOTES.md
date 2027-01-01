@@ -28,7 +28,9 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   controlled credit; ordinary supersession and historical mixed-root
   eligibility are unchanged. Ordinary and controlled navigation recognize
   only registered immutable archive roots; live nested directories named
-  archive retain incoming-link discovery and eligible link upkeep.
+  archive retain incoming-link discovery and eligible link upkeep. Ordinary
+  Windows-equivalent archive spelling requires the same proven physical
+  directory, with the retained native witness checked through owner settlement.
 
 ## 2027-01-01
 
