@@ -11609,11 +11609,34 @@ def _inherited_transfer_rows(item: Path, errors: list[str], *, ledger_resource_b
     return tuple(result)
 
 
-def validate_obligation_transfer_ownership(root: Path, *, ledger_resource_budget=None, transition_resource_budget=None) -> list[str]:
-    """Audit every transferred obligation as one non-branching ownership chain."""
+@dataclass(frozen=True)
+class _DisjointBacklogTransferEndpoint:
+    """Current nonauthorizing observation of one missing local owner relation."""
+
+    slug: str
+    operation_id: str
+    obligation_id: str
+    snapshot: object
+    diagnostic: str
+
+
+def validate_obligation_transfer_ownership(root: Path, *, ledger_resource_budget=None,
+        transition_resource_budget=None, _ordinary_start_backlog=None,
+        _disjoint_endpoint_observations_out=None) -> list[str]:
+    """Audit every transferred obligation; only an actual unrelated start may observe a disjoint defect."""
 
     root = Path(root).resolve()
     errors: list[str] = []
+    pending_observations: list[_DisjointBacklogTransferEndpoint] = []
+    if (_ordinary_start_backlog is None) != (_disjoint_endpoint_observations_out is None):
+        return ["WI-OBLIGATION-TRANSFER-OWNER: scoped ordinary start observation is incomplete"]
+    if _ordinary_start_backlog is not None:
+        owner = load_lifecycle_owner()
+        if (not isinstance(_ordinary_start_backlog, Path)
+                or _ordinary_start_backlog.parent != root / "work-items" / "backlog"
+                or _ordinary_start_backlog.suffix != ".md"
+                or not owner.is_valid_slug(_ordinary_start_backlog.stem)):
+            return ["WI-OBLIGATION-TRANSFER-OWNER: scoped ordinary start backlog differs"]
     receipts = _transfer_receipts(root, errors, ledger_resource_budget=ledger_resource_budget)
     rows_by_operation: dict[str, dict[str, dict]] = {}
     children: dict[tuple[str, str], list[str]] = {}
@@ -11707,14 +11730,40 @@ def validate_obligation_transfer_ownership(root: Path, *, ledger_resource_budget
                         for open_row in state.open_revise
                     ):
                         fail(errors, f"WI-OBLIGATION-TRANSFER-OWNER: unresolved obligation has a terminal owner: {obligation_id}")
-                elif _transfer_status_relation(locations[0], errors) != (
-                    receipts[operation_id][1].get("workItem"),
-                    operation_id,
-                ):
-                    fail(
-                        errors,
-                        f"WI-OBLIGATION-TRANSFER-OWNER: current owner relation differs: {obligation_id}",
-                    )
+                else:
+                    # Qualify an optional disjoint observation only from the
+                    # exact ordinary different backlog endpoint. No ledger,
+                    # graph, predecessor, or receipt check is skipped.
+                    scoped = (_ordinary_start_backlog is not None
+                              and locations[0] == backlog
+                              and backlog != _ordinary_start_backlog
+                              and owner.is_valid_slug(successor_slug))
+                    snapshot = None
+                    before_relation = len(errors)
+                    if scoped:
+                        try:
+                            snapshot = owner._capture_file_snapshot(backlog,
+                                failure_id="WI-OBLIGATION-TRANSFER-OWNER",
+                                maximum_bytes=owner.LEDGER_LOCATION_PROOF_BYTE_CAP,
+                                require_single_link=True)
+                            relation = _transfer_status_relation(backlog, errors,
+                                selected_status_bytes=snapshot.data)
+                            owner._verify_captured_file(snapshot, "WI-OBLIGATION-TRANSFER-OWNER")
+                        except (OSError, ValueError, owner.LifecycleError) as exc:
+                            fail(errors, f"WI-OBLIGATION-TRANSFER-OWNER: disjoint endpoint is unavailable: {exc}")
+                            break
+                    else:
+                        relation = _transfer_status_relation(locations[0], errors)
+                    if relation != (receipts[operation_id][1].get("workItem"), operation_id):
+                        diagnostic = f"WI-OBLIGATION-TRANSFER-OWNER: current owner relation differs: {obligation_id}"
+                        if (snapshot is not None and relation is None
+                                and len(errors) == before_relation):
+                            # Both fields were absent in complete decoded bytes.
+                            # Partial, malformed or conflicting fields are fatal.
+                            pending_observations.append(_DisjointBacklogTransferEndpoint(
+                                successor_slug, operation_id, obligation_id, snapshot, diagnostic))
+                        else:
+                            fail(errors, diagnostic)
                 break
             next_operation = next_operations[0]
             next_receipt = receipts.get(next_operation)
@@ -11728,6 +11777,12 @@ def validate_obligation_transfer_ownership(root: Path, *, ledger_resource_budget
             fail(errors, f"WI-OBLIGATION-TRANSFER-OWNER: predecessor obligation is absent: {obligation_id}")
         if len(next_operations) > 1:
             fail(errors, f"WI-OBLIGATION-TRANSFER-OWNER: obligation ownership branches: {obligation_id}")
+    # Only a complete otherwise-valid graph can yield a nonauthorizing
+    # observation. An unknown or invalid other graph fact keeps every refusal.
+    if errors:
+        errors.extend(row.diagnostic for row in pending_observations)
+    elif pending_observations:
+        _disjoint_endpoint_observations_out.extend(pending_observations)
     return errors
 
 

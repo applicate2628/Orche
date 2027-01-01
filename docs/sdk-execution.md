@@ -1334,7 +1334,11 @@ existing [Copilot registry](https://docs.github.com/en/copilot/reference/copilot
 entry through `sdk_execution.dispatch.resolve_copilot_registry_profile`.
 Use it inside the private `prepare_copilot_host_profile` resolver, passing the
 Host's current request, revision, selected runtime, trusted absolute registry
-path (no parent traversals) and noncredential environment. The result is bound
+path (no parent traversals) and noncredential environment. A Host-selected file
+symlink may point to an ordinary file by an absolute or relative target; its
+link and direct target must remain current through the bounded read. Linked
+directory ancestry and other reparse types are not admitted. Request binding
+files still use the strict direct reader. The result is bound
 to that exact request. The request's account binding must be the selected
 provider name; its model must be that provider's local ID. Both must have been
 authorized by the Host, not extracted from task text. Resolve anew on each

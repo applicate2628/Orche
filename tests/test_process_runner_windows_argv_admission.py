@@ -1659,3 +1659,86 @@ def test_prepared_settled_invocation_matches_only_actual_owner_result(
             _release(foreign, other_lifecycle)
         assert owner.close().unsettled_run_token_sha256 == ()
         assert foreign.close().unsettled_run_token_sha256 == ()
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows process owner, no child")
+@pytest.mark.parametrize("case", ("ordinary", "observer-timeout", "observer-error",
+                                   "observer-interrupt", "native-membership-refusal"))
+def test_job_verified_optional_observer_preserves_actual_owner_outcome(
+    tmp_path: Path, monkeypatch, case
+) -> None:
+    module = _load_runner()
+    owner = module.ProcessRunnerV1(windows_api=module._WindowsKernelV1())
+    image = tmp_path / "inert-observer-fixture.exe"
+    image.write_bytes(b"non-executable synthetic owner fixture")
+    contract = module.accept_windows_parser_contract(
+        family="msvcrt-v1", domain="wide-utf16-v1", codec="msvcrt-v1",
+        basis="synthetic fixture for callback correspondence only",
+        origin="installed-integration",
+    )
+    argv = (str(image), "fixture")
+    deadline = time.monotonic() + 30
+    prepared = owner.prepare_native_windows_launch(
+        argv=argv, deadline_monotonic=deadline, parser_contract=contract,
+    )
+    events = []
+
+    class Port:
+        def emit(self, event_id, fields):
+            events.append((event_id, fields))
+            if case == "observer-timeout":
+                raise TimeoutError("synthetic telemetry timed out")
+            if case == "observer-error":
+                raise RuntimeError("synthetic telemetry failure")
+            if case == "observer-interrupt":
+                raise KeyboardInterrupt("synthetic explicit interruption")
+
+    request = dataclasses.replace(
+        _request(module, owner, argv, "native-parser-contract-v1",
+                 cwd=tmp_path, expected_executable_binding=None),
+        environment=(module.EnvironmentRowV1("FIXTURE", "synthetic"),),
+        deadline_monotonic=deadline, windows_parser_contract=contract,
+        diagnostic_port=Port(),
+    )
+    helper = module._WINDOWS_JOB
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("inert fixture reached actual native creation")
+
+    def fake_launch(*, create_gate, before_resume, **_kwargs):
+        def create():
+            events.append("created")
+            return True
+
+        assert create_gate(create)
+        if case == "native-membership-refusal":
+            raise helper.WindowsJobError("WJOB-MEMBERSHIP", "tree-verification")
+        before_resume()
+        events.append("native-resume-attempt")
+        # Preserve the genuine owner's (here deliberately simulated) failure,
+        # rather than silently replacing it with a diagnostic timeout.
+        raise helper.WindowsJobError("WJOB-RESUME", "process-resume")
+
+    monkeypatch.setattr(owner._windows_api.k32, "CreateProcessW", forbidden)
+    monkeypatch.setattr(module.subprocess, "Popen", forbidden)
+    monkeypatch.setattr(helper.WindowsJobOwnerV1, "launch", staticmethod(fake_launch))
+    try:
+        if case == "observer-interrupt":
+            with pytest.raises(KeyboardInterrupt, match="explicit interruption"):
+                owner.run(request, prepared_native_launch=prepared)
+        else:
+            result = owner.run(request, prepared_native_launch=prepared)
+            expected = ("PSV1-TREE-VERIFICATION" if case == "native-membership-refusal"
+                        else "PSV1-PROCESS-RESUME")
+            assert result.failure_id == expected
+            assert result.outcome != "success"
+    finally:
+        closed = owner.close()
+        request.capture_sink_binding.close()
+    assert closed.outcome == "closed"
+    expected_events = ["created"]
+    if case != "native-membership-refusal":
+        expected_events.append(("process.supervision.windows.job-verified.v1",
+                                {"ownershipConfirmed": True}))
+    if case not in ("observer-interrupt", "native-membership-refusal"):
+        expected_events.append("native-resume-attempt")
+    assert events == expected_events

@@ -192,12 +192,12 @@ def test_suspended_target_cannot_write_first_marker_before_job_verification(tmp_
     class Port:
         def __init__(self) -> None:
             self.events: list[str] = []
+            self.verified_observations = []
 
         def emit(self, event_id: str, fields) -> None:
             self.events.append(event_id)
             if event_id == "process.supervision.windows.job-verified.v1":
-                assert fields == {"ownershipConfirmed": True}
-                assert not marker.exists()
+                self.verified_observations.append((dict(fields), marker.exists()))
 
     port = Port()
     request = _request(
@@ -211,6 +211,7 @@ def test_suspended_target_cannot_write_first_marker_before_job_verification(tmp_
     assert result.tree.tree_empty is True
     assert marker.read_text(encoding="utf-8") == "started"
     assert port.events == ["process.supervision.windows.job-verified.v1"]
+    assert port.verified_observations == [({"ownershipConfirmed": True}, False)]
 
 
 def test_windows_environment_block_limit_is_checked_before_launch() -> None:

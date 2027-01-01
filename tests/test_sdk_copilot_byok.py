@@ -119,6 +119,116 @@ def test_registry_rejects_ambiguous_or_different_routes_before_handoff(tmp_path)
         )
 
 
+
+def test_host_selected_registry_file_symlink_reads_same_private_profile(tmp_path):
+    from sdk_execution import dispatch
+    from sdk_execution.contracts import json_text
+    from test_sdk_ledger import create_fixture_symlink
+
+    selected = replace(selection(tmp_path), auth_mode=owner.COPILOT_BYOK_AUTH_MODE, byok_base_url=ENDPOINT)
+    admitted = request(account_binding='named-provider')
+    target = tmp_path / 'registry-data.json'
+    path = tmp_path / 'providers.json'
+    provider = dict(name=admitted.account_binding, baseUrl=ENDPOINT, apiKey=KEY, wireApi='responses')
+    model = dict(provider=admitted.account_binding, id=admitted.model)
+    target.write_text(json_text(dict(providers=[provider], models=[model])), encoding='utf-8')
+    create_fixture_symlink(path, target)
+
+    def resolve(registry):
+        return dispatch.resolve_copilot_registry_profile(
+            admitted.account_binding, path=registry, request=admitted, selection=selected,
+            revision='revision-1', source_environment={},
+        )
+
+    direct = resolve(target)
+    linked = resolve(path)
+    assert linked.account_binding == direct.account_binding
+    assert linked.revision == direct.revision
+    assert linked.selection == direct.selection
+    assert linked.request_sha256 == direct.request_sha256
+    assert dict(linked._source) == dict(direct._source)
+    assert KEY not in repr(linked)
+
+
+def test_host_selected_registry_relative_link_is_stable_during_read(tmp_path, monkeypatch):
+    from sdk_execution import dispatch
+    from sdk_execution.contracts import json_text
+    from test_sdk_ledger import create_fixture_symlink
+
+    selected = replace(selection(tmp_path), auth_mode=owner.COPILOT_BYOK_AUTH_MODE, byok_base_url=ENDPOINT)
+    admitted = request(account_binding='named-provider')
+    directory = tmp_path / 'config'
+    directory.mkdir()
+    path = directory / 'providers.json'
+    target = tmp_path / 'registry-data.json'
+    replacement = tmp_path / 'replacement.json'
+    provider = dict(name=admitted.account_binding, baseUrl=ENDPOINT, apiKey=KEY, wireApi='responses')
+    model = dict(provider=admitted.account_binding, id=admitted.model)
+    payload = json_text(dict(providers=[provider], models=[model]))
+    target.write_text(payload, encoding='utf-8')
+    replacement.write_text(payload, encoding='utf-8')
+    create_fixture_symlink(path, os.path.join('..', target.name))
+
+    def resolve(registry):
+        return dispatch.resolve_copilot_registry_profile(
+            admitted.account_binding, path=registry, request=admitted, selection=selected,
+            revision='revision-1', source_environment={},
+        )
+
+    assert dict(resolve(path)._source) == dict(resolve(target)._source)
+    original = dispatch._read_sdk_json
+
+    def change_link_after_read(registry, limit):
+        value = original(registry, limit)
+        path.unlink()
+        path.symlink_to(replacement)
+        return value
+
+    monkeypatch.setattr(dispatch, '_read_sdk_json', change_link_after_read)
+    with pytest.raises(dispatch.DispatchError, match='^E_COPILOT_SDK_REGISTRY_PROFILE_INVALID$'):
+        resolve(path)
+
+
+@pytest.mark.parametrize('target_kind', ['missing', 'directory', 'another-link'])
+def test_host_selected_registry_link_rejects_nonordinary_target(tmp_path, target_kind):
+    from sdk_execution import dispatch
+    from sdk_execution.contracts import json_text
+    from test_sdk_ledger import create_fixture_symlink
+
+    selected = replace(selection(tmp_path), auth_mode=owner.COPILOT_BYOK_AUTH_MODE, byok_base_url=ENDPOINT)
+    admitted = request(account_binding='named-provider')
+    target = tmp_path / 'target'
+    if target_kind == 'directory':
+        target.mkdir()
+    elif target_kind == 'another-link':
+        ordinary = tmp_path / 'registry-data.json'
+        provider = dict(name=admitted.account_binding, baseUrl=ENDPOINT, apiKey=KEY, wireApi='responses')
+        model = dict(provider=admitted.account_binding, id=admitted.model)
+        ordinary.write_text(json_text(dict(providers=[provider], models=[model])), encoding='utf-8')
+        create_fixture_symlink(target, ordinary)
+    path = tmp_path / 'providers.json'
+    create_fixture_symlink(path, target, target_is_directory=target_kind == 'directory')
+    with pytest.raises(dispatch.DispatchError, match='^E_COPILOT_SDK_REGISTRY_PROFILE_INVALID$'):
+        dispatch.resolve_copilot_registry_profile(
+            admitted.account_binding, path=path, request=admitted, selection=selected,
+            revision='revision-1', source_environment={},
+        )
+
+
+def test_host_registry_link_support_does_not_change_strict_request_binding(tmp_path):
+    from sdk_execution import dispatch
+    from sdk_execution.contracts import json_text
+    from test_sdk_dispatch import binding
+    from test_sdk_ledger import create_fixture_symlink
+
+    target = tmp_path / 'binding-data.json'
+    path = tmp_path / 'binding.json'
+    target.write_text(json_text(binding()), encoding='utf-8')
+    assert dispatch.read_binding(target) == binding()
+    create_fixture_symlink(path, target)
+    with pytest.raises(dispatch.DispatchError, match='^E_CODEX_SDK_BINDING_INVALID$'):
+        dispatch.read_binding(path)
+
 def test_named_host_profiles_bind_distinct_private_sources_before_effect(tmp_path, monkeypatch):
     selected = replace(selection(tmp_path), auth_mode="copilot-byok-openai", byok_base_url=ENDPOINT)
     first = request(account_binding="fixture-profile-a")

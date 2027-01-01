@@ -7,6 +7,37 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Optional Windows process diagnostics no longer turn an observer timeout or
+  ordinary observer failure into a launch failure. The existing native
+  creation, Job ownership, resume, cancellation and settlement checks still
+  own the actual result; explicit interruptions still propagate.
+
+- Exact local Copilot Software Development Kit (SDK)-only setup now validates the
+  required wheels independently of the optional runtime archive location.
+  An invalid optional location is not opened and produces the existing
+  warning instead of stopping SDK-only setup. Required wheel hashes,
+  no-upgrade behavior and the separate mandatory runtime provisioning
+  checks remain unchanged.
+
+- The shared linked-runtime path normalizer preserves well-formed Windows
+  native volume-GUID and UNC absolute anchors instead of converting them to
+  relative names. Existing drive-letter normalization and exact trusted-root,
+  physical identity and reparse checks remain unchanged. Unsupported native
+  namespaces and ambiguous native parent components refuse before traversal;
+  ordinary direct aliases need no new
+  link authority. The existing source pin follows the corrected helper.
+
+- An ordinary unrelated backlog start now reports a verified different
+  transfer endpoint missing both local relation fields without blocking the
+  independent task. The full transfer graph and exact endpoint observation
+  remain checked; the affected endpoint, other faults and full audit are
+  still strict.
+
+- A trusted Host-selected provider registry can now be a file symlink to an
+  ordinary registry. The same bounded JSON/profile checks apply, with link
+  and target identity rechecked around the read. Request binding files and
+  other protected paths keep their existing direct-path requirements.
+
 - The controlled managed navigation owner can now receive one individually
   reviewed V2 retained attachment through its existing owner writer. Its
   exact selected-move or whole-body assessment and native current revision
