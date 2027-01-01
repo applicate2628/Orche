@@ -782,21 +782,25 @@ def _local_copilot_wheel_selection(artifact_source, data, missing):
     if (type(artifacts) is not dict or not needed <= set(artifacts)
             or not set(artifacts) <= expected | {runtime["name"]}):
         raise ValueError("Select the missing exact local SDK wheels; no substitute or extra artifact.")
-    paths = {name: Path(path) for name, path in artifacts.items()
-             if name in needed or name == runtime["name"]}
+    paths = {name: Path(artifacts[name]) for name in needed}
     if any(not path.is_absolute() or path.name != name for name, path in paths.items()):
         raise ValueError("Local Copilot assets require exact absolute file locations.")
     with ExitStack() as opened:
         descriptors = {name: opened.enter_context(paths[name].open("rb")).fileno() for name in needed}
         _check_copilot_setup_asset_bytes(tuple(pin for pin in pins if pin.name in needed), descriptors)
     runtime_checked = False
-    if runtime["name"] in paths:
+    if runtime["name"] in artifacts:
         try:
-            with paths[runtime["name"]].open("rb") as stream:
+            path = Path(artifacts[runtime["name"]])
+            if (not path.is_absolute() or path.name != runtime["name"]
+                    or any(c in str(path) for c in "\r\n\0")):
+                raise ValueError("Invalid optional runtime archive location.")
+            with path.open("rb") as stream:
                 _check_copilot_setup_asset_bytes(tuple(pin for pin in pins if pin.name == runtime["name"]),
                                                  {runtime["name"]: stream.fileno()})
+            paths[runtime["name"]] = path
             runtime_checked = True
-        except (OSError, CopilotSetupAssetError):
+        except (OSError, TypeError, ValueError):
             print("Local runtime archive was not verified; SDK-only setup is independent.", file=sys.stderr)
     return paths, runtime_checked
 

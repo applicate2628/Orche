@@ -162,15 +162,30 @@ def _text(value: object) -> bool:
             and not any(ord(char) < 32 for char in value))
 
 
-def _read_sdk_json(path: Path, limit: int) -> Any:
+def _sdk_json_path_identity(value: os.stat_result) -> tuple[int, int, int, int]:
+    return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns
+
+
+def _read_sdk_json(
+    path: Path, limit: int, *,
+    _expected_path_identity: tuple[int, int, int, int] | None = None,
+) -> Any:
     """Read a bounded, stable JSON snapshot without following reparse points."""
     owner = _owner()
     owner.validate_no_reparse_components(path)
     before = path.lstat()
-    if not stat.S_ISREG(before.st_mode):
+    if (not stat.S_ISREG(before.st_mode)
+            or (_expected_path_identity is not None
+                and _sdk_json_path_identity(before) != _expected_path_identity)):
         raise ValueError()
     with path.open("rb") as stream:
         opened = os.fstat(stream.fileno())
+        # A Host-selected link binds this exact opened ordinary object,
+        # not merely an independently stable subsequent read.
+        if (_expected_path_identity is not None
+                and (not stat.S_ISREG(opened.st_mode)
+                     or _sdk_json_path_identity(opened) != _expected_path_identity)):
+            raise ValueError()
         raw = stream.read(limit + 1)
         after = os.fstat(stream.fileno())
     current = path.lstat()
@@ -182,13 +197,67 @@ def _read_sdk_json(path: Path, limit: int) -> Any:
     # Python/Windows path stat and handle fstat expose different ctime
     # semantics. Compare ctime only between handle observations, as the
     # runtime executable owner does; retain independent path identity.
-    path_identity = lambda value: (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns)
-    handle_identity = lambda value: (*path_identity(value), value.st_ctime_ns)
+    handle_identity = lambda value: (*_sdk_json_path_identity(value), value.st_ctime_ns)
     if (len(raw) > limit
-        or len({path_identity(v) for v in (before, opened, after, current, reopened)}) != 1
+        or len({_sdk_json_path_identity(v) for v in (before, opened, after, current, reopened)}) != 1
         or len({handle_identity(v) for v in (opened, after, reopened)}) != 1):
         raise ValueError()
     return strict_json(raw.decode("utf-8"), max_bytes=limit)
+
+
+def _read_host_selected_json(path: Path, limit: int) -> Any:
+    # This path comes from the trusted Host's registry selection, not a
+    # request/binding file. The ordinary direct reader stays strict.
+    owner = _owner()
+    if not path.is_absolute() or '..' in path.parts:
+        raise ValueError()
+    owner.validate_no_reparse_components(path.parent)
+    if not stat.S_ISLNK(path.lstat().st_mode):
+        return _read_sdk_json(path, limit)
+
+    def identity(info: os.stat_result):
+        if not info.st_ino:
+            raise ValueError()
+        return (info.st_dev, info.st_ino, info.st_mode, info.st_size,
+                info.st_mtime_ns, info.st_ctime_ns,
+                getattr(info, 'st_file_attributes', 0), getattr(info, 'st_reparse_tag', 0))
+
+    def selected_link():
+        owner.validate_no_reparse_components(path.parent)
+        link = path.lstat()
+        if (not stat.S_ISLNK(link.st_mode)
+                or (os.name == 'nt' and getattr(link, 'st_reparse_tag', 0)
+                    != getattr(stat, 'IO_REPARSE_TAG_SYMLINK', -1))):
+            raise ValueError()
+        link_identity = identity(link)
+        destination = os.readlink(path)
+        literal = Path(destination)
+        if literal.is_absolute():
+            target, parts = Path(literal.anchor), literal.parts[1:]
+        elif literal.anchor:
+            raise ValueError()
+        else:
+            target, parts = path.parent, literal.parts
+        # Resolve normal relative parent steps only through observed ordinary
+        # directories. Do not follow a secondary link or an unknown reparse.
+        for part in parts:
+            owner.reject_link(target)
+            if not stat.S_ISDIR(target.lstat().st_mode):
+                raise ValueError()
+            target = target.parent if part == '..' else target / part
+        owner.validate_no_reparse_components(target)
+        final = target.lstat()
+        if not stat.S_ISREG(final.st_mode):
+            raise ValueError()
+        if identity(path.lstat()) != link_identity or os.readlink(path) != destination:
+            raise ValueError()
+        return target, _sdk_json_path_identity(final), (link_identity, destination, identity(final))
+
+    target, expected_identity, witness = selected_link()
+    value = _read_sdk_json(target, limit, _expected_path_identity=expected_identity)
+    if selected_link() != (target, expected_identity, witness):
+        raise ValueError()
+    return value
 
 
 def resolve_copilot_registry_profile(
@@ -215,7 +284,7 @@ def resolve_copilot_registry_profile(
                 or any(source_environment.get(key) for key in (
                     "COPILOT_GITHUB_TOKEN", owner.COPILOT_BYOK_ENDPOINT_ENV, owner.COPILOT_BYOK_KEY_ENV))):
             raise ValueError()
-        registry = _read_sdk_json(path, owner.SETTINGS_SNAPSHOT_MAX_BYTES)
+        registry = _read_host_selected_json(path, owner.SETTINGS_SNAPSHOT_MAX_BYTES)
         if (type(registry) is not dict or type(registry.get("providers")) is not list
                 or type(registry.get("models")) is not list):
             raise ValueError()

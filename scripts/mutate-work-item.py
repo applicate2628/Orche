@@ -12759,7 +12759,8 @@ def _postcommit_readme_stale(operation: str) -> LifecycleError:
 
 
 @functools.partial(_lifecycle_participant, subject_parameters=('category-slug', 'work-item', 'slug'))
-def start_item(root: Path, slug: str, status_data: bytes, *, inject_readme_failure: bool = False, ledger_resource_budget=None) -> Path:
+def start_item(root: Path, slug: str, status_data: bytes, *, inject_readme_failure: bool = False,
+               observations_out: list[str] | None = None, ledger_resource_budget=None) -> Path:
     fields = _validate_active_status_bytes(status_data)
     is_staged = fields.get("template") == "staged"
     admission_ledger = _staged_admission_ledger_bytes(slug, status_data) if is_staged else None
@@ -12775,7 +12776,9 @@ def start_item(root: Path, slug: str, status_data: bytes, *, inject_readme_failu
     if failure is not None:
         raise failure
     transfer_relation = _validate_started_transfer_relation(backlog.read_bytes(), status_data)
-    _validate_obligation_transfer_ownership(root, ledger_resource_budget=ledger_resource_budget)
+    transfer_observations = _validate_obligation_transfer_ownership(root,
+        ledger_resource_budget=ledger_resource_budget,
+        ordinary_start_backlog=backlog if transfer_relation is None else None)
     _retain_proposed_board_targets(root, fields, ledger_resource_budget=ledger_resource_budget)
     _preflight_readme(root, ledger_resource_budget=ledger_resource_budget)
     active_parent = work_items / "active"
@@ -12911,6 +12914,8 @@ def start_item(root: Path, slug: str, status_data: bytes, *, inject_readme_failu
         refresh_readme(root, ledger_resource_budget=ledger_resource_budget)
     except LifecycleError as exc:
         raise _postcommit_readme_stale("start") from exc
+    if observations_out is not None:
+        observations_out.extend(transfer_observations)
     return target
 
 
@@ -16618,10 +16623,16 @@ def audit_categories(root: Path, *, ledger_resource_budget=None) -> tuple[str, .
     return tuple(sorted(legacy_read_compatible))
 
 
-def _validate_obligation_transfer_ownership(root: Path, *, ledger_resource_budget=None) -> None:
-    transfer_errors = _validator_module().validate_obligation_transfer_ownership(
-        Path(root).resolve(), ledger_resource_budget=ledger_resource_budget
-    , transition_resource_budget=_transition_resource_budget())
+def _validate_obligation_transfer_ownership(root: Path, *, ledger_resource_budget=None,
+                                           ordinary_start_backlog=None) -> tuple[str, ...]:
+    validator = _validator_module()
+    observations = [] if ordinary_start_backlog is not None else None
+    scoped_options = ({"_ordinary_start_backlog": ordinary_start_backlog,
+                       "_disjoint_endpoint_observations_out": observations}
+                      if observations is not None else {})
+    transfer_errors = validator.validate_obligation_transfer_ownership(
+        Path(root).resolve(), ledger_resource_budget=ledger_resource_budget,
+        transition_resource_budget=_transition_resource_budget(), **scoped_options)
     if transfer_errors:
         failure_id = transfer_errors[0].split(":", 1)[0]
         if failure_id not in {
@@ -16631,6 +16642,35 @@ def _validate_obligation_transfer_ownership(root: Path, *, ledger_resource_budge
         }:
             failure_id = "WI-OBLIGATION-TRANSFER-OWNER"
         raise LifecycleError(failure_id, "; ".join(transfer_errors))
+    if not observations:
+        return ()
+    # The actual lifecycle owner already admitted the selected ordinary
+    # backlog. Keep every different endpoint's exact physical uniqueness
+    # and captured bytes current through this start, using the common owner.
+    transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+    if transaction is None or transaction.repository_root != Path(root).resolve():
+        raise LifecycleError("WI-OBLIGATION-TRANSFER-OWNER", "scoped start owner is unavailable")
+    messages = []
+    for observation in observations:
+        if (type(observation) is not validator._DisjointBacklogTransferEndpoint
+                or type(observation.snapshot) is not CapturedFileSnapshot
+                or observation.snapshot.path == ordinary_start_backlog):
+            raise LifecycleError("WI-OBLIGATION-TRANSFER-OWNER", "disjoint endpoint observation differs")
+        evidence = []
+        locations = _category_locations(root, CATEGORIES["work-item"], observation.slug,
+            ledger_resource_budget=ledger_resource_budget, binding_evidence=evidence)
+        if locations != [observation.snapshot.path]:
+            raise LifecycleError("WI-OBLIGATION-TRANSFER-OWNER", "disjoint endpoint location differs")
+        fields = _parse_fields(observation.snapshot.data.decode("utf-8"))
+        failure = _current_readme_status_error(fields, "backlog", observation.snapshot.path,
+                                               existing_record=observation.snapshot.data)
+        if failure is not None:
+            raise LifecycleError("WI-OBLIGATION-TRANSFER-OWNER", "disjoint endpoint status is invalid") from failure
+        transaction._retain_namespace(evidence)
+        transaction.observe_retained_inputs((observation.snapshot,))
+        messages.append(f"{observation.diagnostic}; unrelated backlog {observation.slug}, "
+                        f"operation {observation.operation_id}; full audit remains strict")
+    return tuple(messages)
 
 
 def _transition_intent_operation_id(root: Path, intent_path: Path, *, intent: dict | None = None, ledger_resource_budget=None) -> str:
@@ -34439,12 +34479,16 @@ def main(argv: list[str]) -> int:
             , transition_resource_budget=transition_resource_budget, transition_output_ceiling=transition_output_ceiling, transition_read_admission=transition_read_admission)
             print(result)
         elif args.command == "start":
+            observations = []
             result = start_item(
                 root,
                 args.slug,
                 _read_arg_file(args.status_file),
-                inject_readme_failure=bool(args.inject_readme_failure), ledger_resource_budget=ledger_resource_budget
+                inject_readme_failure=bool(args.inject_readme_failure), observations_out=observations,
+                ledger_resource_budget=ledger_resource_budget
             , transition_resource_budget=transition_resource_budget, transition_output_ceiling=transition_output_ceiling, transition_read_admission=transition_read_admission)
+            for observation in observations:
+                print(f"INFO {observation}")
             print(result)
         elif args.command == "update":
             if args.preview_legacy:

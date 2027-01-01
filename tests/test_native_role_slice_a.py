@@ -6687,3 +6687,67 @@ def test_directory_readlink_failure_is_not_missing_and_retains_native_cause(tmp_
     with pytest.raises(ValueError, match="^E_RUNTIME_SUBROOT_TARGET_INVALID") as caught:
         LinkedRuntimeSubrootAuthority.bind(logical, scope="global", trusted_global_roots=(logical,))
     assert caught.value.__cause__ is primary
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native absolute name parity")
+def test_runtime_native_volume_alias_keeps_ordinary_direct_target(tmp_path: Path) -> None:
+    import ctypes
+
+    # A genuine local ordinary directory, selected by a native volume-GUID
+    # absolute alias. No link, provider, profile or remote share is involved.
+    local = tmp_path / "ordinary"
+    local.mkdir()
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    volume_name = kernel.GetVolumeNameForVolumeMountPointW
+    volume_name.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint)
+    volume_name.restype = ctypes.c_int
+    buffer = ctypes.create_unicode_buffer(1024)
+    if not volume_name(local.anchor, buffer, len(buffer)):
+        pytest.skip("local volume-name metadata unavailable")
+    native = Path(buffer.value) / local.relative_to(local.anchor)
+    try:
+        ordinary, alternate = local.lstat(), native.lstat()
+    except OSError:
+        pytest.skip("local volume alias unavailable")
+    assert native.is_absolute()
+    assert stat.S_ISDIR(alternate.st_mode)
+    assert not getattr(alternate, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    assert runtime_subroots._metadata_identity(ordinary) == runtime_subroots._metadata_identity(alternate)
+    if runtime_subroots._lexical_absolute(native) != native:
+        pytest.fail("ordinary native absolute alias lost its actual anchor")
+    resolved, witnesses = runtime_subroots._resolve_linked_directory(native)
+    assert resolved == native and witnesses == ()
+    assert LinkedRuntimeSubrootAuthority.bind(
+        native, scope="global", trusted_global_roots=(native,), allow_linked_ancestors=True
+    ) is None  # ordinary direct path, never a new link authority
+    # Equal physical identity does not transfer lexical global-root trust.
+    with pytest.raises(ValueError, match="^E_RUNTIME_SUBROOT_SCOPE_DENIED"):
+        LinkedRuntimeSubrootAuthority.bind(
+            native, scope="global", trusted_global_roots=(local,), allow_linked_ancestors=True
+        )
+    with pytest.raises(ValueError, match="^E_RUNTIME_SUBROOT_SCOPE_DENIED"):
+        LinkedRuntimeSubrootAuthority.bind(
+            native, scope="project", trusted_global_roots=(native,), allow_linked_ancestors=True
+        )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native name syntax")
+def test_runtime_native_name_syntax_preserves_known_absolute_anchors(monkeypatch) -> None:
+    # This is strictly lexical. Even the absolute-path step is replaced with
+    # identity for already-absolute fixture strings; no UNC access occurs.
+    monkeypatch.setattr(runtime_subroots.os.path, "abspath", lambda value: value)
+    dos = Path(r"\\?\D:\ordinary\fixture")
+    unc = Path(r"\\?\UNC\example.invalid\fixture-share\ordinary")
+    assert runtime_subroots._lexical_absolute(dos) == Path(r"D:\ordinary\fixture")
+    assert runtime_subroots._lexical_absolute(unc) == unc
+    assert runtime_subroots._lexical_absolute(unc).is_absolute()
+    # A native extended name may not be reinterpreted as a different object
+    # by collapsing a noncanonical parent component.
+    for ambiguous in (
+        Path(r"\\?\UNC\example.invalid\fixture-share\ordinary\..\fixture"),
+        Path(r"\\?\Volume{00000000-0000-0000-0000-000000000000}\ordinary\..\fixture"),
+    ):
+        with pytest.raises(ValueError, match="^E_RUNTIME_SUBROOT_TARGET_INVALID"):
+            runtime_subroots._lexical_absolute(ambiguous)
+    # Unsupported native namespaces must not be treated as local names.
+    with pytest.raises(ValueError, match="^E_RUNTIME_SUBROOT_TARGET_INVALID"):
+        runtime_subroots._lexical_absolute(Path(r"\\?\GLOBALROOT\Device\fixture"))

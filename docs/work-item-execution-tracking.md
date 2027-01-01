@@ -973,6 +973,17 @@ set with its predecessor operation. Identical replay is a byte no-op; request,
 receipt, ledger, or ownership drift fails closed through the existing recovery
 owner.
 
+An ordinary start whose admitted backlog and proposed status have no transfer
+relation may report a nonauthorizing diagnostic for a different, uniquely
+located ordinary backlog endpoint missing both local transfer relation fields.
+The stock full transfer receipt, ledger, obligation coverage and chain checks
+must otherwise pass. The existing owner retains the exact captured endpoint
+and location through the start; a changed, unknown or malformed endpoint,
+partial or conflicting relation, any other ownership error, and the actual
+affected owner remain strict. This warning does not repair or transfer any
+obligation. The ordinary independent start can proceed, while full audit
+continues to report the same unresolved owner defect.
+
 Plain `audit` is read-only. If a transition intent is pending, it fails with
 `WI-LIFECYCLE-TRANSITION-RECOVERY-REQUIRED`, names the bounded operation ID,
 and prints the exact command to run. Recover only that operation explicitly:

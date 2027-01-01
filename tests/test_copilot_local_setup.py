@@ -75,6 +75,69 @@ class LocalCopilotSetupTests(TestCase):
         self.assertEqual(len(calls), 4)
         self.assertEqual((self.target / "unrelated").read_text(encoding="utf-8"), "keep")
 
+    def test_invalid_optional_runtime_location_warns_without_blocking_sdk_only(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+
+        runtime_name = self.runtime["name"]
+        for invalid in (None, runtime_name, str(self.artifacts / "wrong-name.tgz")):
+            with self.subTest(invalid=invalid):
+                inventory = {name: str(path) for name, path in self.paths.items()}
+                inventory[runtime_name] = invalid
+                self.locations.write_text(json.dumps(inventory), encoding="utf-8")
+                calls = []
+                original_open = Path.open
+                forbidden = Path(invalid) if isinstance(invalid, str) else None
+
+                def guarded_open(path, *args, **kwargs):
+                    if forbidden is not None and path == forbidden:
+                        self.fail("An invalid optional runtime location must not be opened.")
+                    return original_open(path, *args, **kwargs)
+
+                def run(command, **kwargs):
+                    calls.append(command)
+                    if "-c" in command:
+                        missing = ["microsoft-copilot-sdk"] if len(calls) == 1 else []
+                        return SimpleNamespace(returncode=0, stdout=json.dumps(missing))
+                    if "install" in command:
+                        self.assertIn("--require-hashes", command)
+                        self.assertIn("--no-deps", command)
+                        self.assertIn("--no-index", command)
+                        self.assertNotIn("--upgrade", command)
+                        requirements = Path(command[command.index("-r") + 1]).read_text(
+                            encoding="utf-8")
+                        self.assertIn(self.sdk["sha256"], requirements)
+                        self.assertNotIn(self.dependency["name"], requirements)
+                        self.assertNotIn(runtime_name, requirements)
+                    return SimpleNamespace(returncode=0)
+
+                stderr, stdout = StringIO(), StringIO()
+                with patch.object(sdk_setup, "_read_owned_copilot_local_lock", return_value=self.lock), \
+                     patch.object(Path, "open", guarded_open), \
+                     patch("subprocess.run", side_effect=run), \
+                     redirect_stderr(stderr), redirect_stdout(stdout):
+                    result = sdk_setup.setup_environment("copilot", str(self.target), apply=True,
+                                                          artifacts=str(self.locations))
+                self.assertEqual(result, 0)
+                self.assertEqual(len(calls), 4)
+                self.assertIn("SDK-only setup is independent.", stderr.getvalue())
+                self.assertNotIn("Matching pinned runtime archive bytes verified", stdout.getvalue())
+                self.assertEqual((self.target / "unrelated").read_text(encoding="utf-8"), "keep")
+
+    def test_invalid_required_wheel_location_still_refuses_before_install(self):
+        for invalid in (None, self.sdk["name"], str(self.artifacts / "wrong-name.whl")):
+            with self.subTest(invalid=invalid):
+                inventory = {name: str(path) for name, path in self.paths.items()}
+                inventory[self.sdk["name"]] = invalid
+                self.locations.write_text(json.dumps(inventory), encoding="utf-8")
+                with patch.object(sdk_setup, "_read_owned_copilot_local_lock", return_value=self.lock), \
+                     patch("subprocess.run", return_value=SimpleNamespace(
+                         returncode=0, stdout=json.dumps(["microsoft-copilot-sdk"]))) as run:
+                    self.assertNotEqual(sdk_setup.setup_environment(
+                        "copilot", str(self.target), apply=True, artifacts=str(self.locations)), 0)
+                self.assertEqual(run.call_count, 1)
+                self.assertIn("-c", run.call_args.args[0])
+
     def test_bad_archive_or_existing_version_conflict_stops_before_install(self):
         with patch.object(sdk_setup, "_read_owned_copilot_local_lock", return_value=self.lock), \
              patch("subprocess.run", return_value=SimpleNamespace(returncode=2, stdout="")) as run:
