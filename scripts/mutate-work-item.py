@@ -14176,36 +14176,80 @@ def create_current_bug_record(
     }
 
 
+class _SelectedBugContexts:
+    """Current navigation projection for one close; never authority for arbitrary attachment bodies."""
+
+    def __init__(self, directory: Path, slug: str, placeholders: frozenset[str]):
+        self.directory, self.slug, self.placeholders = directory, slug, placeholders
+        self.parsed: dict[Path, tuple[str, tuple[str, ...]]] = {}
+        self.initial = self._read()
+
+    def _read(self) -> dict[str, tuple[Path, str]]:
+        failure_id = "WI-BUG-DISPOSITIONS-INVALID"
+        directory = self.directory
+        _lifecycle_reject_unreduced_reparse(directory, failure_id=failure_id,
+            message="current bug navigation directory is unsafe")
+        try:
+            entries = os.scandir(directory)
+        except FileNotFoundError:
+            return {}  # An absent namespace is also checked again at the effect.
+        except OSError as exc:
+            raise _bug_disposition_fail(failure_id, "current bug navigation directory is unreadable") from exc
+        result = {}
+        try:
+            with entries:
+                for entry in entries:
+                    path = directory / entry.name
+                    if not path.match("*.md") or not entry.is_file(follow_symlinks=False):
+                        continue  # The current flat bug owner does not descend into archive or evidence.
+                    size = entry.stat(follow_symlinks=False).st_size
+                    data = _capture_file_snapshot(path, failure_id="WI-BUG-DISPOSITIONS-DRIFT",
+                        maximum_bytes=max(size, 1)).data
+                    digest = _sha256_bytes(data)
+                    cached = self.parsed.get(path)
+                    if cached is None or cached[0] != digest:
+                        occurrences = []
+                        try:
+                            _parse_fields(data.decode("utf-8"), occurrences_out=occurrences)
+                        except UnicodeError as exc:
+                            raise _bug_disposition_fail(failure_id, f"current bug record is not readable UTF-8: {path.name}") from exc
+                        contexts = tuple(value for _, name, value, _ in occurrences if name == "context")
+                        self.parsed[path] = digest, contexts
+                    else:
+                        contexts = cached[1]
+                    if not any(value == self.slug or (path.stem in self.placeholders
+                               and value in BUG_DISPOSITION_PLACEHOLDER_CONTEXTS) for value in contexts):
+                        continue
+                    if len(set(contexts)) != 1:
+                        raise _bug_disposition_fail(failure_id, f"ambiguous Context for current bug: {path.name}")
+                    _validate_slug(path.stem)
+                    if path.stem in result:
+                        raise _bug_disposition_fail("WI-BUG-DISPOSITIONS-INCOMPLETE",
+                            f"duplicate context-linked bug identity: {path.stem}")
+                    result[path.stem] = path, contexts[0]
+        except OSError as exc:
+            name = Path(exc.filename).name if exc.filename else directory.name
+            raise _bug_disposition_fail(failure_id, f"current bug navigation is unreadable: {name}") from exc
+        return result
+
+    def verify(self, retired: Iterable[str] = ()) -> None:
+        # Compare this relationship, not all bytes or names in the directory:
+        # a stable unrelated edit is allowed; _read may refuse an unreadable or
+        # changing observation before the relationship can be established.
+        observed = self._read()
+        excluded = frozenset(retired)
+        expected = {key: value for key, value in self.initial.items() if key not in excluded}
+        if observed != expected:
+            changed = sorted(key for key in observed.keys() | expected.keys()
+                             if observed.get(key) != expected.get(key))
+            raise _bug_disposition_fail("WI-BUG-DISPOSITIONS-DRIFT",
+                f"current bug Context changed for work-item:{self.slug}: {', '.join(changed)}")
+
 def _context_bug_files(root: Path, slug: str, *, selected_placeholders: frozenset[str],
                        ledger_resource_budget=None) -> dict[str, tuple[Path, str]]:
     """Select exact contexts and explicitly named placeholders from one pass."""
-    bug_root = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES["bug"].current_root
-    result: dict[str, tuple[Path, str]] = {}
-    if not bug_root.is_dir():
-        return result
-    for path in sorted(bug_root.glob("*.md")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
-            raise _bug_disposition_fail(
-                "WI-BUG-DISPOSITIONS-INVALID",
-                f"current bug record is not readable UTF-8: {path.name}",
-            ) from exc
-        fields = _parse_fields(text)
-        context = fields.get("context")
-        if context != slug and not (path.stem in selected_placeholders
-                                    and context in BUG_DISPOSITION_PLACEHOLDER_CONTEXTS):
-            continue
-        _validate_slug(path.stem)
-        if path.stem in result:
-            raise _bug_disposition_fail(
-                "WI-BUG-DISPOSITIONS-INCOMPLETE",
-                f"duplicate context-linked bug identity: {path.stem}",
-            )
-        result[path.stem] = path, context
-    return result
+    directory = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES['bug'].current_root
+    return _SelectedBugContexts(directory, slug, selected_placeholders).initial
 
 
 def _terminal_bug_bytes(
@@ -14299,7 +14343,7 @@ def _prepare_bug_dispositions(
     terminal_instant: str,
     *,
     allow_placeholder_context: bool = False,
-    manifest_snapshot=None, ledger_resource_budget=None,
+    manifest_snapshot=None, ledger_resource_budget=None, context_snapshot_out: list[_SelectedBugContexts] | None = None,
 ) -> tuple[Path, bytes, tuple[BugDispositionPlan, ...]]:
     manifest, manifest_data, payload = _load_bug_disposition_manifest(
         item, slug, terminal_instant, manifest_snapshot=manifest_snapshot
@@ -14321,8 +14365,11 @@ def _prepare_bug_dispositions(
             "WI-BUG-DISPOSITIONS-INVALID",
             "bug disposition ids must be unique canonical slugs",
         )
-    selected = _context_bug_files(root, slug, selected_placeholders=frozenset(ids) if schema_version == 2 else frozenset(),
-                                  ledger_resource_budget=ledger_resource_budget)
+    directory = _work_items_root(root, ledger_resource_budget=ledger_resource_budget) / CATEGORIES["bug"].current_root
+    contexts = _SelectedBugContexts(directory, slug, frozenset(ids) if schema_version == 2 else frozenset())
+    selected = contexts.initial
+    if context_snapshot_out is not None:
+        context_snapshot_out.append(contexts)
     if set(ids) != set(selected):
         missing = sorted(set(selected) - set(ids))
         extra = sorted(set(ids) - set(selected))
@@ -15298,13 +15345,17 @@ def _close_item_directory(
         retention_paths=frozenset(plan.path for plan in evidence_retention), ledger_resource_budget=ledger_resource_budget,
         selection_out=scratch_selection
     )
+    context_snapshots = []
     _manifest, manifest_data, bug_plans = _prepare_bug_dispositions(
         root,
         active,
         slug,
         terminal_instant,
-        allow_placeholder_context=True, ledger_resource_budget=ledger_resource_budget
+        allow_placeholder_context=True, ledger_resource_budget=ledger_resource_budget,
+        context_snapshot_out=context_snapshots,
     )
+    contexts, = context_snapshots
+    retired_contexts = frozenset(plan.bug_id for plan in bug_plans if plan.action == "terminalize")
     _preflight_readme(root, ledger_resource_budget=ledger_resource_budget)
     closure_path = active / "closure.md"
     held = _CURRENT_LIFECYCLE_TRANSACTION.get()
@@ -15413,6 +15464,9 @@ def _close_item_directory(
     for scratch in scratch_plan:
         if scratch.disposition == "completed-disposal":
             _recheck_completed_disposal(root, scratch, ledger_resource_budget=ledger_resource_budget)
+    # Check the selected relationship, including a formerly empty namespace,
+    # before a planned result can authorize the first canonical write.
+    contexts.verify()
     # Every selected bug and link belongs to this close, including its inverses.
     held.bind_operation(link_plan)
     try:
@@ -15468,6 +15522,7 @@ def _close_item_directory(
         _atomic_write(closure_path, archived_closure_data)
         _atomic_write(status_path, status_after)
         LifecycleWriteTarget.make_directories(target.parent, _CURRENT_LIFECYCLE_TRANSACTION.get(), created=created_dirs)
+        contexts.verify(retired_contexts)
         _replace_lifecycle_directory(active, target)
         item_moved = True
         if inject_readme_failure:
@@ -15530,6 +15585,7 @@ def _close_item_directory(
             held.observe_retained_inputs((settlement_capture,))
             _verify_settlement(root, settlement_path, json.loads(settlement_data), ledger_resource_budget=ledger_resource_budget)
         held.verify()
+        contexts.verify(retired_contexts)
     except BaseException as exc:
         composer = _CURRENT_LIFECYCLE_OUTCOME_COMPOSER.get()
         composer.capture_primary(exc)
