@@ -732,6 +732,16 @@ actual native publication outcome (`published` or `unknown`) separately from
 a refusal before placement. It grants no managed close credit, preserves
 stock custody/placement and requires reconciliation rather than automatic replay.
 
+The same retained producer can receive one individually reviewed version-2
+attachment, instead of a group. It uses the existing exact captured payload
+and positive complete relationship assessment for the selected move or whole
+body. At final stock verification the owner binds the actual payload's
+identity and parents between the native revision observations; the new
+member and exact report, ledger and custody postimages settle together.
+A historical V1 assessment, incomplete reading, another move or changed
+member receives no managed close credit. This is a fresh controlled owner
+intake, not promotion of prior historical assessments or a new authority.
+
 An already enrolled non-selected active text ledger may also contribute one
 ordinary later nonauthorizing standalone completion through the same in-process
 lifecycle owner. The owner acquires the root transaction before the stock ledger
