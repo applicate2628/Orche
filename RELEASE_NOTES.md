@@ -7,6 +7,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- The private managed assembly controller returns only an exact separately
+  read owner settlement, with the complete frozen invocation and settled
+  observation bytes bound to the exit and digests. A missing or changed
+  readback cannot overwrite or replay the attempt. Historical read admission,
+  actual resident storage and independent receiving still require their
+  owner qualification; no new launch or publication authority is granted.
+
 - Refreshed the provider-prompt transport catalog for the already reviewed
   managed-review process runner. The supplier can admit the exact current
   source again and still refuses stale transport digests before assembly.

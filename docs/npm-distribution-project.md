@@ -193,6 +193,14 @@ The actual owner must hold its current selected resource, admitted local
 session, platform operator verification and atomic durable claim; its
 revocation lease spans the existing Windows process creation, assignment and
 resume. Unavailable or uncertain input/settlement is never a retry grant.
+The private owner settlement binds the full frozen invocation and, only for
+a settled attempt, its exact typed observation bytes, exit code, output digests
+and run token. A write acknowledgement is not retained readback. The
+controller returns only a separately read, exact settled observation while
+the selected owner remains current. Lost, partial or changed readback does
+not overwrite the settlement or replay a claim. A later historical read is
+the resident owner's separately admitted read context; the recorded
+binding and historical deadline confer no launch or receiving authority.
 The resident startup and in-process Windows Hello adapter must be
 independently qualified before any real invocation. The independent
 capture and receiving owners remain separate from this process observation.
