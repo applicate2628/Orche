@@ -28,6 +28,12 @@ def _identifier(value):
     return value
 
 
+def _starting_turn(turn):
+    _require(type(turn) is dict and turn.get("status") == "inProgress"
+             and turn.get("items") == [] and turn.get("error") is None)
+    return _identifier(turn.get("id"))
+
+
 class CodexStages:
     """No turn before all source checks and ordered client acknowledgements."""
 
@@ -42,6 +48,7 @@ class CodexStages:
         self._thread = None
         self._settings = None
         self._turn = None
+        self._start_notified = False
         self._completed_answer = None
         self._output = None
         self.warnings = 0
@@ -55,7 +62,7 @@ class CodexStages:
         line = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
         pipe.write_line(line)
 
-    def _read(self, pipe, *, terminal=False):
+    def _read(self, pipe, *, terminal=False, starting=False):
         while True:
             line = pipe.read_line()
             self._digest.update(line)
@@ -81,8 +88,16 @@ class CodexStages:
                     _require(self._completed_answer is None)
                     self._completed_answer = (_identifier(info["item"]["id"]), info["item"]["text"])
             elif name == "turn/started":
-                _require(terminal and info.get("threadId") == self._thread
-                         and info["turn"]["id"] == self._turn)
+                # The start notification can race its RPC reply. It never
+                # authorizes items or completion before that reply.
+                _require((starting or terminal) and not self._start_notified
+                         and info.get("threadId") == self._thread)
+                turn = _starting_turn(info.get("turn"))
+                if starting:
+                    self._turn = turn
+                else:
+                    _require(turn == self._turn)
+                self._start_notified = True
             elif name == "thread/settings/updated":
                 settings = info["threadSettings"]
                 _require(self._settings is not None and info["threadId"] == self._thread
@@ -96,13 +111,13 @@ class CodexStages:
                                   "account/rateLimits/updated", "thread/tokenUsage/updated",
                                   "item/agentMessage/delta", "item/reasoning/summaryTextDelta",
                                   "item/reasoning/summaryPartAdded", "item/reasoning/textDelta"})
-                if name.startswith("item/"):
+                if name.startswith("item/") or name == "thread/tokenUsage/updated":
                     _require(terminal and info.get("threadId") == self._thread
                              and info.get("turnId") == self._turn)
 
     def _request(self, pipe, method, **params):
         self._send(pipe, method, params)
-        return self._read(pipe)
+        return self._read(pipe, starting=method == "turn/start")
 
     def run(self, pipe, *, cwd: Path, model: str, effort: str, body: bytes):
         _require(self._sent == 0)
@@ -111,6 +126,9 @@ class CodexStages:
         self._send(pipe, "initialized", {})
         started = self._request(pipe, "thread/start", model=model, cwd=str(cwd),
                                 ephemeral=True, allowProviderModelFallback=False,
+                                config={"web_search": "disabled", "agents": {"enabled": False},
+                                        "features": {"apps": False, "shell_tool": False,
+                                                     "multi_agent_v2": False, "goals": False}},
                                 sandbox="read-only", approvalPolicy="untrusted")
         self._thread = _identifier(started["thread"]["id"])
         _require(started["model"] == model and Path(started["cwd"]) == cwd
@@ -130,7 +148,9 @@ class CodexStages:
         response = self._request(pipe, "turn/start", threadId=self._thread, model=model,
                                  effort=effort, input=[{"type": "text", "text": body.decode(),
                                                         "text_elements": []}])
-        self._turn = _identifier(response["turn"]["id"])
+        acknowledged = _starting_turn(response.get("turn"))
+        _require(self._turn is None or self._turn == acknowledged)
+        self._turn = acknowledged
         completed = self._read(pipe, terminal=True)
         _require(completed["id"] == self._turn and completed["status"] == "completed"
                  and completed.get("error") is None)

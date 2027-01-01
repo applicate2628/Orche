@@ -328,7 +328,12 @@ echoes it byte for byte immediately, then sends one UTF-8 JSON object
 separately. Never echo the result or interpret an echo as permission.
 
 The existing process owner supervises an ephemeral read-only Codex
-app-server. It injects one message per procedure, verifies ordered replies
+app-server. It requests no web search, apps, shell, agents or goals for
+this thread. Clients can still advertise other tools. Keep rejecting tool
+activity and check the final provider request, including all remaining
+schemas. A turn-start notification can race the reply. It must match the
+current thread and the turn ID in the reply before accepting any items.
+The adapter injects one message per procedure, verifies ordered replies
 and rechecks the projection before the only task turn. A tool request,
 policy drift, a failed or ambiguous turn, or a changed capture blocks
 result acceptance. Restart with a new receipt after interruption. A

@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- Staged Codex review and resume now ask the client to omit unused tool
+  groups for this thread. A start notification can precede the reply
+  only for the same thread and turn. Tool activity, premature completion
+  and conflicting identifiers still stop acceptance.
+
 - The ordinary Codex hook-prerequisite regression now checks the two
   existing persistent receipt-writer service markers on a late refusal,
   while preserving the exact unchanged-fixture and no-client-launch checks.

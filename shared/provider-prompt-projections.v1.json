@@ -169,7 +169,7 @@
     },
     "process_supervision/codex_stages.py": {
       "source": "scripts/process_supervision/codex_stages.py",
-      "sha256": "3454e80801fbda6c11054c4a3d72ae5ab4cc117f43301fae59d9c2dcfc12b503",
+      "sha256": "8ce7301d8220eef7b00840efbb0cacb3435430589edb51818b80309242f9fc04",
       "destination": "scripts/process_supervision/codex_stages.py"
     }
   }

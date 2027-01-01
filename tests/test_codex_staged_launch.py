@@ -7,6 +7,10 @@ import pytest
 from scripts.process_supervision.codex_stages import CodexStages
 
 
+START_FAILURES = ("mismatch", "premature", "early-tool", "embedded", "repeated",
+                  "reply-tool", "failed-start", "error-start", "wrong-thread", "foreign-usage")
+
+
 class Pipe:
     def __init__(self, root, fault):
         self.root = root
@@ -29,6 +33,10 @@ class Pipe:
         seq = request["id"]
         if method == "thread/start":
             assert request["params"]["allowProviderModelFallback"] is False
+            assert request["params"]["config"] == {
+                "web_search": "disabled", "agents": {"enabled": False},
+                "features": {"apps": False, "shell_tool": False, "multi_agent_v2": False, "goals": False},
+            }
             result = dict(thread={"id": "t"}, cwd=str(self.root), model="m", modelProvider="p",
                           approvalPolicy="untrusted", sandbox=dict(type="readOnly", networkAccess=False),
                           instructionSources=[str(self.root / "AGENTS.md")])
@@ -51,9 +59,34 @@ class Pipe:
                 self.input.append(dict(method="thread/settings/updated",
                                        params=dict(threadId="t", threadSettings={"model": "other"})))
         elif method == "turn/start":
-            result = {"turn": {"id": "one"}}
+            turn = dict(id="one", status="inProgress", items=[], error=None)
+            if self.fault == "early" or self.fault in START_FAILURES:
+                notification = dict(turn)
+                if self.fault == "mismatch":
+                    notification["id"] = "other"
+                if self.fault == "embedded":
+                    notification["items"] = [dict(type="commandExecution")]
+                if self.fault == "failed-start":
+                    notification["status"] = "failed"
+                if self.fault == "error-start":
+                    notification["error"] = {"message": "failed"}
+                event = dict(method="turn/started", params=dict(
+                    threadId="foreign" if self.fault == "wrong-thread" else "t", turn=notification))
+                self.input.append(event)
+                if self.fault == "reply-tool":
+                    turn["items"] = [dict(type="commandExecution")]
+                if self.fault == "premature":
+                    self.input.append(dict(method="turn/completed", params=dict(threadId="t", turn={"id": "one"})))
+                if self.fault == "early-tool":
+                    self.input.append(dict(method="item/started", params=dict(
+                        threadId="t", turnId="one", item={"type": "commandExecution"})))
+            result = {"turn": turn}
         self.input.append(dict(id=seq, result=result))
         if method == "turn/start":
+            if self.fault == "repeated":
+                self.input.append(event)
+            if self.fault == "foreign-usage":
+                self.input.append(dict(method="thread/tokenUsage/updated", params=dict(threadId="t", turnId="other")))
             answer = dict(type="agentMessage", id="answer", text="GATE: REVISE")
             notification = answer.copy()
             if self.fault == "conflict":
@@ -79,7 +112,8 @@ class Pipe:
 @pytest.mark.parametrize("fault", [
     "extra-source", "replay", "interrupted", "server-request", "settings", "drift",
     "pair", "reversed", "duplicate", "missing-global",
-    "two", "tool", "foreign", "conflict", "wrong-id", "cancelled", None,
+    "two", "tool", "foreign", "conflict", "wrong-id", "cancelled",
+    "early", *START_FAILURES, None,
 ])
 def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
     pipe = Pipe(tmp_path, fault)
@@ -94,12 +128,12 @@ def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
     home = tmp_path / "home" / "AGENTS.md" if fault in ("pair", "reversed", "duplicate", "missing-global") else None
     stage = CodexStages(("a", "b"), tmp_path / "AGENTS.md", check, global_entry=home)
     args = dict(cwd=tmp_path, model="m", effort="high", body=b"task")
-    if fault and fault != "pair":
+    if fault and fault not in ("pair", "early"):
         with pytest.raises((ValueError, InterruptedError)):
             stage.run(pipe, **args)
         if fault == "cancelled":
             assert len(pipe.sent) == 4
-        if fault not in ("two", "tool", "foreign", "conflict", "wrong-id"):
+        if fault not in ("two", "tool", "foreign", "conflict", "wrong-id", *START_FAILURES):
             assert all(row["method"] != "turn/start" for row in pipe.sent)
         with pytest.raises(ValueError):
             stage.result(pipe.raw, 512)

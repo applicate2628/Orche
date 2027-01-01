@@ -970,6 +970,17 @@ regular-file profile with full rule coverage and fresh trust verification
 before the managed client run. Do not transfer trust, omit global rules
 or count the explicit hook check as launch acceptance.
 
+**Staged client and inference boundary.** The [isolated budget check](https://github.com/applicate2628/Orche/pull/202#issuecomment-8280091947)
+showed that even workspace path length could change the admission result.
+A requests a reduced client tool set for the single read-only thread and
+checks notification identity against the start reply. G retains every
+selected procedure. The local test relay must count the final serialized
+request, reject unsupported declarations and preserve the output reserve.
+The relay has no authority to select an installed runtime or approve a
+result. Require a fresh receipt on restart. The linked global profile,
+installer selection in [#201](https://github.com/applicate2628/Orche/pull/201)
+and actual managed completion remain open.
+
 **Global entry admission.** Codex 0.180.0 in an isolated local thread
 reported the nonblank global base first and the project entry second.
 Check that exact order and the independently pinned global bytes on the
