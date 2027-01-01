@@ -856,13 +856,15 @@ def _require_received_candidate(root: Path, seal: bytes, identity: str, resident
     _require_sealed_candidate(seal, identity)
     launcher = _launcher_module()
     if resident_host_build_sha256 is None:
+        # Presence in the already verified complete seal reserves this component
+        # regardless of whether the manifest describes it.
+        if any(name.casefold() == launcher.RESIDENT_PATH for name in json.loads(seal)['members']):
+            raise ValueError('Resident host requires an independently selected build record')
         try:
             manifest = launcher._read_bundle_manifest(root)
         except (ValueError, UnicodeError, RecursionError):
             # Staging ordinary opaque data never qualifies it as a launchable package.
-            if launcher.RESIDENT_PATH not in json.loads(seal)['members']:
-                return
-            raise ValueError('Resident host manifest is not a qualified selection') from None
+            return
         if (type(manifest) is not dict or
                 (manifest.get('schemaVersion') != 11 and 'residentHost' not in manifest)):
             return
