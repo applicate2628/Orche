@@ -28,10 +28,11 @@ import sys
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
+from typing import Any, Callable, ContextManager, Iterable, Mapping, Protocol, Sequence
 
 
 SCHEMA_VERSION = 1
@@ -716,6 +717,25 @@ class SdkWorkerProcessRequestV1(ProcessRequestV1):
 
 
 @dataclass(frozen=True)
+class _ManagedReviewAssemblyRequestV1(ProcessRequestV1):
+    """Private resident-controller request; the type is not owner authority."""
+
+    owner_launch_scope: Callable[[], ContextManager[None]] = field(kw_only=True, repr=False, compare=False)
+    launch_deadline_monotonic: float = field(kw_only=True)
+
+    def __repr__(self) -> str:
+        return "<managed review assembly request>"
+
+
+def _managed_review_launch_scope(request: ProcessRequestV1):
+    # Only the private fixed-operation composition supplies a real held owner
+    # scope. Ordinary requests and the wire decoder never acquire this variant.
+    if type(request) is _ManagedReviewAssemblyRequestV1:
+        return request.owner_launch_scope()
+    return nullcontext()
+
+
+@dataclass(frozen=True)
 class ProcessDialogueV1:
     protocol_id: str
     handler: Callable[["ProcessDialogueChannelV1"], None]
@@ -961,6 +981,19 @@ class RunLifecycleV1:
                 self._cancel_requested_at is not None
                 and self._cancel_requested_at < deadline
             )
+
+    @contextmanager
+    def _managed_review_effect_scope(self, deadline: float):
+        """Linearize recorded cancellation with one native creation or resume."""
+        # Do not hold the lifecycle condition across suspended creation and
+        # job/pipe preparation as a whole. Cancellation in that interval must
+        # remain observable at the separate resume effect.
+        with self._condition:
+            if self._cancel_requested_at is not None and self._cancel_requested_at < deadline:
+                raise ProcessSupervisionError("PSV1-CANCELLED", "cancellation")
+            if self.cancelled or time.monotonic() >= deadline:
+                raise ProcessSupervisionError("PSV1-DEADLINE", "deadline")
+            yield
 
     @property
     def native_preparation_used(self) -> bool:
@@ -2241,6 +2274,9 @@ class WindowsCreateOwnerV1:
             admission,
             self._executable_launch_owner,
         )
+        if type(request) is _ManagedReviewAssemblyRequestV1:
+            with lifecycle._managed_review_effect_scope(request.launch_deadline_monotonic):
+                return self._create_process()
         return self._create_process()
 
 
@@ -2343,6 +2379,33 @@ def _validate_request_shape_before_executable_acquisition(
     request: ProcessRequestV1,
 ) -> None:
     if not isinstance(request, ProcessRequestV1) or request.schema_version != 1:
+        raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation")
+    managed_review_policy = (
+        request.policy_id == "managed-review-assemble-v1"
+        or getattr(request.capture_policy, "policy_id", None) == "managed-review-assemble-v1"
+    )
+    if managed_review_policy != (type(request) is _ManagedReviewAssemblyRequestV1):
+        raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation")
+    if type(request) is _ManagedReviewAssemblyRequestV1 and (
+        request.argv != (str(request.resolved_executable), "assemble-review")
+        or request.resolved_executable.name.casefold() != "orche-native.exe"
+        or Path(request.cwd) != request.resolved_executable.parent
+        or request.environment != ()
+        or type(request.stdin_bytes) is not bytes
+        or not 0 < len(request.stdin_bytes) <= 1024 * 1024
+        or request.windows_argv_profile_id != "native-parser-contract-v1"
+        or request.policy_id != "managed-review-assemble-v1"
+        or request.capture_policy.policy_id != "managed-review-assemble-v1"
+        or request.capture_policy.prefix_limit_per_stream != 0
+        or request.capture_policy.tail_limit_per_stream != 0
+        or request.diagnostic_port is not None
+        or request.cancellation_probe is None
+        or type(request.expected_executable_binding) is not ExecutableBindingV1
+        or not callable(request.owner_launch_scope)
+        or type(request.launch_deadline_monotonic) not in (int, float)
+        or not math.isfinite(request.launch_deadline_monotonic)
+        or request.launch_deadline_monotonic > request.deadline_monotonic
+    ):
         raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation")
     sdk_profile = request.windows_argv_profile_id == SdkWorkerWindowsProfileV1.profile_id
     if sdk_profile != (type(request) is SdkWorkerProcessRequestV1):
@@ -3686,28 +3749,39 @@ class _WindowsBackendV1:
                 return bool(created)
 
             def before_resume() -> None:
+                # Fail early before custody transfer; the separate scope at
+                # ResumeThread still closes the callback-to-native-effect gap.
+                if type(request) is _ManagedReviewAssemblyRequestV1:
+                    with lifecycle._managed_review_effect_scope(request.launch_deadline_monotonic):
+                        pass
                 if request.diagnostic_port is not None:
                     request.diagnostic_port.emit(
                         "process.supervision.windows.job-verified.v1",
                         {"ownershipConfirmed": True},
                     )
 
-            job_process = helper.WindowsJobOwnerV1.launch(
-                custody=launch_custody,
-                executable=str(request.resolved_executable),
-                argv=request.argv,
-                cwd=validated_cwd.canonical_absolute,
-                environment=_environment_mapping(request),
-                create_gate=admitted_create,
-                before_resume=before_resume,
-                coordinator=self.coordinator,
-                api=self.api,
-                job_memory_limit_bytes=(
-                    request.job_memory_limit_bytes
-                    if type(request) is SdkWorkerProcessRequestV1 else None
-                ),
-                **({"no_console": True} if quiet_probe else {}),
-            )
+            # The managed owner holds its actual durable claim through native create,
+            # job assignment and resume. Existing launch custody handles interruption.
+            with _managed_review_launch_scope(request):
+                job_process = helper.WindowsJobOwnerV1.launch(
+                    custody=launch_custody,
+                    executable=str(request.resolved_executable),
+                    argv=request.argv,
+                    cwd=validated_cwd.canonical_absolute,
+                    environment=_environment_mapping(request),
+                    create_gate=admitted_create,
+                    before_resume=before_resume,
+                    coordinator=self.coordinator,
+                    api=self.api,
+                    job_memory_limit_bytes=(
+                        request.job_memory_limit_bytes
+                        if type(request) is SdkWorkerProcessRequestV1 else None
+                    ),
+                    **({"no_console": True} if quiet_probe else {}),
+                    **({"_resume_scope": lambda: lifecycle._managed_review_effect_scope(
+                        request.launch_deadline_monotonic)}
+                       if type(request) is _ManagedReviewAssemblyRequestV1 else {}),
+                )
             handles = job_process._handles
             ownership_confirmed = True
             for name in handles:
@@ -4357,6 +4431,12 @@ class ProcessRunnerV1:
         prepared_native_launch: PreparedNativeWindowsLaunchV1 | None = None,
     ) -> ProcessResultV1:
         started = time.monotonic()
+        if type(request) is _ManagedReviewAssemblyRequestV1 and (
+            prepared_native_launch is None or dialogue is not None or lifecycle is not None
+        ):
+            return _request_failure(
+                request, ProcessSupervisionError("PSV1-ARGV-ATTESTATION", "request-validation"), started
+            )
         if prepared_native_launch is not None:
             if (type(prepared_native_launch) is not PreparedNativeWindowsLaunchV1
                 or prepared_native_launch.runner is not self

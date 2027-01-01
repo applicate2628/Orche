@@ -258,6 +258,140 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                 self.assertEqual(out.getvalue(), "")
                 self.assertEqual(err.getvalue(), "")
 
+    def test_explicit_durable_capture_recovers_only_the_exact_owner_original(self):
+        s = self.scanner
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo, home, receiver = root / "repo", root / "home", root / "receiver.git"
+            repo.mkdir()
+            (home / ".agents" / "publication").mkdir(parents=True)
+            env = {"HOME": str(home), "USERPROFILE": str(home),
+                   "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            with mock.patch.dict(os.environ, env), contextlib.chdir(repo):
+                git(repo, "init", "-q", "-b", "candidate")
+                git(repo, "commit", "--allow-empty", "-qm", "seed")
+                base = git(repo, "rev-parse", "HEAD")
+                git(repo, "branch", "main")
+                git(repo, "clone", "-q", "--bare", str(repo), str(receiver))
+                git(repo, "remote", "add", "origin", str(receiver))
+                inert = "/".join(("C:", "Use" + "rs", "inert-custody", "sample.txt"))
+                (repo / "fixture.txt").write_text(inert + "\n", encoding="ascii")
+                git(repo, "add", "fixture.txt")
+                git(repo, "commit", "-qm", "inert fixture only")
+                head = git(repo, "rev-parse", "HEAD")
+                nonce = "a" * 32
+                args = root, repo, head, base, nonce
+                refs = dict(remote="origin", destination="main", source="candidate")
+                directory = root / ".orche-private-history"
+                leaf, original = directory / (nonce + ".json"), directory / (nonce + ".original.json")
+                with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                    prepared = s.prepare_private_history_capture(*args, durable_custody=True, **refs)
+                    self.assertEqual(prepared["status"], "prepared", prepared.get("stage"))
+                    self.assertFalse(prepared["publicationAuthority"])
+                    witness = prepared["witness"]
+                    material = prepared["material"]
+                    self.assertEqual(set(directory.iterdir()), {leaf, original})
+                    self.assertLessEqual(leaf.stat().st_size, 16384)
+                    self.assertNotIn(b"rawBase64", leaf.read_bytes())
+                    self.assertNotIn(b"rawPathBase64", leaf.read_bytes())
+                    self.assertTrue(original.is_file())
+                    owner = load("_durable_capture_owner", OWNER)
+                    self.assertTrue(owner._valid_private_capture_witness(witness))
+                    if os.name == "nt":
+                        owner.WindowsPrivateObjectOwnerV1.verify_existing(original, directory=False)
+                    else:
+                        self.assertEqual(original.stat().st_mode & 0o777, 0o600)
+                    # The old reader neither accepts nor discloses the companion.
+                    self.assertEqual(s.read_private_history_capture(*args, material, **refs)["status"], "unavailable")
+                    self.assertIsNone(s.read_private_reviewed_range(*args, **refs))
+                    def recover(expected=args):
+                        return s.recover_private_history_custody(*expected, **refs)
+                    with mock.patch.object(s, "capture_history_review") as no_replay:
+                        custody = recover()
+                        self.assertIsInstance(custody, s.PrivateReviewCustody)
+                        self.assertEqual(custody.material, material)
+                        self.assertNotIn("rawBase64", repr(custody))
+                        self.assertIsNone(recover((root, repo, head, base, "b" * 32)))
+                        self.assertEqual(s.prepare_private_history_capture(*args, durable_custody=True, **refs)["status"], "unavailable")
+                        no_replay.assert_not_called()
+                    self.assertEqual(s.read_private_history_capture(*args, material, durable_custody=True, **refs)["status"], "identity-matched")
+                    # The existing in-process preview uses that same recovered original;
+                    # these callback bytes and references belong only to the inert fixture.
+                    def receive(supplied):
+                        self.assertEqual(supplied, material)
+                        packet = supplied["packet"]
+                        decisions = [dict(id=row["id"], verdict="approve", reason="synthetic fixture")
+                                     for row in packet["occurrences"]]
+                        return (json.dumps(dict(packetId=packet["packetId"], decisions=decisions,
+                                                removalCondition="fixture expires")).encode(),
+                                "inert-fixture-run", "inert-fixture-artifact")
+                    self.assertEqual(s.preview_private_history_review(
+                        *args, custody=custody, receive=receive, durable_custody=True, **refs),
+                        dict(status="preview", effect="not-applied", publicationAuthority=False,
+                             occurrences=1, rejected=0))
+                    wire = original.read_bytes()
+                    tampered = json.loads(wire)
+                    next(iter(tampered["material"]["content"].values()))["rawBase64"] = "aW5lcnQ="
+                    original.write_bytes(owner._receipt_wire(tampered))
+                    self.assertIsNone(recover())
+                    original.write_bytes(wire)
+                    alias = root / "inert-original-alias"
+                    os.link(original, alias)
+                    try:
+                        self.assertIsNone(recover())
+                    finally:
+                        alias.unlink()
+                    # Loss of the companion does not let the durable route reuse a witness alone.
+                    hidden = root / "inert-displaced-original"
+                    original.rename(hidden)
+                    try:
+                        self.assertIsNone(recover())
+                    finally:
+                        hidden.rename(original)
+                    self.assertIsNotNone(recover())
+                    # A bounded write refusal and an unsettled new pair must never be receipts.
+                    fresh = root / "bounded"
+                    fresh.mkdir()
+                    with mock.patch.object(owner, "_MAX_PRIVATE_ORIGINAL_BYTES", 1):
+                        self.assertFalse(owner.write_private_capture_custody(fresh, repo, witness, material))
+                        self.assertFalse((fresh / ".orche-private-history").exists())
+                        self.assertIsNone(owner.read_private_capture_custody(root, repo, nonce, witness["scope"]))
+                    if os.name == "nt":
+                        with mock.patch.object(owner, "_verified_current_windows_owner", return_value=False):
+                            self.assertIsNone(owner.read_private_capture_custody(root, repo, nonce, witness["scope"]))
+                    if os.name == "nt":
+                        wrong = root / "wrong-name"
+                        with owner.publication_private_namespace(wrong):
+                            parent = owner.WindowsPrivateObjectOwnerV1._open_verified_handle(
+                                wrong, directory=True, share_delete=False)
+                            try:
+                                for name, typed in (
+                                    ("b" * 32 + ".original.json", {}),
+                                    ("b" * 32 + ".original.json", {"original_nonce": nonce}),
+                                    ("b" * 32 + ".json", {"original_nonce": "b" * 32}),
+                                ):
+                                    with self.assertRaises(ValueError):
+                                        owner._receipt_windows_file(parent, name, **typed)
+                            finally:
+                                owner._close_windows_handle(parent, "fixture parent")
+                        self.assertEqual(list(wrong.iterdir()), [])
+                    unsettled = root / "unsettled"
+                    unsettled.mkdir()
+                    old_write = owner._receipt_write_verified
+                    def fail_original(stream, data):
+                        if b"orche.private-history-original.v1" in data:
+                            raise OSError("inert original write interrupted")
+                        return old_write(stream, data)
+                    with mock.patch.object(owner, "_receipt_write_verified", side_effect=fail_original):
+                        self.assertFalse(owner.write_private_capture_custody(unsettled, repo, witness, material))
+                    self.assertIsNone(owner.read_private_capture_custody(unsettled, repo, nonce, witness["scope"]))
+                    # Only this inert local receiver changes; no capture or send follows.
+                    tree = git(receiver, "rev-parse", base + "^{tree}")
+                    newer = git(receiver, "commit-tree", tree, "-p", base, "-m", "receiver-only fixture")
+                    git(receiver, "update-ref", "refs/heads/main", newer)
+                    self.assertIsNone(recover())
+                self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
+
     def test_private_preview_binds_whole_mixed_range_and_never_replays(self):
         self._exercise_mixed_history(local_windows=False)
 

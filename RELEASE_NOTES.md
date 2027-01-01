@@ -7,6 +7,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-01
 
+- An explicitly commissioned owner-local private history capture can now
+  retain its separate, bounded original in the existing protected local
+  namespace, alongside the unchanged compact witness. The trusted owner
+  can recover a verified exact original without rescanning history; witness-only,
+  partial and changed cases remain unavailable. This does not retain or
+  authenticate another reviewer's result, qualify a reviewer, or grant
+  publication authority. Ordinary witness-only capture is unchanged.
+
 - The Codex and Claude UI test-engineer and Windows GUI manual-testing
   role instructions now point to the existing canonical QA bug creation
   procedure before choosing the registry-write route. Their own UI evidence,
@@ -14,6 +22,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   before-effect direct fallback are retained. Both providers use the shared
   canonical manual skill; its frozen historical Claude migration witness
   remains unchanged. No complete Context inventory is asserted.
+
+- The internal managed local review controller now binds one fixed assembly
+  invocation to the selected native resource, exact request and approved
+  operator decision. Its existing Windows process owner holds the actual
+  durable claim through creation, assignment and resume; recorded native
+  cancellation or expiry refuses before either native effect, and an uncertain
+  invocation cannot be mistaken for a settled result or replayed.
+  This is a source-only controller prerequisite. The authenticated resident
+  host, actual OS confirmation, durable attempt owner and independent
+  receiving session still require separate integration and qualification;
+  no retained package, profile or ordinary installation is activated.
 
 - Managed Codex and Claude CLI runs recheck the reviewed instructions
   after scanning the result. If the inputs no longer match, the wrapper
