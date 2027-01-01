@@ -139,7 +139,7 @@ class SyntheticOwner:
             assert self.claim_scope
             self.started += 1
             self.prepared.used = True
-        data = b'synthetic inert result'
+        data = getattr(self, 'output', b'synthetic inert result')
         request.capture_sink_binding.write('stdout', data)
         request.capture_sink_binding.close()
         def stream(value):
@@ -536,3 +536,262 @@ class TestManagedReviewController(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def _managed_handoff_fixture(tmp_path):
+    """Actual scanner identity and existing owner controller; no Git capture or child."""
+    import base64
+    import importlib.util
+    import json
+    import sys
+    from scripts.maintenance import private_review
+
+    root = Path(__file__).resolve().parents[1]
+    source = root / 'scripts/universal-hooks/scripts/check-publication-safety.py'
+    spec = importlib.util.spec_from_file_location('_managed_handoff_scanner', source)
+    scanner = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, {spec.name: scanner}):
+        spec.loader.exec_module(scanner)
+    policy = scanner._load_review_policy_module()
+    directory = tmp_path / 'inert-repository'
+    directory.mkdir()
+    gitdir = directory / '.git'
+    gitdir.mkdir()
+
+    def native_directory(path):
+        st = path.lstat()
+        encoded = (str(path).encode('utf-16-le', errors='surrogatepass')
+                   if os.name == 'nt' else os.fsencode(path))
+        return dict(pathEncoding='windows-utf16le' if os.name == 'nt' else 'posix-bytes',
+                    pathBase64=base64.b64encode(encoded).decode('ascii'),
+                    device=str(st.st_dev), inode=str(st.st_ino))
+
+    repository = dict(kind='native-worktree-v1', objectFormat='sha1',
+                      commonGit=native_directory(gitdir), worktreeGit=native_directory(gitdir),
+                      worktreeRoot=native_directory(directory))
+    raw = ("/".join(("C:", "Use" + "rs", "inert-managed-fixture", "sample.txt")) + "\n").encode("ascii")
+    packet = scanner.build_review_packet([(raw, b'sample.txt', '100644')],
+        repository=repository, modes=['range-blob-text'],
+        range_scope={'kind': 'exact-commits', 'commits': ['1' * 40]}, policy_module=policy)
+    oid = scanner._git_object_oid('sha1', 'blob', raw)
+    material = dict(status='reviewable', packet=packet, unsupported=[],
+                    content={oid: dict(rawBase64=base64.b64encode(raw).decode('ascii'),
+                                       sha256=digest(raw))})
+    identity = scanner._private_capture_material(material, policy)
+    decisions = [dict(id=row['id'], verdict='approve', reason='inert caf\u00e9')
+                 for row in packet['occurrences']]
+    wire = json.dumps(dict(packetId=packet['packetId'], decisions=decisions,
+                           removalCondition='fixture expires'),
+                      ensure_ascii=False, separators=(',', ':')).encode()
+    request = private_review._request(packet['packetId'],
+        policy.C({k: v for k, v in packet.items() if k != 'packetId'}).decode('ascii'),
+        len(decisions), [wire.decode('utf-8')])
+    owner = SyntheticOwner()
+    owner.payload = request
+    owner.output = wire
+    owner.binding = replace(owner.binding,
+        capture_sha256=digest(policy.C(identity)), request_sha256=digest(request))
+    owner.current = owner.binding
+    session = Mock()
+    session.admitted_local.return_value = True
+    session.review_window.side_effect = AssertionError('no reviewer launch')
+    receiver = Mock(side_effect=lambda packet_id, data: (
+        data, 'synthetic-independent-receiving', 'synthetic-independent-artifact'))
+    observe = Mock(wraps=owner.read_invocation_settlement)
+    owner.read_invocation_settlement = observe
+    return private_review, scanner, material, request, wire, owner, session, receiver, observe
+
+
+def test_managed_review_handoff_preclaims_then_reads_exact_compact_result(tmp_path):
+    private_review, scanner, material, request, wire, owner, session, receiver, observe = (
+        _managed_handoff_fixture(tmp_path))
+    assert private_review.managed_review_capture_sha256(scanner, material) == owner.binding.capture_sha256
+    forbidden = Mock(side_effect=AssertionError('no actual child or direct assembler'))
+    with patch.object(pr.subprocess, 'Popen', forbidden):
+        callback = private_review.managed_review_receiver(scanner, managed_owner=owner,
+            material=material, request=request, session=session, receive_result=receiver)
+        assert owner.claim is None and owner.started == owner.consent_calls == 0
+        observe.assert_not_called()
+        receiver.assert_not_called()
+        assert owner.execute().stdout == wire
+        assert len(wire) and not wire.endswith(b'\n') and b'\xc3\xa9' in wire
+        with owner.hold_historical_read(), patch.object(
+                review.time, 'monotonic', return_value=owner.binding.deadline_monotonic + 1):
+            returned = callback(material)
+            assert callback(material) == returned
+        assert returned == (wire, 'synthetic-independent-receiving', 'synthetic-independent-artifact')
+        receiver.assert_called_once_with(material['packet']['packetId'], wire)
+        assert observe.call_count == 2  # stock current readback + one separately admitted historical read
+        assert owner.started == owner.consent_calls == 1
+        session.review_window.assert_not_called()
+        forbidden.assert_not_called()
+
+
+def test_managed_review_handoff_refuses_wrong_original_binding_and_postclaim(tmp_path):
+    import json
+    import pytest
+    for mode in ('capture-mismatch', 'request-mismatch', 'postclaim'):
+        fixture_dir = tmp_path / mode
+        fixture_dir.mkdir()
+        private_review, scanner, material, request, wire, owner, session, receiver, observe = (
+            _managed_handoff_fixture(fixture_dir))
+        if mode == 'capture-mismatch':
+            owner.binding = replace(owner.binding, capture_sha256='0' * 64)
+        elif mode == 'request-mismatch':
+            body = json.loads(request)
+            body['packetId'] = '0' * 64
+            request = json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode()
+            owner.payload = request
+            owner.binding = replace(owner.binding, request_sha256=digest(request))
+        owner.current = owner.binding
+        forbidden = Mock(side_effect=AssertionError('no real child'))
+        with patch.object(pr.subprocess, 'Popen', forbidden):
+            if mode == 'postclaim':
+                assert owner.execute().stdout == wire
+            with pytest.raises(ValueError, match='private-review-binding'):
+                private_review.managed_review_receiver(scanner, managed_owner=owner,
+                    material=material, request=request, session=session, receive_result=receiver)
+            assert owner.started == int(mode == 'postclaim')
+            assert observe.call_count == int(mode == 'postclaim')
+            receiver.assert_not_called()
+            forbidden.assert_not_called()
+
+
+def test_managed_review_handoff_one_admitted_read_or_reconciliation(tmp_path):
+    import json
+    import pytest
+    from asyncio import CancelledError
+
+    for mode in ('unadmitted-read', 'wrong-packet', 'partial-output', 'changed-during-read',
+                 'receiving-cancelled', 'wrong-receipt'):
+        fixture_dir = tmp_path / mode
+        fixture_dir.mkdir()
+        private_review, scanner, material, request, wire, owner, session, receiver, observe = (
+            _managed_handoff_fixture(fixture_dir))
+        callback = private_review.managed_review_receiver(scanner, managed_owner=owner,
+            material=material, request=request, session=session, receive_result=receiver)
+        if mode in ('wrong-packet', 'partial-output'):
+            output = json.loads(wire)
+            if mode == 'wrong-packet':
+                output['packetId'] = '0' * 64
+            else:
+                output['decisions'] = []
+            owner.output = json.dumps(output, ensure_ascii=False, separators=(',', ':')).encode()
+        forbidden = Mock(side_effect=AssertionError('no actual child'))
+        with patch.object(pr.subprocess, 'Popen', forbidden):
+            assert owner.execute().stdout == owner.output
+            if mode == 'changed-during-read':
+                def changed(binding):
+                    result = observe(binding)
+                    material['unsupported'].append('changed')
+                    return result
+                owner.read_invocation_settlement = changed
+            elif mode == 'receiving-cancelled':
+                receiver.side_effect = CancelledError('private fixture')
+            elif mode == 'wrong-receipt':
+                receiver.side_effect = lambda _, data: (data + b'\n', 'inert-run', 'inert-artifact')
+            scope = nullcontext() if mode == 'unadmitted-read' else owner.hold_historical_read()
+            with scope, pytest.raises(ValueError, match='private-review-reconciliation-required'):
+                callback(material)
+            material['unsupported'].clear()
+            with owner.hold_historical_read(), pytest.raises(
+                    ValueError, match='private-review-reconciliation-required'):
+                callback(material)
+            assert observe.call_count == 2 and owner.started == owner.consent_calls == 1
+            assert receiver.call_count == int(mode in ('receiving-cancelled', 'wrong-receipt'))
+            session.review_window.assert_not_called()
+            forbidden.assert_not_called()
+
+
+def test_managed_review_handoff_refusal_before_read_is_not_replay(tmp_path):
+    import pytest
+    private_review, scanner, material, request, wire, owner, session, receiver, observe = (
+        _managed_handoff_fixture(tmp_path))
+    callback = private_review.managed_review_receiver(scanner, managed_owner=owner,
+        material=material, request=request, session=session, receive_result=receiver)
+    forbidden = Mock(side_effect=AssertionError('no actual child'))
+    with patch.object(pr.subprocess, 'Popen', forbidden):
+        assert owner.execute().stdout == wire
+        session.admitted_local.return_value = False
+        with owner.hold_historical_read(), pytest.raises(ValueError, match='private-review-unavailable'):
+            callback(material)
+        assert observe.call_count == 1 and receiver.call_count == 0
+        session.admitted_local.return_value = True
+        with owner.hold_historical_read():
+            assert callback(material)[0] == wire
+        assert observe.call_count == 2 and receiver.call_count == 1
+        forbidden.assert_not_called()
+
+
+def test_managed_review_handoff_unchanged_scanner_consumes_receiving_tuple(tmp_path):
+    private_review, scanner, material, request, wire, owner, session, receiver, observe = (
+        _managed_handoff_fixture(tmp_path))
+    callback = private_review.managed_review_receiver(scanner, managed_owner=owner,
+        material=material, request=request, session=session, receive_result=receiver)
+    policy = scanner._load_review_policy_module()
+    origin = object()
+    # Only the separate outer custody and final policy owners are synthetic.
+    # Exercise the actual, unchanged scanner callback and coverage boundary.
+    witness = dict(status='identity-matched', publicationAuthority=False)
+    custody = scanner.PrivateReviewCustody(material=material)
+    preview = Mock(return_value=dict(kind='preview', effect='not-applied', resourcesSettled=True))
+    forbidden = Mock(side_effect=AssertionError('no actual child, capture or external git'))
+    with patch.object(pr.subprocess, 'Popen', forbidden):
+        assert owner.execute().stdout == wire
+        with (owner.hold_historical_read(),
+              patch.object(scanner, 'prepare_private_history_capture', forbidden),
+              patch.object(scanner, 'read_private_history_capture', return_value=witness) as read,
+              patch.object(scanner, '_load_review_policy_module', return_value=policy),
+              patch.object(policy, 'resolve_trusted_origin', return_value=origin),
+              patch.object(policy, 'finalize_received_review', preview)):
+            result = scanner.preview_private_history_review(
+                tmp_path, tmp_path, '1' * 40, '2' * 40, '3' * 32,
+                remote='inert', destination='main', source='candidate',
+                custody=custody, receive=callback)
+        assert result == dict(status='preview', effect='not-applied', publicationAuthority=False,
+                              occurrences=len(material['packet']['occurrences']), rejected=0)
+        assert read.call_count == 2
+        preview.assert_called_once_with(origin, material['packet'], wire,
+            receiving_reference='synthetic-independent-receiving',
+            review_artifact_reference='synthetic-independent-artifact', apply=False)
+        receiver.assert_called_once_with(material['packet']['packetId'], wire)
+        assert observe.call_count == 2
+        forbidden.assert_not_called()
+
+
+def test_managed_review_handoff_refuses_changed_historical_record_and_session(tmp_path):
+    import pytest
+    for mode in ('binding', 'digest', 'token', 'exit-type', 'session-revoked'):
+        fixture_dir = tmp_path / mode
+        fixture_dir.mkdir()
+        private_review, scanner, material, request, wire, owner, session, receiver, observe = (
+            _managed_handoff_fixture(fixture_dir))
+        callback = private_review.managed_review_receiver(scanner, managed_owner=owner,
+            material=material, request=request, session=session, receive_result=receiver)
+        forbidden = Mock(side_effect=AssertionError('no actual child'))
+        with patch.object(pr.subprocess, 'Popen', forbidden):
+            assert owner.execute().stdout == wire
+            def drift(binding):
+                actual = observe(binding)
+                assert actual is not None
+                if mode == 'binding':
+                    return replace(actual, binding=replace(actual.binding, source_commit='9' * 40))
+                if mode == 'digest':
+                    return replace(actual, stdout_sha256='0' * 64)
+                if mode == 'token':
+                    return replace(actual, run_token_sha256='not-digest')
+                if mode == 'exit-type':
+                    return replace(actual, observation=replace(actual.observation, exit_code=False))
+                session.admitted_local.return_value = False
+                return actual
+            owner.read_invocation_settlement = drift
+            with owner.hold_historical_read(), pytest.raises(
+                    ValueError, match='private-review-reconciliation-required'):
+                callback(material)
+            session.admitted_local.return_value = True
+            with owner.hold_historical_read(), pytest.raises(
+                    ValueError, match='private-review-reconciliation-required'):
+                callback(material)
+            assert observe.call_count == 2 and owner.started == 1
+            receiver.assert_not_called()
+            forbidden.assert_not_called()

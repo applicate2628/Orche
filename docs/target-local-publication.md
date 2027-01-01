@@ -412,6 +412,17 @@ and policy preview still run. Windows coverage uses a synthetic session
 and synthetic receiving references with real assembly and policy checks.
 Do not send live history until those independent owners are qualified.
 
+For an independently admitted managed assembly, Root may bind the separate
+`managed_review_receiver` callback before the attempt is claimed. The actual
+capture owner selects the frozen `capture_sha256` using
+`managed_review_capture_sha256` for the original scanner material, and the
+same exact complete original request. The callback never launches or claims
+an attempt. It reads one actual settled owner record in a separately admitted
+read context, passes the exact compact native bytes to the independent receiver,
+and requires its actual references. Keep one callback and custody together for
+the commissioned attempt; uncertain readback or receiving requires owner
+reconciliation, not a new claim or callback. The scanner preview is unchanged.
+
 The display cap does not limit binary inspection. Binary objects with no
 detected finding are outside the text packet. A binary finding stops the
 private handoff with stage `binary-finding`. Other unavailable stages

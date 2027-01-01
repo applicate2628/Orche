@@ -27,6 +27,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from collections import deque
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -401,6 +402,30 @@ class BoundedMemoryCaptureSinkV1:
         self._streams = {"stdout": bytearray(), "stderr": bytearray()}
         self._closed = False
         self._lock = threading.Lock()
+        self._minted_by: weakref.ReferenceType[ProcessRunnerV1] | None = None
+        self._minted_binding: weakref.ReferenceType[CaptureSinkBindingV1] | None = None
+        self._prepared_claimed = False
+
+    def _claim_prepared_association(self, runner: "ProcessRunnerV1", binding: "CaptureSinkBindingV1") -> bool:
+        with self._lock:
+            if (
+                self._minted_by is None or self._minted_by() is not runner
+                or self._minted_binding is None or self._minted_binding() is not binding
+                or self._prepared_claimed or self._closed or any(self._streams.values())
+            ):
+                return False
+            self._prepared_claimed = True
+            return True
+
+    def _matches_settled_capture(self, result: "ProcessResultV1") -> bool:
+        with self._lock:
+            return self._prepared_claimed and self._closed and all(
+                not observed.truncated
+                and observed.observed_bytes == observed.persisted_bytes == len(self._streams[name])
+                and observed.digest == observed.sink_reference
+                == hashlib.sha256(self._streams[name]).hexdigest()
+                for name, observed in (("stdout", result.stdout), ("stderr", result.stderr))
+            )
 
     def write(self, stream: str, data: bytes) -> int:
         with self._lock:
@@ -702,6 +727,43 @@ class ProcessRequestV1:
     collect_windows_job_measurement: bool = field(default=False, kw_only=True)
 
 
+def _prepared_invocation_request_sha256(request: ProcessRequestV1) -> str:
+    if (
+        type(request) is not ProcessRequestV1
+        or type(request.capture_policy) is not CapturePolicyV1
+        or type(request.settle_policy) is not SettlePolicyV1
+        or type(request.argv) is not tuple
+        or any(type(arg) is not str for arg in request.argv)
+        or type(request.environment) is not tuple
+        or any(type(row) is not EnvironmentRowV1 or type(row.name) is not str
+               or type(row.value) is not str for row in request.environment)
+        or type(request.cwd) is not str
+        or type(request.stdin_bytes) not in {bytes, type(None)}
+        or type(request.windows_parser_contract) is not WindowsParserContractV1
+        or type(request.expected_executable_binding) not in {ExecutableBindingV1, type(None)}
+    ):
+        raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation")
+    # Bind the actual admitted immutable fields without retaining environment,
+    # stdin, or argv contents. Collaborator and sink identity are local facts.
+    payload = (
+        request.schema_version, request.argv, os.fspath(request.resolved_executable),
+        request.cwd, tuple((row.name, row.value) for row in request.environment),
+        None if request.stdin_bytes is None else hashlib.sha256(request.stdin_bytes).hexdigest(),
+        request.deadline_monotonic, dataclasses.astuple(request.capture_policy),
+        dataclasses.astuple(request.settle_policy), id(request.cancellation_probe),
+        id(request.diagnostic_port), request.windows_argv_profile_id,
+        request.request_id, request.policy_id, request.collect_windows_job_measurement,
+        None if request.expected_executable_binding is None
+        else dataclasses.astuple(request.expected_executable_binding),
+        _parser_contract_sha256(request.windows_parser_contract),
+    )
+    try:
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError) as exc:
+        raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation") from exc
+    return hashlib.sha256(encoded).hexdigest()
+
+
 @dataclass(frozen=True)
 class SdkWorkerProcessRequestV1(ProcessRequestV1):
     """SDK buffers share the existing Job's explicit committed-memory budget."""
@@ -864,6 +926,28 @@ class ProcessResultV1:
     windows_job_measurement: WindowsJobMeasurementV1 | None = field(default=None, kw_only=True)
 
 
+def _prepared_invocation_result_sha256(result: ProcessResultV1) -> str:
+    def private_bytes(value: object) -> dict[str, object]:
+        if type(value) is not bytes:
+            raise TypeError("unsupported prepared result field")
+        return {"bytes": len(value), "sha256": hashlib.sha256(value).hexdigest()}
+    return hashlib.sha256(json.dumps(
+        dataclasses.asdict(result), sort_keys=True, separators=(",", ":"),
+        default=private_bytes,
+    ).encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, repr=False)
+class _PreparedSettledAssociationV1:
+    request: weakref.ReferenceType[ProcessRequestV1]
+    sink: weakref.ReferenceType[CaptureSinkBindingV1]
+    memory: weakref.ReferenceType[BoundedMemoryCaptureSinkV1]
+    result: weakref.ReferenceType[ProcessResultV1]
+    request_sha256: str
+    result_sha256: str
+    cwd: ValidatedCwdV1
+
+
 @dataclass(frozen=True)
 class FinalizerObservationV1:
     state: str
@@ -919,6 +1003,7 @@ class RunLifecycleV1:
         self._state = "not-started"
         self._native_preparation_phase = "preparing" if native_preparation else None
         self._native_preparation: PreparedNativeWindowsLaunchV1 | None = None
+        self._native_settled_association: _PreparedSettledAssociationV1 | None = None
         self._observation = FinalizerObservationV1("not-started", False, ())
 
     @property
@@ -2179,6 +2264,10 @@ class WindowsArgvAdmissionOwnerV1:
                 )
             self._consumed_run_tokens.add(admission.run_token_sha256)
 
+    def _has_consumed(self, lifecycle: RunLifecycleV1) -> bool:
+        with self._lock:
+            return lifecycle.token.sha256 in self._consumed_run_tokens
+
     def _consume_internal(
         self,
         lifecycle: RunLifecycleV1,
@@ -2895,6 +2984,35 @@ class PreparedNativeWindowsLaunchV1:
     deadline_monotonic: float
     parser_contract: WindowsParserContractV1
     expected_executable_binding: ExecutableBindingV1 | None
+    _associate_settled_result: bool = field(default=False, repr=False, compare=False)
+
+    def _settled_invocation_cwd(
+        self, request: ProcessRequestV1, sink: CaptureSinkBindingV1,
+        result: ProcessResultV1 | None,
+    ) -> ValidatedCwdV1 | None:
+        """Historical same-owner correspondence only; never launch or issuer authority."""
+        with self.lifecycle._condition:
+            association = self.lifecycle._native_settled_association
+            if (
+                self.lifecycle._native_preparation is not self
+                or not self.lifecycle._settled.is_set()
+                or association is None or result is None
+                or association.request() is not request or association.sink() is not sink
+                or association.result() is not result
+                or request.capture_sink_binding is not sink
+                or association.memory() is not sink._sink
+            ):
+                return None
+        try:
+            if (
+                _prepared_invocation_request_sha256(request) != association.request_sha256
+                or _prepared_invocation_result_sha256(result) != association.result_sha256
+                or not sink._sink._matches_settled_capture(result)
+            ):
+                return None
+        except (ProcessSupervisionError, TypeError, ValueError, OSError):
+            return None
+        return association.cwd
 
     @property
     def used(self) -> bool:
@@ -4074,9 +4192,11 @@ class ProcessRunnerV1:
         return self
 
     def mint_memory_capture_sink(self) -> CaptureSinkBindingV1:
-        return CaptureSinkBindingV1(
-            "bounded-memory-v1", BoundedMemoryCaptureSinkV1(), _SINK_BINDING_SEAL
-        )
+        memory = BoundedMemoryCaptureSinkV1()
+        binding = CaptureSinkBindingV1("bounded-memory-v1", memory, _SINK_BINDING_SEAL)
+        memory._minted_by = weakref.ref(self)
+        memory._minted_binding = weakref.ref(binding)
+        return binding
 
     def build_repository_transfer_git_request(
         self,
@@ -4314,8 +4434,11 @@ class ProcessRunnerV1:
         deadline_monotonic: float,
         parser_contract: WindowsParserContractV1,
         expected_executable_binding: ExecutableBindingV1 | None = None,
+        _associate_settled_result: bool = False,
     ) -> PreparedNativeWindowsLaunchV1:
         """Validate capability before prompt access, retaining the same opened image."""
+        if type(_associate_settled_result) is not bool:
+            raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation")
         _validate_windows_parser_contract(parser_contract)
         if os.name != "nt" or type(argv) is not tuple or not argv:
             raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation")
@@ -4337,7 +4460,7 @@ class ProcessRunnerV1:
             validate_process_request(request, owner, argv_executable_prevalidated=True)
             prepared = PreparedNativeWindowsLaunchV1(
                 self, lifecycle, owner, argv, deadline_monotonic,
-                parser_contract, expected_executable_binding,
+                parser_contract, expected_executable_binding, _associate_settled_result,
             )
             lifecycle.finish_native_preparation(prepared)
             return prepared
@@ -4418,7 +4541,8 @@ class ProcessRunnerV1:
         if prepared_native_launch is not None:
             if (type(prepared_native_launch) is not PreparedNativeWindowsLaunchV1
                 or prepared_native_launch.runner is not self
-                or prepared_native_launch.used):
+                or prepared_native_launch.used
+                or (prepared_native_launch._associate_settled_result and lifecycle is not None)):
                 return _request_failure(
                     request,
                     ProcessSupervisionError("PSV1-ARGV-ATTESTATION", "request-validation"),
@@ -4434,6 +4558,9 @@ class ProcessRunnerV1:
                 return _request_failure(request, exc, started)
         validated_cwd: ValidatedCwdV1 | None = None
         executable_launch_owner: _ExecutableLaunchOwnerV1 | None = None
+        association_request_sha256: str | None = None
+        association_sink: CaptureSinkBindingV1 | None = None
+        association_memory: BoundedMemoryCaptureSinkV1 | None = None
         try:
             if prepared_native_launch is not None:
                 if not owned_lifecycle.consume_native_preparation(prepared_native_launch):
@@ -4522,11 +4649,28 @@ class ProcessRunnerV1:
                     owned_lifecycle,
                     windows_api=self._windows_api,
                 )
+            if prepared_native_launch is not None and prepared_native_launch._associate_settled_result:
+                if dialogue is not None or self._backend_factory is not None:
+                    raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation")
+                association_request_sha256 = _prepared_invocation_request_sha256(request)
+                association_sink = request.capture_sink_binding
+                # Refuse unsupported opt-in sinks before the stock validator
+                # could consume a different sink's existing capability.
+                if (
+                    type(association_sink) is not CaptureSinkBindingV1
+                    or type(association_sink._sink) is not BoundedMemoryCaptureSinkV1
+                ):
+                    raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation")
+                association_memory = association_sink._sink
             validated_cwd = validate_process_request(
                 request,
                 executable_launch_owner,
                 argv_executable_prevalidated=True,
             )
+            if association_memory is not None and not association_memory._claim_prepared_association(
+                self, association_sink
+            ):
+                raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation")
             if os.name == "nt":
                 admission = self.windows_argv_admission_owner.admit(
                     owned_lifecycle, request, executable_launch_owner
@@ -4625,6 +4769,7 @@ class ProcessRunnerV1:
                 cleanup_uncertain=result.cleanup_uncertain or not observation.resources_closed,
                 cleanup_issues=tuple(dict.fromkeys((*result.cleanup_issues, *observation.cleanup_issues))),
             )
+        capture_registration_error: ProcessSupervisionError | None = None
         try:
             owned_lifecycle.register_resource(
                 "capture-sink",
@@ -4634,10 +4779,14 @@ class ProcessRunnerV1:
                     and request.capture_sink_binding._hook_health_capability is not None
                 ),
             )
-        except ProcessSupervisionError:
-            pass
+        except ProcessSupervisionError as exc:
+            if association_memory is not None:
+                capture_registration_error = exc
         windows_backend = None
         try:
+            if capture_registration_error is not None:
+                # No backend effect with an opted-in sink missing lifecycle custody.
+                raise capture_registration_error
             if (
                 bind_cwd_identity(validated_cwd.canonical_absolute)
                 != validated_cwd.identity
@@ -4718,6 +4867,60 @@ class ProcessRunnerV1:
             ),
         )
         self._release_lifecycle(owned_lifecycle)
+        if (
+            association_request_sha256 is not None and association_sink is not None
+            and association_memory is not None and windows_backend is not None
+            and prepared_native_launch is not None
+            and self.windows_argv_admission_owner._has_consumed(owned_lifecycle)
+            and type(result) is ProcessResultV1 and result.schema_version == SCHEMA_VERSION
+            and result.event_id == SETTLED_EVENT_ID
+            and result.policy_id == request.capture_policy.policy_id
+            and not result.private_artifact_retained
+            and result.outcome == "success" and type(result.target_exit_code) is int
+            and result.target_exit_code == 0 and result.failure_id is None
+            and result.resources_closed and not result.cleanup_uncertain
+            and not result.cleanup_issues and not result.inheritance_poisoned
+            and not result.timed_out and not result.cancelled
+            and result.tree.backend == "windows-job-v1"
+            and result.tree.ownership_confirmed and result.tree.settlement_state == "EMPTY"
+            and result.tree.tree_empty and result.tree.direct_reaped
+            and result.tree.primary_thread_closed and result.tree.job_handle_closed
+            and result.tree_settlement_first_cause is None
+            and result.run_token_sha256 == owned_lifecycle.token.sha256
+            and result.executable_identity_sha256 == validated_cwd.executable_identity_sha256
+            and result.resolved_executable == os.fspath(request.resolved_executable)
+            and result.argv_sha256 == _json_argv_sha256(request.argv)
+            and result.argv_count == len(request.argv)
+            and result.stdin.complete
+            and result.stdin.expected_bytes == result.stdin.written_bytes == len(request.stdin_bytes or b"")
+            and request.capture_sink_binding is association_sink
+            and association_sink._sink is association_memory
+        ):
+            try:
+                if (
+                    _prepared_invocation_request_sha256(request) == association_request_sha256
+                    and association_memory._matches_settled_capture(result)
+                ):
+                    association = _PreparedSettledAssociationV1(
+                        weakref.ref(request), weakref.ref(association_sink),
+                        weakref.ref(association_memory), weakref.ref(result),
+                        association_request_sha256, _prepared_invocation_result_sha256(result),
+                        validated_cwd,
+                    )
+                    with owned_lifecycle._condition:
+                        if (
+                            owned_lifecycle._native_preparation is prepared_native_launch
+                            and owned_lifecycle._settled.is_set()
+                            and owned_lifecycle._observation.resources_closed
+                            and owned_lifecycle._native_settled_association is None
+                            and owned_lifecycle.has_resource("capture-sink")
+                            and owned_lifecycle.resource_state("capture-sink") == "CLOSED"
+                        ):
+                            owned_lifecycle._native_settled_association = association
+            except (ProcessSupervisionError, TypeError, ValueError, OSError):
+                # A missing correspondence is not an invitation to replay or
+                # to modify an actual terminal result.
+                pass
         if (windows_backend is not None and windows_backend.grace_diagnostic is not None
                 and request.diagnostic_port is not None):
             # Cleanup has already run; ignore ordinary observer errors, not interruptions.
