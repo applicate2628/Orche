@@ -27040,7 +27040,22 @@ def reopen_category_record(
         if record.legacy_read_only or record.raw_status not in category.current_statuses:
             raise LifecycleError("WI-CATEGORY-STATUS-INVALID", "decision successor requires writable current structure")
     _preflight_readme(root, ledger_resource_budget=ledger_resource_budget)
-    _atomic_write(target, current_data)
+    if category.name == "bug":
+        # Reopening creates a new current identity. Like the existing native
+        # bug producer, it must never replace an independently placed source.
+        owner = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        with _admit_lifecycle_write_target(target, failure_id="WI-BUG-SOURCE-DRIFT",
+                _operation_owner=owner) as writer:
+            image = writer.stage_create(current_data)
+            try:
+                writer.promote_create(image)
+            except BaseException as exc:
+                BaseException.add_note(exc, "create-only stage locator for reconciliation; promotion outcome unconfirmed: "
+                    + Path(image["stagePath"]).name)
+                raise
+        owner.verify()
+    else:
+        _atomic_write(target, current_data)
     try:
         refresh_readme(root, ledger_resource_budget=ledger_resource_budget)
     except LifecycleError as exc:
