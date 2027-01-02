@@ -1086,6 +1086,147 @@ def _supervised_luna_host() -> dict:
     }
 
 
+def test_explicit_native_algorithm_evidence_review_preserves_route_boundaries() -> None:
+    host = {
+        "explicitModelControl": True,
+        "explicitReasoningEffortControl": True,
+        "reportedModelEfforts": {
+            "gpt-6.2-sol": ["high", "xhigh", "max"],
+            "gpt-6.1-terra": ["high", "xhigh", "max"],
+            "gpt-6.3-astra": ["medium", "high", "xhigh", "max"],
+            "gpt-6-luna": ["high", "xhigh"],
+        },
+    }
+    policy, _ = RESOLVER.load_role_policy(ROOT)
+    # The independently required generic reviews and the already admitted
+    # algorithm formulation route remain distinct from domain review.
+    for role, task in (("qa-engineer", "review"), ("architecture-reviewer", "review"),
+                       ("algorithm-scientist", "critical-design")):
+        existing = RESOLVER.describe_ordinary_native_role_options(
+            role, task, host, repo_root=ROOT)
+        assert existing["status"] == "available", (role, task)
+        assert existing["role"] == role and existing["taskClass"] == task
+    checkpoint = RESOLVER._critical_checkpoint_selection({
+        "checkpoint": "delivery", "artifactSha256": "a" * 64,
+        "risks": ["shared-contract"], "materialDissent": False})
+    assert checkpoint["role"] == "architecture-reviewer"
+    assert checkpoint["assignment"] == "independent-review"
+
+    # A declared algorithm profession is local to the native review route;
+    # no generic role, alias, producer task or external role is newly admitted.
+    for role, task in (("worker", "review"), ("algorithmist", "review"),
+                       ("algorithm-scientist", "engineering"),
+                       ("algorithm-scientist", "planning")):
+        denied = RESOLVER.describe_ordinary_native_role_options(
+            role, task, host, repo_root=ROOT)
+        assert denied["status"] == "denied" and denied["fallback"] == "none"
+    assert "algorithm-scientist" not in policy["taskRoleEligibility"]["review"]
+    for provider in ("kimi", "grok"):
+        external = RESOLVER.resolve_external_dispatch(
+            provider, "review", "algorithm-scientist", repo_root=ROOT)
+        assert external["status"] == "denied"
+        assert external["executionAuthorized"] is False and external["fallback"] == "none"
+
+    described = RESOLVER.describe_ordinary_native_role_options(
+        "algorithm-scientist", "review", host, repo_root=ROOT)
+    assert described["status"] == "available", described
+    assert (described["taskClass"], described["role"], described["roleKind"],
+            described["mutationClass"]) == ("review", "algorithm-scientist", "native", "read-only")
+    assert described["profession"]["skill"] == "$algorithm-scientist"
+    assert described["defaultProfile"] == "astra-high"
+    # Selection is not execution. This synthetic scope is only fixture input.
+    scope = {"readOnly": True, "purpose": "independent algorithm evidence fixture"}
+    decision = RESOLVER.resolve_ordinary_native_dispatch(
+        described, caller_rationale="Explicit bounded algorithm domain review.",
+        approved_execution_scope=scope)
+    assert decision["status"] == "resolved"
+    assert decision["invocation"]["professionSkill"] == "$algorithm-scientist"
+    assert decision["approvedExecutionScope"] == scope and decision["fallback"] == "none"
+    for args in ({"approved_execution_scope": {}},
+                 {"approved_execution_scope": scope, "requested_model": "gpt-6-luna",
+                  "requested_effort": "high"}):
+        denied = RESOLVER.resolve_ordinary_native_dispatch(
+            described, caller_rationale="Ineligible scope or profile fixture.", **args)
+        assert denied["status"] == "denied" and denied["fallback"] == "none"
+        assert "invocation" not in denied
+
+
+@pytest.mark.parametrize("invalid", ("value", "skill-only", "not-domain", "duplicate"))
+def test_loader_rejects_native_review_metadata_outside_native_read_only_role(
+        tmp_path: Path, invalid: str) -> None:
+    policy = json.loads((ROOT / "shared/role-routing-policy.v1.json").read_bytes())
+    algorithm = policy["roles"]["algorithm-scientist"]
+    if invalid == "value":
+        algorithm["nativeReviewEligible"] = "true"
+    elif invalid == "skill-only":
+        policy["skillOnlyRoles"]["consultant"]["nativeReviewEligible"] = True
+    elif invalid == "not-domain":
+        policy["roles"]["backend-engineer"]["nativeReviewEligible"] = True
+    else:
+        algorithm["nativeReviewEligible"] = True
+        policy["taskRoleEligibility"]["review"].append("algorithm-scientist")
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "role-routing-policy.v1.json").write_text(json.dumps(policy), encoding="utf-8")
+    with pytest.raises(ValueError, match="E_ROLE_POLICY_INVALID: native review"):
+        RESOLVER.load_role_policy(tmp_path)
+
+
+def test_explicit_native_scientific_conformance_review_preserves_route() -> None:
+    host = {
+        "explicitModelControl": True,
+        "explicitReasoningEffortControl": True,
+        "reportedModelEfforts": {
+            "gpt-6.2-sol": ["high", "xhigh", "max"],
+            "gpt-6.3-astra": ["medium", "high", "xhigh", "max"],
+            "gpt-6-luna": ["high", "xhigh"],
+        },
+    }
+    policy, _ = RESOLVER.load_role_policy(ROOT)
+    role = "computational-scientist"
+    # The existing scientific formulation role stays selectable; the conformance
+    # assignment is a separate explicit review of accepted model evidence.
+    modeling = RESOLVER.describe_ordinary_native_role_options(
+        role, "critical-design", host, repo_root=ROOT)
+    assert modeling["status"] == "available"
+    assert modeling["taskClass"] == "critical-design"
+    assert "scientific-conformance-review" in (
+        ROOT / "src.codex/skills/computational-scientist/SKILL.md"
+    ).read_text(encoding="utf-8")
+    assert role not in policy["taskRoleEligibility"]["review"]
+    wrong = RESOLVER.describe_ordinary_native_role_options(
+        role, "engineering", host, repo_root=ROOT)
+    assert wrong["status"] == "denied" and wrong["fallback"] == "none"
+    for provider in ("kimi", "grok"):
+        external = RESOLVER.resolve_external_dispatch(provider, "review", role, repo_root=ROOT)
+        assert external["status"] == "denied"
+        assert external["executionAuthorized"] is False and external["fallback"] == "none"
+
+    described = RESOLVER.describe_ordinary_native_role_options(
+        role, "review", host, repo_root=ROOT)
+    assert described["status"] == "available", described
+    assert (described["taskClass"], described["role"], described["roleKind"],
+            described["mutationClass"]) == ("review", role, "native", "read-only")
+    assert described["profession"]["skill"] == "$computational-scientist"
+    assert described["defaultProfile"] == "astra-high"
+    # Only a synthetic selection fixture; no runtime execution or authority.
+    scope = {"readOnly": True, "purpose": "independent scientific conformance fixture"}
+    decision = RESOLVER.resolve_ordinary_native_dispatch(
+        described, caller_rationale="Explicit independent scientific-conformance review.",
+        approved_execution_scope=scope)
+    assert decision["status"] == "resolved"
+    assert decision["invocation"]["professionSkill"] == "$computational-scientist"
+    assert decision["approvedExecutionScope"] == scope and decision["fallback"] == "none"
+    for args in ({"approved_execution_scope": {}},
+                 {"approved_execution_scope": scope, "requested_model": "gpt-6-luna",
+                  "requested_effort": "high"}):
+        refused = RESOLVER.resolve_ordinary_native_dispatch(
+            described, caller_rationale="Ineligible scientific review scope/profile fixture.",
+            **args)
+        assert refused["status"] == "denied" and refused["fallback"] == "none"
+        assert "invocation" not in refused
+
+
 @pytest.mark.parametrize("task", ("exploration", "engineering"))
 @pytest.mark.parametrize("effort", ("high", "xhigh"))
 def test_supervised_luna_producers_use_ordinary_explicit_route_keep_defaults(

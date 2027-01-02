@@ -768,6 +768,45 @@ an atomic publish across synchronization replicas or a crash-recovery protocol.
 If commit settlement is reported unresolved, verify current state instead
 of retrying the old selection.
 
+### Fresh staged Codex profiles
+
+**Source preview for managed Windows review and resume only.** Use a separate
+ordinary user home and a fresh project. Keep the complete policy for direct
+clients. This option cannot migrate an existing profile, adopt a linked file,
+copy trust or bypass a failed hook check. The two documents tell direct
+sessions to stop. Only the managed launcher enforces delivery.
+
+1. Build the [native dispatcher](native/operations/README.md#optional-dispatcher-windows-x64-qualification)
+   from the reviewed source. Use its trusted absolute path and the absolute
+   path to a reviewed [version 4 projection](native/operations/README.md#instruction-projections).
+   The installer invokes that executable. Keep both inputs outside writable
+   project content. Use the same source and reference for both installs.
+2. With HOME and USERPROFILE set to the same dedicated ordinary home and
+   CODEX_HOME set to its absolute `.codex` child, run the following commands.
+   Start in the source checkout. Use the resolved Python executable. The second
+   invocation runs from the root of the new Git project. The two transactions
+   are independent. A global install alone does not qualify the project.
+
+```powershell
+$installer = (Resolve-Path .\scripts\install-codex.py).Path
+$options = @('--staged-codex-instructions', $dispatcher, $reference)
+& $python -B $installer --global @options
+if ($LASTEXITCODE) { throw 'Global installation failed' }
+Push-Location $newProject
+try {
+    & $python -B $installer @options
+    if ($LASTEXITCODE) { throw 'Project installation failed' }
+} finally { Pop-Location }
+```
+
+3. Review hook registrations and complete native interactive trust in the
+   selected profile. Verify both documents, receipts and effective settings.
+   The project notice contains the expected global SHA-256. Independently
+   compare it with the reviewed installation before supplying the digest to
+   [staged launch](native/operations/README.md#automatic-delivery-for-one-admitted-action).
+   Neither a digest nor an acknowledgment grants permission. Missing entries,
+   overrides, a changed reference or a tighter budget can still block launch.
+
 ### Check the local rules before a Codex migration
 
 Use the same reviewed-document preview with a separate

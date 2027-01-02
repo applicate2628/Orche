@@ -127,8 +127,9 @@ from authorship.
    determination exempts purely non-semantic work.
 2. Before publication review, Lead runs `python scripts/check-publication-gate.py`
    on the staged change. Require a clean leak check and explanatory notes
-   or explicit exemption. Default technical reviewer `$knowledge-archivist`
-   must differ from the accepting role. Reviewers may recheck.
+   or explicit exemption. Follow the [technical review contract](shared/references/repository-publication-safety.md#review-and-publication).
+   Commission a qualified nonauthor through an admitted read-only review
+   route separate from acceptance. Archivist stewardship cannot satisfy it.
 3. Human review before `git push`, release, or equivalent publication must include a leak-check of staged changes.
    Require explicit user publication consent separately. Self-review cannot
    substitute. Only `$security-reviewer` may approve a safety exception.

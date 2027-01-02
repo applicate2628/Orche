@@ -15,6 +15,8 @@
     { "agentType": "planner", "stage": "plan", "required": true },
     { "agentType": "backend-engineer", "stage": "implement", "whenNeeded": "server-side work" },
     { "agentType": "frontend-engineer", "stage": "implement", "whenNeeded": "client-side work" },
+    { "agentType": "algorithm-scientist", "stage": "QA", "whenNeeded": "explicitly declared independent algorithm-evidence review after implementation and before generic QA" },
+    { "agentType": "computational-scientist", "stage": "QA", "whenNeeded": "explicitly declared independent scientific-conformance-review after implementation and before generic QA" },
     { "agentType": "qa-engineer", "stage": "QA", "required": true },
     { "agentType": "performance-reviewer", "stage": "review", "whenNeeded": "hard budget" },
     { "agentType": "architecture-reviewer", "stage": "review", "required": true },

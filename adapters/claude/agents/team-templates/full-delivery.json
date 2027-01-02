@@ -20,6 +20,7 @@
     { "agentType": "frontend-engineer", "stage": "implement", "whenNeeded": "client/UI/browser work" },
     { "agentType": "scientific-software-engineer", "stage": "implement", "whenNeeded": "scientific/numerical implementation" },
     { "agentType": "computational-scientist", "stage": "QA", "whenNeeded": "independent scientific-conformance-review after scientific-software-engineer and before generic QA" },
+    { "agentType": "algorithm-scientist", "stage": "QA", "whenNeeded": "explicitly declared independent algorithm-evidence review after implementation and before generic QA" },
     { "agentType": "qa-engineer", "stage": "QA", "required": true },
     { "agentType": "ui-test-engineer", "stage": "QA", "whenNeeded": "Qt UI regressions" },
     { "agentType": "architecture-reviewer", "stage": "review", "whenNeeded": "extensibility/maintainability critical" },

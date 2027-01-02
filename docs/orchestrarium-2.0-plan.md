@@ -891,6 +891,32 @@ count. It keeps the previous good selection through refresh.
 
 ##### Addressed procedures and admission
 
+**2 January ? Paired managed Codex installation (REF3/REF4).** The
+[opt-in source installer](../INSTALL.md#fresh-staged-codex-profiles)
+can install a stock version 4 projection into a fresh dedicated home and
+a fresh Git project. The shared and Codex entry occurs once in the global
+block. The project notice binds the global digest. Both documents tell
+direct sessions to stop. Ordinary installs and existing profiles keep the
+full policy. Keep the original scopes and claims until migration and
+direct-client coverage are qualified.
+
+**Table B.6. Managed Windows source rehearsal, UTF-8 bytes.** These are
+retrieval limits, distinct from the final model request and token count.
+
+| Scope | Global | Project | Largest frame | Peak | Spare out of 32,768 | Cumulative before task |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Review | 15,101 | 330 | 13,366 | 28,797 | 3,971 | 39,094 |
+| Resume | 15,101 | 330 | 13,366 | 28,797 | 3,971 | 44,420 |
+
+The previous full global render was 96,068 bytes. Codex 0.180.0 rendered
+both installed texts once in order. The managed launcher verified four
+review and five resume frames on the local pipe. Untrusted hooks blocked
+both launches before inference. This tests refusal. Do not infer native
+delivery from those echoes. Keep the same fresh trust, independent terminal
+receiving, interruption, restart, model admission and existing-profile
+migration criteria. The [current checkpoint](https://github.com/applicate2628/Orche/pull/202#issuecomment-8289850575)
+records client versions and unqualified paths.
+
 **30 December · REF3 and REF4.** In the previous candidate a single
 24,783-byte engineering span and the 15,005-byte Codex entry needed
 39,788 bytes before any task. Rust now splits the same source at priorities,

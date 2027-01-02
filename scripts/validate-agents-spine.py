@@ -548,6 +548,40 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     return bundle, delivery, rendered
 
 
+def _projection_bytes(bundle: dict) -> bytes:
+    return (json.dumps(bundle, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+
+
+def _staged_codex_pair(bundle: dict) -> tuple[str, str]:
+    """One projected entry, with a project binding that cannot stand alone."""
+    from production_installer import CODEX_BEGIN, CODEX_END
+
+    entry = bundle["documents"]["AGENTS.md"]
+    prefix = CODEX_BEGIN + "\n"
+    if bundle["version"] != 4 or not entry.startswith(prefix) or not entry.endswith(CODEX_END + "\n"):
+        raise ValueError("expected an unmodified stock projection")
+    notice = ("Managed Codex review or resume only. Stop without the matching global and project "
+              "instructions, verified staged delivery and all required procedures. No direct use.\n")
+    base = prefix + notice + entry[len(prefix):]
+    project = (prefix + notice + "Global entry SHA-256: " + hashlib.sha256(base.encode()).hexdigest()
+               + "\n" + CODEX_END + "\n")
+    if len(base.encode()) + len(project.encode()) > 16 * 1024:
+        raise ValueError("managed entries exceed the combined design budget")
+    return base, project
+
+
+def staged_install_documents(root: Path, dispatcher: Path, reference: Path) -> tuple[str, str]:
+    """Installer preflight only. Admission and actual chain budgets stay with launch."""
+    if not validate(root / "shared/AGENTS.shared.md")[0]:
+        raise ValueError("invalid governance spine")
+    bundle, _, _ = _project_instructions(root, dispatcher)
+    encoded = _projection_bytes(bundle)
+    with reference.open("rb") as stream:
+        if stream.read(len(encoded) + 1) != encoded:
+            raise ValueError("stale staged instruction reference")
+    return _staged_codex_pair(bundle)
+
+
 # A larger diagnostic projection never lifts the client delivery ceiling.
 _CODEX_INSTRUCTION_LIMIT = 32 * 1024
 
@@ -989,6 +1023,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
     if max(sizes["AGENTS.md"], sizes[".claude/CLAUDE.md"]) > 16 * 1024:
         raise ValueError("clean projection exceeds the 16 KiB design budget")
     existing = {}
+    staged_global = None
     if args.project is not None:
         from production_installer import _contains_reparse
 
@@ -997,6 +1032,11 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         # Measure both original layers locally. Never emit retained project text.
         existing = _project_preimages(args.project, {**docs, ".claude/AGENTS.md": ""})
         codex_entry = existing[args.project / "AGENTS.md"]
+        project_pack = docs["AGENTS.md"]
+        if args.staged_launch and codex_entry != project_pack:
+            # A short project notice never establishes that the native home
+            # supplies the current entry. Check the actual layer below.
+            staged_global, project_pack = _staged_codex_pair(bundle)
         claude_entry = existing[args.project / ".claude/CLAUDE.md"]
         shared_entry = existing[args.project / ".claude/AGENTS.md"]
         # The clean Claude projection has already expanded the import.
@@ -1019,13 +1059,13 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             if args.for_action[0] == "codex":
                 home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
                 if (cwd != (args.codex_cwd or args.project).absolute() or args.codex_home is None
-                        or args.codex_home.absolute() != home.absolute() or codex_entry != docs["AGENTS.md"]):
+                        or args.codex_home.absolute() != home.absolute() or codex_entry != project_pack):
                     raise ValueError("unbound Codex instruction chain")
             elif not expanded:
                 raise ValueError("missing or changed project entry")
             else:
                 _check_claude_sources(args.project.absolute(), cwd, isolated=not _managed_input(args))
-        codex = _render_codex_document(codex_entry, docs["AGENTS.md"])
+        codex = _render_codex_document(codex_entry, project_pack)
         if delivering and args.for_action[0] == "codex":
             # Rendering can repair a damaged block for measurement. The client
             # still reads the original file, including any retained local rules.
@@ -1064,6 +1104,8 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             # reviewed, byte-pinned global base may precede the project entry.
             home = args.codex_home.absolute()
             base = layers[home / "AGENTS.md"]
+            if staged_global is not None and base != staged_global:
+                raise ValueError("missing or changed staged global entry")
             pin = args.codex_global_sha256
             if layers[home / "AGENTS.override.md"] is not None:
                 raise ValueError("unsupported global Codex override")
@@ -1081,7 +1123,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
     # Canonical bytes, including all deferred text, import, fences and source map.
     if args.list_rules:
         bundle = {key: bundle[key] for key in ("rule_catalog", "routes", "retrieval_only")}
-    encoded = (json.dumps(bundle, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    encoded = _projection_bytes(bundle)
     if args.check_projection:
         with args.check_projection.open("rb") as stream:
             # Allow inspection of expanded edits up to twice the current bundle.

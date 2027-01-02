@@ -450,6 +450,7 @@ Update the resolver and its sibling wrapper together. A complete v1 decision is 
 Notes:
 - An explicit user request for `external` does not create a new adapter type. Owner roles stay unsupported unless a repository defines a dedicated external owner adapter explicitly.
 - Worker-side specialist lanes such as `analyst`, `architect`, `planner`, `algorithm-scientist`, `computational-scientist`, `security-engineer`, `performance-engineer`, and `reliability-engineer` stay eligible for `$external-worker` when routing selects external substitution. `$knowledge-archivist` keeps its taxonomy `none` disposition and is not silently remapped.
+- The canonical native role's `nativeReviewEligible: true` metadata admits only its explicitly selected ordinary read-only `review` task through the native selector. It does not alter the common `taskRoleEligibility` map, external provider eligibility, final authorizers or model/profile constraints. The Lead still owns the declared domain-review need and independent assignment; the selector does not infer them from project text.
 - `reserve` is advisory/review-only. It must not be used for worker-side lanes, even when the worker artifact is read-only.
 
 ### `reserve`

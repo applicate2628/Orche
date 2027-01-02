@@ -10,6 +10,8 @@
     { "agentType": "computational-scientist", "stage": "design", "required": true },
     { "agentType": "planner", "stage": "plan", "required": true },
     { "agentType": "geometry-engineer", "stage": "implement", "required": true },
+    { "agentType": "algorithm-scientist", "stage": "QA", "whenNeeded": "explicitly declared independent algorithm-evidence review after implementation and before generic QA" },
+    { "agentType": "computational-scientist", "stage": "QA", "whenNeeded": "explicitly declared independent scientific-conformance-review after implementation and before generic QA" },
     { "agentType": "qa-engineer", "stage": "QA", "required": true },
     { "agentType": "architecture-reviewer", "stage": "review", "required": true }
   ],

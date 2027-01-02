@@ -145,6 +145,51 @@ def test_preview_preserves_both_instruction_files(policy_case):
     assert (global_doc.read_bytes(), local.read_bytes()) == before
 
 
+def test_project_install_rolls_back_when_override_appears_after_receipt(policy_case, monkeypatch):
+    backend, global_doc, local, _shared = policy_case
+    original = local.read_bytes()
+    receipt = local.parent / ".codex" / backend._PROVIDER_RECEIPT_NAME
+    override = global_doc.with_name("AGENTS.override.md")
+    record = backend._record_provider_install
+
+    def shadow_after_receipt(*args, **kwargs):
+        record(*args, **kwargs)
+        assert receipt.is_file() and b"global-backed" in local.read_bytes()
+        override.write_bytes(b"Independent global policy\n")
+
+    monkeypatch.setattr(backend, "_record_provider_install", shadow_after_receipt)
+    args = ["--target", str(local.parent), "--allow-unsafe-target", "--no-hypothesis-hook"]
+    assert backend.install("codex", args) != 0
+    assert override.read_bytes() == b"Independent global policy\n"
+    assert local.read_bytes() == original
+    assert not receipt.exists()
+
+
+@pytest.mark.parametrize("change", ["replace", "remove", "outside"])
+def test_project_rechecks_visible_policy_before_writing(policy_case, change):
+    backend, global_doc, local, _shared = policy_case
+    original = local.read_bytes()
+    transaction = backend._InstallTransaction([], enabled=False)
+    owner = backend._CreateOnlyMutablePath(local.parent, transaction, dry_run=True)
+    plan = backend._prepare_ordinary_documents(
+        ROOT, "codex", "target", ROOT / "src.codex", local, owner,
+        {local: original.decode()}, {}, prefer_global=True)["AGENTS.md"]
+    assert b"global-backed" in plan.proposed.after
+    if change == "replace":
+        replacement = global_doc.with_name("replacement.md")
+        replacement.write_bytes(global_doc.read_bytes())
+        replacement.replace(global_doc)
+    elif change == "remove":
+        global_doc.unlink()
+    else:
+        global_doc.write_bytes(global_doc.read_bytes() + b"Outside the managed block\n")
+    with pytest.raises(ValueError):
+        backend._merge_codex_agents(
+            ROOT, ROOT / "src.codex", local, True, mutable_owner=owner, project_scope=True,
+            proposed=plan.proposed, global_policy=plan.global_policy)
+    assert local.read_bytes() == original
+
+
 def test_project_install_records_and_uninstalls_global_backed_block(policy_case):
     backend, global_doc, local, shared = policy_case
     before_global = global_doc.read_bytes()

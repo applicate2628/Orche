@@ -4,6 +4,8 @@
 
 Визуальное дополнение остаётся pack-local: используйте соответствующий `operating-model-diagram.md` рядом с pack-local addendum.
 
+**Независимая предметная проверка.** Для уже принятой обязательной проверки алгоритмического утверждения или научной согласованности применяйте [канонический Declared domain-review carry-forward](../subagent-operating-model.md#4-standard-task-template-for-any-subagent). Укажите в существующих brief, plan и полях передачи точный критерий, артефакт/ревизию, область доказательства, отдельные роли автора и независимого проверяющего: `algorithm-scientist` в режиме independent algorithm-evidence review либо `computational-scientist` в режиме `scientific-conformance-review`. Незакрытый обязательный критерий сохраняет владельца и следующее действие; общая QA или architecture review не заменяют предметный вердикт. Это не новый обязательный этап для всех задач и не разрешение на запуск модели.
+
 ## 1. Основное правило для lead
 
 > **Разделяйте субагентов по стадиям, выбранным для задачи, и по типам сработавших рисков.**
@@ -133,6 +135,7 @@ product-manager
   -> reliability-engineer       (если есть operability risk)
   -> planner
   -> implementation specialist
+  -> algorithm-scientist / computational-scientist (independent domain review, if required)
   -> qa-engineer / ui-test-engineer
   -> architecture-reviewer      (если критичны extensibility или maintainability)
   -> performance-reviewer       (если performance — бизнес-критичный риск)
@@ -572,13 +575,13 @@ product-manager -> lead -> analyst -> architect -> planner -> backend-engineer /
 ### Задача со сложной логикой, поиском, routing, scoring или optimization
 
 ```text
-product-manager -> lead -> analyst -> architect -> algorithm-scientist -> planner -> implementation specialist -> qa-engineer -> lead
+product-manager -> lead -> analyst -> architect -> algorithm-scientist (formulation) -> planner -> implementation specialist -> algorithm-scientist (independent algorithm-evidence review, when declared) -> qa-engineer -> lead
 ```
 
 ### Научная, физическая или numerical-method задача
 
 ```text
-product-manager -> lead -> analyst -> architect -> computational-scientist -> planner -> implementation specialist -> qa-engineer -> lead
+product-manager -> lead -> analyst -> architect -> computational-scientist (model) -> planner -> scientific-software-engineer -> computational-scientist (scientific-conformance-review; independent run) -> qa-engineer -> lead
 ```
 
 ### Performance-sensitive задача

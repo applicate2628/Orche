@@ -165,6 +165,10 @@ def _selection(argv: list[str], *, prog: str | None = None):
     if (options.sdk_python is not None or options.sdk_venv is not None
             or options.sdk_artifacts is not None or options.sdk_runtime):
         parser.error("SDK environment, artifact and runtime options require --sdk-setup.")
+    if any(arg.partition("=")[0] == "--staged-codex-instructions" for arg in forwarded):
+        if options.list_clients or options.clients != ["codex"]:
+            parser.error("Staged Codex instructions require explicit --clients codex.")
+        return parser, options, forwarded, "clients", ("codex",)
     if any(arg.partition("=")[0] in {"--reviewed-codex-documents",
            "--reviewed-codex-documents-selection"} for arg in forwarded):
         if options.list_clients or options.clients != ["codex"]:

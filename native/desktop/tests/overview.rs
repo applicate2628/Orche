@@ -160,12 +160,29 @@ fn keeps_selection_and_marks_only_same_scope_data_stale_on_failure() {
     let request = view.refresh().unwrap();
     view.receive(request.finish(Err(Failure::Unavailable)));
     assert!(view.selection().stale.is_some());
-    let mut other = project();
-    other.root.push_str("-other");
-    let next = view.switch(other).unwrap();
+
+    let other = || Project {
+        root: "/fixture/other".into(),
+        ..project()
+    };
+    // A retry from the first visit times out after switching away and back.
+    let retry = view.refresh().unwrap();
+    assert!(view.switch(other()).is_none());
     assert!(view.selection().stale.is_none());
     assert!(view.selected().is_none());
     assert!(view.latest().is_none());
+    assert!(view.switch(project()).is_none());
+    let current = view.receive(retry.finish(Err(Failure::Timeout))).unwrap();
+    assert_eq!(current.project(), &project());
+    assert!(view.latest().is_none());
+    assert!(view.stale().is_none());
+    assert!(view.selected().is_none());
+    assert!(view.receive(current.finish(Ok(SAMPLE))).is_none());
+    assert!(!view.loading());
+    assert!(matches!(view.latest(), Some(Ok(_))));
+    assert!(view.selected().is_none());
+
+    let next = view.switch(other()).unwrap();
     view.receive(next.finish(Ok(SAMPLE)));
     assert!(matches!(view.latest(), Some(Err(Failure::WrongScope))));
     assert!(view.stale().is_none());

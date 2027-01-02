@@ -16,7 +16,7 @@ Apply the binding shared **Workflow economy (binding)** rule. Every substantive 
 
 ## Routing examples
 
-Resolve the template and evidence triggers first. Apply the shared substantive-result independence owner; each additional specialist is a candidate only when its artifact is required by accepted uncertainty, contract or risk. Preserve mandatory security, performance, geometry, scientific, human, and publication gates.
+Resolve the template and evidence triggers first. Apply the shared substantive-result independence owner; each additional specialist is a candidate only when its artifact is required by accepted uncertainty, contract or risk. Preserve mandatory security, performance, geometry, scientific, human, and publication gates. Apply shared **Declared domain-review carry-forward** using the existing native role and explicit review mode when required; a template design role or a generic QA/architecture verdict is not that independent domain verdict.
 
 Team templates in `.claude/agents/team-templates/` define the team composition and execution chain for each task type.
 
@@ -161,12 +161,13 @@ These pairings are not derivable from classification alone — lead must know th
 
 | Work type | Design role | Implementation role | QA / Review |
 | --- | --- | --- | --- |
+| Algorithmic correctness | `$algorithm-scientist (formulation)` | approved implementation specialist | `$algorithm-scientist (independent algorithm-evidence review; when declared)` + `$qa-engineer` |
 | Scientific modeling / numerical methods | `$computational-scientist (model)` | `$scientific-software-engineer` | `$computational-scientist (scientific-conformance-review; independent run)` + `$qa-engineer` |
-| Scientific / data visualization | `$computational-scientist` | `$visualization-engineer` | `$qa-engineer` |
-| Geometry / spatial computation | `$computational-scientist` | `$geometry-engineer` | `$qa-engineer` + `$architecture-reviewer` |
+| Scientific / data visualization | `$computational-scientist` | `$visualization-engineer` | `$computational-scientist (scientific-conformance-review; when declared)` + `$qa-engineer` |
+| Geometry / spatial computation | `$computational-scientist` | `$geometry-engineer` | applicable independent domain review when declared + `$qa-engineer` + `$architecture-reviewer` |
 | Qt model-view heavy | — | `$model-view-engineer` | `$qa-engineer` + `$ui-test-engineer` (both) |
 | Graphics with hard GPU/frame budgets | `$performance-engineer` | `$graphics-engineer` | `$qa-engineer` + `$performance-reviewer` |
-| Combined critical (max risk) | stack all relevant constraint roles | implementation specialist | `$qa-engineer` + all triggered reviewers |
+| Combined critical (max risk) | stack all relevant constraint roles | implementation specialist | applicable independent domain review when declared + `$qa-engineer` + all triggered reviewers |
 
 ## Design-panel and review-loop selection
 

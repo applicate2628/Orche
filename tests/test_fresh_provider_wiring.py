@@ -78,12 +78,14 @@ def require_receipt_settlement(case, install, scope, final):
                  if isinstance(node, ast.FunctionDef) and node.name == "commit_removal"]
     case.assertEqual(calls(callback, "commit"), [removal])
     case.assertEqual(calls(scope, "commit"), [commit])
-    case.assertIs(scope.body[-7].value, final)
-    case.assertEqual([ast.unparse(node) for node in scope.body[-6:]], [
+    case.assertIs(scope.body[-9].value, final)
+    case.assertEqual([ast.unparse(node) for node in scope.body[-8:]], [
         "if retained_runtime:\n    _verify_retained_runtime_files(retained_runtime, claude_agents_owner)",
         "if retained_agent_payloads:\n    _verify_retained_runtime_files(retained_agent_payloads, claude_agents_owner)",
         "if retained_command_payloads:\n    _verify_retained_runtime_files(retained_command_payloads, claude_commands_owner)",
         "if hook_settings_dependency is not None:\n    transaction.assert_readonly_path(hook_settings_dependency, check_content=True)",
+        "for plan in ordinary_documents.values():\n    if plan.global_policy is not None:\n        plan.global_policy.assert_current(transaction)",
+        "if staged_pair is not None:\n    _check_staged_codex_scope(staged_home, project)",
         "writer_check()",
         "transaction.commit()",
     ])

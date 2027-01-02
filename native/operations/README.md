@@ -312,6 +312,12 @@ retrieval, the selected instruction layers plus one complete wire frame
 must fit the configured Codex limit (at most 32,768 bytes). Separately,
 the 16 MiB input limit covers the layers once, all wire frames and the
 raw task envelope. Neither byte count measures model context.
+For a [fresh staged installation](../../INSTALL.md#fresh-staged-codex-profiles),
+the global entry carries the complete projected core. The project notice
+binds its digest. Require both exact files, the reviewed version 4 reference
+and the independently checked global pin. A new pin cannot legitimize an
+edited core. Both layers count, in order, at every handoff.
+
 The default staged source list is the project entry alone. When a separate
 global entry is required, pass `--codex-global-sha256 HEX` before
 `--launch-action`. Supply the lowercase digest of the independently reviewed

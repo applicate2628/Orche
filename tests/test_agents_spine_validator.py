@@ -1115,6 +1115,62 @@ def test_invalid_rule_profiles_never_release_text(tmp_path, monkeypatch, capsysb
         assert validator.main([*args, "--list-rules"]) == 1 and not capsysbinary.readouterr().out
 
 
+def test_staged_install_requires_current_reference_and_empty_scope(tmp_path, monkeypatch):
+    import hashlib
+
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    import production_installer as installer
+
+    dispatcher = Path(_dispatcher())
+    validator = load_module(VALIDATOR, "install_projection")
+    home = tmp_path / "home"
+    home.mkdir()
+    codex = home / ".codex"
+    project = tmp_path / "project"
+    project.mkdir()
+    for key in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(key, str(home))
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    reference = tmp_path / "reference.json"
+    reference.write_bytes(subprocess.check_output(
+        [sys.executable, "-B", VALIDATOR, "--native-projection", dispatcher, "--emit-projection"]))
+    root = VALIDATOR.parent.parent
+    pair = validator.staged_install_documents(root, dispatcher, reference)
+    assert hashlib.sha256(pair[0].encode()).hexdigest() in pair[1]
+    reference.write_bytes(reference.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="stale staged"):
+        validator.staged_install_documents(root, dispatcher, reference)
+    codex.mkdir()
+    # A normal direct installation may ignore a blank override. Staged
+    # source admission forbids even a zero-byte sibling on either layer.
+    for folder in (codex, project):
+        override = folder / "AGENTS.override.md"
+        override.touch()
+        with pytest.raises(ValueError, match="overrides"):
+            installer._check_staged_codex_scope(codex, project)
+        override.unlink()
+    args = ["--staged-codex-instructions", str(dispatcher), str(reference)]
+    assert installer.install("codex", ["--global", *args, "--no-hypothesis-hook"]) == 2
+    assert installer.install("claude", ["--global", *args]) == 2
+    original = codex / "AGENTS.md"
+    original.write_bytes(b"Existing profile.\n")
+    with monkeypatch.context() as patch:
+        load = installer._load_module_from_path
+
+        def no_install(name, path):
+            if path.name == "validate-agents-spine.py":
+                pytest.fail("existing profiles must be refused before running the dispatcher")
+            return load(name, path)
+
+        patch.setattr(installer, "_load_module_from_path", no_install)
+        assert installer.install("codex", ["--global", *args]) != 0
+        existing = project / "AGENTS.md"
+        existing.write_bytes(b"Project rules.\n")
+        assert installer.install("codex", ["--target", str(project), "--allow-unsafe-target", *args]) != 0
+        assert existing.read_bytes() == b"Project rules.\n"
+    assert original.read_bytes() == b"Existing profile.\n"
+
+
 def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatch, capsysbinary):
     import io
 
@@ -1224,6 +1280,50 @@ def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatc
         with pytest.raises(SystemExit):
             exchange(action, b'{"task":"task"}')
         assert not frames and not calls
+
+    # A dedicated managed profile carries the entry once, ahead of its
+    # project binding. A pin alone cannot turn a changed pair into policy.
+    original = project / "AGENTS.md"
+    base, notice = validator._staged_codex_pair(bundle)
+    local.write_bytes(base.encode())
+    original.write_bytes(notice.encode())
+    pin = hashlib.sha256(local.read_bytes()).hexdigest()
+    for action in ("review", "resume"):
+        assert exchange(action, task, "--codex-global-sha256", pin) == 130
+        assert calls.pop() == tuple(f["codex_text"] for f in frames)
+        size = len(base.encode()) + len(notice.encode()) + max(wire_sizes)
+        assert size <= 32768
+        assert exchange(action, task, "--codex-global-sha256", pin, "--codex-budget", str(size - 1)) == 1
+        assert not calls and not frames
+    assert exchange("review", task) == 1
+    assert not calls and not frames
+    local.write_bytes(base.replace("Stop", "Skip", 1).encode())
+    changed = hashlib.sha256(local.read_bytes()).hexdigest()
+    assert changed != pin
+    assert exchange("review", task, "--codex-global-sha256", changed) == 1
+    assert not calls and not frames
+    local.unlink()
+    assert exchange("resume", task) == 1
+    assert not calls and not frames
+    original.write_bytes(bundle["documents"]["AGENTS.md"].encode())
+
+    # Losing the final acknowledgement cannot release a task. A new
+    # exchange must reject even a byte-exact echo of an earlier challenge.
+    old_frames = []
+    def interrupted(self, size):
+        line = capsysbinary.readouterr().out
+        old_frames.append(line)
+        return line if len(old_frames) < 4 else b""
+
+    with monkeypatch.context() as peer:
+        peer.setattr(Peer, "readline", interrupted)
+        assert exchange("review", task) == 1
+        assert len(old_frames) == 4 and not calls
+        peer.setattr(Peer, "readline", lambda self, size: old_frames[0])
+        assert exchange("review", task) == 1
+        assert not calls and capsysbinary.readouterr().out != old_frames[0]
+    assert exchange("review", task) == 130
+    assert len(calls) == 1
 
 
 def test_staged_recheck_cancellation_reaps_blocked_dispatcher(tmp_path, monkeypatch):
