@@ -72,9 +72,13 @@ uncertainties without counting shared errors twice or inventing an
 uncertainty distribution. Compare discrepancies and uncertainty to the
 preaccepted decision rule; overlapping intervals alone need not establish
 equivalence. An inconclusive result, absent independent reference, or
-different evidence class is not a PASS. Report the currently supported
-claim and the missing resolving evidence, rather than changing the
-tolerance or discarding inconvenient observations.
+different evidence class does not support a positive verdict on that
+comparison or validation claim. When such a comparison is future work
+in the accepted modeling assignment, record its reference and check as
+planned or unverified; this neither asserts validation nor changes the
+existing modeling gate or waives any explicitly required evidence. Report
+the currently supported claim and the missing resolving evidence, rather
+than changing the tolerance or discarding inconvenient observations.
 
 ## Comparable numerical cost
 
