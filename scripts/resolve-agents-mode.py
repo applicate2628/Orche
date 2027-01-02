@@ -952,9 +952,14 @@ def load_role_policy(repo_root: Path, *, source_bytes: bytes | None = None) -> t
     if set(roles).intersection(skill_only_roles):
         raise ValueError("E_ROLE_POLICY_INVALID: native and skill-only roles overlap")
     role_catalog = {**roles, **skill_only_roles}
+    native_review_roles = []
     for role_name, role in role_catalog.items():
         if not isinstance(role, dict):
             raise ValueError(f"E_ROLE_POLICY_INVALID: role {role_name} is not an object")
+        if "nativeReviewEligible" in role:
+            if role_name not in roles or role["nativeReviewEligible"] is not True:
+                raise ValueError("E_ROLE_POLICY_INVALID: native review role metadata")
+            native_review_roles.append(role_name)
         allowed = role.get("allowedProfiles")
         default = role.get("defaultProfile")
         if not isinstance(allowed, list) or not allowed or default not in allowed:
@@ -973,6 +978,15 @@ def load_role_policy(repo_root: Path, *, source_bytes: bytes | None = None) -> t
             raise ValueError(f"E_ROLE_POLICY_INVALID: role {role_name} task default")
     if any(role_name not in role_catalog for role_name in final_authorizing_roles):
         raise ValueError("E_ROLE_POLICY_INVALID: finalAuthorizingRoles role")
+    if native_review_roles:
+        design_roles = eligibility.get("critical-design")
+        if (
+            "review" not in task_classes
+            or not isinstance(design_roles, list)
+            or any(role not in design_roles or role in final_authorizing_roles
+                   for role in native_review_roles)
+        ):
+            raise ValueError("E_ROLE_POLICY_INVALID: native review requires an existing domain role")
 
     for task_name, task in task_classes.items():
         if not isinstance(task, dict):
@@ -995,6 +1009,13 @@ def load_role_policy(repo_root: Path, *, source_bytes: bytes | None = None) -> t
         eligible_roles = eligibility.get(task_name)
         if not isinstance(eligible_roles, list) or not eligible_roles:
             raise ValueError(f"E_ROLE_POLICY_INVALID: task {task_name} eligibility")
+        if task_name == "review" and native_review_roles:
+            if (task.get("mutationClass") != "read-only"
+                    or any(role in eligible_roles for role in native_review_roles)):
+                raise ValueError("E_ROLE_POLICY_INVALID: native review must be read-only and native-only")
+            # Validate the same profile contract without changing the common
+            # eligibility map consumed by external dispatch.
+            eligible_roles = [*eligible_roles, *native_review_roles]
         for role_name in eligible_roles:
             if role_name not in role_catalog:
                 raise ValueError(
@@ -1280,10 +1301,15 @@ def _load_role_dispatch_contract(
         tasks = policy["taskClasses"]
         roles = policy["roles"]
         eligibility = policy["taskRoleEligibility"]
+        native_domain_review = (
+            task_class == "review"
+            and role_name in roles
+            and roles[role_name].get("nativeReviewEligible") is True
+        )
         if (
             task_class not in tasks
             or role_name not in roles
-            or role_name not in eligibility.get(task_class, ())
+            or (role_name not in eligibility.get(task_class, ()) and not native_domain_review)
         ):
             return None, _role_dispatch_decision(
                 status="denied",

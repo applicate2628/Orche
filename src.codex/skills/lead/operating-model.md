@@ -513,7 +513,7 @@ Choose the strategy fitting the admitted risk. Add a complementary independent a
 
 - `product-manager` owns roadmap priority, sequencing, and admission decisions.
 - `product-analyst` and `analyst` gather facts.
-- `architect`, `algorithm-scientist`, `computational-scientist`, `security-engineer`, `performance-engineer`, and `reliability-engineer` define constraints and recommendations.
+- `architect`, `algorithm-scientist`, `computational-scientist`, `security-engineer`, `performance-engineer`, and `reliability-engineer` define constraints and recommendations. For the explicitly declared independent algorithm-evidence review in the shared subagent operating model, classify it as ordinary native `review` and explicitly select `algorithm-scientist`. Keep its producing run and independent QA/architecture assignments distinct; do not replace the domain check with a generic critical checkpoint. The native selector checks the role/profile tuple only; the Lead establishes the declared need, artifact scope and independent assignment.
 - `ux-designer` defines scoped user-facing interaction design before planning and implementation when UX ownership is needed.
 - `knowledge-archivist`, `backend-engineer`, `frontend-engineer`, `graphics-engineer`, `visualization-engineer`, `geometry-engineer`, `qt-ui-engineer`, `model-view-engineer`, `data-engineer`, `toolchain-engineer`, and `platform-engineer` implement approved phases.
 - `qa-engineer` and `ui-test-engineer` verify correctness and regressions in their scope.
@@ -708,7 +708,7 @@ Before launching work in parallel:
 - `backend-dev` means `$backend-engineer`
 - `frontend-dev` means `$frontend-engineer`
 - `qa` means `$qa-engineer`
-- `mathematical-algorithm-scientist` means `$algorithm-scientist`
+- `algorithmist` or `mathematical-algorithm-scientist` means `$algorithm-scientist`
 - `computational scientist` or `numerical-methods-scientist` means `$computational-scientist`
 - `archivist`, `knowledge archivist`, or `repo curator` means `$knowledge-archivist`
 - `graphics engineer` or `rendering engineer` means `$graphics-engineer`

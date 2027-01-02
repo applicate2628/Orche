@@ -190,6 +190,41 @@ class ReviewLoopEnumDiagnosticTests(unittest.TestCase):
                     self.assertEqual(state.read_bytes(), before)
                     self.assertEqual(sorted(p.name for p in state.parent.iterdir()), ['state.json'])
 
+    def test_cli_ledger_encoding_diagnostics_preserve_read_only_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.git').mkdir()
+            state = root / '.scratch' / 'reviews' / 'synthetic' / 'state.json'
+            state.parent.mkdir(parents=True)
+            validator = SOURCE.with_name('validate-review-loop-state.py')
+            valid = json.dumps(self.fixture()).encode('utf-8')
+            for label, before in (('invalid', b'{"objective":"\xff"}'),
+                                  ('utf8', valid), ('bom', b'\xef\xbb\xbf' + valid)):
+                state.write_bytes(before)
+                for executable, args in ((SOURCE, ['validate', '--state']),
+                                         (validator, [])):
+                    with self.subTest(encoding=label, executable=executable.name):
+                        result = subprocess.run([sys.executable, '-B', str(executable),
+                                                 *args, str(state)], cwd=root,
+                                                capture_output=True, text=True, timeout=15)
+                        if label == 'invalid':
+                            self.assertEqual(result.returncode, 1)
+                            diagnostic = ('RLSTATE_INVALID: ledger is not valid UTF-8\n'
+                                          if executable == SOURCE
+                                          else 'FAIL: ledger is not valid UTF-8\n')
+                            self.assertEqual(result.stderr if executable == SOURCE
+                                             else result.stdout, diagnostic)
+                            self.assertEqual(result.stdout if executable == SOURCE
+                                             else result.stderr, '')
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                            if executable == SOURCE:
+                                self.assertTrue(json.loads(result.stdout)['valid'])
+                            else:
+                                self.assertIn('structurally valid', result.stdout)
+                        self.assertEqual(state.read_bytes(), before)
+                        self.assertEqual(sorted(p.name for p in state.parent.iterdir()), ['state.json'])
+
     def test_validation_displays_recorded_review_separately_from_check(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

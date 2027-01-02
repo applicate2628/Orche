@@ -697,7 +697,7 @@ parses actual selected source images, applies the original link/authority and
 URI target checks, and refreshes/verifies the complete canonical board and
 receipts. Only unneeded source records from these genuine managed producers
 can be skipped. An unknown member, changed native revision, unsafe/unbound
-local navigation, unsupported terminalized-bug transfer, or stale session
+local navigation, an unqualified terminalized-bug transfer, or stale session
 refuses explicit managed close before unrelated bodies are acquired. A newly
 observed relevant member before transfer refuses; observation after transfer
 follows the existing guarded rollback. Ordinary callers do not opt in and
@@ -771,6 +771,19 @@ stock replay verifies the
 already observed domain without enrolling new sources. An unknown or
 replaced source, incomplete observation or unsettled writer grants no managed
 close credit. Ordinary independent supersession is unchanged.
+
+The same controlled selected close can terminalize a genuinely enrolled
+current bug through its existing approved bug disposition manifest. The
+stock manifest preview and selected plan must agree with the captured
+manifest preimage. The physical transaction retains that manifest and the
+actual enrolled bug preimages, including their identity and parent chain,
+before the first effect. Only the stock terminalized postimages (with any
+required URI upkeep) and removal of their current sources advance the
+projection to the registered archive. Existing status/Context validation,
+QA and human acceptance requirements, receipts and rollback remain
+unchanged; unowned or replaced sources and a changed manifest grant no
+managed close credit. This is not a standalone general status writer or
+admission of an existing mixed root.
 
 This contract is cooperative, current-process only; no persisted list,
 root JSON authorization, cross-process generation or populated mixed root
