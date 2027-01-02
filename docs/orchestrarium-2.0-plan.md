@@ -907,6 +907,13 @@ and scope. They cannot distinguish an identical copy already in place before
 the initial observation. Keep native trust and independent result receiving
 as separate acceptance conditions.
 
+For a managed project, use the [selected Lead update](../INSTALL.md#update-only-an-existing-codex-lead)
+at the Git root. The installer owns both scopes and updates one per invocation.
+Check the canonical and provider receipts, the whole deployed Lead tree and
+an unchanged second preview. Compare both instruction files, registrations
+and trust settings before and after. A successful global update alone leaves
+project parity open. A synthetic endpoint does not qualify model behavior.
+
 **Table B.6. Managed Windows source rehearsal, UTF-8 bytes.** These are
 retrieval limits, distinct from the final model request and token count.
 

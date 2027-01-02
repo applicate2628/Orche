@@ -7,6 +7,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- From a Git project root, Codex can now update just the installed Lead
+  with `--update-owned-lead`. Both project receipts must agree. The update
+  preserves instructions, hooks and trust settings.
+- The project overview keeps readable rows when another directory name
+  cannot be encoded in UTF-8. Totals stay unknown until the list is complete.
 - Managed Codex pairs now check native hook starts and completions for both
   scopes. A failed, replayed or unfinished run cannot deliver a result.
 - Fresh managed Windows Codex review and resume sessions can install the

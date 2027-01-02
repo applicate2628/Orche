@@ -5,12 +5,23 @@ Scoped child Lead coordination is an explicit Python Host integration over exist
 
 ## Update only an existing Codex Lead
 
-Preview with `python install.py --global --clients codex --update-owned-lead --dry-run`. To apply that scope, repeat without `--dry-run`.
-This updates only the canonical Lead tree (including its runtime helpers) and its existing ownership records.
-The canonical version 2 receipt must match the complete managed tree. If the Codex installation receipt exists,
-it must agree and is updated too. If only that file is absent from an existing ordinary Codex directory,
-the installer leaves it absent. This repair requires the stock role policy and manifest, even if the
-package has no role projection. A malformed, unreadable, linked or conflicting receipt is not a missing file.
+Use the trusted source checkout for the installer. The command updates the canonical
+Lead tree, its runtime helpers and its existing ownership records. The version 2
+Lead receipt must match the complete managed tree. Select one scope per run.
+
+- **Project.** From the root of the installed Git worktree, run
+  `python /absolute/path/to/Orche/install.py --clients codex --update-owned-lead --dry-run`.
+  The project Codex receipt must also claim that tree and the Lead receipt.
+  Missing or global claims, a nested working directory and custom targets are refused.
+  This works with an existing staged project without replacing its short instruction file.
+- **Global.** From the source checkout run
+  `python install.py --global --clients codex --update-owned-lead --dry-run`.
+  An existing global Codex receipt must agree. If only that receipt is absent,
+  global repair leaves it absent and requires the stock role policy and manifest.
+
+After checking the preview, repeat the same command without `--dry-run` to apply.
+Repeat the preview to verify that the tree is current. A malformed, unreadable,
+linked or conflicting receipt blocks the update.
 An alternate Codex skill path must identify the same canonical tree; the installer preserves that link.
 The update does not install missing skills, rewrite instructions, roles or hooks, or grant client trust.
 Checks for other clients sharing storage still apply.

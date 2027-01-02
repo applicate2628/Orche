@@ -1297,6 +1297,35 @@ def test_overview_preserves_complete_item_when_another_journal_is_missing(tmp_pa
     assert overview_snapshot(tmp_path) == before
 
 
+def test_overview_preserves_utf8_rows_when_an_item_name_cannot_be_encoded(tmp_path):
+    good = prepare_valid_work_item(tmp_path)
+    (good / "agent-runs.jsonl").write_text(json.dumps(overview_event(good)) + "\n", encoding="utf-8")
+    active = good.parent
+    unicode_item = active / "task-\u7ba1\u7406-\U0001f680"
+    unicode_item.mkdir()
+    (unicode_item / "agent-runs.jsonl").write_bytes(b"")
+    try:
+        (active / "unpaired-\udc80").mkdir()
+    except (OSError, UnicodeEncodeError):
+        pytest.skip("filesystem does not support the unpaired name fixture")
+
+    selected = read_overview(tmp_path, active / "unpaired-\udc80")
+    assert selected.returncode == 1 and not selected.stdout
+    assert "overview scope cannot be represented in UTF-8" in selected.stderr
+
+    result = read_overview(tmp_path)
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert (data["state"], data["cause"]) == ("incomplete", "source-read-failed")
+    assert data["itemCount"] is data["totalRuns"] is data["withEvidence"] is None
+    rows = {row["workItem"]: row for row in data["items"]}
+    assert set(rows) == {good.name, unicode_item.name}
+    assert rows[good.name]["state"] == "complete" and rows[good.name]["totalRuns"] == 1
+    assert rows[good.name]["evidenceLinks"] == [f"work-items/active/{good.name}/reviews/qa.md"]
+    assert rows[unicode_item.name]["state"] == "empty" and rows[unicode_item.name]["totalRuns"] == 0
+    assert rows[unicode_item.name]["source"] == f"work-items/active/{unicode_item.name}/agent-runs.jsonl"
+
+
 @pytest.mark.parametrize("failure, expected_state, expected_cause", (
     ("unavailable-child", "incomplete", "source-read-failed"),
     ("vanished-child", "stale", "active-directory-changed"),

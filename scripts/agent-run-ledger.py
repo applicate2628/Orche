@@ -2916,6 +2916,11 @@ def command_overview(args: argparse.Namespace, *, ledger_resource_budget=None,
         if item.parent.resolve() != active:
             raise ValueError("overview work item must belong to the selected project's active directory")
         item = active / item.name
+    # A selected scope must itself be representable in the response.
+    try:
+        str(item if item is not None else root).encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError("overview scope cannot be represented in UTF-8") from exc
     scope = {"host": socket.gethostname(), "root": str(root),
              "activeDir": "work-items/active", "workItem": item.name if item is not None else None}
     observed_at = utc_timestamp()
@@ -2941,14 +2946,18 @@ def command_overview(args: argparse.Namespace, *, ledger_resource_budget=None,
                     for path in active.iterdir():
                         try:
                             mode = path.lstat().st_mode
+                            if not (stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
+                                continue
+                            # A surrogate in a filesystem name cannot be decoded
+                            # by Unicode consumers even if JSON escapes it.
+                            path.name.encode("utf-8")
                         except FileNotFoundError:
                             enumeration_issue = ("stale", "active-directory-changed")
                             continue
-                        except OSError:
+                        except (OSError, UnicodeEncodeError):
                             enumeration_issue = enumeration_issue or ("incomplete", "source-read-failed")
                             continue
-                        if stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
-                            candidates.append(path)
+                        candidates.append(path)
                 except FileNotFoundError:
                     enumeration_issue = ("stale", "active-directory-changed")
                 except OSError:

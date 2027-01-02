@@ -895,7 +895,7 @@ def _parser(provider: str, *, prog: str | None = None) -> argparse.ArgumentParse
         ),
     )
     parser.add_argument("--update-owned-lead", action="store_true",
-                        help="Global Codex only: update the existing owned Lead, its composed runtime and receipts")
+                        help="Codex only: update the owned Lead and receipts at this Git root or with --global")
     parser.add_argument("--update-owned-skill", action="append", default=[], metavar="NAME",
                         help="Global Codex only: update one already owned non-Lead skill and its receipts")
     parser.add_argument("--reconcile-owned-skill-member", action="append", metavar="RELATIVE",
@@ -959,7 +959,7 @@ def _repo_root(script: Path) -> Path:
     return script.resolve().parent.parent
 
 
-def _git_root() -> Path:
+def _git_root(*, required: bool = False) -> Path:
     proc = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
         capture_output=True,
@@ -968,6 +968,8 @@ def _git_root() -> Path:
         errors="replace",
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
+    if required and (proc.returncode != 0 or not proc.stdout.strip()):
+        raise ValueError("owned project Lead requires an existing Git worktree")
     return Path(proc.stdout.strip()).resolve() if proc.returncode == 0 else Path.cwd().resolve()
 
 
@@ -8390,7 +8392,12 @@ def _target(provider: str, args: argparse.Namespace) -> tuple[str, Path, Path | 
         project = target.parent
     else:
         mode = "repo"
-        project = _git_root()
+        if getattr(args, "update_owned_lead", False):
+            project = _git_root(required=True)
+            if project != Path.cwd() or not (project / ".git").exists():
+                raise ValueError("run the selected Lead update at the project root")
+        else:
+            project = _git_root()
         target = project / suffix
     target = Path(os.path.abspath(target))
     if mode != "global":
@@ -11493,7 +11500,7 @@ def _preflight_canonical_skills(
 ) -> _CanonicalSkillsPlan:
     """Bind the complete affected set before the transaction applies any member."""
 
-    if owned_lead_only and (not global_install or member_selection is not None or claude_transport_root is not None
+    if owned_lead_only and (member_selection is not None or claude_transport_root is not None
                             or replace_unreceipted_lead_sha256 or replace_unreceipted_skill_sha256 or replace_modified_lead):
         raise ValueError("E_CANONICAL_LEAD_SELECTION_INVALID: separate existing owned Lead only")
     if select_role_projection is not None and not owned_lead_only:
@@ -16899,9 +16906,9 @@ def _install_receipt_writers(root: Path, paths, *, dry_run: bool, fresh_allowed:
         raise _InstallFailure(str(error), "transaction", error) from error
 
 
-def _selected_lead_provider_payload(codec, payload, key, receipt_key, receipt_before, before, after):
+def _selected_lead_provider_payload(codec, payload, key, receipt_key, receipt_before, before, after, *, scope="global"):
     """Restrict existing aggregate ownership to a fully corroborated Lead subtree."""
-    record = codec.decode_record(payload, "codex", "global")
+    record = codec.decode_record(payload, "codex", scope)
     files, directories = record["files"], record.get("directories", [])
     prefix = key + "/"
     def split(manifest):
@@ -16922,7 +16929,7 @@ def _selected_lead_provider_payload(codec, payload, key, receipt_key, receipt_be
     removed_dirs = old_dirs - new_dirs
     next_dirs = [path for path in directories if path not in removed_dirs]
     next_dirs.extend(sorted(new_dirs - old_dirs))
-    return codec.serialize_record(dict(record, files=next_files, directories=next_dirs), "codex", "global")
+    return codec.serialize_record(dict(record, files=next_files, directories=next_dirs), "codex", scope)
 
 
 _SELECTED_LEAD_ROLE_PROJECTION_SCHEMA = "orche.selected-lead-role-projections.v1"
@@ -16946,6 +16953,7 @@ def _plan_selected_lead_role_projection(
     key: str, receipt_key: str, canonical_receipt: bytes | None, provider_receipt: bytes | None,
     installed_manifest: tuple[tuple[str, str], ...], installed_pair: tuple[bytes, bytes] | None,
     stock_manifest: tuple[tuple[str, str], ...], projected_pair: tuple[bytes, bytes] | None,
+    scope: str = "global",
 ) -> _SelectedLeadRoleProjectionPlan | None:
     """Plan a paired projection only from caller-bound package and canonical-owner bytes.
 
@@ -17027,7 +17035,7 @@ def _plan_selected_lead_role_projection(
         raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
     try:
         _selected_lead_provider_payload(codec, provider_receipt, key, receipt_key,
-                                        canonical_receipt, installed_manifest, installed_manifest)
+                                        canonical_receipt, installed_manifest, installed_manifest, scope=scope)
     except ValueError as exc:
         raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
     installed_hashes = companion_hashes(installed_pair)
@@ -17182,11 +17190,15 @@ def _selected_lead_projection(alias: Path, canonical: Path):
             _CreateOnlyMutablePath._identity(alias) if pointer is not None else None, pointer)
 
 
-def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
+def _update_owned_lead(root: Path, args: argparse.Namespace) -> int:
     """Update only an existing canonical Lead, including its composed runtime."""
-    home = _resolve_global_home()
-    target = home / ".codex"
-    agents, authority = _canonical_agents_binding(root, home / ".agents", "global")
+    mode, target, project = _target("codex", args)
+    scope = "global" if mode == "global" else "project"
+    home = target.parent
+    dry_run = args.dry_run
+    agents, authority = _canonical_agents_binding(root, home / ".agents", mode)
+    if project is not None and _contains_reparse(agents / "skills" / "lead"):
+        raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
     skills = agents / "skills"
     lead = skills / "lead"
     alias = target / "skills" / "lead"
@@ -17194,7 +17206,7 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
     receipt = target / codec.RECEIPT_NAME
     if not target.is_dir() or _contains_reparse(target) or not lead.is_dir():
         raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
-    _require_provider_copy_isolation(root, "codex", "global", target, None)
+    _require_provider_copy_isolation(root, "codex", mode, target, project)
     plan = transaction = None
     primary = cleanup = None
     changed = False
@@ -17204,7 +17216,7 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
         supplier = _bind_selected_lead_role_supplier(root, read_transaction)
         reader = _CreateOnlyMutablePath(home, read_transaction, dry_run=True)
         skills_reader = _canonical_agents_writer(authority, reader)
-        bindings = _provider_payload_bindings(root, "codex", "global", target, read_transaction, (skills_reader,))
+        bindings = _provider_payload_bindings(root, "codex", mode, target, read_transaction, (skills_reader,))
         key = _provider_payload_path(lead, bindings, logical=True).relative_to(home).as_posix()
         receipt_key = _provider_payload_path(skills / _LEAD_RECEIPT_NAME, bindings,
                                             logical=True).relative_to(home).as_posix()
@@ -17228,6 +17240,8 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
         except (OSError, ValueError) as exc:
             raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify", exc) from exc
         if info is None:
+            if project is not None:
+                raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
             old = None
         else:
             if not stat.S_ISREG(info.st_mode) or _is_reparse_metadata(info) or info.st_size > codec.MAX_BYTES:
@@ -17266,18 +17280,18 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
                 return _select_declared_lead_role_projection(
                     supplier, stock_manifest=stock_manifest, installed_manifest=observed,
                     installed_pair=installed_pair, codec=codec, key=key, receipt_key=receipt_key,
-                    canonical_receipt=previous[0], provider_receipt=old,
+                    canonical_receipt=previous[0], provider_receipt=old, scope=scope,
                 )
 
             choice = {"select_role_projection": select_roles}
         plan = _preflight_canonical_skills(root / "src.codex" / "skills", skills, root=root,
-            global_install=True, owned_lead_only=True, dry_run=True, **choice)
+            global_install=mode == "global", owned_lead_only=True, dry_run=True, **choice)
         if plan.lead_receipt.observed != previous:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
         if old is not None:
             try:
                 updated = _selected_lead_provider_payload(codec, old, key, receipt_key,
-                    previous[0], observed, plan.stage.manifest)
+                    previous[0], observed, plan.stage.manifest, scope=scope)
             except ValueError as exc:
                 raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
         changed = observed != plan.stage.manifest
@@ -17998,9 +18012,9 @@ def _install_usage_error(provider: str, args: argparse.Namespace, register_hooks
     if args.update_owned_lead:
         defaults = vars(_parser(provider).parse_args([]))
         allowed = {"global_install", "update_owned_lead", "dry_run"}
-        if (provider != "codex" or not args.global_install
+        if (provider != "codex"
                 or any(value != defaults[key] for key, value in vars(args).items() if key not in allowed)):
-            return 1, 'FAIL: --update-owned-lead is a separate global Codex operation.'
+            return 1, 'FAIL: --update-owned-lead is a separate Codex operation at the Git root or with --global.'
         if not args.dry_run and os.name == "posix" and (
                 not {os.open, os.mkdir, os.stat} <= os.supports_dir_fd
                 or not all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW", "fchmod"))
@@ -18110,7 +18124,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
         return code
     if args.update_owned_lead:
         try:
-            return _update_owned_lead(_repo_root(Path(__file__)), dry_run=args.dry_run)
+            return _update_owned_lead(_repo_root(Path(__file__)), args)
         except (OSError, RuntimeError, ValueError) as exc:
             return _finish_install_result(provider, None, args.dry_run, False, exc, None)
     if args.update_owned_skill:

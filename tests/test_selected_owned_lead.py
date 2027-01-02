@@ -179,7 +179,8 @@ def test_missing_aggregate_is_not_a_fallback_for_unverified_state(state, monkeyp
     assert _bytes_tree(state.home) == before
 
 
-def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(state, monkeypatch, capsys):
+@pytest.mark.parametrize("scope", ["global", "project"])
+def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(state, monkeypatch, capsys, scope):
     """Exercise the existing real Windows owner. The predecessor is a synthetic old version."""
     impl, home = state.installer, state.home
     codec = impl._provider_ownership_module(ROOT)
@@ -196,14 +197,30 @@ def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(stat
     files = {key+"/"+rel: value for rel, value in before if value != "directory"}
     dirs = [key, *(key+"/"+rel for rel, value in before if value == "directory")]
     files[rc] = digest(state.receipt.read_bytes())
-    record.write_bytes(codec.encode_record(files, "codex", "global", directories=dirs))
+    args = ["--update-owned-lead"]
+    if scope == "project":
+        (home / ".git").mkdir()
+        monkeypatch.chdir(home)
+        monkeypatch.setattr(impl, "_git_root", lambda *, required: home)
+        assert impl.install("codex", args) == 1
+        assert not record.exists()
+        record.write_bytes(codec.encode_record(files, "codex", "global", directories=dirs))
+        wrong = record.read_bytes()
+        assert impl.install("codex", args) == 1
+        assert record.read_bytes() == wrong and leaf.read_bytes() != original
+    else:
+        args.insert(0, "--global")
+    record.write_bytes(codec.encode_record(files, "codex", scope, directories=dirs))
+    if scope == "project":
+        with monkeypatch.context() as nested:
+            nested.chdir(target)
+            assert impl.install("codex", args) == 1
     # An explicitly unselected skill need not be readable as a valid factory installation.
     other = state.skills / "analyst"
     other.mkdir()
     (other / "operator-note.txt").write_bytes(b"leave me alone")
     extra = state.lead / "independent.txt"
     extra.write_bytes(b"operator note")
-    args = ["--global", "--update-owned-lead"]
     receipts = (state.receipt.read_bytes(), record.read_bytes())
     footprint = set(home.rglob("*"))
     assert impl.install("codex", args) == 1
@@ -272,7 +289,7 @@ def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(stat
 
     assert impl.install("codex", args) == 0
     assert leaf.read_bytes() == original and (other / "operator-note.txt").read_bytes() == b"leave me alone"
-    aggregate = codec.decode_record(record.read_bytes(), "codex", "global")["files"]
+    aggregate = codec.decode_record(record.read_bytes(), "codex", scope)["files"]
     assert aggregate[rc] == digest(state.receipt.read_bytes())
     assert aggregate[key+"/SKILL.md"] == digest(original)
     assert impl._read_lead_receipt(state.receipt)[2] == impl._tree_sha256(state.lead, ignore_runtime_cache=True)
