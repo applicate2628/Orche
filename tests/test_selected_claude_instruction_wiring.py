@@ -8,7 +8,8 @@ from pathlib import Path
 import unittest
 
 from test_fresh_provider_wiring import (
-    calls, contains, expression, install_transaction, named, require_receipt_settlement, shape,
+    calls, contains, expression, install_transaction, named, require_receipt_settlement,
+    require_replacement_checks, shape,
 )
 
 
@@ -228,8 +229,7 @@ class SelectedClaudeInstructionWiringTests(unittest.TestCase):
             self.assertLess(conflict.end_lineno, self.one(final, name).lineno)
         self.assertEqual(calls(final, "dumps"), [])
         self.require(final, "batch.payload")
-        checks = calls(final, "_assert_selected_replacement")
-        self.assertEqual(len(checks), 2)
+        checks = require_replacement_checks(self, final)
         self.assertLess(checks[0].lineno, collect.lineno)
         self.assertGreater(checks[1].lineno, self.one(final, "_publish_bound_provider_receipt").lineno)
 

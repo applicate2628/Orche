@@ -15867,8 +15867,7 @@ def _record_provider_install(root, provider, mode, target, anchor, transaction, 
                 or batch.receipt_before != (before.encode("utf-8") if before is not None else None)
                 or set(batch.received) != set(batch.items)):
             raise _selected_error(provider, "receipt finalization", invalid=True)
-        for key, selected in batch.items.items():
-            _assert_selected_replacement(selected, selected.owner, batch.received[key], provider)
+        _assert_selected_replacements(batch)
         selected_record = codec.decode_record(batch.payload, provider, scope)
         for outcome in batch.outcomes:
             if outcome.kind == "file":
@@ -16023,8 +16022,7 @@ def _record_provider_install(root, provider, mode, target, anchor, transaction, 
     elif _read_owned_text(receipt, owner, preserve_newlines=True) != before:
         raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
     if selected_updates is not None:
-        for key, selected in selected_updates.items.items():
-            _assert_selected_replacement(selected, selected.owner, selected_updates.received[key], provider)
+        _assert_selected_replacements(selected_updates)
         if _read_owned_text(receipt, owner, preserve_newlines=True) != payload.decode("utf-8"):
             raise _selected_error(provider, "receipt outcome")
     for bound in bindings:
@@ -16356,6 +16354,11 @@ def _assert_selected_replacement(
         raise _selected_error(provider, "outcome")
 
 
+def _assert_selected_replacements(batch: _SelectedProviderUpdates) -> None:
+    for key, selected in batch.items.items():
+        _assert_selected_replacement(selected, selected.owner, batch.received[key], batch.provider)
+
+
 def _apply_selected_replacement(
     batch: _SelectedProviderUpdates, key: str, source_paths: tuple[Path, ...], path: Path,
     owner: _CreateOnlyMutablePath | None, dry_run: bool,
@@ -16397,8 +16400,7 @@ def _record_selected_provider_receipt(batch: _SelectedProviderUpdates) -> None:
         return
     if not transaction.enabled or set(batch.received) != set(batch.items):
         raise _selected_error(batch.provider, "incomplete outcomes")
-    for key, selected in batch.items.items():
-        _assert_selected_replacement(selected, selected.owner, batch.received[key], batch.provider)
+    _assert_selected_replacements(batch)
     fresh = _fresh_provider_receipt_files(batch.provider, batch.scope, batch.receipt, owner)
     selected_keys = {item.path for item in batch.outcomes}
     fresh = {key: value for key, value in fresh.items() if key not in selected_keys}
@@ -16432,8 +16434,7 @@ def _record_selected_provider_receipt(batch: _SelectedProviderUpdates) -> None:
     else:
         receipt_after = _publish_bound_provider_receipt(
             owner, batch.receipt, batch.receipt_node, batch.receipt_parents, batch.receipt_before, payload)
-    for key, selected in batch.items.items():
-        _assert_selected_replacement(selected, selected.owner, batch.received[key], batch.provider)
+    _assert_selected_replacements(batch)
     for witness in fresh.values():
         owner._assert_fresh_file(witness)
     if batch.receipt_node is None:

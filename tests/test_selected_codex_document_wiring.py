@@ -9,7 +9,8 @@ from pathlib import Path
 import unittest
 
 from test_fresh_provider_wiring import (
-    calls, contains, expression, install_transaction, named, require_receipt_settlement, shape,
+    calls, contains, expression, install_transaction, named, require_receipt_settlement,
+    require_replacement_checks, shape,
 )
 
 
@@ -200,8 +201,7 @@ class SelectedCodexDocumentWiringTests(unittest.TestCase):
         final = self.definition("_record_selected_provider_receipt")
         guard = self.branch(final, "not transaction.enabled or set(batch.received) != set(batch.items)")
         self.assertIsInstance(guard.body[0], ast.Raise)
-        checks = calls(final, "_assert_selected_replacement")
-        self.assertEqual(len(checks), 2)
+        checks = require_replacement_checks(self, final)
         create = self.one(final, "create_file")
         self.assertLess(checks[0].lineno, create.lineno)
         self.assertGreater(checks[1].lineno, create.lineno)

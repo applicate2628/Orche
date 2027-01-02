@@ -57,6 +57,20 @@ def install_transaction(install):
     return active
 
 
+def require_replacement_checks(case, final, after="batch"):
+    """Check the full batch with each file's own authority on both sides of publication."""
+    check = named(case.tree, "_assert_selected_replacements")
+    case.assertEqual([ast.unparse(node) for node in check.body], [
+        "for key, selected in batch.items.items():\n"
+        "    _assert_selected_replacement(selected, selected.owner, batch.received[key], batch.provider)"
+    ])
+    checks = calls(final, "_assert_selected_replacements")
+    case.assertEqual([ast.unparse(node) for node in checks], [
+        "_assert_selected_replacements(batch)", f"_assert_selected_replacements({after})"
+    ])
+    return checks
+
+
 def require_receipt_settlement(case, install, scope, final):
     """No write between final receipt and commit. Retained inputs must still match."""
     removal, commit = calls(install, "commit")

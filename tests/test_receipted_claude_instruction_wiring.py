@@ -8,7 +8,8 @@ from pathlib import Path
 import unittest
 
 from test_fresh_provider_wiring import (
-    calls, contains, expression, install_transaction, named, require_receipt_settlement, shape,
+    calls, contains, expression, install_transaction, named, require_receipt_settlement,
+    require_replacement_checks, shape,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,8 +165,7 @@ class ReceiptedClaudeInstructionWiringTests(unittest.TestCase):
         publication = self.one(finalizer, "replace_exact_file")
         self.assertEqual(ast.unparse(publication),
                          "owner.replace_exact_file(relative, hashlib.sha256(selected_updates.receipt_before).hexdigest(), payload)")
-        checks = calls(finalizer, "_assert_selected_replacement")
-        self.assertEqual(len(checks), 2)
+        checks = require_replacement_checks(self, finalizer, after="selected_updates")
         self.assertLess(checks[0].lineno, publication.lineno)
         self.assertLess(publication.lineno, checks[1].lineno)
         self.assertEqual(calls(prepare, "_plan_receipt_changes"), [])

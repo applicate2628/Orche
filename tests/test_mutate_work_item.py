@@ -3906,6 +3906,11 @@ def test_close_descendant_links_preserve_suffixes_bom_crlf_and_sibling(tmp_path:
     before = b"\xef\xbb\xbf" + bug.read_bytes().replace(b"\n", b"\r\n")
     before += f"[Проверка]({href})\r\n[Repeat]({href})\r\n[Sibling]({noise})\r\n".encode()
     bug.write_bytes(before)
+    nested_consumer = sibling.parent / "archive" / "notes.md"
+    nested_href = f"../../{slug}/nested/evidence.md?check=1#section"
+    nested_before = f"Current review: [Evidence]({nested_href})\n".encode()
+    nested_consumer.parent.mkdir()
+    nested_consumer.write_bytes(nested_before)
     write_empty_bug_dispositions(root, slug, instant)
     module.refresh_readme(root)
     archived = module.close_item(root, slug, closure(instant).encode(), instant)
@@ -3914,8 +3919,14 @@ def test_close_descendant_links_preserve_suffixes_bom_crlf_and_sibling(tmp_path:
     assert (archived / "nested" / "evidence.md").read_bytes() == evidence_before
     assert sibling.read_bytes() == sibling_before
     receipt = json.loads((archived / module.BUG_DISPOSITIONS_RECEIPT).read_bytes())
-    assert receipt["linkMaintenance"]["consumers"][0]["uriChanges"] == [
+    rows = {row["source"]: row for row in receipt["linkMaintenance"]["consumers"]}
+    assert rows[bug.relative_to(root / "work-items").as_posix()]["uriChanges"] == [
         {"from": href, "to": relocated}, {"from": href, "to": relocated}
+    ]
+    nested_relocated = f"../../../archive/2026-10/{slug}/nested/evidence.md?check=1#section"
+    assert nested_consumer.read_bytes() == nested_before.replace(nested_href.encode(), nested_relocated.encode())
+    assert rows[nested_consumer.relative_to(root / "work-items").as_posix()]["uriChanges"] == [
+        {"from": nested_href, "to": nested_relocated}
     ]
 
 
@@ -6947,8 +6958,9 @@ def test_supersede_current_bug_rejects_unreadable_live_reference_consumers_witho
             ).exists(), case
 
 
+@pytest.mark.parametrize("archive_name", ["archive", "ArChIvE"])
 def test_supersede_current_bug_excludes_unreadable_archived_consumers_from_strict_inventory(
-    tmp_path: Path,
+    tmp_path: Path, archive_name: str,
 ) -> None:
     for failure_kind in ("unicode", "oserror"):
         module = load_module()
@@ -6960,11 +6972,14 @@ def test_supersede_current_bug_excludes_unreadable_archived_consumers_from_stric
         historical = (
             root
             / "work-items"
-            / "archive"
+            / archive_name
             / "2026-08"
             / "unrelated-history"
         )
         write(historical / "status.md", marked_status())
+        canonical = root / "work-items/archive"
+        if not canonical.exists() or not canonical.samefile(historical.parent.parent):
+            pytest.skip("fixture storage treats the registered archive spelling as a distinct path")
         write(
             historical / "closure.md",
             marked_closure("2026-08-01T00:00:00Z"),
@@ -21672,6 +21687,33 @@ def test_successor_terminal_removal_defers_after_owned_image_release_failure(tmp
     assert not stage_root.exists()
     assert len(native_owners) == 1 and not native_owners[0]._open
     assert native_owners[0]._directories == [] and native_owners[0]._parent is None
+
+
+def test_registered_archive_anchor_respects_native_storage_equivalence(tmp_path):
+    module = load_module()
+    work_items = tmp_path / "repo/work-items"
+    alternate = work_items / "ArChIvE/2026-08/historical.txt"
+    flat = work_items / "BuGs/ArChIvE/2026-08/historical-bug.md"
+    live = work_items / "active/live-owner/ArChIvE/notes.md"
+    for path in (alternate, flat, live):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"Benign fixture.")
+    assert not module._read_project_topology_at(work_items).root_contract_present
+    observed = {path.as_posix() for path in module._live_mutable_incoming_paths(work_items)}
+    assert live.as_posix() in observed
+    for actual, canonical in (
+        (alternate, work_items / "archive"),
+        (flat, work_items / "bugs/archive"),
+    ):
+        equivalent = canonical.exists() and canonical.samefile(actual.parent.parent)
+        assert (actual.as_posix() not in observed) == equivalent
+    locations = module._category_locations_at(
+        work_items, module.CATEGORIES["bug"], "historical-bug")
+    canonical_flat = work_items / "bugs/archive"
+    if canonical_flat.exists() and canonical_flat.samefile(flat.parent.parent):
+        assert len(locations) == 1 and locations[0].samefile(flat)
+    else:
+        assert locations == []
 
 
 for _name, _function in tuple(globals().items()):

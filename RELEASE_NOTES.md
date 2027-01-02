@@ -7,6 +7,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- The late Codex rollback test now confirms the injected failure was reached
+  and verifies the two persistent receipt locks against the same exact
+  inventory as fresh global rollback. Unexpected files still fail the check.
+
+- The installer now uses one check for selected file replacements in both
+  receipt finalizers. Each file is verified through its own owner before and
+  after receipt publication, including files under linked Claude roots.
+
 - The Codex instruction validator now uses one byte limit for preview
   defaults and delivery checks. Larger preview budgets still cannot raise
   the delivery limit. Installer tests now exercise the active receipt
@@ -28,6 +36,24 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Installer tests now check receipt selection, the active transaction
   and final receipt verification at their current owners. This restores
   coverage after the addition of a separate read-only transaction.
+
+- Recorded the [historical attachment-group recovery contract](docs/work-item-execution-tracking.md#architecture-decision-recovering-current-attachment-groups-in-an-existing-root).
+  Recovery of an existing group requires its real owner, complete current
+  membership, independent relationship assessment and continuously retained
+  writer authority or qualified mutation evidence. Ordinary closure behavior,
+  existing historical groups and zero-read eligibility are unchanged.
+
+- The controlled managed navigation owner can now receive the stock
+  supersession of an enrolled current bug and its admitted current link
+  postimages. The same physical transaction retains exact preimages and
+  settles the archive, receipt and board. Mutable navigation no longer
+  includes the superseded source. Unknown or replaced sources invalidate
+  controlled credit; ordinary supersession and historical mixed-root
+  eligibility are unchanged. Ordinary and controlled navigation recognize
+  only registered immutable archive roots; live nested directories named
+  archive retain incoming-link discovery and eligible link upkeep. Ordinary
+  Windows-equivalent archive spelling requires the same proven physical
+  directory, with the retained native witness checked through owner settlement.
 
 ## 2027-01-01
 

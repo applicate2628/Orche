@@ -2384,6 +2384,19 @@ def test_native_parent_scalar_birth_is_unique_current_and_not_duplicated(tmp_pat
         transaction.commit()
 
 
+def _codex_writer_slots(root: Path) -> tuple[Path, Path]:
+    return (root / ".agents" / "skills" / installer._NONLEAD_RECEIPT_NAME,
+            root / ".codex" / installer._PROVIDER_RECEIPT_NAME)
+
+
+def _codex_bootstrap_domains(root: Path):
+    """Predict both lease markers before either receipt directory exists."""
+    domains = [lease.bind_receipt(path, fresh_allowed=True) for path in _codex_writer_slots(root)]
+    assert len({domain.lock for domain in domains}) == 2
+    assert all(domain.bootstrap for domain in domains)
+    return domains
+
+
 def _assert_rollback_inventory(root: Path, before: dict, domains) -> None:
     """Only the predicted persistent writer markers may survive rollback."""
     expected = dict(before)
@@ -2403,12 +2416,7 @@ def test_native_parent_fresh_global_fault_rollback_retry(tmp_path: Path, monkeyp
     monkeypatch.setenv("USERPROFILE", str(home))
     arguments = ["--force", "--no-hypothesis-hook", "--global"]
     before = _no_follow_inventory(home)
-    # The two persistent bootstrap markers coordinate future writers, even
-    # after rollback. Predict their exact slots before any directory exists.
-    domains = [lease.bind_receipt(path, fresh_allowed=True) for path in (
-        home / ".codex" / installer._PROVIDER_RECEIPT_NAME,
-        home / ".agents" / "skills" / installer._NONLEAD_RECEIPT_NAME,
-    )]
+    domains = _codex_bootstrap_domains(home)
     injected = False
     method = "_normalize_agents_mode" if fault_stage == "scalar" else "_install_codex_native_roles"
     actual = getattr(installer, method)
@@ -2421,8 +2429,6 @@ def test_native_parent_fresh_global_fault_rollback_retry(tmp_path: Path, monkeyp
         fault.setattr(installer, method, fail_after_owner)
         assert installer.install("codex", arguments) == 1
     assert injected
-    assert len({domain.lock for domain in domains}) == 2
-    assert all(domain.bootstrap for domain in domains)
     _assert_rollback_inventory(home, before, domains)
     assert installer.install("codex", arguments) == 0
     received = _no_follow_inventory(home)
@@ -2502,8 +2508,7 @@ def test_native_role_config_mapping_collision_is_preserved_without_mutation(
 
 def _seed_codex_writer_markers(project: Path) -> None:
     """Include persistent lease markers in the apply baseline, never in a preview."""
-    slots = (project / ".agents/skills" / installer._NONLEAD_RECEIPT_NAME,
-             project / ".codex" / installer._PROVIDER_RECEIPT_NAME)
+    slots = _codex_writer_slots(project)
     with installer._install_receipt_writers(ROOT, slots, dry_run=False, fresh_allowed=True) as check:
         check()
 
@@ -4299,7 +4304,12 @@ def test_codex_late_failure_after_helper_rolls_back_canonical_lead_tree(
     sentinel.write_bytes(sentinel_bytes)
     before = _no_follow_inventory(project)
 
+    domains = _codex_bootstrap_domains(project)
+    injected = False
+
     def fail_after_helper(*_args: object, **_kwargs: object) -> None:
+        nonlocal injected
+        injected = True
         raise RuntimeError("forced post-helper failure")
 
     monkeypatch.setattr(installer, "_merge_codex_agents", fail_after_helper)
@@ -4315,7 +4325,8 @@ def test_codex_late_failure_after_helper_rolls_back_canonical_lead_tree(
     )
 
     assert result == 1
-    assert _no_follow_inventory(project) == before
+    assert injected
+    _assert_rollback_inventory(project, before, domains)
     assert sentinel.read_bytes() == sentinel_bytes
 
 
