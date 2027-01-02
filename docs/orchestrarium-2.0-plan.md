@@ -1335,10 +1335,18 @@ retry cannot explain the earlier failure.
 
 On 3 January, eight isolated Codex 0.180.0 resume attempts at
 `76bc15be` completed with an empty process tree and closed resources.
-The updated input checks also passed one review and one resume. Each
-request delivered all seven expected markers once. The loopback responder
-returned a synthetic, non-authorizing decision. These runs exercised
-the client without a model and did not reproduce the settlement failure.
+The updated input checks also passed one review and one resume. Review
+delivered two instruction files, four procedures and the task (7/7).
+Resume delivered the same categories with five procedures (8/8).
+Every component appeared once in order. The loopback responder returned
+a synthetic, non-authorizing decision. These runs exercised the client
+without a model and did not reproduce the settlement failure.
+
+In a separate Windows check at `76bc15be`, three Copilot profiles ran
+synthetic requests concurrently through the direct SDK adapter (2.0.1).
+All three results matched the account and request bindings and granted
+no authority. This verifies the adapter path only. It does not establish
+hook delivery or recovery in ordinary user sessions.
 
 **Remaining acceptance.** Qualify ordinary review and resume, including
 interrupted requests and recovery in the actual user profile. Verify

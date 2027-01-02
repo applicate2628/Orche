@@ -15,6 +15,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   before starting the client. The explicit operator path still requires
   the executable, final arguments and isolated settings to match.
 
+- Windows process tests now launch the sleeping descendant directly
+  under the base Python interpreter. A virtual environment launcher
+  previously counted as a second active process. The tests still require
+  exactly one descendant and keep the original cleanup deadlines.
+
 ## 2027-01-02
 
 - Managed Codex trust checks, ledger helpers and SDK workers on Windows
