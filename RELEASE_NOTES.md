@@ -81,7 +81,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   and scientific evidence review through planning, implementation, QA and
   delivery. Antigravity algorithm-design packets carry design-only duties,
   while native role metadata presents both intended algorithmist modes. The
-  external-dispatch documentation records the current canonical profession count.
+  external-dispatch documentation references the canonical profession taxonomy
+  rather than a stale fixed count.
   Technical publication readiness uses an independent, appropriately qualified
   existing read-only review route; archivist engineering stewardship is not
   itself independent review. Domain, QA and architecture verdicts remain
