@@ -126,10 +126,15 @@ def test_unavailable_native_generation_cannot_create_or_publish_release(tmp_path
         selected = (handle == bound.parent if unavailable_at == "release-root"
                     else handle not in (bound.parent, bound.root))
         if selected:
-            raise ValueError("Receiver directory generation is unavailable")
+            # Simulate an unavailable file index at the native read boundary.
+            # The real receiver must reject the tuple before any promotion.
+            with monkeypatch.context() as fault:
+                fault.setattr(bound.launcher, "_retained_directory_generation",
+                              lambda namespace, handle: (1, 0, 1))
+                return original(bound, handle)
         return original(bound, handle)
     monkeypatch.setattr(build._ReceiverParentBinding, "generation", unavailable)
-    with pytest.raises(ValueError, match="generation"):
+    with pytest.raises(ValueError, match="^Receiver directory generation is unavailable$"):
         build.retain_staged_candidate_data(store, releases, identity, pin, attempt_id="test")
     assert not (releases / identity).exists()
     assert not list((store / identity).glob("*-promotion.json"))

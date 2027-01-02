@@ -79,6 +79,7 @@ FAILURE_IDS = frozenset(
         "PSV1-STDIN-BROKEN-PIPE",
         "PSV1-KIMI-ACP-PROTOCOL",
         "PSV1-GROK-ACP-PROTOCOL",
+        "PSV1-CODEX-STAGE-PROTOCOL",
         "PSV1-SDK-WORKER-PROTOCOL",
     "PSV1-SDK-WORKER-AUTHORITY",
     "PSV1-SDK-WORKER-QUIET-PROBE-UNAVAILABLE",
@@ -145,6 +146,12 @@ class KimiWindowsProfileV1:
         return ["acp"]
 
 
+class CodexStageProfileV1:
+    """A dedicated stdio endpoint. No listen address, shell or caller-supplied argv."""
+    protocol_id = "codex-staged-review-v1"
+    args = ("app-server",)
+
+
 class GrokAcpProfileV1:
     """Dormant dialogue grammar; native parser attestation remains mandatory."""
 
@@ -166,12 +173,17 @@ class SdkWorkerWindowsProfileV1:
     @staticmethod
     def build_argv() -> tuple[str, ...]:
         worker = Path(__file__).resolve().parents[1] / "sdk_execution" / "worker.py"
-        return (os.path.abspath(sys.executable), "-I", "-u", str(worker))
+        executable = os.path.abspath(sys.executable)
+        if os.name == "nt":
+            origin = _WINDOWS_PYTHON_ORIGIN
+            if origin is None or not is_current_python_image(origin[0]):
+                raise ProcessSupervisionError("PSV1-EXECUTABLE-UNRESOLVED", "request-validation")
+            executable = str(origin[0])
+        return (executable, "-B", "-I", "-u", str(worker))
 
     @classmethod
     def build_metadata_probe_argv(cls) -> tuple[str, ...]:
-        executable, *argv = cls.build_argv()
-        return (executable, "-B", *argv, "--probe-copilot-byok-sdk")
+        return (*cls.build_argv(), "--probe-copilot-byok-sdk")
 
 
 _WINDOWS_ARGV_PROFILES = _WINDOWS_ARGV_PROFILES | frozenset(
@@ -1702,6 +1714,44 @@ def bind_cwd_identity(path: str) -> CwdIdentityV1:
         raise ProcessSupervisionError("PSV1-REQUEST-INVALID", "request-validation") from exc
 
 
+def _python_origin() -> tuple[Path, int, int] | None:
+    """Resolve only the host interpreter. Never follow a request's candidate here."""
+    try:
+        source = Path(sys.executable)
+        if not source.is_absolute():
+            return None
+        leaf = source.lstat()
+        if not stat.S_ISREG(leaf.st_mode) or _is_reparse(leaf):
+            return None
+        image = source.resolve(strict=True)
+        info = image.lstat()
+        if (not stat.S_ISREG(info.st_mode) or _is_reparse(info)
+                or not info.st_ino or not os.path.samestat(leaf, info)):
+            return None
+        return image, info.st_dev, info.st_ino
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+# A version-manager directory can be redirected while this runner is alive.
+_WINDOWS_PYTHON_ORIGIN = _python_origin() if os.name == "nt" else None
+
+
+def _bound_python_image(executable: Path, device: int, inode: int) -> bool:
+    """After acquisition compare the held object, never resolve a path again."""
+    if os.name != "nt":
+        return os.path.normcase(str(executable)) == os.path.normcase(os.path.abspath(sys.executable))
+    return (executable, device, inode) == _WINDOWS_PYTHON_ORIGIN
+
+
+def is_current_python_image(executable: Path) -> bool:
+    """Require the canonical spelling and the original interpreter's file identity."""
+    if os.name != "nt":
+        return executable.resolve() == Path(sys.executable).resolve()
+    origin = _WINDOWS_PYTHON_ORIGIN
+    return origin is not None and executable == origin[0] and _python_origin() == origin
+
+
 def _stream_executable_binding(path: Path) -> tuple[str, str]:
     try:
         absolute = Path(path)
@@ -1724,7 +1774,7 @@ def _stream_executable_binding(path: Path) -> tuple[str, str]:
                 digest.update(chunk)
         digest.update(struct.pack(">QQ", metadata.st_size, metadata.st_mtime_ns & ((1 << 64) - 1)))
         identity = digest.hexdigest()
-        if absolute.resolve() == Path(sys.executable).resolve():
+        if is_current_python_image(absolute):
             version_source = (
                 f"python:{sys.version_info.major}.{sys.version_info.minor}."
                 f"{sys.version_info.micro}:{identity}"
@@ -1923,9 +1973,8 @@ class WindowsArgvAdmissionOwnerV1:
         executable: Path,
         executable_launch_owner: "_ExecutableLaunchOwnerV1",
     ) -> tuple[str, str, str]:
-        if os.path.normcase(os.path.abspath(executable)) != os.path.normcase(
-            os.path.abspath(sys.executable)
-        ):
+        binding = executable_launch_owner.binding
+        if binding is None or not _bound_python_image(executable, binding.device, binding.inode):
             raise ProcessSupervisionError(
                 "PSV1-ARGV-ATTESTATION", "request-validation"
             )
@@ -2092,8 +2141,10 @@ class WindowsArgvAdmissionOwnerV1:
             probe_kind = "parser-contract-v1"
             requested = observed = None
         elif profile_id == "python-hook-health-v1":
+            binding = launch_owner.binding
             if (
-                executable.resolve() != Path(sys.executable).resolve()
+                binding is None
+                or not _bound_python_image(executable, binding.device, binding.inode)
                 or len(request.argv) < 2
                 or not Path(request.argv[1]).is_absolute()
                 or Path(request.argv[1]).name != "check-hook-health.py"
@@ -2901,9 +2952,7 @@ def _stream_open_executable_binding(
         )
         identity = identity_digest.hexdigest()
         absolute = Path(path)
-        if os.path.normcase(str(absolute)) == os.path.normcase(
-            os.path.abspath(sys.executable)
-        ):
+        if _bound_python_image(absolute, before.st_dev, before.st_ino):
             version_source = (
                 f"python:{sys.version_info.major}.{sys.version_info.minor}."
                 f"{sys.version_info.micro}:{identity}"
@@ -3121,6 +3170,8 @@ def _environment_mapping(request: ProcessRequestV1) -> dict[str, str]:
 
 
 def _dialogue_failure_id(protocol_id: str) -> str:
+    if protocol_id == CodexStageProfileV1.protocol_id:
+        return "PSV1-CODEX-STAGE-PROTOCOL"
     if protocol_id == GrokAcpProfileV1.protocol_id:
         return "PSV1-GROK-ACP-PROTOCOL"
     return (
@@ -3193,6 +3244,11 @@ class _DialogueLineRouterV1:
         self._eof = False
         self._failed = False
         self._reads_stopped = False
+
+    def check_peer(self) -> None:
+        with self._condition:
+            if self._eof or self._failed or self._reads_stopped:
+                raise ProcessSupervisionError(self.failure_id, "stdin-delivery")
 
     def stop_reads(self) -> None:
         with self._condition:
@@ -3286,6 +3342,14 @@ class ProcessDialogueChannelV1:
         return self._lifecycle.cancelled or bool(
             self._cancellation_probe is not None and self._cancellation_probe()
         )
+
+    def check_active(self) -> None:
+        """Apply the dialogue stop conditions to work between pipe operations."""
+        if self.cancellation_requested():
+            raise ProcessSupervisionError("PSV1-CANCELLED", "cancellation")
+        if time.monotonic() >= self._deadline:
+            raise ProcessSupervisionError("PSV1-DEADLINE", "deadline")
+        self._lines.check_peer()
 
     def stop_reads(self) -> None:
         """Wake this dialogue consumer only; capture and descriptor owners continue."""
@@ -4592,13 +4656,15 @@ class ProcessRunnerV1:
                 type(dialogue) is not ProcessDialogueV1
                 or dialogue.protocol_id not in {
                     GrokAcpProfileV1.protocol_id,
+                    CodexStageProfileV1.protocol_id,
                     KimiWindowsProfileV1.profile_id,
                     SdkWorkerWindowsProfileV1.profile_id,
                 }
                 or not callable(dialogue.handler)
                 or type(dialogue.continue_after_stdout_capture_limit) is not bool
                 or request.windows_argv_profile_id != (
-                    "native-parser-contract-v1" if dialogue.protocol_id == GrokAcpProfileV1.protocol_id
+                    "native-parser-contract-v1" if dialogue.protocol_id in (
+                        GrokAcpProfileV1.protocol_id, CodexStageProfileV1.protocol_id)
                     else dialogue.protocol_id
                 )
                 or request.stdin_bytes is not None
@@ -4608,6 +4674,12 @@ class ProcessRunnerV1:
                 raise ProcessSupervisionError(
                     "PSV1-REQUEST-INVALID", "request-validation"
                 )
+            if dialogue is not None and dialogue.protocol_id == CodexStageProfileV1.protocol_id:
+                _validate_windows_parser_contract(request.windows_parser_contract)
+                if (request.argv != (str(request.resolved_executable), *CodexStageProfileV1.args)
+                        or dialogue.continue_after_stdout_capture_limit
+                        or type(request.expected_executable_binding) is not ExecutableBindingV1):
+                    raise ProcessSupervisionError("PSV1-ARGV-ATTESTATION", "request-validation")
             if dialogue is not None and dialogue.protocol_id == GrokAcpProfileV1.protocol_id:
                 _validate_windows_parser_contract(request.windows_parser_contract)
                 if (len(request.argv) != 7
@@ -5750,6 +5822,7 @@ __all__ = [
     "WindowsArgvAdmissionOwnerV1",
     "WindowsArgvAdmissionV1",
     "KimiWindowsProfileV1",
+    "CodexStageProfileV1",
     "GrokAcpProfileV1",
     "SdkWorkerWindowsProfileV1",
     "SdkWorkerProcessRequestV1",

@@ -96,7 +96,10 @@ def test_process_shapes_keep_launch_owner_internal_and_native_contract_python_on
         "settle_policy", "cancellation_probe", "diagnostic_port",
         "windows_argv_profile_id", "request_id", "policy_id",
         "expected_executable_binding", "windows_parser_contract",
+        "collect_windows_job_measurement",
     )
+    measurement = dataclasses.fields(module.ProcessRequestV1)[-1]
+    assert measurement.kw_only and measurement.default is False
     assert "executable_launch_owner" not in {
         field.name for field in dataclasses.fields(module.ProcessResultV1)
     }

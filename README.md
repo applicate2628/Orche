@@ -8,6 +8,12 @@ Orche helps you assign independent tasks to different agents and have a second a
 
 [Preview the install](INSTALL.md#quick-install)
 
+For managed Windows review and resume, [fresh staged Codex profiles](INSTALL.md#fresh-staged-codex-profiles)
+can load one shared entry and retrieve procedures as needed. This opt-in
+source preview leaves existing and direct-client installations unchanged.
+For an existing installation, [update just the Codex Lead](INSTALL.md#update-only-an-existing-codex-lead)
+from its project root or select the global scope explicitly.
+
 The Windows prepared bundle selects a permanent [runtime placement](scripts/distribution/README.md), separate from the provider profile.
 
 ## Feature status

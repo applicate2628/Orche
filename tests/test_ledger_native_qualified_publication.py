@@ -814,9 +814,12 @@ def test_nf_unknown_without_primary_is_visible_and_parent_release_cannot_mask_it
 def test_nf_main_forwards_primary_notes_once(ledger_item, monkeypatch, tmp_path):
     import io
     from contextlib import redirect_stdout, redirect_stderr
-    writer, item = ledger_item; validator, _owner = pin_validator(writer, monkeypatch)
+    writer, item = ledger_item
+    pinned, _owner = pin_validator(writer, monkeypatch)
     primary = ValueError('NF_TOP_LEVEL_PRIMARY'); primary.add_note('NF_TOP_LEVEL_SECONDARY')
-    def rejected(_args): raise primary
+    def rejected(_args, *, validator):
+        assert validator is pinned
+        raise primary
     monkeypatch.setattr(writer, 'command_init', rejected)
     output, error = io.StringIO(), io.StringIO()
     with redirect_stdout(output), redirect_stderr(error): result = invoke(writer, item, ['init'])

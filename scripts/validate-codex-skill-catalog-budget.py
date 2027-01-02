@@ -356,12 +356,15 @@ def parse_runtime_prompt_input(
         prompt_description: str | None = None
         plugin_entry = False
         prefix = f"{name}: "
-        if header.startswith(prefix):
+        # Codex can omit descriptions completely when its skill budget is full.
+        if header == f"{name}:":
+            prompt_description = ""
+        elif header.startswith(prefix):
             prompt_description = header[len(prefix):]
         if prompt_description is None:
-            plugin_match = re.match(rf"^[^:]+:{re.escape(name)}: (.*)$", header)
+            plugin_match = re.match(rf"^[^:]+:{re.escape(name)}:(?: (.*))?$", header)
             if plugin_match:
-                prompt_description = plugin_match.group(1)
+                prompt_description = plugin_match.group(1) or ""
                 plugin_entry = True
         if prompt_description is None:
             return _runtime_failure("binding-failure", "CATALOG-RUNTIME-BINDING")

@@ -733,6 +733,124 @@ def test_admitted_task_reloads_same_receipt_without_second_dispatch(tmp_path, mo
     assert len(calls) == sdk.calls.count("send") == 1
 
 
+def test_replacement_refuses_missing_or_malformed_task_status(tmp_path, monkeypatch):
+    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+    with ProcessRunnerV1() as process:
+        first = asyncio.run(build(process).dispatch_admitted_task("approved-task"))
+    assert first.status == "completed"
+    ledger = item / "agent-runs.jsonl"
+    original = ledger.read_bytes()
+    launch, terminal = (json.loads(line) for line in original.splitlines())
+    del terminal["status"]
+    with ProcessRunnerV1() as replacement:
+        executor = build(replacement)
+        for invalid in (terminal, {**terminal, "status": []}):
+            changed = ("\n".join(map(json_text, (launch, invalid))) + "\n").encode("utf-8")
+            ledger.write_bytes(changed)
+            with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+                asyncio.run(executor.dispatch_admitted_task("approved-task"))
+            assert ledger.read_bytes() == changed
+        ledger.write_bytes(original)
+        assert asyncio.run(executor.dispatch_admitted_task("approved-task")) == first
+    assert len(calls) == sdk.calls.count("send") == 1
+
+
+@pytest.mark.parametrize("change, receiving_loss", [
+    ("launch", None), ("terminal", None), ("missing-terminal", None),
+    ("terminal", "reply"), ("terminal", "readback"), ("terminal", "cleanup"),
+    ("terminal", "preworker"), ("terminal", "unknown"),
+])
+def test_live_status_replay_requires_original_attempt(tmp_path, monkeypatch, change, receiving_loss):
+    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+    if change == "missing-terminal":
+        sdk.failure = "send"
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        dispatch = partial(executor.dispatch_admitted_task, "approved-task")
+        if receiving_loss is None:
+            first = asyncio.run(dispatch())
+            assert first.status == ("blocked" if sdk.failure else "completed")
+        else:
+            def lose_readback(*args, **kwargs):
+                raise RuntimeError("fixture receiving reply lost")
+
+            receive = receiving.receive_runtime_run
+
+            def lose_reply(*args, **kwargs):
+                receive(*args, **kwargs)
+                lose_readback()
+
+            with monkeypatch.context() as patch:
+                if receiving_loss == "preworker":
+                    original_check = runtime.assert_current_launch
+
+                    def deny_worker(request, selection, effect, *args, **kwargs):
+                        if effect == "parent_worker_start":
+                            raise runtime.RuntimeBindingError("fixture_preworker_denial")
+                        return original_check(request, selection, effect, *args, **kwargs)
+
+                    patch.setattr(runtime, "assert_current_launch", deny_worker)
+                    patch.setattr(runtime._owner(), "read_back_external_terminal", lose_readback)
+                elif receiving_loss == "unknown":
+                    read_launch = receiving._read_receiving_launch
+
+                    def lose_placement_check(*args, **options):
+                        result = read_launch(*args, **options)
+                        writer, validator = result[:2]
+                        target = validator.load_lifecycle_owner().LifecycleWriteTarget
+                        observe = target._observe_qualified_placement
+
+                        def unavailable(self, record, original):
+                            if self.path == item / "agent-runs.jsonl":
+                                lose_readback()
+                            return observe(self, record, original)
+
+                        patch.setattr(target, "_observe_qualified_placement", unavailable)
+                        patch.setattr(writer, "load_validator", lambda: validator)
+                        return result
+
+                    patch.setattr(receiving, "_read_receiving_launch", lose_placement_check)
+                elif receiving_loss == "cleanup":
+                    unlink = Path.unlink
+
+                    def fail_after_unlock(path, *args, **kwargs):
+                        unlink(path, *args, **kwargs)
+                        if path == item / "agent-runs.jsonl.lock":
+                            rows = (item / "agent-runs.jsonl").read_bytes().splitlines()
+                            if rows and json.loads(rows[-1])["eventKind"] == "terminal":
+                                lose_readback()
+
+                    patch.setattr(Path, "unlink", fail_after_unlock)
+                elif receiving_loss == "readback":
+                    patch.setattr(receiving._provider_owner(), "read_back_external_terminal", lose_readback)
+                else:
+                    patch.setattr(receiving, "receive_runtime_run", lose_reply)
+                with pytest.raises(RuntimeError, match="fixture receiving reply lost"):
+                    asyncio.run(dispatch())
+            assert executor.execution_result is None
+            status = "blocked" if receiving_loss == "preworker" else "completed"
+            first = runtime.AdmittedTaskStatus(status, "admitted-dispatch", "admitted-evidence")
+        ledger = item / "agent-runs.jsonl"
+        original = ledger.read_bytes()
+        launch, terminal = (json.loads(line) for line in original.splitlines())
+        # Keep the same request commitment and both run IDs. Each changed
+        # ledger is independently valid but no longer the received attempt.
+        if change == "launch":
+            launch["startedAt"] = launch["updatedAt"] = "2025-01-01T00:00:00Z"
+        elif change == "terminal":
+            terminal["evidence"][0]["ref"] = "different task evidence"
+        rows = [launch] if change == "missing-terminal" else [launch, terminal]
+        changed = ("\n".join(map(json_text, rows)) + "\n").encode("utf-8")
+        ledger.write_bytes(changed)
+        runtime._events(executor._selection)
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+            asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        assert ledger.read_bytes() == changed
+        ledger.write_bytes(original)
+        assert asyncio.run(executor.dispatch_admitted_task("approved-task")) == first
+    assert len(calls) == sdk.calls.count("send") == (0 if receiving_loss == "preworker" else 1)
+
+
 def test_live_prompt_only_result_requires_current_owner_and_unchanged_receipt(tmp_path, monkeypatch):
     build, calls, sdk, item, current = _case(tmp_path, monkeypatch, profile=_PROFILES[0])
     with ProcessRunnerV1() as process:
@@ -825,8 +943,58 @@ def test_live_prompt_only_result_requires_current_owner_and_unchanged_receipt(tm
         assert len(calls) == sdk.calls.count("send") == 1
 
 
-def test_admitted_task_caller_cancel_preserves_receipt_without_reply(tmp_path, monkeypatch):
+@pytest.mark.parametrize("replay", [False, True])
+def test_caller_cancel_during_status_check_stops_dispatch_or_reply(tmp_path, monkeypatch, replay):
     build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+    ledger = item / "agent-runs.jsonl"
+    with ProcessRunnerV1() as process:
+        if replay:
+            asyncio.run(build(process).dispatch_admitted_task("approved-task"))
+        before = ledger.read_bytes() if replay else None
+        executor = build(process)
+        current = executor._authority.assert_current
+        replies = []
+
+        def cancel_at_boundary(request, effect):
+            current(request, effect)
+            if effect == "executor_result" and (not replay or executor._bound_launch_sha256 is not None):
+                asyncio.current_task().cancel()
+
+        async def consume():
+            # Code in the same task could act on a reply before the next await.
+            replies.append(await executor.dispatch_admitted_task("approved-task"))
+
+        with monkeypatch.context() as patch:
+            patch.setattr(executor._authority, "assert_current", cancel_at_boundary)
+            with pytest.raises(asyncio.CancelledError):
+                asyncio.run(consume())
+        assert not replies
+        assert (ledger.read_bytes() if ledger.exists() else None) == before
+        assert len(calls) == sdk.calls.count("send") == int(replay)
+        assert asyncio.run(executor.dispatch_admitted_task("approved-task")).status == "completed"
+        assert len(calls) == sdk.calls.count("send") == 1
+
+
+def test_pending_caller_cancellation_does_not_consume_direct_execution(tmp_path, monkeypatch):
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch)
+
+    async def cancelled(executor):
+        asyncio.current_task().cancel()
+        await executor.execute(current[0])
+
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(cancelled(executor))
+        assert not calls and "send" not in sdk.calls
+        assert not (item / "agent-runs.jsonl").exists()
+        assert asyncio.run(executor.execute(current[0])).status == "completed"
+    assert len(calls) == sdk.calls.count("send") == 1
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_admitted_task_caller_cancel_preserves_receipt_without_reply(tmp_path, monkeypatch, direct):
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch)
     real_receive = receiving.receive_runtime_run
     release_receiving = Event()
 
@@ -841,15 +1009,21 @@ def test_admitted_task_caller_cancel_preserves_receipt_without_reply(tmp_path, m
             return terminal
 
         monkeypatch.setattr(receiving, "receive_runtime_run", receive_and_pause)
-        delivery = asyncio.create_task(executor.dispatch_admitted_task("approved-task"))
+        operation = executor.execute(current[0]) if direct else executor.dispatch_admitted_task("approved-task")
+        delivery = asyncio.create_task(operation)
         try:
             await asyncio.wait_for(received.wait(), 15)
+            delivery.cancel("caller disconnected")
+            await asyncio.sleep(0)
             delivery.cancel()
             await asyncio.sleep(0)
+            assert not delivery.done()
         finally:
             release_receiving.set()
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(asyncio.CancelledError) as caught:
             await asyncio.wait_for(delivery, 15)
+        assert caught.value.args == ("caller disconnected",)
+        assert executor.execution_result.status == "completed"
 
     with ProcessRunnerV1() as process:
         asyncio.run(call_and_cancel(build(process)))
@@ -882,6 +1056,76 @@ def test_admitted_task_unsettled_launch_is_read_without_replaying_worker(tmp_pat
     assert len(calls) == sdk.calls.count("send") == 1
 
 
+def test_replacement_tracks_one_attempt_through_delayed_receiving(tmp_path, monkeypatch):
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch)
+    ledger = item / "agent-runs.jsonl"
+    resume = None
+    receive = receiving.receive_runtime_run
+
+    def interrupt(*args, **kwargs):
+        nonlocal resume
+        resume = partial(receive, *args, **kwargs)
+        raise RuntimeError("fixture receiving interrupted")
+
+    with ProcessRunnerV1() as process, monkeypatch.context() as patch:
+        patch.setattr(receiving, "receive_runtime_run", interrupt)
+        with pytest.raises(RuntimeError, match="fixture receiving interrupted"):
+            asyncio.run(build(process).dispatch_admitted_task("approved-task"))
+    with ProcessRunnerV1() as process, monkeypatch.context() as patch:
+        contender = build(process)
+        claim = runtime.claim_launch
+        hidden = ledger.rename(tmp_path / "observed-launch.jsonl")
+
+        def observe_before_claim(*args, **kwargs):
+            # A second caller on this same Host sees the winner while the
+            # first caller is already past preflight. Then the ledger is lost.
+            hidden.rename(ledger)
+            status = asyncio.run(contender.dispatch_admitted_task("approved-task"))
+            assert status.status == "unsettled"
+            ledger.rename(hidden)
+            return claim(*args, **kwargs)
+
+        patch.setattr(runtime, "claim_launch", observe_before_claim)
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+            asyncio.run(contender.dispatch_admitted_task("approved-task"))
+        assert not ledger.exists() and len(calls) == 1
+        assert asyncio.run(contender.cancel(current[0].run_id)).error == "unknown_execution"
+        hidden.rename(ledger)
+    with ProcessRunnerV1() as process:
+        observer = build(process)
+        dispatch = partial(observer.dispatch_admitted_task, "approved-task")
+        # A different Host wins between the first empty read and preflight.
+        # Losing this race consumes the local call but grants no cancellation.
+        waiting = ledger.rename(tmp_path / "concurrent-launch.jsonl")
+        preflight = observer.validate_request
+
+        def show_competing_launch():
+            waiting.rename(ledger)
+            return preflight()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(observer, "validate_request", show_competing_launch)
+            assert asyncio.run(dispatch()) == runtime.AdmittedTaskStatus("unsettled", "admitted-dispatch")
+        assert asyncio.run(observer.cancel(current[0].run_id)).error == "unknown_execution"
+        saved = ledger.rename(tmp_path / "saved-launch.jsonl")
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+            asyncio.run(dispatch())
+        assert not ledger.exists() and not (item / "ingress-result.json").exists()
+        saved.rename(ledger)
+        pending = ledger.read_bytes()
+        resume()
+        settled = ledger.read_bytes()
+        first = asyncio.run(dispatch())
+        assert first == runtime.AdmittedTaskStatus("completed", "admitted-dispatch", "admitted-evidence")
+        ledger.write_bytes(pending)
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+            asyncio.run(dispatch())
+        ledger.write_bytes(settled)
+        assert asyncio.run(dispatch()) == first
+    assert ledger.read_bytes() == settled
+    assert len(calls) == sdk.calls.count("send") == 1
+
+
 def test_occupied_artifact_without_launch_refuses_on_every_call(tmp_path, monkeypatch):
     build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
     artifact = item / "ingress-result.json"
@@ -903,7 +1147,7 @@ def test_occupied_artifact_without_launch_refuses_on_every_call(tmp_path, monkey
 
 
 def test_explicit_launch_digest_must_match_before_admitted_readback(tmp_path, monkeypatch):
-    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+    build, calls, sdk, item, current = _case(tmp_path, monkeypatch)
     with ProcessRunnerV1() as process:
         executor = build(process)
         first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
@@ -913,6 +1157,12 @@ def test_explicit_launch_digest_must_match_before_admitted_readback(tmp_path, mo
     before = (item / "agent-runs.jsonl").read_bytes()
     with ProcessRunnerV1() as replacement:
         pinned = build(replacement, expected_launch_sha256=claim_digest)
+        ledger = item / "agent-runs.jsonl"
+        saved = ledger.rename(tmp_path / "saved-ledger.jsonl")
+        with pytest.raises(runtime.RuntimeBindingError, match="^existing_launch_is_not_replay_authority$"):
+            asyncio.run(pinned.dispatch_admitted_task("approved-task"))
+        assert asyncio.run(pinned.cancel(current[0].run_id)).error == "unknown_execution"
+        saved.rename(ledger)
         assert asyncio.run(pinned.dispatch_admitted_task("approved-task")) == first
         wrong_digest = ("0" if claim_digest[0] != "0" else "1") + claim_digest[1:]
         mismatched = build(replacement, expected_launch_sha256=wrong_digest)
@@ -962,3 +1212,79 @@ def test_admitted_task_refusal_never_reaches_runner(tmp_path, monkeypatch, refus
     assert not calls and "send" not in sdk.calls
     assert not (item / "agent-runs.jsonl").exists()
     assert not (item / "ingress-result.json").exists()
+
+
+@pytest.mark.parametrize("failure", [KeyboardInterrupt, RuntimeError])
+def test_unsettled_worker_status_stays_bound_to_the_claim(tmp_path, monkeypatch, failure):
+    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+    ledger = item / "agent-runs.jsonl"
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        run = process.run
+
+        def fail_after_terminal(*args, **kwargs):
+            run(*args, **kwargs)
+            raise failure()
+
+        monkeypatch.setattr(process, "run", fail_after_terminal)
+        expected_error = runtime.InterruptedRuntime if failure is KeyboardInterrupt else RuntimeError
+        with pytest.raises(expected_error):
+            asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        assert executor.terminal is executor.execution_result is None
+        assert not (item / "ingress-result.json").exists()
+        original = ledger.read_bytes()
+        launch = json.loads(original)
+        assert launch["eventKind"] == "launch"
+        launch["startedAt"] = launch["updatedAt"] = "2025-01-01T00:00:00Z"
+        changed = (json_text(launch) + "\n").encode("utf-8")
+        ledger.write_bytes(changed)
+        runtime._events(executor._selection)  # A valid launch for a different attempt.
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_receipt_binding_changed$"):
+            asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        assert ledger.read_bytes() == changed
+        ledger.write_bytes(original)
+        status = asyncio.run(executor.dispatch_admitted_task("approved-task"))
+        assert status == runtime.AdmittedTaskStatus("unsettled", "admitted-dispatch")
+        assert not status.authorizing
+        with pytest.raises(runtime.RuntimeBindingError, match="^admitted_task_result_unavailable$"):
+            asyncio.run(executor.read_admitted_task_result("approved-task"))
+    assert ledger.read_bytes() == original
+    assert len(calls) == sdk.calls.count("send") == 1
+
+
+def test_caller_cancellation_precedes_worker_interruption(tmp_path, monkeypatch):
+    build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
+
+    async def cancel_then_interrupt(executor, process):
+        loop = asyncio.get_running_loop()
+        sent = asyncio.Event()
+        release = Event()
+        run = process.run
+
+        def interrupt(*args, **kwargs):
+            run(*args, **kwargs)
+            loop.call_soon_threadsafe(sent.set)
+            assert release.wait(15)
+            raise KeyboardInterrupt()
+
+        monkeypatch.setattr(process, "run", interrupt)
+        delivery = asyncio.create_task(executor.dispatch_admitted_task("approved-task"))
+        try:
+            await asyncio.wait_for(sent.wait(), 15)
+            delivery.cancel()
+            await asyncio.sleep(0)
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError) as caught:
+            await delivery
+        assert any("InterruptedRuntime" in note for note in caught.value.__notes__)
+
+    with ProcessRunnerV1() as process:
+        executor = build(process)
+        asyncio.run(cancel_then_interrupt(executor, process))
+        original = (item / "agent-runs.jsonl").read_bytes()
+        assert asyncio.run(executor.dispatch_admitted_task("approved-task")) == (
+            runtime.AdmittedTaskStatus("unsettled", "admitted-dispatch")
+        )
+        assert (item / "agent-runs.jsonl").read_bytes() == original
+    assert len(calls) == sdk.calls.count("send") == 1

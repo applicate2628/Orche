@@ -1,16 +1,15 @@
 """Exercise the SDK receipt finalizer with real semantic codecs and memory storage."""
-import ast
 import hashlib
 from pathlib import Path
 from types import SimpleNamespace as NS
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from installation import ownership, configuration
 from installation.receipt_plan import Outcome, plan_changes, serialize_delta
-from installation.clients import get_client
+import production_installer as installer
 from installer_markdown import document_context
 sha = lambda b: hashlib.sha256(b).hexdigest()
 
@@ -59,25 +58,20 @@ class SelectedReceiptFinalizationTests(unittest.TestCase):
         self.owner.replace_file_atomic.side_effect = lambda relative, payload, **kw: setattr(self, "stored", payload)
         self.read = Mock(side_effect=lambda p, o, **kw:self.stored.decode() if kw.get("preserve_newlines") else self.stored.decode().replace("\r\n","\n"))
         self.assert_selected = Mock()
-        scope = dict(hashlib=hashlib, Path=Path, _provider_ownership_module=lambda r:ownership,
-            get_client=get_client, _read_owned_text=self.read,
-            _capture_provider_configs=lambda *a:self.configs,
-            _assert_selected_replacement=self.assert_selected,
-            _selected_error=lambda *a,**k:ValueError(str(a)),
-            _InstallFailure=lambda *a:ValueError(str(a)),
-            _plan_receipt_changes=plan_changes, _markdown_document_context=document_context)
-        import installation.receipt_plan as rp
-        if hasattr(rp, "compose_selected_candidate"):
-            scope["_compose_selected_candidate"] = rp.compose_selected_candidate
-        tree=ast.parse((ROOT/"scripts/production_installer.py").read_bytes())
-        names={"_record_provider_install", "_provider_payload_bindings", "_provider_payload_path"}
-        functions=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names]
-        assert {n.name for n in functions} == names
-        exec(compile(ast.Module(body=functions,type_ignores=[]),"actual-finalizer","exec"),scope)
-        self.run_finalizer=lambda:scope["_record_provider_install"](ROOT,self.provider,self.scope_name,target,
-            anchor,self.tx,self.owner,self.raw.decode(),{},None,None,None,None,False,
-            selected_updates=self.batch)
         return new, key
+
+    def run_finalizer(self):
+        # Use the production writer with in-memory storage and selection observations.
+        with (
+            patch.object(installer, "_read_owned_text", self.read),
+            patch.object(installer, "_capture_provider_configs", autospec=True, return_value=self.configs),
+            patch.object(installer, "_assert_selected_replacement", self.assert_selected),
+        ):
+            installer._record_provider_install(
+                ROOT, self.provider, self.scope_name, self.receipt.parent, self.owner.anchor,
+                self.tx, self.owner, self.raw.decode(), {}, None, None, None, None, False,
+                selected_updates=self.batch,
+            )
 
     def test_linked_selected_physical_file_is_recorded_by_logical_key(self):
         new,key=self.setup_case(linked=True)
@@ -105,8 +99,9 @@ class SelectedReceiptFinalizationTests(unittest.TestCase):
     def test_line_ending_drift_refuses_receipt_write(self):
         self.setup_case()
         self.stored = self.raw.replace(b"\n", b"\r\n")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(installer._InstallFailure) as caught:
             self.run_finalizer()
+        self.assertEqual(caught.exception.stable_id, "E_PROVIDER_RECEIPT_DRIFT")
         self.owner.replace_exact_file.assert_not_called()
         self.owner.replace_file_atomic.assert_not_called()
 

@@ -6,6 +6,7 @@ from dataclasses import replace
 import importlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -170,7 +171,9 @@ def harness(monkeypatch):
 def test_one_tool_calls_one_executor_and_returns_nonauthorizing_evidence(harness):
     result = asyncio.run(harness.instance.run("fixture-request"))
     assert harness.executor.calls == [harness.authority.current]
-    assert harness.authority.effects == ["coordinator_start", "coordinator_model", "execute", "executor_result"]
+    assert harness.authority.effects == [
+        "coordinator_start", "coordinator_start", "coordinator_model", "execute", "executor_result", "executor_result",
+    ]
     output = json.loads(result.final_output)
     assert output["authoritative"] is False
     assert output["process_settlement"] == "not_established"
@@ -269,7 +272,10 @@ def test_repeated_invocation_uses_existing_owner_not_an_in_memory_replay_registr
 def test_resume_claims_owner_state_and_rebinds_tool_without_a_model_call(harness):
     result = asyncio.run(harness.instance.resume("fixture-request", "fixture-snapshot"))
     assert harness.authority.claims == ["fixture-snapshot"]
-    assert harness.authority.effects == ["coordinator_resume", "coordinator_resume", "execute", "executor_result"]
+    assert harness.authority.effects == [
+        "coordinator_resume", "coordinator_resume", "coordinator_resume", "coordinator_resume",
+        "execute", "executor_result", "executor_result",
+    ]
     assert harness.sdk.model_calls == 0
     assert json.loads(result.final_output)["authoritative"] is False
     restored = harness.sdk.restorations[0]
@@ -277,6 +283,66 @@ def test_resume_claims_owner_state_and_rebinds_tool_without_a_model_call(harness
     assert restored["strict_context"] is True
     assert restored["agent"] is harness.sdk.calls[0]["agent"]
     assert harness.sdk.calls[0]["run_config"].tracing_disabled is True
+
+
+@pytest.mark.parametrize("phase", ["before_claim", "after_restore", "before_tool"])
+def test_worker_loss_cancels_resume_without_replaying_pending_effect(harness, phase):
+    def worker_lost():
+        # A supervisor sees the exit and requests cancellation before the
+        # next suspension point. No provider or model is involved.
+        child = subprocess.run([sys.executable, "-I", "-B", "-c", "import os; os._exit(23)"],
+                               capture_output=True, timeout=10)
+        assert child.returncode == 23
+        asyncio.current_task().cancel("worker lost")
+
+    async def interrupted():
+        if phase == "before_claim":
+            worker_lost()
+        else:
+            setattr(harness.sdk, phase, worker_lost)
+        await harness.instance.resume("fixture-request", "fixture-snapshot")
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(interrupted())
+    assert not harness.executor.calls
+    assert len(harness.sdk.calls) == int(phase == "before_tool")
+    harness.sdk.after_restore = harness.sdk.before_tool = None
+    restarted = with_session(harness, None)
+    if phase == "before_claim":
+        assert not harness.authority.claims
+        asyncio.run(restarted.resume("fixture-request", "fixture-snapshot"))
+        assert harness.executor.calls == [harness.authority.current]
+    else:
+        with pytest.raises(PermissionError, match="consumed snapshot"):
+            asyncio.run(restarted.resume("fixture-request", "fixture-snapshot"))
+        assert not harness.executor.calls
+    assert harness.authority.claims == ["fixture-snapshot"]
+    assert harness.sdk.model_calls == 0
+
+
+@pytest.mark.parametrize("boundary", ["coordinator_model", "executor_result"])
+def test_cancel_during_authority_check_stops_model_or_result_delivery(harness, boundary):
+    def cancel_at_boundary(request, effect):
+        if effect == boundary:
+            asyncio.current_task().cancel()
+
+    harness.authority.on_check = cancel_at_boundary
+    received = False
+
+    async def observe():
+        nonlocal received
+        if boundary == "coordinator_model":
+            await harness.instance.run("fixture-request")
+        else:
+            await harness.instance.resume("fixture-request", "fixture-snapshot")
+        # The task may report cancellation to its caller even after this point.
+        received = True
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(observe())
+    assert not received
+    assert harness.sdk.model_calls == 0
+    assert harness.executor.calls == ([harness.authority.current] if boundary == "executor_result" else [])
 
 
 def test_saved_approval_cannot_override_current_resume_revocation(harness):
@@ -819,15 +885,24 @@ def test_concrete_chain_refusal_preserves_execution_boundary(monkeypatch, tmp_pa
 
 
 def test_concrete_chain_resume_pending_tool_uses_current_owner_and_no_extra_model(monkeypatch, tmp_path):
+    from sdk_execution.runtime import RuntimeBindingError
+
     h = composed_harness(monkeypatch, tmp_path)
     try:
         output = json.loads(asyncio.run(h.coordinator.resume("fixture-request", "fixture-snapshot")).final_output)
         assert output["status"] == "completed"
-        assert h.sdk.model_calls == 0
-        assert h.process_calls == len(h.received) == 1
-        assert len(composed_events(h)) == 2
-        with pytest.raises(ValueError, match="RECEIPT_EXISTS"):
+        events = composed_events(h)
+        assert len(events) == 2
+        # The original executor knows the launch before artifact preflight.
+        # A fresh executor must independently refuse the occupied receipt.
+        with pytest.raises(RuntimeBindingError, match="^existing_launch_is_not_replay_authority$"):
             asyncio.run(h.coordinator.resume("fixture-request", "fixture-snapshot"))
+        with pytest.raises(ValueError, match="^E_EXTERNAL_TERMINAL_RECEIPT_EXISTS$"):
+            coordinator.create_review_coordinator(**h.options)
+        assert h.authority.claims == ["fixture-snapshot"]
+        assert h.sdk.model_calls == 0
+        assert h.process_calls == len(h.received) == len(h.sdk.restorations) == 1
+        assert composed_events(h) == events
     finally:
         h.owner.__exit__(None, None, None)
 
@@ -923,13 +998,14 @@ def test_concrete_claude_exact_owner_denial_cannot_settle_success(monkeypatch, t
         h.owner.__exit__(None, None, None)
 
 
-@pytest.mark.parametrize("cancel_method", ["task", "explicit", "late-task"])
+@pytest.mark.parametrize("cancel_method", ["task", "explicit", "late-task", "lost-reply"])
 def test_concrete_chain_cancellation_drains_owned_worker_and_retains_evidence(monkeypatch, tmp_path, cancel_method):
     import threading
     from sdk_execution import receiving
 
     arrived, release = threading.Event(), threading.Event()
-    late = cancel_method == "late-task"
+    lost_reply = cancel_method == "lost-reply"
+    late = cancel_method == "late-task" or lost_reply
     def paused(h):
         arrived.set()
         assert release.wait(5), "test failed to release synthetic worker"
@@ -947,6 +1023,8 @@ def test_concrete_chain_cancellation_drains_owned_worker_and_retains_evidence(mo
             received_bytes.extend((ledger.read_bytes(), artifact.read_bytes()))
             arrived.set()
             assert release.wait(5), "test failed to release completed receiver"
+            if lost_reply:
+                raise OSError("synthetic lost receiver reply")
             return terminal
         monkeypatch.setattr(receiving, "receive_runtime_run", pause_after_commit)
 
@@ -960,7 +1038,7 @@ def test_concrete_chain_cancellation_drains_owned_worker_and_retains_evidence(mo
             receipt = await h.executor.cancel(h.request.run_id)
             assert receipt.requested and not receipt.acknowledged
         else:
-            task.cancel()
+            task.cancel("caller disconnected")
             await asyncio.sleep(0)
             task.cancel()  # Repeated cancellation must not abandon the owned thread.
         release.set()
@@ -971,16 +1049,27 @@ def test_concrete_chain_cancellation_drains_owned_worker_and_retains_evidence(mo
             output = json.loads(asyncio.run(run()).final_output)
             assert output["status"] == "incomplete"
         else:
-            with pytest.raises(asyncio.CancelledError):
+            with pytest.raises(asyncio.CancelledError) as caught:
                 asyncio.run(run())
+            if lost_reply:
+                assert caught.value.args == ("caller disconnected",)
+                assert caught.value.__context__ is None
+                assert caught.value.__notes__ == ["SDK operation settlement also failed: OSError"]
         assert h.executor.runtime_run.observation.process.cancelled is not late
-        assert h.executor.terminal["status"] == ("completed" if late else "blocked")
+        if lost_reply:
+            assert h.executor.terminal is None and h.executor.execution_result is None
+        else:
+            assert h.executor.terminal["status"] == ("completed" if late else "blocked")
         assert h.process_calls == len(h.received) == 1
         assert len(composed_events(h)) == 2
         if late:
             assert [ledger.read_bytes(), artifact.read_bytes()] == received_bytes
             with pytest.raises(ValueError, match="operation_already_consumed"):
                 asyncio.run(h.executor.execute(h.request))
+            if lost_reply:
+                with pytest.raises(ValueError, match="not_replay_authority"):
+                    coordinator.create_review_coordinator(**{**h.options, "artifact": "reviews/retry.json"})
+                assert [ledger.read_bytes(), artifact.read_bytes()] == received_bytes
             assert h.process_calls == 1
     finally:
         release.set()
@@ -1121,6 +1210,83 @@ def with_session(harness, session):
     )
 
 
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("interrupt", ["session", "cancel", "account", "permission"])
+def test_runner_settlement_withholds_output_on_drift_revocation_or_cancellation(harness, resume, interrupt):
+    session = FakeSession()
+    instance = with_session(harness, session)
+    run = harness.sdk.Runner.run
+    admitted = harness.authority.current
+
+    async def settle(*args, **kwargs):
+        result = await run(*args, **kwargs)
+        # The SDK may await session bookkeeping after the last tool check.
+        await asyncio.sleep(0)
+        if interrupt == "session":
+            session.session_id = "different-conversation"
+        elif interrupt == "account":
+            harness.authority.current = replace(admitted, account_binding="different-account")
+        elif interrupt == "permission":
+            harness.authority.denied.add("executor_result")
+        else:
+            asyncio.current_task().cancel()
+        return result
+
+    harness.sdk.Runner.run = settle
+    delivered = []
+
+    async def observe():
+        if resume:
+            result = await instance.resume("fixture-request", "fixture-snapshot")
+        else:
+            result = await instance.run("fixture-request")
+        delivered.append(result)
+
+    error = {"cancel": asyncio.CancelledError, "permission": PermissionError}.get(
+        interrupt, coordinator.CoordinatorBindingError
+    )
+    with pytest.raises(error):
+        asyncio.run(observe())
+    assert not delivered
+    assert harness.executor.calls == [admitted]
+    assert harness.sdk.model_calls == int(not resume)
+    assert harness.authority.claims == (["fixture-snapshot"] if resume else [])
+
+
+@pytest.mark.parametrize("stage", ["run_setup", "resume_setup", "resume_claim"])
+@pytest.mark.parametrize("drift", ["session", "account", "revocation"])
+def test_binding_change_stops_before_next_runner_or_restore_effect(harness, stage, drift):
+    session = FakeSession()
+    instance = with_session(harness, session)
+    owner, name = ((harness.authority, "claim_resume") if stage == "resume_claim"
+                   else (harness.sdk, "RunConfig"))
+    original = getattr(owner, name)
+
+    def change_binding(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if drift == "session":
+            session.session_id = "different-conversation"
+        elif drift == "account":
+            harness.authority.current = replace(harness.authority.current, account_binding="other-account")
+        else:
+            harness.authority.denied.add("coordinator_start" if stage == "run_setup" else "coordinator_resume")
+        return result
+
+    setattr(owner, name, change_binding)
+    error, reason = {
+        "session": (coordinator.CoordinatorBindingError, "session identity changed"),
+        "account": (coordinator.CoordinatorBindingError, "binding changed"),
+        "revocation": (PermissionError, "current authority"),
+    }[drift]
+    with pytest.raises(error, match=reason):
+        if stage == "run_setup":
+            asyncio.run(instance.run("fixture-request"))
+        else:
+            asyncio.run(instance.resume("fixture-request", "fixture-snapshot"))
+    assert harness.authority.claims == (["fixture-snapshot"] if stage == "resume_claim" else [])
+    assert harness.sdk.restorations == harness.sdk.calls == harness.executor.calls == []
+
+
 def test_explicit_session_is_passed_unchanged_to_run_and_recreated_resume(harness):
     session = FakeSession()
     asyncio.run(with_session(harness, session).run("fixture-request"))
@@ -1132,8 +1298,9 @@ def test_explicit_session_is_passed_unchanged_to_run_and_recreated_resume(harnes
     assert harness.sdk.calls[1]["session"] is restored_session
     assert harness.authority.claims == ["fixture-snapshot"]
     assert harness.authority.effects == [
-        "coordinator_start", "coordinator_model", "execute", "executor_result",
-        "coordinator_resume", "coordinator_resume", "execute", "executor_result",
+        "coordinator_start", "coordinator_start", "coordinator_model", "execute", "executor_result", "executor_result",
+        "coordinator_resume", "coordinator_resume", "coordinator_resume", "coordinator_resume",
+        "execute", "executor_result", "executor_result",
     ]
 
 
@@ -1159,6 +1326,42 @@ def test_missing_runner_session_support_stops_before_snapshot_claim(harness):
     with pytest.raises(coordinator.CoordinatorUnavailable, match="Runner.run"):
         asyncio.run(with_session(harness, FakeSession()).resume("fixture-request", "fixture-snapshot"))
     assert harness.authority.claims == harness.executor.calls == []
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_unusable_executor_stops_before_model_or_resume_claim(harness, resume):
+    async def missing_input(request, required):
+        raise AssertionError("unbound executor must not run")
+
+    harness.executor.execute = missing_input
+    with pytest.raises(coordinator.CoordinatorUnavailable, match="Executor.execute"):
+        if resume:
+            asyncio.run(harness.instance.resume("fixture-request", "fixture-snapshot"))
+        else:
+            asyncio.run(harness.instance.run("fixture-request"))
+    assert harness.authority.claims == harness.sdk.calls == []
+    assert harness.sdk.model_calls == 0
+
+
+@pytest.mark.parametrize("boundary", ["coordinator_resume", "coordinator_model", "execute", "executor_result"])
+def test_session_switch_during_last_owner_check_stops_delivery(harness, boundary):
+    session = FakeSession()
+    instance = with_session(harness, session)
+
+    def switch_session(request, effect):
+        if effect == boundary:
+            session.session_id = "another-session"
+
+    harness.authority.on_check = switch_session
+    with pytest.raises(coordinator.CoordinatorBindingError, match="session identity changed"):
+        if boundary == "coordinator_model":
+            asyncio.run(instance.run("fixture-request"))
+        else:
+            asyncio.run(instance.resume("fixture-request", "fixture-snapshot"))
+    if boundary == "coordinator_resume":
+        assert not harness.authority.claims
+    assert harness.sdk.model_calls == 0
+    assert harness.executor.calls == ([harness.authority.current] if boundary == "executor_result" else [])
 
 
 @pytest.mark.parametrize("phase", ["before_model", "before_tool", "after_restore"])

@@ -71,9 +71,13 @@ API-billing substitution or implicit fallback.
 ## Purpose and scope
 
 Replace concrete fragile execution/coordination glue with maintained components,
-without building another framework. OpenAI Agents SDK supplies coordination mechanics;
+without building another framework. OpenAI Agents SDK supplies coordination mechanics.
 Provider adapters use their selected native SDK or Agent Client Protocol (ACP).
-ACP is local to Kimi/Grok adapters, not the common orchestration abstraction.
+Kimi Code, Grok Build, MiniMax Code and MiMoCode have adapter-local ACP
+exchanges. The [execution matrix](sdk-execution.md#current-baseline-and-remaining-provider-work)
+separates protocol implementation, access policy and eligibility to run.
+The [plan](orchestrarium-2.0-plan.md#agent-and-interface-inventory) compares
+these paths with direct SDKs and optional external interfaces.
 A model API is not a substitute for a provider coding runtime.
 
 This project owns SDK-1 shared contract fixtures, SDK-2A a Host-led Codex bridge and SDK-2B an optional Agents coordinator, SDK-3 remaining provider adapters and SDK-4 qualified glue removal. Each implementation PR
@@ -104,8 +108,11 @@ moves the SDK design, not the earlier manual-trust documentation/test repair in 
   Scoped engineering follows the existing `external-worker` contract.
   Kimi results remain independently verified and nonauthorizing; Kimi stays outside `auto`.
   Grok is unavailable for execution; its ACP stdio design grants no launch or probe.
-  The optional shared ACP client is limited to those two adapters; it is not a
-  core protocol, a prerequisite for other adapters, or a proxy service.
+  MiniMax Code and MiMoCode use the public Python ACP library behind
+  borrowed connections. Both keep live acquisition closed. Kimi and Grok
+  retain their existing dialogues. Share framing and correlation only where
+  equivalent. Preserve adapter-specific model, permission and terminal checks
+  and one process owner. No common client is required for orchestration.
 - Existing deterministic operations and project-state writers retain their contracts
   and sole ownership. They remain Python today; later Rust replacements from PR21
   are consumed through those boundaries, not prerequisites for SDK integration.
@@ -183,9 +190,12 @@ Original adapter design choices:
   [Python ACP client](https://github.com/agentclientprotocol/python-sdk) only where
   it demonstrably replaces wire plumbing without weakening those guarantees.
 - **Grok Build:** its [native ACP stdio interface](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/15-agent-mode.md).
-  It remains unavailable under current Orchestrarium execution policy; this is a
-  design target, not activation or permission to probe it. No WebSocket server,
-  relay or alternate transport until a concrete remote use case justifies it.
+  Its offline ACP exchange is implemented with the existing process owner.
+  Execution remains unavailable. No probe or alternate transport is authorized.
+- **MiniMax Code and MiMoCode:** the [MiniMax](sdk-execution.md#minimax-code-acp-addition)
+  and [MiMo](sdk-execution.md#mimocode-acp-addition) adapters use different
+  model metadata and shutdown semantics. Reuse the [owned stream contract](sdk-execution.md#owned-acp-byte-streams)
+  when qualifying each binding. Keep live gates closed.
 
 These are selected integration paths, not measured reliability or universal
 platform qualification. PR19's [capability-based compatibility contract](https://github.com/applicate2628/Orchestrarium/blob/23f212f1a7ed5b321abed496e0de88d3de83e567/docs/sdk-execution.md#capability-based-compatibility)

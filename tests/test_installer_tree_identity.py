@@ -75,7 +75,15 @@ def test_created_directory_retirement_preserves_foreign_entry(tmp_path: Path, dr
         (born / "foreign").write_bytes(b"foreign child remains")
     else:
         born.rename(tmp_path / "original-born")
-        born.symlink_to(outside, target_is_directory=True)
+        try:
+            born.symlink_to(outside, target_is_directory=True)
+        except OSError as error:
+            if sys.platform != "win32" or error.winerror != 1314:
+                raise
+            # The invariant is refusal to follow a replaced directory.
+            installer._create_directory_projection(outside, born, prefer_junction=True)
+            assert installer._is_directory_junction(born)
+        assert born.samefile(outside)
     before = transaction._observe(born)
     with pytest.raises(RuntimeError, match="E_ROLLBACK_CREATED_IDENTITY_CHANGED"):
         owner.rollback_created(record)

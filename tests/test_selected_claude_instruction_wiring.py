@@ -7,7 +7,10 @@ import ast
 from pathlib import Path
 import unittest
 
-from test_fresh_provider_wiring import calls, contains, expression, named, shape
+from test_fresh_provider_wiring import (
+    calls, contains, expression, install_transaction, named, require_receipt_settlement,
+    require_replacement_checks, shape,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,12 +50,19 @@ class SelectedClaudeInstructionWiringTests(unittest.TestCase):
         self.assertEqual(kw["default"], [])
         self.assertEqual(kw["metavar"], "PATH=SHA256")
         install = self.fn("install")
-        guard = self.guard(install, 'args.replace_claude_instruction and provider != "claude"')
+        usage = self.fn("_install_usage_error")
+        check = self.one(install, "_install_usage_error")
+        self.assertEqual(ast.unparse(check), "_install_usage_error(provider, args, register_hooks)")
+        guard = self.guard(usage, 'args.replace_claude_instruction and provider != "claude"')
         self.assertTrue(any(isinstance(item, ast.Return) for item in guard.body))
         grant = next(item for item in ast.walk(install)
                      if isinstance(item, ast.Assign)
                      and any(isinstance(t, ast.Name) and t.id == "instruction_grants"
                              for t in item.targets))
+        refusal = self.guard(install, "issue is not None")
+        self.assertLess(check.lineno, refusal.lineno)
+        self.assertTrue(any(isinstance(node, ast.Return) for node in refusal.body))
+        self.assertLess(refusal.lineno, grant.lineno)
         self.assertIsInstance(grant.value, ast.IfExp)
         self.assertEqual(ast.unparse(grant.value.test), "args.replace_claude_instruction")
         self.assertEqual(ast.unparse(grant.value.orelse), "{}")
@@ -79,7 +89,7 @@ class SelectedClaudeInstructionWiringTests(unittest.TestCase):
         admission = next(node for node in ast.walk(install) if isinstance(node, ast.If)
                          and shape(node.test) == shape(expression("selected_requested")))
         self.require(admission, "transaction_paths.append(target / _PROVIDER_RECEIPT_NAME)")
-        transaction = self.one(install, "_InstallTransaction")
+        transaction = install_transaction(install)
         self.assertLess(admission.lineno, transaction.lineno)
         self.assertTrue(any(kw.arg == "track_fresh_files" and
                             contains(kw.value, "fresh_receipt is not None or selected_requested")
@@ -219,8 +229,7 @@ class SelectedClaudeInstructionWiringTests(unittest.TestCase):
             self.assertLess(conflict.end_lineno, self.one(final, name).lineno)
         self.assertEqual(calls(final, "dumps"), [])
         self.require(final, "batch.payload")
-        checks = calls(final, "_assert_selected_replacement")
-        self.assertEqual(len(checks), 2)
+        checks = require_replacement_checks(self, final)
         self.assertLess(checks[0].lineno, collect.lineno)
         self.assertGreater(checks[1].lineno, self.one(final, "_publish_bound_provider_receipt").lineno)
 
@@ -328,12 +337,9 @@ class SelectedClaudeInstructionWiringTests(unittest.TestCase):
         self.assertIn("selected_updates=selected_updates", ast.unparse(final))
         self.assertEqual(calls(install, "_record_selected_provider_receipt"), [])
         self.assertEqual(calls(install, "_record_fresh_provider_receipt"), [])
-        commit = self.one(install, "commit")
-        self.assertLess(final.end_lineno, commit.lineno)
         scope = next(node for node in ast.walk(install) if isinstance(node, ast.With)
                      and any(ast.unparse(item.context_expr) == "transaction" for item in node.items))
-        self.assertIs(scope.body[-2].value, final)
-        self.assertIs(scope.body[-1].value, commit)
+        require_receipt_settlement(self, install, scope, final)
 
 
 if __name__ == "__main__":

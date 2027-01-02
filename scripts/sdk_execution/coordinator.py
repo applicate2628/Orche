@@ -23,6 +23,7 @@ import types
 import re
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ._async import drain_owned
 from .contracts import ExecutionRequest, ExecutionResult, json_text
 
 if TYPE_CHECKING:
@@ -146,6 +147,14 @@ def _sync_method(owner: object, name: str) -> Any:
     return method
 
 
+def _check_cancellation() -> None:
+    # A pending cancel is only injected at a suspension point. An SDK
+    # restoration or pending tool can run synchronously all the way through.
+    caller = asyncio.current_task()
+    if caller is not None and caller.cancelling():
+        raise asyncio.CancelledError()
+
+
 class AgentsCoordinator:
     """One selected coordinator and one execution tool, with no launch on import.
 
@@ -213,11 +222,14 @@ class AgentsCoordinator:
             if session is not None else None
         )
 
+    def _check_session(self) -> None:
+        if self._session is not None and self._session.session_id != self._session_id:
+            raise CoordinatorBindingError("selected session identity changed")
+
     def _current(
         self, request_id: str, expected: ExecutionRequest | None, effect: str, *, preflight: bool = True
     ) -> ExecutionRequest:
-        if self._session is not None and self._session.session_id != self._session_id:
-            raise CoordinatorBindingError("selected session identity changed")
+        self._check_session()
         request = self._authority.resolve(request_id)
         if not isinstance(request, ExecutionRequest):
             raise CoordinatorBindingError("owner did not resolve an ExecutionRequest")
@@ -258,6 +270,12 @@ class AgentsCoordinator:
                 if inspect.iscoroutine(decision):
                     decision.close()
                 raise CoordinatorBindingError("assert_current must raise on denial and return None on success")
+        if preflight:
+            # Check the admitted call shape before a model turn or one-use
+            # claim. The executor may have changed since composition.
+            _require_call(getattr(self._executor, "execute", None), "Executor.execute", request, asynchronous=True)
+        # Preflight and authority callbacks can change a caller-owned Session.
+        self._check_session()
         return request
 
     def _prepare(self, request_id: str, effect: str) -> tuple[Any, Any, Any, Any, ExecutionRequest]:
@@ -272,16 +290,17 @@ class AgentsCoordinator:
             if request_id != bound_request_id:
                 raise CoordinatorBindingError("model requested an unbound request identity")
             current = self._current(request_id, request, "execute")
+            _check_cancellation()
             result = await self._executor.execute(current)
-            if asyncio.current_task().cancelling():
-                # The executor may consume cancellation to drain and persist
-                # its result. Keep that receipt, but do not deliver tool output.
-                raise asyncio.CancelledError()
+            # The executor may consume cancellation to drain and persist
+            # its result. Keep that receipt, but do not deliver tool output.
+            _check_cancellation()
             if not isinstance(result, ExecutionResult) or result.request != current:
                 raise CoordinatorBindingError("executor returned evidence for another request")
             # Completed artifacts are not a fresh launch conflict. Recheck only
             # current identity/authority here, preserving the executor receipt.
             self._current(request_id, current, "executor_result", preflight=False)
+            _check_cancellation()
             return json_text(result.to_tool_output())
 
         bound_request_id = request_id
@@ -297,9 +316,7 @@ class AgentsCoordinator:
             async def on_llm_start(self, context, agent, system_prompt, input_items):
                 from .runtime import SdkReviewExecutor
 
-                caller = asyncio.current_task()
-                if caller is not None and caller.cancelling():
-                    raise asyncio.CancelledError()
+                _check_cancellation()
                 executor = coordinator._executor
                 if issubclass(type(executor), SdkReviewExecutor):
                     await executor._prepare_worker_sdk_for_model(
@@ -308,9 +325,9 @@ class AgentsCoordinator:
                             bound_request_id, request, "coordinator_model", preflight=False,
                         ),
                     )
-                if caller is not None and caller.cancelling():
-                    raise asyncio.CancelledError()
+                _check_cancellation()
                 coordinator._current(bound_request_id, request, "coordinator_model")
+                _check_cancellation()
 
         agent = sdk.Agent(
             name="Orchestrarium admitted executor",
@@ -346,30 +363,51 @@ class AgentsCoordinator:
                           session=self._session, asynchronous=True)
         return sdk, agent, CurrentAuthorityHooks(), config, request
 
-    async def run(self, request_id: str) -> Any:
-        """Run the explicit coordinator, after current owner admission checks."""
-        sdk, agent, hooks, config, _ = self._prepare(request_id, "coordinator_start")
-        return await sdk.Runner.run(
+    def _check_handoff(self, request_id: str, request: ExecutionRequest, effect: str) -> None:
+        # Setup and claim callbacks can change admission without changing the
+        # Session ID. Recheck the owner without repeating launch preflight.
+        _check_cancellation()
+        self._current(request_id, request, effect, preflight=False)
+        _check_cancellation()
+
+    async def _run_sdk(
+        self, request_id: str, prepared: tuple[Any, Any, Any, Any, ExecutionRequest], run_input: Any,
+    ) -> Any:
+        sdk, agent, hooks, config, request = prepared
+        result = await sdk.Runner.run(
             agent,
-            input=json_text({"admitted_request_id": request_id}),
+            input=run_input,
             context={},
             max_turns=self._max_turns,
             hooks=hooks,
             run_config=config,
             **({"session": self._session} if self._session is not None else {}),
         )
+        # Session bookkeeping may await after the tool returns to the SDK.
+        # Recheck the original binding at caller delivery without re-launching.
+        self._check_handoff(request_id, request, "executor_result")
+        return result
 
+    async def run(self, request_id: str) -> Any:
+        """Run the explicit coordinator, after current owner admission checks."""
+        prepared = self._prepare(request_id, "coordinator_start")
+        _, _, _, _, request = prepared
+        run_input = json_text({"admitted_request_id": request_id})
+        self._check_handoff(request_id, request, "coordinator_start")
+        return await self._run_sdk(request_id, prepared, run_input)
 
     async def resume(self, request_id: str, snapshot_id: str) -> Any:
         """Resume only a verified owner-held snapshot with fresh effect bindings."""
         snapshot_id = _identifier(snapshot_id, "snapshot_id")
         claim = _sync_method(self._authority, "claim_resume")
-        sdk, agent, hooks, config, request = self._prepare(request_id, "coordinator_resume")
+        prepared = self._prepare(request_id, "coordinator_resume")
+        sdk, agent, _, _, request = prepared
         # Resume support is required only for resume, and must be checked before
         # the owner atomically consumes its authenticated one-use snapshot.
         _require_call(getattr(getattr(sdk, "RunState", None), "from_json", None),
                       "RunState.from_json", agent, {}, context_override={},
                       strict_context=True, asynchronous=True)
+        self._check_handoff(request_id, request, "coordinator_resume")
         snapshot = claim(request, snapshot_id)
         if not isinstance(snapshot, dict):
             raise CoordinatorBindingError("resume owner did not return a verified snapshot object")
@@ -384,21 +422,18 @@ class AgentsCoordinator:
         saved_turns = snapshot.get("max_turns")
         if type(saved_turns) is not int or not 1 <= saved_turns <= self._max_turns:
             raise CoordinatorBindingError("saved turn bound exceeds or omits the selected bound")
+        # A claim callback may have switched sessions or observed shutdown.
+        # Keep the claim consumed and stop before SDK deserialization.
+        self._check_handoff(request_id, request, "coordinator_resume")
         state = await sdk.RunState.from_json(
             agent, snapshot, context_override={}, strict_context=True
         )
         # Deserialization may await. A saved approval or a check made before it
         # cannot authorize the resumed pending effect or a later model invocation.
         self._current(request_id, request, "coordinator_resume")
-        return await sdk.Runner.run(
-            agent,
-            input=state,
-            context={},
-            max_turns=self._max_turns,
-            hooks=hooks,
-            run_config=config,
-            **({"session": self._session} if self._session is not None else {}),
-        )
+        _check_cancellation()
+        return await self._run_sdk(request_id, prepared, state)
+
 
 def create_review_coordinator(
     *, model: Any, coordinator_binding: str, authority: CoordinatorAuthority | None = None,
@@ -513,6 +548,14 @@ class ChildLeadCoordinator:
         return encoded
 
     async def run(self):
+        _check_cancellation()
+        result = await self._run_child()
+        # A synchronous close can finish after its caller disconnects.
+        # Withhold the reply without revoking an already archived child.
+        _check_cancellation()
+        return result
+
+    async def _run_child(self):
         from .runtime import SdkCoordinationWorker, SdkReviewExecutor, RuntimeBindingError
         from .coordination import validate_intent, validate_child_choice
         from .contracts import strict_json
@@ -521,9 +564,11 @@ class ChildLeadCoordinator:
         self._used = True
         assignment = self._authority.resolve_child(self._child_id)
         self._current(assignment, "child_start")
+        cancel_task = None
         try:
             while True:
                 projection = self._projection(assignment)
+                _check_cancellation()
                 state = validate_child_choice(projection)
                 completed_ids = set(state["completed_request_ids"])
                 unavailable_ids = {row["request_id"] for row in state["unavailable_results"]}
@@ -539,6 +584,7 @@ class ChildLeadCoordinator:
                     return {"status": "needs-reconciliation", "child_id": assignment.child_id,
                             "unavailable_results": state["unavailable_results"]}
                 self._current(assignment, "child_decision_prepare")
+                _check_cancellation()
                 worker = self._factory(assignment, projection)
                 if type(worker) is not SdkCoordinationWorker:
                     raise CoordinatorBindingError("actual coordination worker required")
@@ -548,6 +594,7 @@ class ChildLeadCoordinator:
                     # The candidate factory is effect-free. Recover canonical
                     # received intent before spending another inference call.
                     intent = recover(assignment, worker, projection)
+                    _check_cancellation()
                     if isinstance(intent, dict) and intent.get("status") == "needs-reconciliation":
                         return {**intent, "child_id": assignment.child_id}
                 if intent is None:
@@ -557,14 +604,15 @@ class ChildLeadCoordinator:
                         raise CoordinatorBindingError("decision does not bind current child projection")
                     if self._authority.validate_decision(assignment, decision_request, projection) is not None:
                         raise CoordinatorBindingError("decision authority must return None")
+                    _check_cancellation()
                     self.active_executor = worker
                     self.decisions.append(worker)
                     observation = await worker(decision_request)
-                    if asyncio.current_task().cancelling():
-                        raise asyncio.CancelledError()
                     self.active_executor = None
+                    _check_cancellation()
                     intent = strict_json(validate_intent(observation.result.intent_json, decision_request))
                 self._current(assignment, "child_decision_received")
+                _check_cancellation()
                 if intent["action"] == "propose":
                     # This is data, not delegation or lifecycle authority. The
                     # owner verifies the actual received source and records its
@@ -572,6 +620,7 @@ class ChildLeadCoordinator:
                     self._authority.submit_child_proposal(assignment, worker, intent["proposal"])
                     continue
                 current_projection = self._projection(assignment)
+                _check_cancellation()
                 if current_projection != projection:
                     previous_state = strict_json(projection)
                     current_state = strict_json(current_projection)
@@ -592,7 +641,8 @@ class ChildLeadCoordinator:
                                {item["request_id"] for item in current_state["catalog"]} for row in rows):
                             return {"status":"needs-host-refresh", "child_id":assignment.child_id}
                 if intent["action"] == "cancel":
-                    return await self._authority.cancel_child(assignment)
+                    cancel_task = asyncio.create_task(self._authority.cancel_child(assignment))
+                    return await asyncio.shield(cancel_task)
                 if intent["action"] == "finish":
                     return self._authority.receive_child_result(assignment)
                 request_id = intent["request_id"]
@@ -603,11 +653,11 @@ class ChildLeadCoordinator:
                 if executor.validate_request() != request:
                     raise CoordinatorBindingError("child executor binding mismatch")
                 self._current(assignment, "child_delegate")
+                _check_cancellation()
                 self.active_executor = executor
                 try:
                     result = await executor.execute(request)
-                    if asyncio.current_task().cancelling():
-                        raise asyncio.CancelledError()
+                    _check_cancellation()
                 except Exception as failure:
                     # A canonical attempted operation remains unavailable, never
                     # replayed. Its failure need not stop independent ready tasks.
@@ -632,10 +682,12 @@ class ChildLeadCoordinator:
                 raise
             return {"status":"needs-host-refresh", "child_id":assignment.child_id}
         except asyncio.CancelledError as cancellation:
-            # Concrete executor cancellation drains its owned process before
-            # this lifecycle owner settles or preserves the uncertain child.
+            # Revocation may already have taken effect. Drain the same owner
+            # through repeated cancellation without replaying its request.
             try:
-                await self._authority.cancel_child(assignment)
+                if cancel_task is None:
+                    cancel_task = asyncio.create_task(self._authority.cancel_child(assignment))
+                await drain_owned(cancel_task)
             except (Exception, asyncio.CancelledError) as settlement:
                 BaseException.add_note(cancellation, f"Child cancellation settlement also failed: {type(settlement).__name__[:80]}")
             raise

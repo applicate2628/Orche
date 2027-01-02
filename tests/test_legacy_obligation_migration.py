@@ -2728,25 +2728,7 @@ def test_checker_enforces_migration_schema_runbook_fixture_and_pointer_parity(tm
     assert telemetry["canonical-command-blocks"] == 3
     assert telemetry["failure-ids"] >= 16
 
-    copied = (
-        "shared/schemas/agent-runs.schema.json",
-        "scripts/validate-work-item-state.py",
-        "scripts/agent-run-ledger.py",
-        "scripts/mutate-work-item.py",
-        "docs/work-item-execution-tracking.md",
-        "README.md",
-        "INSTALL.md",
-        "shared/references/subagent-operating-model.md",
-        "tests/fixtures/legacy-obligation-migration/baseline.json",
-        "tests/fixtures/agent-run-ledger/legacy-obligation-migration-v2/agent-runs.jsonl",
-        "tests/fixtures/agent-run-ledger/legacy-obligation-migration-v2/expected.json",
-    )
-    for relative in copied:
-        source = ROOT / relative
-        target = tmp_path / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-
+    copied_migration_contract_root(tmp_path)
     checker.check_legacy_migration_contract(tmp_path)
     runbook = tmp_path / "docs" / "work-item-execution-tracking.md"
     original = runbook.read_bytes()
@@ -2832,12 +2814,11 @@ def test_rollup_exposes_raw_and_effective_migration_counts(tmp_path: Path) -> No
 
 
 def copied_migration_contract_root(tmp_path: Path) -> Path:
+    checker = load_script(ROOT / "scripts" / "check-agent-run-ledger-contract.py", "migration_documentation_sources")
     copied_files = (
         "tests/fixtures/legacy-obligation-migration/baseline.json",
-        "README.md",
-        "INSTALL.md",
+        *checker.RECOVERY_POINTERS,
         "docs/work-item-execution-tracking.md",
-        "shared/references/subagent-operating-model.md",
         "shared/schemas/agent-runs.schema.json",
         "scripts/agent-run-ledger.py",
         "scripts/check-work-items-state.py",
@@ -2970,17 +2951,41 @@ def test_lifecycle_write_boundary_original_public_cases(tmp_path: Path, monkeypa
     if case.endswith("link"):
         output.parent.parent.mkdir(parents=True, exist_ok=True)
         output.parent.symlink_to(outside, target_is_directory=True)
+    held_receipt = case == "receipt-swap" and sys.platform == "win32"
     if case.endswith("swap"):
         output.parent.mkdir(parents=True, exist_ok=True)
         original = module._atomic_write
+        admitted = output.parent.stat()
+        retained = output.parent.with_name("retained-parent")
+        blocked = []
+
+        def substitute():
+            output.parent.rename(retained)
+            output.parent.symlink_to(outside, target_is_directory=True)
+
         def swapped(path, data, **kwargs):
             if path == output:
-                path.parent.rename(path.parent.with_name("retained-parent"))
-                path.parent.symlink_to(outside, target_is_directory=True)
+                if held_receipt:
+                    # The admitted directory denies delete sharing until the call returns.
+                    try:
+                        path.parent.rename(retained)
+                    except PermissionError as exc:
+                        blocked.append(exc.winerror)
+                        raise
+                    pytest.fail("renamed a held Windows write parent")
+                substitute()
             return original(path, data, **kwargs)
         monkeypatch.setattr(module, "_atomic_write", swapped)
     result = module.main(args)
     diagnostic = capsys.readouterr().out
+    if held_receipt:
+        assert blocked == [32] and "WI-IO:" in diagnostic
+        assert output.parent.stat().st_ino == admitted.st_ino and not retained.exists()
+        assert not output.exists()
+    elif case.endswith("swap"):
+        # main also reports failed rename/link creation as an I/O refusal.
+        assert retained.stat().st_ino == admitted.st_ino
+        assert output.parent.is_symlink() and output.parent.samefile(outside)
     assert (outside / "sentinel").read_bytes() == b"outside sentinel"
     assert sorted(path.name for path in outside.iterdir()) == ["sentinel"]
     after = (item / "agent-runs.jsonl").read_bytes()
@@ -2996,6 +3001,10 @@ def test_lifecycle_write_boundary_original_public_cases(tmp_path: Path, monkeypa
         else:
             assert after.startswith(ledger_before) and len(after.splitlines()) == len(ledger_before.splitlines()) + 1
             monkeypatch.setattr(module, "_atomic_write", original)
+            if held_receipt:
+                # Now the handle has closed. Actually substitute the parent before replay.
+                substitute()
+            assert output.parent.is_symlink() and output.parent.samefile(outside)
             assert module.main(args) == 1
             assert "WI-LEDGER-MIGRATION-RECEIPT-MISMATCH" in capsys.readouterr().out
             assert (item / "agent-runs.jsonl").read_bytes() == after

@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from process_supervision import process_runner as processes
 from process_supervision.sdk_worker import run_sdk_worker
-from sdk_execution.contracts import ExecutionRequest, ExecutionResult, ReviewResult, Finding, json_text
+from sdk_execution.contracts import ExecutionRequest, ExecutionResult, ReviewResult, TaskResult, Finding, json_text
 from sdk_execution.receiving import receive_terminal, terminal_payload
 from sdk_execution.worker import encode_frame
 from provider_prompt import ProviderOutputContext
@@ -37,12 +37,14 @@ def fixture_request(item):
 
 
 def synthetic_observation(monkeypatch, request, *, alter_process=None, review=None, runtime_selection=None, sdk_config=None, usage=None):
+    identity = (request.external_evidence_run_id, request.artifact_id, request.role)
+    task = TaskResult(*identity, "Completed task.") if request.result_kind == "task" else None
     result = ExecutionResult(
         request=request, status="completed", provider_status="completed",
         native_thread_id="fixture-thread", native_turn_id="fixture-turn",
         usage_json=json_text(usage) if usage is not None else None,
         sdk_execution_json=json_text(sdk_config if sdk_config is not None else {**SDK_CONFIG, "model": request.model, "effort": request.effort, "accountBinding": request.account_binding}), protocol_closed=True,
-        review=review or ReviewResult(request.external_evidence_run_id, request.artifact_id, request.role, "PASS", ()),
+        task=task, review=None if task else review or ReviewResult(*identity, "PASS", ()),
     )
     with processes.ProcessRunnerV1() as owner:
         def simulated_run(process_request, *, dialogue):
@@ -106,6 +108,23 @@ def test_exact_review_result_settles_real_ledger_and_replays(monkeypatch, tmp_pa
     assert terminal["actualExecutionPath"] == "direct-external-sdk"
     before = (item / "agent-runs.jsonl").read_bytes()
     assert receive_terminal(item, request, observation, **options) == terminal
+    # A successful settlement can be replayed, but the independent readback
+    # must still describe precisely the artifact and scope we just received.
+    import provider_prompt as owner
+    readback = owner.read_back_external_terminal
+    size = artifact.stat().st_size
+
+    def changed(*args, **kwargs):
+        return {**readback(*args, **kwargs), **drift}
+
+    monkeypatch.setattr(owner, "read_back_external_terminal", changed)
+    for drift in (
+        {"artifact": "reviews/other.md"}, {"artifactRevision": "0" * 64},
+        {"artifactSizeBytes": size + 1}, {"artifactSizeBytes": float(size)},
+        {"scope": ["other"]},
+    ):
+        with pytest.raises(ValueError, match="SDK terminal persisted readback mismatch"):
+            receive_terminal(item, request, observation, **options)
     assert (item / "agent-runs.jsonl").read_bytes() == before
 
 
@@ -228,6 +247,97 @@ def test_runtime_receiving_owns_materialization_and_actual_ledger(monkeypatch, t
         owner.Control(ledger=run.selection.work_item, ledger_max_events=100, ledger_max_bytes=1048576),
         "codex", run.request.external_dispatch_id)
     assert readback == terminal
+
+
+def test_unbound_legacy_review_fallback_cannot_settle_consultant_task(monkeypatch, tmp_path):
+    item = prepare_valid_work_item(tmp_path)
+    args = sdk_launch_args()
+    for flag in ("--role", "--execution-role", "--assigned-role"):
+        args[args.index(flag) + 1] = "consultant"
+    admitted = run_ledger(item, *args)
+    assert admitted.returncode == 0, admitted.stderr
+    request = dataclasses.replace(fixture_request(item), role="consultant", result_kind="task")
+    observation = synthetic_observation(monkeypatch, request)
+    context = ProviderOutputContext(())
+    payload = terminal_payload(request, observation, output_context=context, admitted_sdk_execution=SDK_CONFIG)
+    (item / receive_options()["artifact"]).write_bytes((payload["resultText"] + "\n").encode("utf-8"))
+    before = (item / "agent-runs.jsonl").read_bytes()
+    with pytest.raises(ValueError, match="launch commitment missing"):
+        receive_terminal(item, request, observation, **receive_options(),
+                         ledger_max_events=100, ledger_max_bytes=1048576, output_context=context)
+    assert (item / "agent-runs.jsonl").read_bytes() == before
+
+
+@pytest.mark.parametrize("artifact_exists", [False, True])
+def test_replaced_launch_cannot_receive_old_worker_result(monkeypatch, tmp_path, artifact_exists):
+    from sdk_execution.receiving import receive_runtime_run
+    run = runtime_run_fixture(monkeypatch, tmp_path)
+    item = Path(run.selection.work_item)
+    artifact = item / receive_options()["artifact"]
+    ledger = item / "agent-runs.jsonl"
+    # Only the launch time changes. Dispatch IDs and the request commitment
+    # still match the earlier attempt retained by the worker owner.
+    launch = json.loads(ledger.read_bytes())
+    launch["startedAt"] = launch["updatedAt"] = "2026-10-23T10:00:30Z"
+    ledger.write_bytes((json_text(launch) + "\n").encode("utf-8"))
+    before = ledger.read_bytes()
+    if artifact_exists:
+        # Simulate interruption after receipt creation, before settlement.
+        payload = terminal_payload(run.request, run.observation, output_context=run.output_context,
+                                   admitted_sdk_execution=launch["sdkExecution"])
+        content = (payload["resultText"] + "\n").encode("utf-8")
+        artifact.write_bytes(content)
+        with pytest.raises(ValueError, match="admitted launch changed"):
+            receive_terminal(item, run.request, run.observation, **receive_options(),
+                             ledger_max_events=100, ledger_max_bytes=1048576, output_context=run.output_context)
+        assert artifact.read_bytes() == content
+    else:
+        with pytest.raises(ValueError, match="admitted launch changed"):
+            receive_runtime_run(run, **receive_options())
+        assert not artifact.exists()
+    assert ledger.read_bytes() == before
+
+
+def test_launch_alias_cannot_create_a_receipt(monkeypatch, tmp_path):
+    from sdk_execution.receiving import receive_runtime_run
+    run = runtime_run_fixture(monkeypatch, tmp_path)
+    item = Path(run.selection.work_item)
+    ledger = item / "agent-runs.jsonl"
+    launch = json.loads(ledger.read_bytes())
+    alias_id = launch["runId"].upper()
+    assert alias_id != launch["runId"] and alias_id.casefold() == launch["runId"].casefold()
+    alias = {**launch, "runId": alias_id, "externalDispatchId": alias_id}
+    for rows in ((alias,), (launch, alias)):
+        changed = ("\n".join(map(json_text, rows)) + "\n").encode("utf-8")
+        ledger.write_bytes(changed)
+        with pytest.raises(ValueError):
+            receive_runtime_run(run, **receive_options())
+        assert ledger.read_bytes() == changed
+        assert not (item / receive_options()["artifact"]).exists()
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_late_result_cannot_create_another_receipt(monkeypatch, tmp_path, blocked):
+    from sdk_execution.receiving import receive_runtime_run
+    failure = (lambda p: dataclasses.replace(p, target_exit_code=1)) if blocked else None
+    run = runtime_run_fixture(monkeypatch, tmp_path, alter_process=failure)
+    item = Path(run.selection.work_item)
+    terminal = receive_runtime_run(run, **receive_options())
+    assert terminal["status"] == ("blocked" if blocked else "completed")
+    ledger = item / "agent-runs.jsonl"
+    artifact = item / terminal["artifact"]
+    before = ledger.read_bytes(), artifact.read_bytes()
+
+    late = {**receive_options(), "artifact": "reviews/late.json"}
+    with pytest.raises(ValueError):
+        receive_runtime_run(run, **late)
+    assert not (item / late["artifact"]).exists()
+    assert (ledger.read_bytes(), artifact.read_bytes()) == before
+    # A lost acknowledgement can still be reconciled against the exact receipt.
+    assert receive_terminal(item, run.request, run.observation, **receive_options(),
+                            ledger_max_events=100, ledger_max_bytes=1048576,
+                            output_context=run.output_context) == terminal
+    assert ledger.read_bytes() == before[0]
 
 
 def test_observed_versions_are_unpinned_retained_scanned_and_artifact_bound(monkeypatch, tmp_path):

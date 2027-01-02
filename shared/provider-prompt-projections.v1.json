@@ -9,12 +9,12 @@
     },
     "provider_prompt.py": {
       "source": "scripts/provider_prompt.py",
-      "sha256": "3c95a726b871e2bbaf5366f2862d4f8ad69a1946ec9af42a69201dd47294e114",
+      "sha256": "b3088eace247ebdaec13dd58d15885465bbe1d21e45a565875e6ce5c4034d267",
       "destination": "scripts/provider_prompt.py"
     },
     "process_supervision/process_runner.py": {
       "source": "scripts/process_supervision/process_runner.py",
-      "sha256": "a9afcba1856893451f324178e91bdeae4b7dcdab3c1c85ba6e404bef5592ec58",
+      "sha256": "ae29bba7da0386ed2a0b027fa4488bda38fab1fa34ac2cc2e96cfe82bd3653fa",
       "destination": "scripts/process_supervision/process_runner.py"
     },
     "invoke-codex-prompt.py": {
@@ -64,7 +64,7 @@
     },
     "sdk_execution/_async.py": {
       "source": "scripts/sdk_execution/_async.py",
-      "sha256": "32a9b033c7267ae99359892cf2c955a5f27d6eca383c45ee9d177ac3dcfa754a",
+      "sha256": "2d4cb3a0600f8d1a3c5745530fbdc133fe157525d68c513ff141a55dc91be01a",
       "destination": "scripts/sdk_execution/_async.py"
     },
     "sdk_execution/acp_streams.py": {
@@ -80,12 +80,12 @@
     "sdk_execution/copilot.py": {
       "source": "scripts/sdk_execution/copilot.py",
       "destination": "scripts/sdk_execution/copilot.py",
-      "sha256": "b4e64b93e5798dee41daa0e672f232c2e97f9236c0b1e033d243f7eda31c9523"
+      "sha256": "c34f8db09ac65c0655eb776c0ef4185f331a8f089baf10be74a0ace0a06a2cc6"
     },
     "sdk_execution/codex.py": {
       "source": "scripts/sdk_execution/codex.py",
       "destination": "scripts/sdk_execution/codex.py",
-      "sha256": "7713c312bc2a67bda62f9600339fe47c80c2add3281c4903e7e12d7314340a12"
+      "sha256": "ea6833abe1f9116761d3ae553572a734af860d936c9fef8057ab3149007bfb48"
     },
     "sdk_execution/codex_tools.py": {
       "source": "scripts/sdk_execution/codex_tools.py",
@@ -104,7 +104,7 @@
     },
     "sdk_execution/coordinator.py": {
       "source": "scripts/sdk_execution/coordinator.py",
-      "sha256": "8c3f47eeb620c80300d8297bfd9e608b93d99dc5becd2900eb940d486c8f3f3c",
+      "sha256": "c3fbe2bbd0bfc1ca290d6bf99ab7c0bb137734ed9b2d88df0643757557df648e",
       "destination": "scripts/sdk_execution/coordinator.py"
     },
     "sdk_execution/coordination.py": {
@@ -134,7 +134,7 @@
     },
     "sdk_execution/kimi.py": {
       "source": "scripts/sdk_execution/kimi.py",
-      "sha256": "42a0896b0b9d367c3598d61b9f251826c2956f3a6a4f25ad5e3d551a0c229f9a",
+      "sha256": "cf1ad7476dc7579d740705d476dee4f15538f46f86dfcc73f66af9eefcfe0d90",
       "destination": "scripts/sdk_execution/kimi.py"
     },
     "sdk_execution/mimo.py": {
@@ -149,23 +149,28 @@
     },
     "sdk_execution/receiving.py": {
       "source": "scripts/sdk_execution/receiving.py",
-      "sha256": "5a570556871fe13e245a151027e566ac54a3d047e509fe470f84e0d10ca25afb",
+      "sha256": "656abfe625c58c4a489589cc462db66f6ee7fac1901ef82b43c7259408296984",
       "destination": "scripts/sdk_execution/receiving.py"
     },
     "sdk_execution/runtime.py": {
       "source": "scripts/sdk_execution/runtime.py",
       "destination": "scripts/sdk_execution/runtime.py",
-      "sha256": "415e4219960941241baf45e4f8c6dfdccd79fcd9eb9e411681f4a1292800144a"
+      "sha256": "e9c90ae9ef62d17bbf79a234b5602d6ddfeb26790cbf6cfa4a981ac8bb4ad3fb"
     },
     "sdk_execution/worker.py": {
       "source": "scripts/sdk_execution/worker.py",
-      "sha256": "97cb134b4a8a3ea2985ea028c32e804dc646c3165e023c2f9ffaf8c58f0df69d",
+      "sha256": "3276627d7d5596c0b1b9c35da3c70e52a1f1fff53daf480422a718243d69defb",
       "destination": "scripts/sdk_execution/worker.py"
     },
     "sdk_execution/native_binding.py": {
       "source": "scripts/sdk_execution/native_binding.py",
       "sha256": "5a865cbb6fd9b0580d1fc08ea090d4339e26dc1caaa43cfdb1462fb37b7b5d93",
       "destination": "scripts/sdk_execution/native_binding.py"
+    },
+    "process_supervision/codex_stages.py": {
+      "source": "scripts/process_supervision/codex_stages.py",
+      "sha256": "bfc0622a53c5732fe761d939824937014153890334910d17e63115758c69e706",
+      "destination": "scripts/process_supervision/codex_stages.py"
     }
   }
 }

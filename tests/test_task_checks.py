@@ -77,3 +77,72 @@ def test_changed_checkout_invalidates_a_clean_test_result(tmp_path, monkeypatch)
 
     monkeypatch.setattr(pytest, "main", changed)
     assert task_checks.main(["--run", "A"]) == 1
+
+
+def test_estimate_deduplicates_dependencies_and_stops_at_accepted_rows(tmp_path, monkeypatch, capsys):
+    docs = inputs(tmp_path)
+    monkeypatch.setattr(task_checks, "DOCS", docs)
+    sheet = docs / "orche-2.0-work.csv"
+    sheet.write_text(
+        "task,scope,requires,total_low,total_high\n"
+        "A,Windows,B C,1,2\n"
+        "B,Windows,C D,0.5,1\n"
+        "C,Windows accepted,D,1,3\n"
+        "D,Windows,,2,4\n"
+        "E,Hub,D,3,5\n"
+        "F,Windows,D F,1,1\n"
+        "G,Unit,,0.5,1\n", encoding="utf-8")
+    assert task_checks.main(["--estimate", "A", "E", "B"]) == 0
+    assert "4 open tasks | 6.5–12 person-days" in capsys.readouterr().out
+    assert task_checks.main(["--estimate", "C"]) == 0
+    assert "0 open tasks | 0–0 person-days" in capsys.readouterr().out
+    for task in ("F", "G", "UNKNOWN"):
+        with pytest.raises(SystemExit, match="2"):
+            task_checks.main(["--estimate", "A", task])
+        assert not capsys.readouterr().out
+
+
+def test_breakdown_attributes_checks_once_and_refuses_stale_totals(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(task_checks, "DOCS", tmp_path)
+    sheet = tmp_path / "orche-2.0-work.csv"
+    rows = (
+        "task,scope,work,requires,change_low,change_high,check_low,check_high,total_low,total_high\n"
+        "A,Windows,Refactor,D,1,2,0.5,1,1.5,3\n"
+        "B,Windows,Integration,A,2,4,1,2,3,6\n"
+        "C,Windows,Check,A B,0,0,2,3,2,3\n"
+        "D,Windows accepted,Change,,4,5,1,2,5,7\n"
+    )
+    sheet.write_text(rows, encoding="utf-8")
+    assert task_checks.main(["--breakdown", "A", "C"]) == 0
+    output = capsys.readouterr().out
+    assert "3 open tasks | 6.5–12 person-days" in output
+    assert "Refactor | 1 | 1–2 | 0.5–1 | 1.5–3" in output
+    assert "Total | 3 | 3–6 | 3.5–6 | 6.5–12" in output
+    assert "No open prerequisites | A\n" in output
+    for replacement in ("1,2,0.5,1,1.5,4", "1,2,1,0.5,2,2.5", "1,2,,1,1.5,3"):
+        sheet.write_text(rows.replace("1,2,0.5,1,1.5,3", replacement), encoding="utf-8")
+        for mode in ("--estimate", "--breakdown"):
+            with pytest.raises(SystemExit, match="2"):
+                task_checks.main([mode, "C"])
+            assert not capsys.readouterr().out
+
+
+def test_windows_receipt_requires_team_and_pool_work_without_optional_scopes():
+    """A missing grant dependency must not make a smaller QA1 look complete."""
+    rows = task_checks._index("work", "task")
+    pending = ["QA1"]
+    reached = set()
+    while pending:
+        key = pending.pop()
+        if key in reached:
+            continue
+        reached.add(key)
+        row = rows[key]
+        assert row["scope"] in {"Windows", "Windows accepted"}, key
+        if row["scope"] == "Windows":
+            pending.extend(row["requires"].split())
+
+    assert {"RUN3", "RUN5", "ADM1", "ADM2", "OBS1", "BIL3"} <= reached
+    assert {k for k, row in rows.items() if row["scope"] == "Windows"} <= reached
+    assert {"RUN5", "ADM1"} <= set(rows["ADM2"]["requires"].split())
+    assert {"RUN3", "ROU2", "OBS1", "BIL3"} <= set(rows["ADM1"]["requires"].split())

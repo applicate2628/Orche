@@ -377,6 +377,14 @@ def test_named_host_profiles_bind_distinct_private_sources_before_effect(tmp_pat
     ("orche-byok", "wrong", False),
     ("github", "qualified", False),
     (None, "bare", False),
+    (None, "qualified", True),
+    (None, "another-catalog", False),
+    (None, "extra-model", False),
+    (None, "changed-after", True),
+    (None, "not-custom", False),
+    (None, "mixed-provider", False),
+    (None, "changed-shape", True),
+    ("", "qualified", False),
 ])
 def test_fresh_worker_forwards_only_one_official_backend_and_checks_the_readback(
     tmp_path, monkeypatch, reported_provider, reported_model, can_send,
@@ -386,8 +394,33 @@ def test_fresh_worker_forwards_only_one_official_backend_and_checks_the_readback
     selected = replace(selection(tmp_path), auth_mode="copilot-byok-openai", byok_base_url=ENDPOINT)
     req = request()
     sdk = FakeSdk()
-    model = {"qualified": f"orche-byok/{req.model}", "bare": req.model, "wrong": "different"}[reported_model]
-    sdk.rpc.model.get_current = lambda **_: _profile(req, reported_provider, model)
+    qualified = f"orche-byok/{req.model}"
+    model = {"bare": req.model, "wrong": "different"}.get(reported_model, qualified)
+    async def current(**kw):
+        provider = reported_provider
+        if reported_model == "changed-shape" and "send" in sdk.calls:
+            provider = "orche-byok"
+        return await _profile(req, provider, model)
+
+    async def status(**kw):
+        return SimpleNamespace(has_custom_provider=reported_model != "not-custom")
+
+    sdk.rpc.model.get_current = current
+    sdk.rpc.provider = SimpleNamespace(get_status=status)
+    sdk.SessionModelListRequest = SimpleNamespace
+
+    async def catalog(options, **kw):
+        assert options.skip_cache is True
+        assert reported_provider is None and model == qualified
+        different = reported_model == "another-catalog" or (reported_model == "changed-after" and "send" in sdk.calls)
+        rows = [{"id": "foreign/model" if different else qualified}]
+        if reported_model == "mixed-provider":
+            rows[0]["provider"] = "github"
+        if reported_model == "extra-model":
+            rows.append({"id": "foreign/model"})
+        return SimpleNamespace(list=rows, providers=None, auto=None)
+
+    sdk.rpc.model.list = catalog
     monkeypatch.setattr(runtime, "assert_current_launch", lambda *_: None)
     monkeypatch.setattr(copilot, "_load_sdk", lambda: sdk)
     monkeypatch.setattr(copilot, "require_supported_byok_sdk", lambda: None)
@@ -415,7 +448,8 @@ def test_fresh_worker_forwards_only_one_official_backend_and_checks_the_readback
     assert inference["models"][0]["provider"] == "orche-byok"
     assert "COPILOT_BYOK_API_KEY" not in sdk.runtime["env"]
     assert KEY not in repr(result.to_dict()) and KEY not in repr(selected.to_dict())
-    assert result.status == ("completed" if can_send else "incomplete")
+    accepted = can_send and reported_model not in ("changed-after", "changed-shape")
+    assert result.status == ("completed" if accepted else "incomplete")
     assert ("send" in sdk.calls) == can_send
 
 

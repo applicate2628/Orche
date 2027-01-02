@@ -99,6 +99,11 @@ lead -> product-manager -> lead
 
 ### 3.3 Независимые reviewer'ы, которые могут заблокировать merge или release
 
+При поэтапной доставке инструкций за ревью отвечает один рецензент.
+Перед отправкой задачи требуется полный набор допущенных процедур.
+Повторно проверяйте источники и связывайте итоговый результат с конкретным
+запуском. Подтверждение получения пакетов не заменяет независимого решения.
+
 - `performance-reviewer`
 - `security-reviewer`
 - `architecture-reviewer`
@@ -674,9 +679,9 @@ lead -> product-manager -> lead
 5. **Если стоимость merge или coordination выше выигрыша, не параллелизуйте.**
 6. **Independent reviewers должны идти после implementation, а не внутри implementation lane.**
 7. **Ready set.** Lane готова только когда её approved inputs и external prerequisites приняты, owner, scope, one artifact и gate заданы явно, mandatory risk owners известны, marginal benefit положителен и нет unresolved stop condition, human gate, integration conflict или overlapping resource surface.
-8. **Admission choice.** Из текущего ready set допускайте largest useful pairwise-compatible subset. Ранжируйте candidates по priority, critical-path или unblocking value, mandatory risk coverage, marginal benefit, merge cost и pairwise resource isolation. `parallelMode: force` требует eligible refill; это не требование maximum fan-out, если нет дополнительной compatible lane с положительным marginal benefit.
-9. **Capacity discovery.** Если runtime показывает free capacity, считайте текущее значение authoritative. Иначе запускайте по одному ranked candidate до явного capacity refusal от runtime; никогда не выводите и не кэшируйте numeric concurrency cap. Пересчитывайте admission после каждого запуска и каждого lane-settled event.
-10. **Release and refill.** Completed, `BLOCKED`, cancelled и parked lanes освобождают capacity; пополняйте capacity в том же turn, если этому не мешают stop condition, human gate, integration conflict или неположительный marginal benefit. Waiting или long-running lane не должна head-of-line блокировать независимую ready work. Lane, ожидающая external prerequisite, переводится в parked или closed с durable recovery point вместо бессрочного удержания active admission.
+8. **Admission choice.** Из текущего ready set допускайте largest useful pairwise-compatible subset в указанных ниже пределах. Ранжируйте candidates по priority, critical-path или unblocking value, mandatory risk coverage, marginal benefit, merge cost и pairwise resource isolation. `parallelMode: force` требует eligible refill; это не требование maximum fan-out, если нет дополнительной compatible lane с положительным marginal benefit.
+9. **Capacity discovery.** Учитывайте свежие данные о свободной мощности только в указанной области. Перед каждым запуском сверяйте весь объём заявки со всеми ограничениями пользователя, поставщика, среды, бюджета и ресурсов. Для управляемого пула требуется действующее разрешение в пределах текущей цели аккаунта. При неизвестной доступности допускайте в этих пределах по одной полезной задаче в порядке приоритета. Не ищите потолок запусками до отказа. Не вычисляйте и не сохраняйте предполагаемый скрытый лимит. Пересчитывайте допуск после каждого запуска и каждого завершения работы.
+10. **Release and refill.** При завершении, блокировке, отмене или приостановке работы повторите проверку. Освобождайте только подтверждённо свободный ресурс и сохраняйте сомнительные резервы. В том же ходе запускайте допустимую работу в этих пределах, если нет условия остановки, обязательного решения человека, конфликта интеграции или неположительной предельной пользы. Waiting или long-running lane не должна head-of-line блокировать независимую ready work. Lane, ожидающая external prerequisite, переводится в parked или closed с durable recovery point вместо бессрочного удержания active admission.
 11. **Integration serialization.** Integration-owner и работа с shared integration surface выполняются последовательно.
 12. **Execution truth.** Истина о model и effort исходит только из route-authoritative evidence; не выводите эти значения из названия role, provider или requested profile. Если actual runtime metadata отсутствует, записывайте `unspecified by runtime`.
 

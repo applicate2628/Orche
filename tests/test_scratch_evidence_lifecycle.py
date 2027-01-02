@@ -453,9 +453,38 @@ def test_unproven_or_unsafe_delete_fails_before_archive(tmp_path: Path) -> None:
         assert not (root / "work-items" / "archive").exists()
 
 
+@pytest.mark.parametrize("layout", ["checkout", "bare"])
+def test_accepted_artifact_does_not_cover_a_nested_repository(tmp_path: Path, layout: str) -> None:
+    root = tmp_path / "repo"
+    mutator, item, scratch, before = seed_item(root, proof_kind="accepted-artifact")
+    if layout == "bare":
+        subprocess.run(
+            ["git", "init", "-q", "--bare", "--template=", str(scratch)],
+            check=True, timeout=30,
+        )
+        head = scratch / "HEAD"
+    else:
+        # Even an incomplete checkout with mixed-case Git metadata needs its own owner.
+        head = scratch / "checkout" / ".Git" / "HEAD"
+        write(head, "ref: refs/heads/draft\n")
+    original = head.read_bytes()
+    instant = "2026-08-09T01:00:00Z"
+
+    with pytest.raises(mutator.LifecycleError) as raised:
+        mutator.close_item(root, item.name, closure(instant), instant)
+
+    assert raised.value.failure_id == "WI-SCRATCH-UNSAFE-ENTRY"
+    assert item.is_dir() and head.read_bytes() == original
+    assert (scratch / "payload.txt").read_bytes() == before
+
+
 def test_accepted_artifact_proof_checks_hash_marker_and_producer(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     mutator, item, evidence_root, _before = seed_item(root, proof_kind="accepted-artifact")
+    # File names alone do not make an object store.
+    write(evidence_root / "HEAD", "heading")
+    write(evidence_root / "objects", "inventory")
+    (evidence_root / "refs").mkdir()
     instant = "2026-08-09T01:00:00Z"
 
     archived = mutator.close_item(root, "scratch-owner", closure(instant), instant)

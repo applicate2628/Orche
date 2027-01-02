@@ -26,11 +26,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
+    from process_supervision.codex_stages import CodexStages
     from sdk_execution.dispatch import CopilotSdkInstallRequired
 
 try:
     from process_supervision.process_runner import (
         CapturePolicyV1,
+        FAILURE_IDS as PROCESS_FAILURE_IDS,
+        CodexStageProfileV1,
         EnvironmentRowV1,
         ExecutableBindingV1,
         KimiWindowsProfileV1,
@@ -43,12 +46,15 @@ try:
         SettlePolicyV1,
         WindowsParserContractV1,
         accept_windows_parser_contract,
+        is_current_python_image,
         resolve_executable_identity,
         write_all_bytes,
     )
 except ModuleNotFoundError:
     from scripts.process_supervision.process_runner import (
         CapturePolicyV1,
+        FAILURE_IDS as PROCESS_FAILURE_IDS,
+        CodexStageProfileV1,
         EnvironmentRowV1,
         ExecutableBindingV1,
         KimiWindowsProfileV1,
@@ -61,6 +67,7 @@ except ModuleNotFoundError:
         SettlePolicyV1,
         WindowsParserContractV1,
         accept_windows_parser_contract,
+        is_current_python_image,
         resolve_executable_identity,
         write_all_bytes,
     )
@@ -240,6 +247,8 @@ _CLAUDE_PERMISSION_MODES = frozenset(
 class Control:
     topic: str | None = None
     prompt_file: Path | None = None
+    stdin_snapshot: bytes | None = field(default=None, kw_only=True, repr=False)
+    codex_stages: CodexStages | None = field(default=None, kw_only=True, repr=False)
     terminal_receipt: Path | None = None
     sdk_review_binding: Path | None = None
     sdk_task_binding: Path | None = field(default=None, kw_only=True)
@@ -1838,9 +1847,24 @@ class TerminalReceiptV1:
     ancestor_identities: tuple[tuple[int, int], ...] = ()
     leaf_identity: tuple[int, int] | None = None
     committed: bool = False
+    commit_started: bool = field(default=False, init=False)
     _close_handles: tuple[int, ...] | None = field(default=None, init=False, repr=False)
     _close_attempted: set[int] = field(default_factory=set, init=False, repr=False)
     _close_errors: tuple[BaseException, ...] = field(default=(), init=False, repr=False)
+
+    @staticmethod
+    def matches_ledger(line: bytes, terminal: dict[str, object]) -> bool:
+        """A metadata-only row never verifies a committed CLI result."""
+        size = terminal.get("terminalReceiptSizeBytes")
+        return (
+            type(line) is bytes and line.endswith(b"\n")
+            and type(size) is int and size == len(line)
+            and terminal.get("terminalReceiptSha256") == hashlib.sha256(line).hexdigest()
+        )
+
+    @staticmethod
+    def matches_outcome(payload: dict[str, object], terminal: dict[str, object]) -> bool:
+        return all(key in payload and payload[key] == terminal.get(key) for key in ("status", "gate"))
 
     @staticmethod
     def _validated_path(path: Path) -> Path:
@@ -2267,8 +2291,11 @@ class TerminalReceiptV1:
                 kernel32.LocalFree(descriptor)
 
     def commit(self, line: bytes) -> None:
-        if self.committed or not line or not line.endswith(b"\n"):
+        if self.committed or self.commit_started or not line or not line.endswith(b"\n"):
             raise ValueError("E_EXTERNAL_TERMINAL_RECEIPT_COMMIT_INVALID")
+        # A failed or interrupted write may already have changed the file.
+        # Never append another result or infer a verified commit from an attempt.
+        self.commit_started = True
         if self.windows:
             self._commit_windows(line)
         else:
@@ -4667,7 +4694,25 @@ def assemble_external_prompt(task_bytes: bytes) -> bytes:
     return EXTERNAL_GOVERNANCE_BEGIN + capsule_bytes + EXTERNAL_GOVERNANCE_END + task_bytes
 
 
+def validate_snapshot_control(provider: str, control: Control) -> None:
+    """Only the plain-text, noninteractive CLI path may consume a captured task."""
+    if (provider not in {"claude", "codex"} or control.prompt_file is not None
+            or control.sdk_review_binding is not None or control.sdk_task_binding is not None):
+        raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+    flags = control.provider_flags
+    # An empty profile selects the wrapper's existing -p text default.
+    if provider == "claude" and flags and "-p" not in flags:
+        raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+    for index, flag in enumerate(flags):
+        if flag == "--input-format" and flags[index + 1:index + 2] != ["text"]:
+            raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+
+
 def prompt_bytes(control: Control, *, external: bool = False) -> bytes:
+    if control.stdin_snapshot is not None:
+        if not external or control.prompt_file is not None:
+            raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+        return _bounded_strict_utf8_snapshot(control.stdin_snapshot, "stdin")
     if control.prompt_file is not None:
         if external:
             return _external_prompt_file_snapshot(control.prompt_file)
@@ -5706,8 +5751,10 @@ def run_support_command(
     cancellation_probe: Callable[[], bool] | None = None,
     before_start=None,
 ) -> tuple[ProcessResultV1, bytes, bytes]:
+    # Both Python helpers import from the selected package. The parent's
+    # bytecode setting is not inherited across the bounded launch.
     executable = Path(command[0]).resolve(strict=True)
-    argv = (str(executable), *command[1:])
+    argv = (str(executable), "-B", *command[1:])
     sink = runner.mint_memory_capture_sink()
     support_deadline = time.monotonic() + timeout_secs
     if deadline_monotonic is not None:
@@ -6195,9 +6242,7 @@ def provider_windows_argv_profile_id(
     """Select one sealed runner profile without constructing observed evidence."""
     if os.name != "nt":
         return None
-    if os.path.normcase(os.path.abspath(executable)) == os.path.normcase(
-        os.path.abspath(sys.executable)
-    ):
+    if is_current_python_image(executable):
         return "python-validator-json-echo-v1"
     if provider == "kimi":
         return KIMI_WINDOWS_PROFILE_V1.profile_id
@@ -6716,6 +6761,7 @@ def materialize_terminal(
     stdout: bytes | None = None,
     stderr: bytes | None = None,
     stderr_marker_count: int | None = None,
+    codex_stages: CodexStages | None = None,
 ) -> tuple[TerminalResult, str]:
     evidence_path = lifecycle.prompt_path
     captured_stdout = (
@@ -6723,7 +6769,14 @@ def materialize_terminal(
     )
     observation = None
     if provider == "codex":
-        observation = parse_codex_jsonl_result(captured_stdout, result_max_bytes)
+        if codex_stages is not None:
+            observation = _CodexNativeResult(
+                selected=codex_stages.result(captured_stdout, result_max_bytes),
+                parse_complete=True, turn="completed", materialization="ok",
+                diagnostic_records=codex_stages.warnings,
+            )
+        else:
+            observation = parse_codex_jsonl_result(captured_stdout, result_max_bytes)
         result_bytes = observation.selected
         assert result_bytes is not None
     else:
@@ -7069,6 +7122,26 @@ def _provider_result_scan_projection(payload: dict[str, object]) -> dict[str, ob
     return projection
 
 
+def _validate_provider_verdict(payload: dict[str, object]) -> None:
+    """A late refusal can suppress an earlier verdict, never substitute one."""
+    primary = payload.get("primaryOutcome")
+    if not isinstance(primary, dict):
+        raise ValueError("provider result primary verdict unavailable")
+    for record in (payload, primary):
+        if (record.get("status"), record.get("gate")) not in (
+            ("completed", "PASS"), ("revise", "REVISE"), ("blocked", "BLOCKED"),
+            ("blocked", "none"), ("completed", "none"),
+        ):
+            raise ValueError("provider result verdict mismatch")
+        token = record.get("token")
+        if token in ("COMPLETE:PASS", "COMPLETE:REVISE", "COMPLETE:BLOCKED") and token != "COMPLETE:" + record["gate"]:
+            raise ValueError("provider result token verdict mismatch")
+    if (payload["gate"] != "none" or payload["status"] != "blocked") and (
+        payload["gate"] != primary["gate"] or payload["status"] != primary["status"]
+    ):
+        raise ValueError("provider result primary verdict mismatch")
+
+
 def _validate_provider_result_controls(payload: dict[str, object]) -> None:
     """Bind contextual treatment to the existing producer's closed protocol."""
     fixed = {
@@ -7084,6 +7157,7 @@ def _validate_provider_result_controls(payload: dict[str, object]) -> None:
     if any(type(payload.get(key)) is not type(value) or payload.get(key) != value
            for key, value in fixed.items()):
         raise ValueError("provider result fixed control source mismatch")
+    _validate_provider_verdict(payload)
     for controls in (payload, payload.get("primaryOutcome")):
         if not isinstance(controls, dict):
             raise ValueError("provider result primary field provenance unavailable")
@@ -7100,8 +7174,6 @@ def _validate_provider_result_controls(payload: dict[str, object]) -> None:
                 }
                 or re.fullmatch(r"UNVERIFIED:E_[A-Z0-9_]{1,127}", token, re.ASCII)
             )
-            or controls.get("status") not in {"completed", "revise", "blocked"}
-            or controls.get("gate") not in {"PASS", "REVISE", "BLOCKED", "none"}
             or type(controls.get("exitCode")) is not int
         ):
             raise ValueError("provider result control source mismatch")
@@ -7259,6 +7331,9 @@ def build_minimal_provider_failure_line(
     safe_provider = provider if provider in EXTERNAL_PROVIDER_NAMES else "unknown"
     safe_model = model if isinstance(model, str) and _MODEL_TOKEN.fullmatch(model) else "unavailable"
     safe_effort = effort if effort in EFFORTS or effort == "unsupported" else "unspecified"
+    # Preserve only registered process failures in the V2 receipt grammar.
+    if isinstance(stable_id, str) and stable_id in PROCESS_FAILURE_IDS:
+        stable_id = "E_" + stable_id.replace("-", "_")
     safe_id = (
         stable_id
         if isinstance(stable_id, str)
@@ -7400,25 +7475,23 @@ def parse_provider_result(output: str) -> dict[str, object]:
     if prefix is None:
         raise ValueError("provider result prefix mismatch")
     encoded = line[len(prefix) :]
-    if prefix == SDK_RESULT_PREFIX:
-        def strict_pairs(pairs):
-            result = {}
-            for key, value in pairs:
-                if key in result:
-                    raise ValueError("provider result duplicate field")
-                result[key] = value
-            return result
-        def reject_constant(value):
+
+    def strict_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("provider result duplicate field")
+            result[key] = value
+        return result
+    def reject_constant(value):
+        raise ValueError("provider result nonfinite number")
+    def finite_float(value):
+        parsed = float(value)
+        if not math.isfinite(parsed):
             raise ValueError("provider result nonfinite number")
-        def finite_float(value):
-            parsed = float(value)
-            if not math.isfinite(parsed):
-                raise ValueError("provider result nonfinite number")
-            return parsed
-        decoder = json.JSONDecoder(object_pairs_hook=strict_pairs,
-                                   parse_constant=reject_constant, parse_float=finite_float)
-    else:
-        decoder = json.JSONDecoder()
+        return parsed
+    decoder = json.JSONDecoder(object_pairs_hook=strict_pairs,
+                               parse_constant=reject_constant, parse_float=finite_float)
     try:
         payload, end = decoder.raw_decode(encoded)
     except RecursionError as exc:
@@ -7433,6 +7506,8 @@ def parse_provider_result(output: str) -> dict[str, object]:
         _provider_result_scan_projection(payload)
     elif payload.get("schema") != "orchestrarium.provider-result.v2" or "sdkExecution" in payload:
         raise ValueError("provider result schema mismatch")
+    else:
+        _validate_provider_verdict(payload)
     if not isinstance(payload.get("resultText"), str):
         raise ValueError("provider result resultText must be a string")
     if (
@@ -7496,8 +7571,9 @@ def read_back_external_terminal(
     provider: str,
     launch_run_id: str,
     expected_provenance: ExecutionProvenance | None = None,
+    expected_receipt: bytes | None = None,
 ) -> dict[str, object] | None:
-    """Bind tracked evidence to the durable terminal row, never to a slug-derived id."""
+    """Read the exact launch terminal. With receipt bytes, require the matching pair."""
 
     if not control.ledger or not launch_run_id:
         return None
@@ -7559,6 +7635,15 @@ def read_back_external_terminal(
             terminal.get("runId") != expected_provenance.external_evidence_run_id
             or terminal.get("launchRunId") != expected_provenance.external_dispatch_id
         ):
+            return None
+    if expected_receipt is not None:
+        if not TerminalReceiptV1.matches_ledger(expected_receipt, terminal):
+            return None
+        try:
+            payload = parse_provider_result(expected_receipt.decode("utf-8"))
+        except ValueError:
+            return None
+        if not TerminalReceiptV1.matches_outcome(payload, terminal):
             return None
     return terminal
 
@@ -7664,7 +7749,7 @@ def record_terminal(
                  "--terminal-receipt-size-bytes", str(len(terminal_receipt_bytes))]
     recorded = runner is not None and run_ledger(runner, args)
     if recorded and read_back_external_terminal(
-        control, provider, launch_run_id, provenance
+        control, provider, launch_run_id, provenance, terminal_receipt_bytes
     ) is None:
         recorded = False
     if not recorded:
@@ -7730,6 +7815,7 @@ def finalize_reserved_run_once(
     runner: ProcessRunnerV1 | None = None,
     launch_flags: tuple[str, ...] | list[str] | None = None,
     stable_failure_id: str | None = None,
+    recheck_snapshot: Callable[[], None] | None = None,
     kimi_observed: dict[str, object] | None = None,
 ) -> int:
     terminal_receipt = reserved_run.receipt
@@ -7907,6 +7993,7 @@ def finalize_reserved_run_once(
                 stdout=raw_stdout,
                 stderr=raw_stderr,
                 stderr_marker_count=marker_count,
+                **({"codex_stages": control.codex_stages} if control.codex_stages is not None else {}),
             )
         except (OSError, ValueError, ResultMaterializationError) as exc:
             result_text = ""
@@ -8009,6 +8096,7 @@ def finalize_reserved_run_once(
         kimi_observed_evidence = empty_kimi_observed_receipt()
     else:
         kimi_observed_evidence = kimi_observed
+    build_failure = None
     try:
         line = build_provider_result_line(
             provider,
@@ -8030,14 +8118,13 @@ def finalize_reserved_run_once(
             process_result=process_result,
         )
     except Exception:
-        terminal_outcome = serialized_safety_failure_outcome(
-            outcome, "E_EXTERNAL_PROVIDER_TERMINAL_BUILD_FAILED"
-        )
+        build_failure = "E_EXTERNAL_PROVIDER_TERMINAL_BUILD_FAILED"
+        terminal_outcome = serialized_safety_failure_outcome(outcome, build_failure)
         line = build_minimal_provider_failure_line(
             provider,
             model,
             effort,
-            stable_id="E_EXTERNAL_PROVIDER_TERMINAL_BUILD_FAILED",
+            stable_id=build_failure,
             exit_code=terminal_outcome.exit_code,
             cancelled=cancelled,
             timed_out=timed_out,
@@ -8047,16 +8134,32 @@ def finalize_reserved_run_once(
             primary_outcome=terminal_outcome,
         )
 
-    serialized_scan = _provider_terminal_line_safety(provider, credential_needles, line)
-    if serialized_scan is not None:
+    release_failure = _provider_terminal_line_safety(provider, credential_needles, line)
+    # A refused line can still carry a primary verdict from before the
+    # source changed. Invalidate that verdict but preserve prior failures.
+    if recheck_snapshot is not None and (result_text or outcome.primary_gate != "none"):
+        try:
+            recheck_snapshot()
+        except (Exception, KeyboardInterrupt) as exc:
+            cancelled = cancelled or isinstance(exc, KeyboardInterrupt)
+            reason = "E_EXTERNAL_PROVIDER_CANCELLED" if cancelled else "E_EXTERNAL_PROMPT_INVALID"
+            release_failure = release_failure or build_failure or scan_outcome or reason
+            if cancelled:
+                outcome = replace(outcome, exit_code=130)
+            if outcome.primary_status != "blocked" or outcome.primary_gate != "none":
+                outcome = replace(
+                    outcome, primary_status="blocked", primary_gate="none",
+                    primary_token=f"UNVERIFIED:{reason}", primary_note=reason,
+                )
+    if release_failure is not None:
         result_text = ""
         public_stream = None
-        terminal_outcome = serialized_safety_failure_outcome(outcome, serialized_scan)
+        terminal_outcome = serialized_safety_failure_outcome(outcome, release_failure)
         line = build_minimal_provider_failure_line(
             provider,
             model,
             effort,
-            stable_id=serialized_scan,
+            stable_id=release_failure,
             exit_code=terminal_outcome.exit_code,
             cancelled=cancelled,
             timed_out=timed_out,
@@ -8244,18 +8347,35 @@ def _copilot_sdk_setup_before_reserve(
     return requirement
 
 
+@dataclass(frozen=True)
+class ClaudeWindowsLaunch:
+    """Trusted, per-call operator input. Never deserialize this from a request."""
+
+    parser: WindowsParserContractV1
+    executable: ExecutableBindingV1
+    arguments: tuple[str, ...]
+    recheck_settings: Callable[[], None]
+
+
 def launch(
     provider: str,
     argv: list[str],
     *,
     native_parser_contract: WindowsParserContractV1 | None = None,
+    claude_windows: ClaudeWindowsLaunch | None = None,
     operation: KimiOperationBindingV1 | None = None,
+    stdin_snapshot: bytes | None = None,
+    codex_stages: CodexStages | None = None,
+    recheck_snapshot: Callable[[], None] | None = None,
     runtime_namespace: Path | None = None,
 ) -> int:
     """Project the owned launch result onto the existing public process contract."""
     outcome = _launch_with_setup_outcome(
         provider, argv, native_parser_contract=native_parser_contract, operation=operation,
-        runtime_namespace=runtime_namespace,
+        claude_windows=claude_windows,
+        runtime_namespace=runtime_namespace, stdin_snapshot=stdin_snapshot,
+        codex_stages=codex_stages,
+        recheck_snapshot=recheck_snapshot,
     )
     return outcome if isinstance(outcome, int) else fail(str(outcome))
 
@@ -8265,7 +8385,11 @@ def _launch_with_setup_outcome(
     argv: list[str],
     *,
     native_parser_contract: WindowsParserContractV1 | None = None,
+    claude_windows: ClaudeWindowsLaunch | None = None,
     operation: KimiOperationBindingV1 | None = None,
+    stdin_snapshot: bytes | None = None,
+    codex_stages: CodexStages | None = None,
+    recheck_snapshot: Callable[[], None] | None = None,
     runtime_namespace: Path | None = None,
 ) -> int | CopilotSdkInstallRequired:
     """Own the requested launch; preserve the settled exact-missing SDK observation.
@@ -8276,6 +8400,35 @@ def _launch_with_setup_outcome(
     """
 
     try:
+        if claude_windows is not None:
+            if (os.name != "nt" or provider != "claude" or type(claude_windows) is not ClaudeWindowsLaunch
+                    or native_parser_contract is not None or codex_stages is not None
+                    or not stdin_snapshot or not callable(recheck_snapshot)
+                    or type(claude_windows.parser) is not WindowsParserContractV1
+                    or claude_windows.parser.origin != "accepted-operator"
+                    or type(claude_windows.executable) is not ExecutableBindingV1
+                    or type(claude_windows.arguments) is not tuple or not claude_windows.arguments
+                    or any(type(arg) is not str for arg in claude_windows.arguments)
+                    or not callable(claude_windows.recheck_settings)):
+                raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+            check_projection = recheck_snapshot
+
+            def recheck_bound_input() -> None:
+                check_projection()
+                claude_windows.recheck_settings()
+
+            recheck_snapshot = recheck_bound_input
+        if codex_stages is not None:
+            from process_supervision.codex_stages import CodexStages
+            if (os.name != "nt" or provider != "codex" or type(codex_stages) is not CodexStages
+                    or not stdin_snapshot or recheck_snapshot is not codex_stages.recheck):
+                raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+        if recheck_snapshot is not None and (stdin_snapshot is None or not callable(recheck_snapshot)):
+            raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+        if stdin_snapshot is not None and (
+            provider not in {"claude", "codex"} or operation is not None or type(stdin_snapshot) is not bytes
+        ):
+            raise ValueError("E_EXTERNAL_PROMPT_INVALID")
         if operation is not None:
             if (
                 provider != "kimi" or argv or type(operation) is not KimiOperationBindingV1
@@ -8313,6 +8466,14 @@ def _launch_with_setup_outcome(
             if unavailable is not None:
                 return fail(f"{unavailable}: provider execution is unavailable")
             control = parse_control(argv, provider=provider)
+            if stdin_snapshot is not None:
+                validate_snapshot_control(provider, control)
+                if not stdin_snapshot.strip():
+                    raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+                control.stdin_snapshot = _bounded_strict_utf8_snapshot(stdin_snapshot, "stdin")
+                if (codex_stages is not None or claude_windows is not None) and not (control.topic and control.terminal_receipt):
+                    raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+                control.codex_stages = codex_stages
             topic = validate_topic(control.topic)
             flags, model, effort = resolved_profile(
                 provider, control.provider_flags, kimi_effort=control.kimi_effort,
@@ -8380,9 +8541,11 @@ def _launch_with_setup_outcome(
                     reserved_run=reserved_run,
                     kimi_observed_budget=kimi_observed_budget,
                     native_parser_contract=native_parser_contract,
+                    claude_windows=claude_windows,
+                    recheck_snapshot=recheck_snapshot,
                 )
         except KeyboardInterrupt:
-            if receipt.committed:
+            if receipt.commit_started:
                 return 130
             return finalize_reserved_run_once(
                 replace(prevalidated.control, ledger=None),
@@ -8405,7 +8568,7 @@ def _launch_with_setup_outcome(
                 launch_error="E_EXTERNAL_PROVIDER_CANCELLED",
             )
         except Exception:
-            if receipt.committed:
+            if receipt.commit_started:
                 return 1
             return finalize_reserved_run_once(
                 replace(prevalidated.control, ledger=None),
@@ -8514,6 +8677,8 @@ def _launch_with_runner(
     reserved_run: ReservedExternalRunV1,
     kimi_observed_budget: int | None = None,
     native_parser_contract: WindowsParserContractV1 | None = None,
+    claude_windows: ClaudeWindowsLaunch | None = None,
+    recheck_snapshot: Callable[[], None] | None = None,
 ) -> int:
     control = prevalidated.control
     operation = reserved_run.operation
@@ -8600,6 +8765,31 @@ def _launch_with_runner(
         if provider == "codex"
         else kimi_provider_args() if provider == "kimi" else flags
     )
+    staged = control.codex_stages
+    if staged is not None:
+        if (provider != "codex" or len(command) != 1 or not Path(command[0]).is_absolute()
+                or flags != ["--model", model, "-c", f"model_reasoning_effort={effort}"]):
+            return reserved_failure("E_EXTERNAL_LAUNCH_FLAGS_UNSAFE")
+        try:
+            with Path(command[0]).open("rb") as stream:
+                fingerprint = hashlib.sha256()
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    fingerprint.update(chunk)
+                expected_executable_binding = ExecutableBindingV1(
+                    command[0], os.fstat(stream.fileno()).st_size, fingerprint.hexdigest()
+                )
+        except OSError:
+            return reserved_failure("E_EXTERNAL_PROVIDER_EXECUTABLE_INVALID")
+        provider_args = list(CodexStageProfileV1.args)
+    if provider == "claude" and native_parser_contract is not None:
+        # A bare declaration binds neither the image nor the settings and final flags.
+        return reserved_failure("PSV1-ARGV-ATTESTATION")
+    if claude_windows is not None:
+        # Compare after the wrapper has supplied its own settings arguments.
+        if len(command) != 1 or tuple(provider_args) != claude_windows.arguments:
+            return reserved_failure("E_EXTERNAL_LAUNCH_FLAGS_UNSAFE")
+        expected_executable_binding = claude_windows.executable
+        native_parser_contract = claude_windows.parser
     if os.name == "nt" and provider in {"codex", "claude"} and len(command) == 1:
         if native_parser_contract is None and provider == "codex":
             native_parser_contract = accept_windows_parser_contract(
@@ -8657,7 +8847,14 @@ def _launch_with_runner(
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         slug = f"{topic}-{timestamp}-{secrets.token_hex(4)}"
         lifecycle = reserved_run.acquire_capture(provider, slug)
-        lifecycle.initialize(body)
+        captured_prompt = body
+        if staged is not None:
+            captured_prompt = json.dumps(
+                {"frames": staged.frames, "turn": body.decode()}, ensure_ascii=False, separators=(",", ":")
+            ).encode()
+            if len(captured_prompt) > PROMPT_SNAPSHOT_MAX_BYTES:
+                raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+        lifecycle.initialize(captured_prompt)
         reserved_run.mark_initialized(lifecycle)
         lifecycle_initialized = True
         if prepared_native_launch is not None:
@@ -8805,6 +9002,9 @@ def _launch_with_runner(
             )
 
     child_environment = dict(auth_configuration.child_environment)
+    if provider in {"codex", "claude"}:
+        # Keep Python hook imports read-only without changing trusted commands.
+        child_environment["PYTHONDONTWRITEBYTECODE"] = "1"
     if provider == "claude":
         child_environment["ORCHESTRARIUM_DISPATCHED_REVIEW"] = "1"
     elif provider == "codex":
@@ -8824,6 +9024,10 @@ def _launch_with_runner(
     try:
         if operation is not None:
             operation.require_current("kimi_process_start")
+        # Trust queries, capture and ledger admission can block after the
+        # input read. Keep the existing receipt owner on a late refusal.
+        if recheck_snapshot is not None:
+            recheck_snapshot()
         reserved_run._attempted = True
         process_result, raw_stdout, raw_stderr = run_provider_process(
             runner,
@@ -8831,13 +9035,17 @@ def _launch_with_runner(
             provider_args,
             child_environment,
             lifecycle.run_dir if provider == "kimi" else query_cwd,
-            None if provider == "kimi" else body,
+            None if provider == "kimi" or staged is not None else body,
             control,
             provider,
             expected_executable_binding=expected_executable_binding,
             prepared_native_launch=prepared_native_launch,
             dialogue=(
                 ProcessDialogueV1(
+                    CodexStageProfileV1.protocol_id,
+                    lambda pipe: staged.run(pipe, cwd=query_cwd, model=model, effort=effort, body=body),
+                )
+                if staged is not None else ProcessDialogueV1(
                     KIMI_WINDOWS_PROFILE_V1.profile_id,
                     kimi_exchange,
                     continue_after_stdout_capture_limit=True,
@@ -8867,7 +9075,8 @@ def _launch_with_runner(
         launch_error = f"{provider} process supervision cancelled"
         exit_code = 130
     except Exception as exc:
-        launch_error = f"{provider} launch failed: {type(exc).__name__}"
+        launch_error = ("E_EXTERNAL_PROMPT_INVALID" if recheck_snapshot is not None and not reserved_run._attempted
+                        else f"{provider} launch failed: {type(exc).__name__}")
         exit_code = 1
     if stream_result is not None and stream_result.issues:
         detail = "; ".join(stream_result.issues)[:512]
@@ -8891,7 +9100,6 @@ def _launch_with_runner(
         credential_needles=credential_needles,
         auth_output_scan_disposition=auth_configuration.output_scan_disposition,
         output_context=output_context,
-        attempted=True,
         role_provenance=role_provenance,
         provenance=provenance,
         raw_stdout=raw_stdout,
@@ -8899,6 +9107,7 @@ def _launch_with_runner(
         process_result=process_result,
         runner=runner,
         launch_flags=launch_flags,
+        recheck_snapshot=recheck_snapshot,
         kimi_observed=(
             kimi_exchange.observed_receipt()
             if kimi_exchange is not None

@@ -42,13 +42,22 @@ def git(directory, *args):
     ).stdout.strip()
 
 
+def private_root(parent):
+    # An ordinary temporary directory can inherit a group as its owner.
+    path = Path(parent) / "case"
+    owner = load("_private_test_workspace", OWNER)
+    with owner.publication_private_namespace(path):
+        pass
+    return path
+
+
 class TestPrivateHistoryReceipt(unittest.TestCase):
     def setUp(self):
         self.scanner = load("_private_history_scanner", SCANNER)
 
     def test_final_reviewed_range_only_exact_pairs_and_no_public_details(self):
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            root = private_root(td)
             repo = root / "repo"
             repo.mkdir()
             home = root / "home"
@@ -162,7 +171,7 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
         import copy
         s = self.scanner
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            root = private_root(td)
             repo, home, receiver = root / "repo", root / "home", root / "receiver.git"
             repo.mkdir()
             home.mkdir()
@@ -498,7 +507,7 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
     def _exercise_mixed_history(self, *, local_windows):
         s = self.scanner
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            root = private_root(td)
             repo, home, receiver = root / "repo", root / "home", root / "receiver.git"
             repo.mkdir()
             (home / ".agents" / "publication").mkdir(parents=True)
@@ -579,8 +588,7 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                     # must still prevent review, without printing its contents.
                     binary.write_bytes(b"\0" + lines[0].encode("ascii") + b"\0")
                     git(repo, "commit", "-qam", "unsupported binary")
-                    other = root / "next"
-                    other.mkdir()
+                    other = private_root(root)
                     blocked = s.preview_private_history_review(
                         other, repo, git(repo, "rev-parse", "HEAD"), base, "7" * 32,
                         custody=s.PrivateReviewCustody(), receive=untouched, **refs)
@@ -676,6 +684,44 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                 cap.finish(outcome, evaluation, Path.cwd(), budget)
                 save.assert_not_called()
 
+    @unittest.skipUnless(os.name == "nt", "native Windows creation descriptor")
+    def test_private_creation_explicitly_owns_objects_as_the_sole_trustee(self):
+        # A successful create with a user-default token can hide a missing owner.
+        owner = load("_private_history_creation", OWNER)
+        adv = ctypes.WinDLL("advapi32", use_last_error=True)
+        free = ctypes.WinDLL("kernel32", use_last_error=True).LocalFree
+        free.argtypes = [ctypes.c_void_p]
+        sid, acl, ace = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+        defaulted, present = ctypes.wintypes.BOOL(), ctypes.wintypes.BOOL()
+        descriptor, _ = owner.WindowsPrivateObjectOwnerV1.current_user_security_descriptor()
+        try:
+            self.assertTrue(adv.GetSecurityDescriptorOwner(
+                descriptor, ctypes.byref(sid), ctypes.byref(defaulted)))
+            self.assertTrue(sid)
+            self.assertFalse(defaulted.value)
+            self.assertTrue(adv.GetSecurityDescriptorDacl(
+                descriptor, ctypes.byref(present), ctypes.byref(acl), ctypes.byref(defaulted)))
+            self.assertTrue(present.value and acl)
+            self.assertTrue(adv.GetAce(acl, 0, ctypes.byref(ace)))
+            # ACCESS_ALLOWED_ACE starts with a four-byte header and four-byte mask.
+            self.assertTrue(adv.EqualSid(sid, ctypes.c_void_p(ace.value + 8)))
+        finally:
+            free(descriptor)
+
+    @unittest.skipUnless(os.name == "nt", "Windows receipt namespace")
+    def test_empty_private_slot_requires_its_own_owner_check(self):
+        owner = load("_private_history_slot", OWNER)
+        with tempfile.TemporaryDirectory() as td:
+            root = private_root(td)
+            directory = root / ".orche-private-history"
+            with owner.publication_private_namespace(directory):
+                pass
+            # Simulate a valid outer owner and a different inner owner.
+            with mock.patch.object(owner, "_verified_current_windows_owner",
+                                   side_effect=[True, False]):
+                self.assertFalse(owner.private_capture_slot_available(root, ROOT))
+            self.assertEqual(list(directory.iterdir()), [])
+
     def test_fresh_private_slot_and_owner_does_not_replace_a_receipt(self):
         owner = load("_private_history_namespace", OWNER)
         with tempfile.TemporaryDirectory() as td:
@@ -711,7 +757,7 @@ class TestPrivateHistoryReceipt(unittest.TestCase):
                    "requestId": nonce, "scope": scope, "settlement": "complete", "readerExitCode": 0,
                    "rows": [{"blobOid": oid, "pathSha256": sha, "class": "file-name", "decision": "unresolved"}]}
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            root = private_root(td)
             repo = root / "repo"
             repo.mkdir()
             def receive(rid=nonce, current=scope):

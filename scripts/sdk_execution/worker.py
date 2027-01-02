@@ -155,7 +155,12 @@ async def serve_operation(
         nonlocal cancel_sent
         try:
             while True:
-                frame = decode_frame(await read_frame())
+                payload = await read_frame()
+                if terminal_emitted:
+                    # A blocked write may yield to a late control. The result
+                    # closes the dialogue even if that write only partly succeeds.
+                    return
+                frame = decode_frame(payload)
                 if frame["kind"] == "authority_response" and authority_sink is not None:
                     authority_sink.accept_authority(frame)
                     continue
@@ -206,17 +211,28 @@ async def serve_operation(
                 # cleanup failure makes this worker exit non-cleanly.
                 await emit_terminal(execution.result())
 
-    operation_failed = False
+    operation_error = None
     try:
         done, _pending = await asyncio.wait(
             (execution, control), return_when=asyncio.FIRST_COMPLETED
         )
         if control in done:
             control.result()
-        result = await execution
+        if execution not in done:
+            # After a cancel receipt, keep caller cancellation with this owner.
+            # Only finish() cancels execution, which may return an interrupted result.
+            await asyncio.wait((execution,))
+        pending_cancel = cancel_sent and control not in done
+        if pending_cancel:
+            # Even a disconnected provider may still acknowledge the interrupt.
+            # Wait under the process deadline before propagating execution failure.
+            await asyncio.wait((control,))
+        result = execution.result()
+        if pending_cancel:
+            control.result()
         await emit_terminal(result)
-    except BaseException:
-        operation_failed = True
+    except BaseException as error:
+        operation_error = error
         raise
     finally:
         if authority_sink is not None:
@@ -224,12 +240,19 @@ async def serve_operation(
         # Repeated caller cancellation must not skip any cleanup owner or its
         # acquired terminal result. The process owner still bounds settlement.
         finalizer = asyncio.create_task(finish())
-        try:
-            await asyncio.shield(finalizer)
-        except asyncio.CancelledError:
-            await drain_owned(finalizer)
-            if not operation_failed:
+        if operation_error is None:
+            try:
+                await asyncio.shield(finalizer)
+            except asyncio.CancelledError:
+                await drain_owned(finalizer)
                 raise
+        else:
+            # A lost cancel reply or partial terminal write is secondary to
+            # the original failure. Never replay either or expose its text.
+            try:
+                await drain_owned(finalizer)
+            except (Exception, asyncio.CancelledError) as settlement:
+                BaseException.add_note(operation_error, f"SDK worker settlement also failed: {type(settlement).__name__[:80]}")
 
 
 class _PipeFrames:

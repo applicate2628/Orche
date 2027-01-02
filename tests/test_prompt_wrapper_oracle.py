@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 import pytest
-from tests.fixtures.codex_hook_fixture import prepare_codex_home
+from tests.fixtures.codex_hook_fixture import prepare_codex_home, stage_lead_package
 from tests.fixtures.provider_prompt_projection import materialize_provider_prompt_runtime
 
 
@@ -265,7 +265,7 @@ def _resolved_command(*command: str):
 
 
 def _projected_entrypoint(tmp_path: Path, provider: str) -> Path:
-    scripts = tmp_path / "claude-projection" / "agents" / "scripts"
+    scripts = tmp_path / ".claude" / "agents" / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     projection_shared = scripts.parents[1] / "shared"
     projection_shared.mkdir()
@@ -289,15 +289,9 @@ def _projected_entrypoint(tmp_path: Path, provider: str) -> Path:
     )
     entrypoint = scripts / ENTRYPOINTS[provider].name
     entrypoint.write_bytes(ENTRYPOINTS[provider].read_bytes())
-    support = tmp_path / "scripts"
-    support.mkdir(exist_ok=True)
-    for name in ("check-hook-health.py", "universal_hooks_manifest.py", "agent-run-ledger.py"):
-        (support / name).write_bytes((ROOT / "scripts" / name).read_bytes())
-    shared = tmp_path / "shared"
-    shared.mkdir(exist_ok=True)
-    (shared / "AGENTS.shared.md").write_bytes(
-        (ROOT / "shared" / "AGENTS.shared.md").read_bytes()
-    )
+    # Both thin launchers here belong to the Claude adapter. The ledger
+    # must come from its own installed Lead, even when invoking Codex.
+    stage_lead_package(scripts.parents[1] / "skills" / "lead")
     return entrypoint
 
 
@@ -822,6 +816,100 @@ def test_supported_opaque_transport_executes_synthetic_child_and_delivers_exact_
     assert list(output_root.iterdir()) == []
 
 
+@pytest.mark.parametrize("fault", ["nonzero", "build", "scan"])
+def test_late_rule_failure_preserves_existing_failure(tmp_path, monkeypatch, fault):
+    lifecycle = _lifecycle(tmp_path, monkeypatch)
+    _write_result(lifecycle, b"sample\nGATE: PASS\n")
+    output = _BinaryOutput()
+    monkeypatch.setattr(owner.sys, "stdout", output)
+    expected = "E_EXTERNAL_PROMPT_INVALID"
+    if fault == "build":
+        expected = "E_EXTERNAL_PROVIDER_TERMINAL_BUILD_FAILED"
+
+        def fail_build(*args, **kwargs):
+            raise ValueError("build failed")
+
+        monkeypatch.setattr(owner, "build_provider_result_line", fail_build)
+    elif fault == "scan":
+        expected = "E_EXTERNAL_PROVIDER_OUTPUT_SCAN_UNAVAILABLE"
+        scan = owner._provider_terminal_line_safety
+
+        def reject_full(client, needles, line):
+            if owner.parse_provider_result(line)["resultText"]:
+                return expected
+            return scan(client, needles, line)
+
+        monkeypatch.setattr(owner, "_provider_terminal_line_safety", reject_full)
+
+    def missing():
+        raise FileNotFoundError("reviewed source missing")
+
+    path = (tmp_path / "failure.receipt").resolve()
+    child_exit = 23 if fault == "nonzero" else 0
+    with owner.TerminalReceiptV1.reserve(path) as receipt:
+        code = _finalize_observed_fixture(
+            owner.Control(terminal_receipt=path), "claude", "fixture", "high", "fixture", "",
+            _initialized_reserved(receipt, lifecycle), child_exit, recheck_snapshot=missing,
+        )
+    assert code == (child_exit or 1) and path.read_bytes() == output.getvalue().encode()
+    record = owner.parse_provider_result(output.getvalue())
+    primary = record["primaryOutcome"]
+    assert record["token"] == "UNVERIFIED:" + expected and record["resultText"] == ""
+    assert primary["status"] == "blocked" and primary["gate"] == record["gate"] == "none"
+    if child_exit:
+        assert primary["exitCode"] == child_exit and primary["token"] == "FAILED:nonzero-exit"
+
+
+@pytest.mark.parametrize("provider", ["codex", "claude"])
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_managed_result_requires_current_instructions_at_receipt(tmp_path, monkeypatch, provider, interrupt):
+    reference = tmp_path / "reviewed"
+    reference.write_bytes(b"reviewed")
+    fake = _make_fake_provider(tmp_path, provider)
+    executable = Path(sys.executable).resolve()
+    monkeypatch.setenv(OUTPUT_ENV[provider], str(tmp_path / "captures"))
+    monkeypatch.setattr(owner, "resolve_provider_command", lambda _: owner.ResolvedProviderCommand(
+        (str(executable), str(fake)), executable, "explicit-absolute-binding"))
+    monkeypatch.setattr(owner, "resolve_provider_auth_configuration", lambda _: owner.ProviderAuthConfiguration(
+        "codex-api-key" if provider == "codex" else "claude-bedrock", {}, (), "environment-exact"))
+    monkeypatch.setattr(owner, "require_codex_hook_trust", lambda *a, **kw: 0)
+    scan = owner._provider_terminal_line_safety
+
+    def remove_after_scan(client, needles, line):
+        result = scan(client, needles, line)
+        if owner.parse_provider_result(line)["resultText"]:
+            reference.unlink()
+        return result
+
+    def recheck():
+        if interrupt and not reference.exists():
+            raise KeyboardInterrupt
+        if reference.read_bytes() != b"reviewed":
+            raise ValueError("changed reference")
+
+    def attempt(name):
+        output = _BinaryOutput()
+        monkeypatch.setattr(owner.sys, "stdout", output)
+        path = (tmp_path / name).resolve()
+        code = owner.launch(provider, ["test", "--terminal-receipt", str(path)],
+                            stdin_snapshot=b"Read only.", recheck_snapshot=recheck)
+        assert path.read_bytes() == output.getvalue().encode()
+        return code, owner.parse_provider_result(output.getvalue())
+
+    monkeypatch.setattr(owner, "_provider_terminal_line_safety", remove_after_scan)
+    code, blocked = attempt("stale.receipt")
+    assert not reference.exists()
+    reason = "E_EXTERNAL_PROVIDER_CANCELLED" if interrupt else "E_EXTERNAL_PROMPT_INVALID"
+    assert code == (130 if interrupt else 1) and blocked["cancelled"] is interrupt
+    assert blocked["token"] == "UNVERIFIED:" + reason
+    assert blocked["resultText"] == "" and blocked["gate"] == blocked["primaryOutcome"]["gate"] == "none"
+    assert not blocked["authorizing"] and blocked["cleanupStatus"] == "complete"
+    monkeypatch.setattr(owner, "_provider_terminal_line_safety", scan)
+    reference.write_bytes(b"reviewed")
+    code, fresh = attempt("fresh.receipt")
+    assert code == 0 and fresh["resultText"].strip() == "GATE: PASS" and not fresh["authorizing"]
+
+
 def test_codex_hook_trust_uses_target_sidecar_and_ignores_helper_sibling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -867,6 +955,21 @@ def test_hook_trust_support_request_inherits_caller_bounds(tmp_path, monkeypatch
     assert captured[0].deadline_monotonic == expected_deadline
     assert captured[0].cancellation_probe is (None if caller_deadline is None else cancellation_probe)
     assert captured[0].settle_policy.timeout_seconds == 5.0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires the native Windows process owner")
+def test_python_support_child_leaves_helper_imports_unchanged(tmp_path):
+    helper = tmp_path / "check-hook-health.py"
+    helper.write_text("import import_probe\n", encoding="utf-8")
+    (tmp_path / "import_probe.py").write_text("VALUE = 1\n", encoding="utf-8")
+    before = set(tmp_path.rglob("*"))
+    with owner.ProcessRunnerV1() as runner:
+        result, _, _ = owner.run_support_command(
+            runner, [sys.executable, str(helper)], cwd=tmp_path,
+            environment=owner._trust_probe_env(tmp_path), timeout_secs=30,
+        )
+    assert result.outcome == "success" and result.target_exit_code == 0
+    assert set(tmp_path.rglob("*")) == before
 
 
 def test_support_command_expired_caller_deadline_prevents_native_effect(tmp_path, monkeypatch):
@@ -922,6 +1025,84 @@ def test_external_launch_requires_one_caller_declared_terminal_receipt(
     )
 
     assert parsed.terminal_receipt == receipt
+
+
+@pytest.mark.parametrize("client", ("codex", "claude"))
+def test_interrupted_receipt_write_never_appends_a_second_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, client: str,
+) -> None:
+    path = (tmp_path / "interrupt.receipt").resolve()
+    attempts = []
+    method = "_commit_windows" if os.name == "nt" else "_commit_posix"
+    write = getattr(owner.TerminalReceiptV1, method)
+
+    def interrupt_after_write(receipt, line):
+        attempts.append(line)
+        write(receipt, line)
+        raise KeyboardInterrupt
+
+    def refuse(provider, argv, runner, *, prevalidated, reserved_run, **kwargs):
+        return owner.finalize_reserved_run_once(
+            prevalidated.control, provider, prevalidated.model, prevalidated.effort,
+            prevalidated.topic, "", reserved_run, 1,
+            stable_failure_id="E_EXTERNAL_PROVIDER_AUTH_REFUSED",
+        )
+
+    monkeypatch.setattr(owner.TerminalReceiptV1, method, interrupt_after_write)
+    monkeypatch.setattr(owner, "_launch_with_runner", refuse)
+    code = owner.launch(client, ["test", "--terminal-receipt", str(path)], stdin_snapshot=b"Read only.")
+    assert len(attempts) == 1 and path.read_bytes() == attempts[0]
+    assert code == 130 and not capsys.readouterr().out
+    assert not owner.parse_provider_result(attempts[0].decode())["authorizing"]
+
+
+def test_torn_terminal_after_hard_exit_is_not_reused(tmp_path):
+    """Stop the writer process before readback reaches its caller. No exception cleanup."""
+    path = (tmp_path / "torn.receipt").resolve()
+    line = owner.build_provider_result_line(
+        "claude", "sonnet", "high", "GATE: PASS\n", _outcome(), cancelled=False, timed_out=False
+    ).encode()
+    child = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import provider_prompt as owner
+
+class PartialWrite(owner.TerminalReceiptV1):
+    def stop(self, line):
+        assert self.commit_started and not self.committed
+        write = super()._commit_windows if self.windows else super()._commit_posix
+        write(line[:len(line)//2])
+        os._exit(87)
+
+    _commit_windows = _commit_posix = stop
+
+with PartialWrite.reserve(Path(sys.argv[2])) as receipt:
+    run = owner.ReservedExternalRunV1(receipt)
+    run.cleanup_once()
+    owner.commit_reserved_terminal(run, sys.stdin.buffer.read(), sys.stdout.buffer.write)
+"""
+    result = subprocess.run(
+        [FIXTURE_PYTHON_EXECUTABLE, "-I", "-B", "-c", child, str(MODULE.parent), str(path)],
+        input=line, capture_output=True, timeout=30,
+    )
+    assert result.returncode == 87 and not result.stdout, result.stderr
+    fragment = path.read_bytes()
+    assert fragment == line[:len(line)//2]
+    with pytest.raises(ValueError):
+        owner.parse_provider_result(fragment.decode())
+    with pytest.raises(ValueError, match="E_EXTERNAL_TERMINAL_RECEIPT_EXISTS"):
+        owner.TerminalReceiptV1.reserve(path)
+
+    fresh = path.with_name("fresh.receipt")
+    with owner.TerminalReceiptV1.reserve(fresh) as receipt:
+        run = owner.ReservedExternalRunV1(receipt)
+        run.cleanup_once()
+        delivered = []
+        assert owner.commit_reserved_terminal(run, line, delivered.append)
+    assert delivered == [line] and fresh.read_bytes() == line
+    assert not owner.parse_provider_result(line.decode())["authorizing"]
+    assert path.read_bytes() == fragment
 
 
 def test_terminal_receipt_reservation_is_exclusive_and_commits_exact_line(
@@ -1244,7 +1425,17 @@ def test_windows_terminal_receipt_rejects_intermediate_reparse_component(
     target.mkdir()
     (target / "ordinary-parent").mkdir()
     link = tmp_path / "linked-parent"
-    link.symlink_to(target, target_is_directory=True)
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as error:
+        if error.winerror != 1314:
+            raise
+        # The receipt owner rejects every directory reparse point, regardless of tag.
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+        assert link.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        assert link.samefile(target)
     receipt_path = link / "ordinary-parent" / "terminal.receipt"
 
     with pytest.raises(ValueError, match="E_EXTERNAL_TERMINAL_RECEIPT_UNAVAILABLE"):
@@ -2118,6 +2309,7 @@ def test_provider_adapter_capture_overflow_emits_nonpass_settled_terminal(
 def test_provider_adapter_injected_cancellation_emits_nonpass_terminal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     child = tmp_path / "provider.py"
     child.write_text("import sys; sys.stdin.buffer.read()\n", encoding="utf-8")
     environment = {"PATH": os.environ["PATH"]}
@@ -2130,10 +2322,11 @@ def test_provider_adapter_injected_cancellation_emits_nonpass_terminal(
         [FIXTURE_PYTHON_EXECUTABLE, str(child)],
         [],
         environment,
-        ROOT,
+        tmp_path,
         b"",
         owner.Control(timeout_secs=5, capture_max_bytes=1024),
     )
+    assert base.failure_id is None and base.target_exit_code == 0
     cancelled = replace(
         base,
         outcome="supervisor-failure",
@@ -2514,14 +2707,18 @@ def test_explicit_none_ledger_role_cannot_masquerade_as_roleless() -> None:
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows native parser preflight")
-@pytest.mark.parametrize("provider", ("claude", "codex"))
+@pytest.mark.parametrize("provider, origin", [
+    ("claude", None), ("codex", None),
+    ("claude", "accepted-operator"), ("claude", "installed-integration"),
+])
 def test_windows_native_provider_refuses_before_prompt_capture_or_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     provider: str,
+    origin: str | None,
 ) -> None:
-    """Missing Claude or explicit untrusted Codex declarations fail before prompt work."""
+    """Incomplete Claude bindings and untrusted Codex declarations fail before prompt work."""
 
     executable = tmp_path / f"{provider}.exe"
     executable.write_bytes(b"native-provider-fixture")
@@ -2568,15 +2765,27 @@ def test_windows_native_provider_refuses_before_prompt_capture_or_launch(
         lambda *_args, **_kwargs: calls.append("trust") or 0,
     )
 
+    inputs = {"native_parser_contract": object()} if provider == "codex" else {}
+    if origin:
+        inputs["native_parser_contract"] = owner.accept_windows_parser_contract(
+            family="msvcrt-v1", domain="wide-utf16-v1", codec="msvcrt-v1",
+            basis="inert fixture without a bound Claude image or settings", origin=origin,
+        )
     code = owner.launch(
         provider,
         ["fixture", *_terminal_receipt_args(tmp_path, f"native-{provider}")],
-        **({"native_parser_contract": object()} if provider == "codex" else {}),
+        **inputs,
     )
 
     assert code != 0
-    failure = "PSV1-ARGV-ATTESTATION" if provider == "codex" else "PSV1-ARGV-CODEC-UNSUPPORTED"
-    assert failure in capsys.readouterr().err
+    failure = "PSV1-ARGV-ATTESTATION" if provider == "codex" or origin else "PSV1-ARGV-CODEC-UNSUPPORTED"
+    captured = capsys.readouterr()
+    assert failure in captured.err
+    receipt = (tmp_path / f"native-{provider}.receipt").read_text(encoding="utf-8")
+    assert captured.out == receipt
+    result = owner.parse_provider_result(receipt)
+    assert result["token"] == "UNVERIFIED:E_" + failure.replace("-", "_")
+    assert result["status"] == "blocked" and result["gate"] == "none" and not result["authorizing"]
     assert calls == [f"resolve:{provider}", "auth"]
     assert not marker.exists()
 
@@ -2589,6 +2798,7 @@ def test_trusted_native_preflight_holds_then_releases_image_before_prompt_failur
     capsys: pytest.CaptureFixture[str],
     route: str,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     thin_default = route == "thin-default"
     executable = tmp_path / "different name λ.exe"
     shutil.copy2(Path(sys.executable).resolve(), executable)
@@ -2663,7 +2873,7 @@ def test_trusted_native_preflight_holds_then_releases_image_before_prompt_failur
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows pre-adoption interruption")
 def test_native_preparation_prompt_interrupt_settles_without_task(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import ctypes
     import msvcrt
@@ -2672,6 +2882,7 @@ def test_native_preparation_prompt_interrupt_settles_without_task(
 
     module = sys.modules[owner.WindowsParserContractV1.__module__]
     monkeypatch.setattr(module, "RUNNER_CLOSE_TIMEOUT_SECONDS", 0.15)
+    monkeypatch.chdir(tmp_path)
     runner = module.ProcessRunnerV1()
     retained = []
     original = runner.prepare_native_windows_launch
@@ -2699,7 +2910,7 @@ def test_native_preparation_prompt_interrupt_settles_without_task(
 
     monkeypatch.setattr(owner, "prompt_bytes", interrupt)
     monkeypatch.setattr(owner, "run_provider_process", lambda *_a, **_k: pytest.fail("task after interruption"))
-    reserved = SimpleNamespace(adopt_auxiliary_cleanup=lambda _action: pytest.fail("premature capture adoption"))
+    reserved = SimpleNamespace(operation=None, adopt_auxiliary_cleanup=lambda _action: pytest.fail("premature capture adoption"))
     prevalidated = SimpleNamespace(
         control=owner.parse_control(["fixture"]), topic="fixture", flags=(),
         model="synthetic", effort="synthetic", role_provenance=None, provenance=None,
@@ -2743,7 +2954,7 @@ def test_live_windows_native_provider_resolver_returns_typed_denial(
     capsys: pytest.CaptureFixture[str],
     provider: str,
 ) -> None:
-    """Without an accepted declaration, a live native executable stays zero-prompt."""
+    """Reject missing Claude and invalid explicit Codex declarations before reading a prompt."""
 
     resolution = owner.resolve_provider_command(provider)
     if (
@@ -2776,10 +2987,13 @@ def test_live_windows_native_provider_resolver_returns_typed_denial(
     code = owner.launch(
         provider,
         ["fixture", *_terminal_receipt_args(tmp_path, f"live-native-{provider}")],
+        # Omitting the Codex contract selects its accepted built-in declaration.
+        native_parser_contract=object() if provider == "codex" else None,
     )
 
     assert code != 0
-    assert "PSV1-ARGV-CODEC-UNSUPPORTED" in capsys.readouterr().err
+    failure = "PSV1-ARGV-ATTESTATION" if provider == "codex" else "PSV1-ARGV-CODEC-UNSUPPORTED"
+    assert failure in capsys.readouterr().err
 
 
 def test_path_discovered_provider_inside_physical_repository_is_rejected_before_sensitive_work(
@@ -3896,6 +4110,30 @@ def test_result_text_is_untrusted_json_data_and_parser_is_exact_prefix_single_ob
     ):
         with pytest.raises(ValueError):
             owner.parse_provider_result(malformed)
+
+
+def test_receipt_cannot_publish_a_different_verdict_than_the_primary_outcome():
+    line = owner.build_provider_result_line(
+        "claude", "sonnet", "high", "GATE: PASS\n", _outcome(), cancelled=False, timed_out=False
+    )
+    payload = owner.parse_provider_result(line)
+
+    def receive(**updates):
+        return owner.parse_provider_result(owner.RESULT_PREFIX + json.dumps({**payload, **updates}) + "\n")
+
+    for changes in ({"gate": "APPROVE"}, {"gate": "REVISE"}, {"status": "revise"},
+                    {"token": "COMPLETE:BLOCKED"},
+                    {"primaryOutcome": {**payload["primaryOutcome"], "token": "COMPLETE:REVISE"}},
+                    {"primaryOutcome": {**payload["primaryOutcome"], "status": "revise", "gate": "REVISE"}}):
+        with pytest.raises(ValueError, match="verdict"):
+            receive(**changes)
+    ambiguous = owner.RESULT_PREFIX + '{"gate":"REVISE",' + json.dumps(payload)[1:] + "\n"
+    with pytest.raises(ValueError, match="duplicate"):
+        owner.parse_provider_result(ambiguous)
+    # A later cleanup failure suppresses the verdict without rewriting the original observation.
+    suppressed = receive(status="blocked", gate="none", exitCode=1, cleanupStatus="incomplete",
+                         token="UNVERIFIED:E_EXTERNAL_CAPTURE_CLEANUP")
+    assert suppressed["primaryOutcome"]["gate"] == "PASS"
 
 
 def test_v2_result_parser_accepts_legacy_absence_and_rejects_unsafe_launch_flags(

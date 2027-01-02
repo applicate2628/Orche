@@ -5,12 +5,23 @@ Scoped child Lead coordination is an explicit Python Host integration over exist
 
 ## Update only an existing Codex Lead
 
-Preview with `python install.py --global --clients codex --update-owned-lead --dry-run`. To apply that scope, repeat without `--dry-run`.
-This updates only the canonical Lead tree (including its runtime helpers) and its existing ownership records.
-The canonical version 2 receipt must match the complete managed tree. If the Codex installation receipt exists,
-it must agree and is updated too. If only that file is absent from an existing ordinary Codex directory,
-the installer leaves it absent. This repair requires the stock role policy and manifest, even if the
-package has no role projection. A malformed, unreadable, linked or conflicting receipt is not a missing file.
+Use the trusted source checkout for the installer. The command updates the canonical
+Lead tree, its runtime helpers and its existing ownership records. The version 2
+Lead receipt must match the complete managed tree. Select one scope per run.
+
+- **Project.** From the root of the installed Git worktree, run
+  `python /absolute/path/to/Orche/install.py --clients codex --update-owned-lead --dry-run`.
+  The project Codex receipt must also claim that tree and the Lead receipt.
+  Missing or global claims, a nested working directory and custom targets are refused.
+  This works with an existing staged project without replacing its short instruction file.
+- **Global.** From the source checkout run
+  `python install.py --global --clients codex --update-owned-lead --dry-run`.
+  An existing global Codex receipt must agree. If only that receipt is absent,
+  global repair leaves it absent and requires the stock role policy and manifest.
+
+After checking the preview, repeat the same command without `--dry-run` to apply.
+Repeat the preview to verify that the tree is current. A malformed, unreadable,
+linked or conflicting receipt blocks the update.
 An alternate Codex skill path must identify the same canonical tree; the installer preserves that link.
 The update does not install missing skills, rewrite instructions, roles or hooks, or grant client trust.
 Checks for other clients sharing storage still apply.
@@ -767,6 +778,104 @@ Use one cooperating writer for a synchronized profile; the operation is not
 an atomic publish across synchronization replicas or a crash-recovery protocol.
 If commit settlement is reported unresolved, verify current state instead
 of retrying the old selection.
+
+### Fresh staged Codex profiles
+
+**Source preview for managed Windows review and resume only.** Use a separate
+ordinary user home and a fresh project. Keep the complete policy for direct
+clients. This option cannot migrate an existing profile, adopt a linked file,
+copy trust or bypass a failed hook check. The two documents tell direct
+sessions to stop. Only the managed launcher enforces delivery.
+
+1. Build the [native dispatcher](native/operations/README.md#optional-dispatcher-windows-x64-qualification)
+   from the reviewed source. Use its trusted absolute path and the absolute
+   path to a reviewed [version 4 projection](native/operations/README.md#instruction-projections).
+   The installer invokes that executable. Keep both inputs outside writable
+   project content. Use the same source and reference for both installs.
+2. With HOME and USERPROFILE set to the same dedicated ordinary home and
+   CODEX_HOME set to its absolute `.codex` child, run the following commands.
+   Start in the source checkout. Use the resolved Python executable. The second
+   invocation runs from the root of the new Git project. The two transactions
+   are independent. A global install alone does not qualify the project.
+
+```powershell
+$installer = (Resolve-Path .\scripts\install-codex.py).Path
+$options = @('--staged-codex-instructions', $dispatcher, $reference)
+& $python -B $installer --global @options
+if ($LASTEXITCODE) { throw 'Global installation failed' }
+Push-Location $newProject
+try {
+    & $python -B $installer @options
+    if ($LASTEXITCODE) { throw 'Project installation failed' }
+} finally { Pop-Location }
+```
+
+3. Review hook registrations and complete native interactive trust in the
+   selected profile. Verify both documents, receipts and effective settings.
+   The project notice contains the expected global SHA-256. Independently
+   compare it with the reviewed installation before supplying the digest to
+   [staged launch](native/operations/README.md#automatic-delivery-for-one-admitted-action).
+   Neither a digest nor an acknowledgment grants permission. Missing entries,
+   overrides, a changed reference or a tighter budget can still block launch.
+
+### Check the local rules before a Codex migration
+
+Use the same reviewed-document preview with a separate
+`orche.codex-residual.v1` manifest. This operation is read-only. It
+rejects `--apply` and never issues a selection for a write.
+
+| Field | Reviewed input |
+| --- | --- |
+| `schema` | `orche.codex-residual.v1` |
+| `previousSourceRoot` | Absolute directory containing the previous shared and Codex sources |
+| `previousSharedSha256`, `previousCodexSha256` | SHA-256 of each original file, including its line endings |
+| `documentSha256` | SHA-256 of the complete current global document |
+| `reviewedRules` | Up to 32 distinct names of stock rules already refreshed in this document, or an empty array |
+| `retainedLines` | Increasing, unique line numbers of local insertions inside the marked block, or an empty array. Count the opening marker as 1 and count blank lines. Both markers must stay in place. |
+
+```sh
+python -B install.py --clients codex --global --reviewed-codex-documents "$MANIFEST" --dry-run
+```
+
+The historical installation receipt must match the previous pack. Each
+named rule must already match its current shared source. Removing only
+the selected insertions must reproduce that amended predecessor, allowing
+CRLF line endings. The preview counts the prefix, insertions and suffix
+in order with their original UTF-8 bytes. It returns the count and digest
+without printing the rules. Keep these results local. A mismatch requires
+review of the original document and its owners.
+
+The digest describes a candidate. Check headings, scope, dependencies,
+instruction budget and the effective delivery route before using it.
+Keep full instructions available to clients without managed delivery.
+
+### Recover a missing Codex document receipt
+
+An installation receipt belongs to the selected profile. A link to a
+shared document does not transfer that authority. The reviewed-document
+command stops before returning a selection in each of these cases.
+
+| Diagnostic context | What to verify |
+| --- | --- |
+| `reviewed-receipt-missing` | The logical profile's receipt was absent at read time. Recover the matching profile and its receipt together. |
+| `reviewed-receipt-unclaimed` | A valid receipt exists but has no claim for this document. Check the original installation scope. A contract-only receipt cannot establish ownership of rules. |
+| `reviewed-document-predecessor` | Check the chosen sources and the recorded predecessor digest. |
+| `reviewed-document-residual` | Check the exact local insertions and the amended historical text. |
+| `reviewed-document-section` | Check the selected section and its neighboring anchors. |
+
+Never borrow another host's receipt or redirect the check to the document's
+backing directory. Without a matching recovery set, rehearse a fresh install
+in a separate ordinary profile. Keep the original linked profile intact.
+Preserve reviewed local instructions outside the selected frame before an
+[explicit replacement](docs/provider-receipt-planning.md#explicit-selected-current-codex-document-replacement).
+Review the new document digest and character interval after this preparation.
+An ordinary replacement may discard any custom lines left inside the frame.
+
+Check the resulting receipt with a separate copy of the exact source pair.
+Verify the remaining bytes, rule order, scope, client delivery and rollback.
+A new receipt covers only the newly installed profile. It cannot prove
+historical ownership or authorize switching a live profile. Uninstalling
+the entire provider to shorten a working instruction file is unsafe.
 
 ## Quick install
 

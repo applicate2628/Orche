@@ -37,7 +37,8 @@ class ProviderUninstallExactTextTests(unittest.TestCase):
         receipt.write_bytes(CODEC.encode_record({}, "claude", "project", configs=configs))
         with contextlib.redirect_stdout(io.StringIO()):
             return UNINSTALL.run(INSTALL, ROOT, "claude", SimpleNamespace(
-                apply=True, dry_run=False, uninstall_selection=None))
+                apply=True, dry_run=False, uninstall_selection=None),
+                commit_removal=lambda transaction: transaction.commit())
 
     def test_managed_block_removal_preserves_foreign_crlf_bytes(self):
         begin, end = CONFIG.MARKERS["claude"]

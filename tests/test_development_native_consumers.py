@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from _filesystem_fixture_support import _make_file_symlink
+from _filesystem_fixture_support import _make_directory_junction, _make_file_symlink
 from test_bundle_publication_matcher import SOURCE, build_combined, combined, payload
 from test_publication_match_manifest import windows_matcher
 from test_publication_native_effects import load_scanner
@@ -99,7 +99,8 @@ def test_development_scanner_binds_only_publication_match(payload, combined, jou
 
 
 @pytest.mark.skipif(os.name != "nt", reason="native Windows linked-profile preview")
-def test_development_preview_replaces_only_sessionstart_reminder(payload, combined, journal, tmp_path, monkeypatch):
+@pytest.mark.parametrize("binding", ["file", "profile"])
+def test_development_preview_replaces_only_sessionstart_reminder(payload, combined, journal, tmp_path, monkeypatch, binding):
     from test_hook_runtime_installers import HELPER, PRODUCTION_INSTALLER as installer
 
     marker = "mcp-usage-reminder"
@@ -134,7 +135,12 @@ def test_development_preview_replaces_only_sessionstart_reminder(payload, combin
     shared.parent.mkdir()
     shared.write_bytes(HELPER.encode_hook_config({"hooks": groups}))
     alias = profile / "hooks.json"
-    _make_file_symlink(alias, shared)
+    if binding == "file":
+        _make_file_symlink(alias, shared)
+    else:
+        # The inventory and settings now share a physical directory. Only
+        # the logical profile directory is a reparse point.
+        _make_directory_junction(profile, shared.parent)
     settings = profile / "config.toml"
     settings.write_bytes(b"# unrelated settings\n")
     inventory = shared.parent / health.INVENTORY_NAME
@@ -173,5 +179,9 @@ def test_development_preview_replaces_only_sessionstart_reminder(payload, combin
         handler["command"] = health.serialize_windows_hook_command((exe, selector))
         with pytest.raises(ValueError):
             render(data, **options)
-    assert alias.is_symlink() and alias.resolve() == shared
+    if binding == "file":
+        assert alias.is_symlink()
+    else:
+        assert installer._is_directory_junction(profile) and not alias.is_symlink()
+    assert alias.resolve() == shared
     assert {p: p.read_bytes() for p in before} == before

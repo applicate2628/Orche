@@ -55,7 +55,11 @@ def test_codex_linked_receipt_uses_only_disjoint_admitted_payloads(tmp_path, mon
     receipt.write_bytes(before)
     plan = SimpleNamespace(skills=(SimpleNamespace(name="demo", managed_before=None),),
         nonlead_expected=(("demo", installer._stage_tree_manifest(skill)),), lead_receipt=None)
-    monkeypatch.setattr(installer, "_capture_provider_configs", lambda *args: {})
+    def capture(*args, ordinary_documents):
+        assert ordinary_documents is None
+        return {}
+
+    monkeypatch.setattr(installer, "_capture_provider_configs", capture)
     with installer._InstallTransaction([receipt, skill, contract, skill_receipt, role], enabled=True) as transaction:
         owner = installer._CreateOnlyMutablePath(home, transaction, dry_run=False)
         canonical_owner = installer._CreateOnlyMutablePath(backing, transaction,

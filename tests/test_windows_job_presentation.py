@@ -80,8 +80,10 @@ def test_startup_presentation_preserves_creation_contract(tmp_path, monkeypatch,
 @WINDOWS
 def test_hidden_presentation_reaches_child(tmp_path):
     job = importlib.import_module("scripts.process_supervision.windows_job")
+    # A Windows venv redirector would report the grandchild's startup flags.
+    executable = getattr(sys, "_base_executable", None) or sys.executable
     code = (
-        "import ctypes,json,sys\n"
+        "import ctypes,json,os,sys\n"
         "buffer=ctypes.create_string_buffer(int(sys.argv[1]))\n"
         "kernel=ctypes.WinDLL('kernel32',use_last_error=True)\n"
         "kernel.GetStartupInfoW.argtypes=[ctypes.c_void_p]\n"
@@ -89,10 +91,10 @@ def test_hidden_presentation_reaches_child(tmp_path):
         "kernel.GetStartupInfoW(ctypes.byref(buffer))\n"
         "flags=ctypes.c_uint32.from_buffer(buffer,int(sys.argv[2])).value\n"
         "show=ctypes.c_uint16.from_buffer(buffer,int(sys.argv[3])).value\n"
-        "print(json.dumps({'flags':flags,'show':show}))\n"
+        "print(json.dumps({'pid':os.getpid(),'flags':flags,'show':show}))\n"
     )
-    process = job.WindowsJobOwnerV1.launch(executable=sys.executable,
-        argv=(sys.executable, "-I", "-B", "-c", code,
+    process = job.WindowsJobOwnerV1.launch(executable=executable,
+        argv=(executable, "-I", "-B", "-c", code,
               str(ctypes.sizeof(job.STARTUPINFOW)), str(job.STARTUPINFOW.dwFlags.offset),
               str(job.STARTUPINFOW.wShowWindow.offset)),
         cwd=str(tmp_path), environment=dict(os.environ), stdin="null", stderr="null",
@@ -105,6 +107,7 @@ def test_hidden_presentation_reaches_child(tmp_path):
         while chunk := os.read(fd, 4096):
             output += chunk
         value = json.loads(output)
+        assert value["pid"] == process.pid
         assert value["flags"] & 0x101 == 0x101
         assert value["show"] == 0
         closure = process.settle(time.monotonic() + 5)

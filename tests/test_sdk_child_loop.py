@@ -112,6 +112,57 @@ def test_drained_executor_cannot_swallow_parent_cancellation_and_continue(monkey
     assert calls[-1]=="cancelled" and "closed" not in calls
 
 
+@pytest.mark.parametrize("boundary", ["finish", "archived", "reconciliation"])
+def test_synchronous_child_cancellation_withholds_reply(monkeypatch, boundary):
+    loop, calls = fixture(monkeypatch, missing_receipt=boundary == "reconciliation")
+    current = loop._authority.assert_child_current
+    receive = loop._authority.receive_child_result
+    replies = []
+
+    def check(assignment, effect):
+        current(assignment, effect)
+        if set(loop.results) == set(assignment.required_request_ids):
+            if ((boundary == "finish" and effect == "child_decision_received")
+                    or (boundary == "reconciliation" and effect == "child_state")):
+                asyncio.current_task().cancel()
+
+    def archive(assignment):
+        result = receive(assignment)
+        if boundary == "archived":
+            asyncio.current_task().cancel()
+        return result
+
+    async def consume():
+        # The same caller can use the reply before asyncio delivers cancellation.
+        replies.append(await loop.run())
+
+    monkeypatch.setattr(loop._authority, "assert_child_current", check)
+    monkeypatch.setattr(loop._authority, "receive_child_result", archive)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(consume())
+    assert replies == []
+    assert calls.count("closed") == int(boundary == "archived")
+    assert calls.count("cancelled") == int(boundary != "archived")
+    assert [x for x in calls if x.startswith("execute:")] == ["execute:second", "execute:first"]
+
+
+def test_cancelled_lost_child_reply_cannot_start_another_decision(monkeypatch):
+    loop, calls = fixture(monkeypatch)
+    execute = runtime.SdkReviewExecutor.execute
+
+    async def lose_reply(executor, request):
+        await execute(executor, request)
+        asyncio.current_task().cancel()
+        raise ConnectionError("reply lost after receiving")
+
+    monkeypatch.setattr(runtime.SdkReviewExecutor, "execute", lose_reply)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(loop.run())
+    assert [x for x in calls if x.startswith("execute:")] == ["execute:second"]
+    assert len(loop.decisions) == calls.count("cancelled") == 1
+    assert not loop.results and "closed" not in calls
+
+
 @pytest.mark.parametrize("unavailable, explicit", [("authority", True), ("ledger", False)])
 def test_failed_receipt_observation_keeps_original_executor_failure(monkeypatch, unavailable, explicit):
     loop, calls = fixture(monkeypatch)
@@ -188,3 +239,29 @@ def test_failed_subtree_cleanup_does_not_replace_caller_cancellation(monkeypatch
 
     asyncio.run(scenario())
     assert cleanup == ["child"] and "closed" not in calls
+
+
+@pytest.mark.parametrize("cancel_intent", [True, False])
+def test_interrupted_child_cancellation_drains_same_owner_once(monkeypatch, cancel_intent):
+    actions = [("cancel", None)] if cancel_intent else None
+    loop, calls = fixture(monkeypatch, actions=actions, swallow_cancel=not cancel_intent)
+    receipts = []
+
+    async def scenario():
+        async def cancel_child(assignment):
+            receipts.append(("started", assignment.child_id))
+            if len(receipts) == 1:
+                task.cancel()
+                await asyncio.sleep(0)
+                task.cancel()
+                await asyncio.sleep(0)
+            receipts.append(("settled", assignment.child_id))
+
+        monkeypatch.setattr(loop._authority, "cancel_child", cancel_child)
+        task = asyncio.create_task(loop.run())
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert receipts == [("started", "child"), ("settled", "child")]
+
+    asyncio.run(scenario())
+    assert "closed" not in calls

@@ -8,7 +8,8 @@ import test_sdk_receiving as base
 from test_sdk_claude import claude_selection
 from test_sdk_ledger import sdk_launch_args
 from test_agent_run_ledger import prepare_valid_work_item, run_ledger, run_validator
-from sdk_execution import runtime
+import provider_prompt as owner
+from sdk_execution import runtime, receiving
 from sdk_execution.contracts import ExecutionResult, TaskResult
 from sdk_execution.receiving import terminal_payload, receive_terminal
 from provider_prompt import ProviderOutputContext, assemble_external_prompt
@@ -50,18 +51,24 @@ def options():
         output_context=ProviderOutputContext(()))
 
 
-def launch(item, req, selected, execution_role="consultant"):
+def launch(item, req, selected, selection, execution_role="consultant"):
     args = sdk_launch_args(selected)
     for flag,value in {"--role":execution_role,"--execution-role":execution_role,
         "--assigned-role":req.role,"--provider":"claude","--model":req.model}.items():
         args[args.index(flag)+1] = value
     result = run_ledger(item, *args)
     assert result.returncode == 0, result.stdout + result.stderr
+    # Seal the original admitted event before observing the worker, never at settlement.
+    limits = options()
+    writer, validator, _, event = receiving._read_receiving_launch(
+        owner, item, req, limits["ledger_max_events"], limits["ledger_max_bytes"], require_unsettled=True,
+    )
+    return replace(selection, expected_launch_sha256=writer.launch_event_sha256(event, validator))
 
 
 def test_exact_task_settles_real_ledger_replay_without_acceptance(monkeypatch, tmp_path):
     item, req, selection, selected = fixture(tmp_path)
-    launch(item, req, selected)
+    selection = launch(item, req, selected, selection)
     obs = observed(monkeypatch, req, selection)
     result = payload(req, obs, selected)
     assert result["status"] == "completed" and result["gate"] == "none"
@@ -125,7 +132,7 @@ def test_unsettled_receipt_refused(monkeypatch, tmp_path, change):
 
 def test_secret_scan_and_artifact_mismatch_preserve_ledger(monkeypatch, tmp_path):
     item, req, selection, selected = fixture(tmp_path)
-    launch(item, req, selected)
+    selection = launch(item, req, selected, selection)
     before = (item / "agent-runs.jsonl").read_bytes()
     secret = secrets.token_urlsafe(24)
     obs = observed(monkeypatch, req, selection, content=secret)

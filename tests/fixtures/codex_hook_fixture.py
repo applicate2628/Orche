@@ -35,17 +35,23 @@ def _load_checker():
     return checker
 
 
+def stage_lead_package(installed_root: Path):
+    """Stage the installer's complete per-client Lead package for transport tests."""
+    installer = _load_installer()
+    staged = installer._stage_canonical_lead_tree(
+        ROOT, ROOT / "src.codex/skills/lead", installed_root / "scripts")
+    installed_root.parent.mkdir(parents=True)
+    staged.path.rename(installed_root)
+    return installer
+
+
 def prepare_codex_home(tmp_path: Path) -> Path:
     """Create the trusted hooks.json expected by the fake Codex app-server."""
     codex_home = tmp_path / ".codex"
     codex_home.mkdir()
     hooks: dict[str, list[dict]] = {}
     installed_root = tmp_path / ".agents" / "skills" / "lead"
-    installer = _load_installer()
-    staged = installer._stage_canonical_lead_tree(
-        ROOT, ROOT / "src.codex/skills/lead", installed_root / "scripts")
-    installed_root.parent.mkdir(parents=True)
-    staged.path.rename(installed_root)
+    installer = stage_lead_package(installed_root)
     for _marker, script, event, matcher in installer._hook_specs(
         "codex", installed_root
     ):

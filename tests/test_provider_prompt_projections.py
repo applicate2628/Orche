@@ -54,7 +54,14 @@ TRANSPORT_FILES = (
     "sdk_execution/runtime.py",
     "sdk_execution/worker.py",
     "sdk_execution/native_binding.py",
+    "process_supervision/codex_stages.py",
 )
+ADDITIONS_SINCE_PRE_COPILOT = frozenset({
+    "invoke-copilot-prompt.py",
+    "sdk_execution/copilot.py",
+    "sdk_execution/native_binding.py",
+    "process_supervision/codex_stages.py",
+})
 SDK_TRANSPORT_FILES = tuple(
     name for name in TRANSPORT_FILES
     if name.startswith("sdk_execution/") or name in {"process_supervision/sdk_worker.py", "invoke-copilot-prompt.py"}
@@ -281,6 +288,7 @@ def _seed_stock_8f92_transport(projection: Path) -> dict[str, Path]:
     for current_only in (
         projection / "model_routing/launch_policy.py",
         projection / "process_supervision" / "process_runner.py",
+        projection / "process_supervision" / "codex_stages.py",
         *(projection / name for name in SDK_TRANSPORT_FILES),
     ):
         if current_only.exists():
@@ -864,7 +872,7 @@ def test_sdk_transport_delivery_inventory_has_one_source_identity() -> None:
     validator = _load_validator()
     expected = {f"sdk_execution/{path.name}" for path in
                 (ROOT / "scripts/sdk_execution").glob("*.py")}
-    expected.add("process_supervision/sdk_worker.py")
+    expected.update(("process_supervision/sdk_worker.py", "process_supervision/codex_stages.py"))
     assert expected <= set(installer.RUNTIME_HELPERS)
     assert expected <= set(installer.TRANSPORT_PROJECTION_FILES)
     assert all(installer.RUNTIME_HELPERS.count(name) == 1 for name in expected)
@@ -1766,7 +1774,7 @@ def test_every_projection_violation_uses_one_stable_id(
     assert result.stderr.startswith("E_TRANSPORT_PROJECTION_PARITY:")
 
 
-@pytest.mark.parametrize("generation", ("PRE_SDK_TRANSPORT_FILES", "POLICY_TRANSPORT_FILES", "PRE_POLICY_SDK_TRANSPORT_FILES", "PRE_COPILOT_TRANSPORT_FILES", "PRE_COPILOT_ENTRY_TRANSPORT_FILES", "PRE_NATIVE_BINDING_TRANSPORT_FILES"))
+@pytest.mark.parametrize("generation", ("PRE_SDK_TRANSPORT_FILES", "POLICY_TRANSPORT_FILES", "PRE_POLICY_SDK_TRANSPORT_FILES", "PRE_COPILOT_TRANSPORT_FILES", "PRE_COPILOT_ENTRY_TRANSPORT_FILES", "PRE_NATIVE_BINDING_TRANSPORT_FILES", "PRE_STAGED_TRANSPORT_FILES"))
 @pytest.mark.parametrize("inventory", ("exact-old", "missing-old", "partial-sdk", "reordered-old"))
 def test_pre_sdk_manifest_compatibility_is_predecessor_only_and_exact(
     tmp_path: Path, inventory: str, generation: str,
@@ -1776,9 +1784,14 @@ def test_pre_sdk_manifest_compatibility_is_predecessor_only_and_exact(
     manifest = json.loads(path.read_bytes())
     names = list(getattr(validator, generation))
     if inventory == "missing-old":
-        names.pop()
+        # Removing a trailing extension may exactly restore an admitted predecessor.
+        names.remove("provider_prompt.py")
     elif inventory == "partial-sdk":
-        names.append(next(name for name in validator.TRANSPORT_FILES if name not in names))
+        # Skip the native binding on that generation to exercise a genuine hole.
+        if generation == "PRE_NATIVE_BINDING_TRANSPORT_FILES":
+            names.append("process_supervision/codex_stages.py")
+        else:
+            names.append(next(name for name in validator.TRANSPORT_FILES if name not in names))
     elif inventory == "reordered-old":
         names.reverse()
     manifest["files"] = {name: manifest["files"][name] for name in names}
@@ -1798,7 +1811,7 @@ def test_pre_sdk_manifest_compatibility_is_predecessor_only_and_exact(
             validator._load_manifest(path, predecessor_only=True)
 
 
-@pytest.mark.parametrize("generation", ("PRE_SDK_TRANSPORT_FILES", "POLICY_TRANSPORT_FILES", "PRE_POLICY_SDK_TRANSPORT_FILES", "PRE_COPILOT_TRANSPORT_FILES", "PRE_COPILOT_ENTRY_TRANSPORT_FILES", "PRE_NATIVE_BINDING_TRANSPORT_FILES"))
+@pytest.mark.parametrize("generation", ("PRE_SDK_TRANSPORT_FILES", "POLICY_TRANSPORT_FILES", "PRE_POLICY_SDK_TRANSPORT_FILES", "PRE_COPILOT_TRANSPORT_FILES", "PRE_COPILOT_ENTRY_TRANSPORT_FILES", "PRE_NATIVE_BINDING_TRANSPORT_FILES", "PRE_STAGED_TRANSPORT_FILES"))
 @pytest.mark.parametrize("peer_change", (None, "unexpected-sdk", "customized-old"))
 def test_sdk_projection_upgrade_preserves_receipted_pre_sdk_generation(
     tmp_path: Path, peer_change: str | None, generation: str,
@@ -3502,7 +3515,7 @@ def test_unknown_current_transport_preview_reports_only_coherent_complete_candid
     old = json.loads(source_manifest.read_bytes())
     names = _load_validator().PRE_COPILOT_TRANSPORT_FILES
     pending = set(TRANSPORT_FILES) - set(names)
-    assert len(names) == 30 and len(pending) == 3
+    assert len(names) == 30 and pending == ADDITIONS_SINCE_PRE_COPILOT
     old["files"] = {name: old["files"][name] for name in names}
     sentinel = b"unclassified operator-local fixture"
     (peer / "provider_prompt.py").write_bytes(sentinel)
@@ -3543,7 +3556,8 @@ def test_unknown_current_transport_preview_reports_only_coherent_complete_candid
         installer._stage_claude_transport_projection(source, canonical, peer, describe_unknown=True)
     observed = capsys.readouterr().out
     if shape == "coherent":
-        assert "29 unchanged, 2 replacements, 3 additions, 0 removals" in observed
+        additions = len(ADDITIONS_SINCE_PRE_COPILOT)
+        assert f"29 unchanged, 2 replacements, {additions} additions, 0 removals" in observed
         assert "diagnostic only" in observed
         assert str(peer) not in observed and sentinel.decode() not in observed
     else:
@@ -3577,7 +3591,8 @@ def test_mixed_receipted_transport_replaces_and_rolls_back_through_linked_root(
     retained = frozenset(old_names[:10])
     added = set(TRANSPORT_FILES) - set(old_names)
     changed = set(old_names) - retained
-    assert (len(retained), len(changed), len(added)) == (10, 20, 3)
+    assert (len(retained), len(changed)) == (10, 20)
+    assert added == ADDITIONS_SINCE_PRE_COPILOT
     canonical = tmp_path / "installed" / "skills"
     lead = canonical / "lead"
     old_manifest = json.loads(source_manifest.read_bytes())
@@ -3731,14 +3746,29 @@ def test_global_claude_reviewed_transport_uses_normal_installer(
     monkeypatch.setattr(installer, "_finish_install_result", observe_finish)
     injected = ValueError("injected after transport receipt")
     flags = ["--global", "--no-hypothesis-hook"]
+    if settlement == "preview":
+        # Check a clean profile before any writer has reserved the receipt slots.
+        assert installer.install("claude", [*flags, "--dry-run"]) == 0
+        assert image() == before and not receipt.exists()
+        capsys.readouterr()
     assert installer.install("claude", flags) == 1
     assert "cause=atomic-projection-state" in capsys.readouterr().err
+    # Even a refused apply reserves both receipt slots before preflight.
+    # Check exactly those native markers and retain their identities on retry.
+    leases = {}
+    for slot in (receipt.name, "skills/" + installer._NONLEAD_RECEIPT_NAME):
+        marker = logical / f".orche-receipt-writer-{_sha(slot.encode())}.lock"
+        installer._CreateOnlyMutablePath._assert_regular(marker)
+        assert marker.stat().st_nlink == 1
+        leases[logical, Path(marker.name)] = (identity(marker), b"ORCHE RECEIPT WRITER LEASE v1\n")
+    before.update(leases)
     assert image() == before and not receipt.exists()
     assert installer.install("claude", [*flags, "--dry-run"]) == 0
     out = capsys.readouterr().out
     match = re.search(r"--replace-current-claude-transport (v1:[0-9a-f]{64})", out)
     assert match is not None, out
-    assert "10 unchanged, 21 replacements, 3 additions, 0 removals" in out
+    additions = len(ADDITIONS_SINCE_PRE_COPILOT)
+    assert f"10 unchanged, 21 replacements, {additions} additions, 0 removals" in out
     changes = tuple(line for line in out.splitlines() if line.startswith("  [dry-run] transport change: "))
     expected = {
         "  [dry-run] transport change: " + ("replace " if name in old_names else "add ")
@@ -3781,6 +3811,9 @@ def test_global_claude_reviewed_transport_uses_normal_installer(
     assert accepted[".claude/" + marker.name] == _sha(marker.read_bytes())
     assert accepted[".claude/agents/shared/" + manifest.name] == _sha(newest.read_bytes())
     after = image()
+    for key, expected_marker in leases.items():
+        assert after[key] == expected_marker
+        assert ".claude/" + key[1].name not in accepted
     observed = {}
     for name in TRANSPORT_FILES:
         logical_name = ".claude/agents/scripts/" + name

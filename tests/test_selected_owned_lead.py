@@ -179,7 +179,38 @@ def test_missing_aggregate_is_not_a_fallback_for_unverified_state(state, monkeyp
     assert _bytes_tree(state.home) == before
 
 
-def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(state, monkeypatch, capsys):
+@pytest.mark.parametrize("fault", ["reparse", "oversized"])
+def test_invalid_lead_metadata_stops_before_payload_or_tree_read(state, monkeypatch, capsys, fault):
+    impl = state.installer
+    (state.home / ".codex").mkdir()
+    if fault == "oversized":
+        state.receipt.write_bytes(b"x" * 257)
+    before = _bytes_tree(state.home)
+    lstat, original_open = Path.lstat, Path.open
+
+    def metadata(path):
+        info = lstat(path)
+        if path == state.receipt and fault == "reparse":
+            return type(info)(tuple(info), {"st_file_attributes": 0x80420})
+        return info
+
+    def guarded_open(path, *args, **kwargs):
+        if path == state.receipt or path.is_relative_to(state.lead):
+            pytest.fail("invalid receipt metadata must stop before reading installed content")
+        return original_open(path, *args, **kwargs)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(Path, "lstat", metadata)
+        scoped.setattr(Path, "open", guarded_open)
+        for extra in (["--dry-run"], []):
+            assert impl.install("codex", ["--global", "--update-owned-lead", *extra]) == 1
+            output = capsys.readouterr()
+            assert "E_PROVIDER_RECEIPT_INVALID" in output.out + output.err
+    assert _bytes_tree(state.home) == before
+
+
+@pytest.mark.parametrize("scope", ["global", "project"])
+def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(state, monkeypatch, capsys, scope):
     """Exercise the existing real Windows owner. The predecessor is a synthetic old version."""
     impl, home = state.installer, state.home
     codec = impl._provider_ownership_module(ROOT)
@@ -196,14 +227,30 @@ def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(stat
     files = {key+"/"+rel: value for rel, value in before if value != "directory"}
     dirs = [key, *(key+"/"+rel for rel, value in before if value == "directory")]
     files[rc] = digest(state.receipt.read_bytes())
-    record.write_bytes(codec.encode_record(files, "codex", "global", directories=dirs))
+    args = ["--update-owned-lead"]
+    if scope == "project":
+        (home / ".git").mkdir()
+        monkeypatch.chdir(home)
+        monkeypatch.setattr(impl, "_git_root", lambda *, required: home)
+        assert impl.install("codex", args) == 1
+        assert not record.exists()
+        record.write_bytes(codec.encode_record(files, "codex", "global", directories=dirs))
+        wrong = record.read_bytes()
+        assert impl.install("codex", args) == 1
+        assert record.read_bytes() == wrong and leaf.read_bytes() != original
+    else:
+        args.insert(0, "--global")
+    record.write_bytes(codec.encode_record(files, "codex", scope, directories=dirs))
+    if scope == "project":
+        with monkeypatch.context() as nested:
+            nested.chdir(target)
+            assert impl.install("codex", args) == 1
     # An explicitly unselected skill need not be readable as a valid factory installation.
     other = state.skills / "analyst"
     other.mkdir()
     (other / "operator-note.txt").write_bytes(b"leave me alone")
     extra = state.lead / "independent.txt"
     extra.write_bytes(b"operator note")
-    args = ["--global", "--update-owned-lead"]
     receipts = (state.receipt.read_bytes(), record.read_bytes())
     footprint = set(home.rglob("*"))
     assert impl.install("codex", args) == 1
@@ -272,7 +319,7 @@ def test_installed_owner_updates_both_receipts_and_preserves_a_foreign_file(stat
 
     assert impl.install("codex", args) == 0
     assert leaf.read_bytes() == original and (other / "operator-note.txt").read_bytes() == b"leave me alone"
-    aggregate = codec.decode_record(record.read_bytes(), "codex", "global")["files"]
+    aggregate = codec.decode_record(record.read_bytes(), "codex", scope)["files"]
     assert aggregate[rc] == digest(state.receipt.read_bytes())
     assert aggregate[key+"/SKILL.md"] == digest(original)
     assert impl._read_lead_receipt(state.receipt)[2] == impl._tree_sha256(state.lead, ignore_runtime_cache=True)

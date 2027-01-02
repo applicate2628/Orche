@@ -9686,8 +9686,11 @@ def test_every_category_terminal_status_and_missing_evidence_fixture(
             / "2026-08"
             / f"work-item-{status}"
         )
-        write(item / "status.md", f"status: {status}\n")
-        write(item / "closure.md", closure(instant))
+        write(item / "status.md", marked_status(status))
+        record = marked_closure(instant)
+        if status == "cancelled":
+            record += "Work-item-terminal: cancelled\n"
+        write(item / "closure.md", record)
     module.audit_categories(root)
     try:
         module._validate_closure(

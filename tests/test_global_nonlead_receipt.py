@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -77,6 +78,14 @@ def _apply(installer, source: Path, home: Path, skills: Path) -> None:
         installer._discard_canonical_skills_plan(plan)
 
 
+def _assert_member_receipt(installer, skills: Path, receipt: Path) -> None:
+    assert json.loads(receipt.read_bytes()) == {
+        "schema": installer._NONLEAD_MEMBER_RECEIPT_SCHEMA,
+        "skills": {name: {"members": dict(installer._stage_tree_manifest(
+            skills / name, ignore_runtime_cache=True))} for name in NAMES},
+    }
+
+
 def test_nonlead_receipt_two_named_skills_upgrade_a_b_c(tmp_path: Path) -> None:
     """A version change for either name must update one shared receipt map."""
     installer, source, home, skills, receipt = _fixture(tmp_path)
@@ -91,18 +100,15 @@ def test_nonlead_receipt_two_named_skills_upgrade_a_b_c(tmp_path: Path) -> None:
             name: installer._tree_sha256(skills / name, ignore_runtime_cache=True)
             for name in NAMES
         }
-        assert json.loads(receipt.read_bytes()) == {
-            "schema": installer._NONLEAD_MEMBER_RECEIPT_SCHEMA,
-            "skills": {name: {"members": dict(installer._stage_tree_manifest(
-                skills / name, ignore_runtime_cache=True))} for name in NAMES},
-        }
+        _assert_member_receipt(installer, skills, receipt)
         versions.append(observed)
     assert all(versions[0][name] != versions[1][name] != versions[2][name]
                for name in NAMES)
 
 
+@pytest.mark.parametrize("adopt_tree", [False, True])
 def test_nonlead_tree_commit_accepts_directory_metadata_binding_drift(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adopt_tree: bool
 ) -> None:
     if os.name != "nt":
         pytest.skip("Windows directory attribute binding")
@@ -112,36 +118,41 @@ def test_nonlead_tree_commit_accepts_directory_metadata_binding_drift(
     sibling = skills / "operator-data.bin"
     sibling.write_bytes(b"protected sibling")
     lead_before = _inventory(skills / "lead")
-    receipt_before = receipt.read_bytes()
-    (source / "analyst" / "SKILL.md").write_bytes(b"next source\n")
-    plan = installer._preflight_canonical_skills(source, skills, root=ROOT, global_install=True)
     analyst = skills / "analyst"
+    grants = ()
+    method = "migrate_exact_file"
+    target = analyst / "SKILL.md"
+    if adopt_tree:
+        # Only explicit adoption still replaces the entire unreceipted tree.
+        receipt.unlink()
+        digest = installer._tree_sha256(analyst, ignore_runtime_cache=True)
+        grants = (f"analyst=tree-v2:{digest}",)
+        method = "replace_exact_tree"
+        target = analyst
+    receipt_before = None if adopt_tree else receipt.read_bytes()
+    (source / "analyst" / "SKILL.md").write_bytes(b"next source\n")
+    plan = installer._preflight_canonical_skills(
+        source, skills, root=ROOT, global_install=True, replace_unreceipted_skill_sha256=grants,
+    )
     changed = []
-    original_replace = installer._CreateOnlyMutablePath.replace_exact_tree
+    original_replace = getattr(installer._CreateOnlyMutablePath, method)
 
     def publish_then_drift(owner, relative, *args, **kwargs):
         result = original_replace(owner, relative, *args, **kwargs)
-        if owner.anchor / relative == analyst:
+        if owner.anchor / relative == target:
             changed.append(_flip_directory_binding_attributes(installer, analyst))
         return result
 
-    monkeypatch.setattr(installer._CreateOnlyMutablePath, "replace_exact_tree", publish_then_drift)
+    monkeypatch.setattr(installer._CreateOnlyMutablePath, method, publish_then_drift)
     try:
         with installer._InstallTransaction([skills], enabled=True) as transaction:
             owner = installer._CreateOnlyMutablePath(home, transaction, dry_run=False)
             installer._apply_canonical_skills_plan(plan, skills, owner, root=ROOT)
             transaction.commit()
-        assert changed
+        assert len(changed) == 1
         assert (analyst / "SKILL.md").read_bytes() == b"next source\n"
         assert receipt.read_bytes() != receipt_before
-        receipt_data = json.loads(receipt.read_bytes())
-        assert receipt_data == {
-            "schema": SCHEMA,
-            "skills": {
-                name: installer._tree_sha256(skills / name, ignore_runtime_cache=True)
-                for name in NAMES
-            },
-        }
+        _assert_member_receipt(installer, skills, receipt)
         assert _inventory(skills / "lead") == lead_before
         assert sibling.read_bytes() == b"protected sibling"
         assert transaction._temporary is None
@@ -269,6 +280,118 @@ def test_nonlead_invalid_map_refuses(tmp_path: Path, invalid: bytes) -> None:
     receipt.write_bytes(invalid)
     with pytest.raises(ValueError, match="E_CANONICAL_SKILLS_RECEIPT_INVALID"):
         installer._preflight_canonical_skills(source, skills, root=ROOT, global_install=True)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native receipt metadata")
+@pytest.mark.parametrize("lead", [True, False])
+@pytest.mark.parametrize("attributes, tag", [(0x80420, 0x9000601A), (0x1020, 0), (0x400020, 0)])
+def test_disguised_cloud_receipt_refused_before_data_open(tmp_path, monkeypatch, lead, attributes, tag):
+    installer = _installer()
+    receipt = tmp_path / (installer._LEAD_RECEIPT_NAME if lead else RECEIPT)
+    receipt.write_bytes(installer._lead_receipt_bytes("1" * 64) if lead
+                        else installer._nonlead_receipt_bytes({}))
+    assert not installer._is_reparse_metadata(receipt.lstat())
+    original_open = Path.open
+    bound = installer._WindowsBoundNode
+    enter = bound.__enter__
+
+    def guarded_open(path, *args, **kwargs):
+        assert path != receipt, "receipt reopened by name"
+        return original_open(path, *args, **kwargs)
+
+    def guarded_enter(node):
+        if node.path == receipt:
+            assert node.purpose == "readonly-metadata", "data opened before cloud refusal"
+        return enter(node)
+
+    # The regular fixture looks ordinary to lstat. Only the native query sees the tag or recall flags.
+    monkeypatch.setattr(bound, "attribute_tag_from_handle", staticmethod(lambda _: (attributes, tag)))
+    monkeypatch.setattr(bound, "__enter__", guarded_enter)
+    monkeypatch.setattr(Path, "open", guarded_open)
+    reader = installer._read_lead_receipt if lead else installer._read_nonlead_receipt
+    code = "E_CANONICAL_LEAD_RECEIPT_INVALID" if lead else "E_CANONICAL_SKILLS_RECEIPT_INVALID"
+    with pytest.raises(ValueError, match=code):
+        reader(receipt)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing")
+def test_nonlead_receipt_held_through_content_verification(tmp_path, monkeypatch):
+    installer = _installer()
+    receipt = tmp_path / RECEIPT
+    replacement = tmp_path / "replacement"
+    payload = installer._nonlead_receipt_bytes({})
+    receipt.write_bytes(payload)
+    replacement.write_bytes(payload)
+    transaction = installer._InstallTransaction
+    original = transaction._point_matches
+    attempts = []
+
+    def verify(path, expected, **kwargs):
+        if path == receipt and kwargs.get("check_file_content"):
+            with pytest.raises(PermissionError):
+                replacement.replace(path)
+            attempts.append(path)
+        return original(path, expected, **kwargs)
+
+    monkeypatch.setattr(transaction, "_point_matches", staticmethod(verify))
+    assert installer._read_nonlead_receipt(receipt) is not None
+    assert attempts == [receipt]
+    replacement.replace(receipt)
+
+
+def test_lead_receipt_lost_after_observation_is_invalid(tmp_path, monkeypatch):
+    installer = _installer()
+    receipt = tmp_path / installer._LEAD_RECEIPT_NAME
+    assert installer._read_lead_receipt(receipt) is None
+    receipt.write_bytes(installer._lead_receipt_bytes("1" * 64))
+    original = Path.lstat
+    seen = False
+
+    def disappear(path):
+        nonlocal seen
+        if path == receipt:
+            if seen:
+                raise FileNotFoundError
+            seen = True
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", disappear)
+    with pytest.raises(ValueError, match="E_CANONICAL_LEAD_RECEIPT_INVALID"):
+        installer._read_lead_receipt(receipt)
+
+
+@pytest.mark.parametrize("grew_after_stat", [False, True])
+def test_nonlead_receipt_bounds_read_before_decoding(tmp_path, monkeypatch, grew_after_stat):
+    installer = _installer()
+    receipt = tmp_path / RECEIPT
+    limit = installer._NONLEAD_RECEIPT_MAX_BYTES
+    receipt.write_bytes(b"x" * (limit if grew_after_stat else limit + 1))
+    original_open = Path.open
+    reads = []
+
+    class GrowingReceipt(io.BytesIO):
+        def read(self, size=-1):
+            reads.append(size)
+            return super().read(size)
+
+    def guarded_open(path, *args, **kwargs):
+        if path == receipt:
+            assert grew_after_stat, "oversized receipt must be rejected before opening"
+            return GrowingReceipt(b"x" * (limit + 2))
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guarded_open)
+    if os.name == "nt":
+        if not grew_after_stat:
+            def reject_open(node):
+                pytest.fail("oversized receipt reached native open")
+
+            monkeypatch.setattr(installer._WindowsBoundNode, "__enter__", reject_open)
+        # The Windows reader uses the already verified descriptor.
+        monkeypatch.setattr(os, "fdopen", lambda *a, **kw: guarded_open(receipt))
+    with pytest.raises(ValueError, match="E_CANONICAL_SKILLS_RECEIPT_INVALID"):
+        installer._read_nonlead_receipt(receipt)
+    assert reads == ([limit + 1] if grew_after_stat else [])
 
 
 @pytest.mark.parametrize("failpoint", ["tree", "map"])
@@ -493,6 +616,20 @@ def test_nonlead_claude_copy_failure_rolls_back_receipts_and_trees(
     monkeypatch.setenv("HOME", str(home))
     assert installer.install("codex", ["--global", "--no-hypothesis-hook"]) == 0
     before = _inventory(home)
+    # Writer leases survive rollback. Bind only the two fresh Claude slots
+    # before installation, while the target does not yet exist.
+    leases = installer._load_module_from_path(
+        "orche_receipt_writer_lease", receiver / "scripts/installation/receipt_writer_lease.py"
+    )
+    target = home / ".claude"
+    domains = [leases.bind_receipt(path, fresh_allowed=True) for path in (
+        target / installer._PROVIDER_RECEIPT_NAME, target / "skills" / installer._NONLEAD_RECEIPT_NAME,
+    )]
+    assert len({domain.lock for domain in domains}) == 2
+    for domain in domains:
+        relative = domain.lock.relative_to(home).as_posix()
+        assert domain.bootstrap and relative not in before
+        before[relative] = ("file", domain.payload())
     with (receiver / "src.codex" / "skills" / "analyst" / "SKILL.md").open("ab") as stream:
         stream.write(b"\nchanged source\n")
     original = installer._apply_canonical_skills_plan
@@ -505,6 +642,10 @@ def test_nonlead_claude_copy_failure_rolls_back_receipts_and_trees(
     monkeypatch.setattr(installer, "_apply_canonical_skills_plan", fail_after_copy)
     assert installer.install("claude", ["--global", "--no-hypothesis-hook"]) == 1
     assert exercised == [True]
+    for domain in domains:
+        installer._CreateOnlyMutablePath._assert_regular(domain.lock)
+        assert domain.lock.stat().st_nlink == 1
+        domain.assert_parent()
     assert _inventory(home) == before
 
 

@@ -1104,6 +1104,40 @@ def test_generated_inventory_is_read_only_and_detects_registration_drift(
         )
 
 
+@pytest.mark.parametrize("name", ["hooks.json", CHECKER.INVENTORY_NAME])
+@pytest.mark.parametrize("change", ["replace", "rewrite"])
+def test_trust_refuses_registration_change_during_native_query(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, change: str
+) -> None:
+    target = tmp_path / "hooks.json"
+    rows, records = _host_trust_fixture(target)
+    inventory = tmp_path / CHECKER.INVENTORY_NAME
+    CHECKER.write_codex_inventory(
+        target=target, inventory_path=inventory, host_os="posix",
+        specs=[(stem, Path(argv[-1]), event, matcher) for event, stem, argv, matcher in rows],
+    )
+
+    def stale_response(**_kwargs):
+        selected = tmp_path / name
+        if change == "replace":
+            replacement = tmp_path / "replacement"
+            replacement.write_bytes(selected.read_bytes())
+            os.replace(replacement, selected)
+        else:
+            selected.write_text("{}", encoding="utf-8")
+        return records
+
+    monkeypatch.setattr(CHECKER, "_codex_hooks_list", stale_response)
+    with pytest.raises(ValueError, match="E_HOOK_INVENTORY_TARGET_INVALID"):
+        CHECKER.verify_config(
+            target=target, platform="codex", host_os="posix", repo_root=ROOT,
+            installed_root=ROOT / "src.codex/skills/lead",
+            verify_fires=False, inventory_path=inventory, codex_trust_mode="require",
+            codex_command=[str(Path(sys.executable).resolve())],
+            codex_home=tmp_path / "home", query_cwd=tmp_path,
+        )
+
+
 def test_linked_inventory_mismatch_reports_logical_package_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -5,13 +5,106 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2027-01-03
+
+- On Windows, staged rule delivery now checks file attributes before
+  opening a rule profile, instruction reference, projection, project
+  document, hook settings or Codex receipt for data. A placeholder or
+  a file that requires recall blocks the operation.
+- Managed Claude launches on Windows now reject a bare parser declaration
+  before starting the client. The explicit operator path still requires
+  the executable, final arguments and isolated settings to match.
+
+- Windows process tests now launch the sleeping descendant directly
+  under the base Python interpreter. A virtual environment launcher
+  previously counted as a second active process. The tests still require
+  exactly one descendant and keep the original cleanup deadlines.
+
 ## 2027-01-02
+
+- Managed Codex trust checks, ledger helpers and SDK workers on Windows
+  now use the canonical path of the current Python interpreter when a
+  version manager redirects its parent directory. The process runner
+  rejects an interpreter that changes location or file identity after
+  binding. Argument verification and bytecode suppression remain enabled.
+
+- On Windows, skill updates now check native receipt attributes before
+  reading data. They refuse hidden placeholders and files that require
+  recall, even without a tag. The installer holds the file through the
+  final identity and content checks. A Lead receipt lost after initial
+  observation reports the same stable error as other invalid receipts.
+- Managed launch checks now distinguish five Windows Claude refusal
+  reasons and verify that a hard stop leaves an incomplete receipt
+  unusable. A fresh attempt must use a separate receipt.
+- Restored SDK ownership tests after the installer moved record decoding
+  ahead of selection. The Lead replacement case now keeps bytes identical
+  to isolate a change of file identity.
+
+- Windows rollback coverage now checks the exact two persistent writer
+  markers for a fresh Claude profile and verifies that a failed copy
+  restores the other profile files and receipts.
+
+- Provider receipt readers reject duplicate fields, nonfinite numbers and
+  contradictory verdicts. A late failure
+  may still block the final result and retain the initial observation.
+
+- A trusted Windows operator can now use the checked Claude review and
+  resume path with a declaration for one executable and final argument
+  list. The ordinary CLI still refuses an undeclared parser. No new
+  provider permission is granted.
+- Skill updates reject oversized ownership receipts before opening them
+  and bound the read if the file grows. Lead and other skills retain
+  their separate size limits and ownership checks.
+
+- Claude installation once again validates the prompt wrapper, staged
+  hook checks and SDK receipt handlers against the same source revision.
+  Stale or modified transport files still block installation.
+
+- Codex Lead updates now check the canonical receipt before reading the
+  installed Lead tree. Preview and apply reject oversized or reparse-point
+  receipts without opening their contents. Existing ownership checks still
+  apply to every update.
+
+- Windows provider receipts now report the process supervisor's refusal
+  instead of a generic receipt construction error. For example, a missing
+  parser declaration records `E_PSV1_ARGV_CODEC_UNSUPPORTED`. The run
+  remains blocked and cannot authorize an action.
+- Managed Codex and Claude CLI launches now ask Python hooks to skip
+  bytecode writes. This keeps generated cache files out of installed
+  skill directories when the client forwards the setting. Hook commands
+  and trust settings stay unchanged.
+- From a Git project root, Codex can now update just the installed Lead
+  with `--update-owned-lead`. Both project receipts must agree. The update
+  preserves instructions, hooks and trust settings.
+- The project overview keeps readable rows when another directory name
+  cannot be encoded in UTF-8. Totals stay unknown until the list is complete.
+- Managed Codex pairs now check native hook starts and completions for both
+  scopes. A failed, replayed or unfinished run cannot deliver a result.
+- Fresh managed Windows Codex review and resume sessions can install the
+  projected core once and a short project binding. The launcher checks
+  both documents and the actual chain budget. Existing profiles stay intact.
+- Managed Codex pairs now require both scoped installation receipts. A
+  missing claim or a receipt swapped between handoffs stops the launch.
+- After a task result is recorded, losing a reply or failing to release the
+  ledger lock can no longer make the same SDK host accept a different
+  terminal record on retry. This also covers a refusal before worker start.
+- Ordinary project installs relying on a global policy now recheck the
+  selected file before committing. A changed or hidden source stops setup.
+- Desktop recovery tests cover a late timeout after leaving and revisiting
+  a project, including the next successful refresh.
 
 - A declared algorithm-correctness review can now explicitly select the existing
   algorithm scientist through ordinary read-only native role routing, while
   keeping the producer, independent QA and architecture review distinct.
   The common external eligibility map, model profiles and launch permissions
   are unchanged; the role selector does not infer domain-review requirements.
+
+- Codex hook checks now reject a stale native trust response when the
+  selected registration or its inventory is replaced or changes during
+  the query. Existing trust records and installer permissions are unchanged.
+- The Windows receiver tests now pass a zero directory file index through
+  the real validator at both the release root and the pending copy. Both
+  cases must stop before publication.
 
 - The optional resident-host foreground source variant can observe one
   Windows device verification after the fixed button notification in its own
@@ -38,12 +131,39 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   refuse malformed bytes, preserve the ledger and accept existing UTF-8 and
   UTF-8 with a byte-order mark; review decisions and acceptance checks are unchanged.
 
+- SDK receipt verification now rejects a persisted result for a different
+  artifact path, revision, byte count or scope, including during replay.
+  A rejected readback does not authorize a new dispatch.
+
+- The late Codex rollback test now confirms the injected failure was reached
+  and verifies the two persistent receipt locks against the same exact
+  inventory as fresh global rollback. Unexpected files still fail the check.
+
+- The installer now uses one check for selected file replacements in both
+  receipt finalizers. Each file is verified through its own owner before and
+  after receipt publication, including files under linked Claude roots.
+
+- The Codex instruction validator now uses one byte limit for preview
+  defaults and delivery checks. Larger preview budgets still cannot raise
+  the delivery limit. Installer tests now exercise the active receipt
+  writer and verify exact persistent lock files after linked-root rollback.
 - The data-only Windows x64 candidate receiver can retain one independently
   selected development resident-host build without starting it. The exact
   build record, fixed executable and notices must agree with the separately
   selected candidate identity and complete payload seal. Missing or changed
   inputs cannot start a receiver attempt. Ordinary launch and installation do
   not accept this package, and older bundle formats retain their behavior.
+- The instruction validator can compare a plain Codex or Claude CLI
+  probe against the full governed input offline. A replay missing the
+  wrapper instructions now fails this comparison before model scoring.
+- Codex reviewers using staged requests or the SDK now reject incomplete
+  or contradictory answer fragments even when the message ID matches.
+  Clients that send only a completed answer still work. The Rust rule
+  check also refuses a mandatory procedure containing only headings
+  and HTML comments, which a client may hide during automatic loading.
+- Installer tests now check receipt selection, the active transaction
+  and final receipt verification at their current owners. This restores
+  coverage after the addition of a separate read-only transaction.
 
 - Recorded the [historical attachment-group recovery contract](docs/work-item-execution-tracking.md#architecture-decision-recovering-current-attachment-groups-in-an-existing-root).
   Recovery of an existing group requires its real owner, complete current
@@ -113,6 +233,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   remain unchanged.
 
 ## 2027-01-01
+
+- Tracked command-line runs now refuse successful settlement when the
+  terminal event omits or changes the committed receipt digest or size,
+  or disagrees with its status or gate. Live readback and Kimi recovery
+  use the same checks. This
+  preserves older metadata for inspection without accepting it as proof
+  of a new result.
 
 - Optional Windows process diagnostics no longer turn an observer timeout or
   ordinary observer failure into a launch failure. The existing native
@@ -191,6 +318,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   source again and still refuses stale transport digests before assembly.
   Runtime behavior, trust, and placement are unchanged.
 
+- The Codex installer can now account for local rules in a mixed global
+  document before migration. It checks the historical receipt, selected
+  stock changes and every retained byte without modifying the profile.
+  The exact-text uninstall tests now use the current commit callback.
+
 - Added an explicit, source-only managed navigation owner session for a
   fresh empty controlled root. Actual committed candidate, start, status,
   and current-bug producers can provide an in-process navigation projection
@@ -211,6 +343,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   from selected close. Historical group receipts alone still refuse. Explicit
   resource/admission options refuse before group intake; a failed post-placement
   admission reports the actual stock ledger outcome and grants no close credit.
+
+- The SDK worker and the staged publication scanner now start Python
+  with bytecode writes disabled even when the parent setting is absent.
+  This protects the retained interpreter during these calls. Scanner
+  inputs, refusal codes and publication requirements stay unchanged.
 
 - An explicitly commissioned owner-local private history capture can now
   retain its separate, bounded original in the existing protected local
@@ -239,6 +376,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   receiving session still require separate integration and qualification;
   no retained package, profile or ordinary installation is activated.
 
+- Managed Codex and Claude CLI runs recheck the reviewed instructions
+  after scanning the result. If the inputs no longer match, the wrapper
+  withholds the text and invalidates the verdict before writing a receipt.
+  A prior failure remains visible. Recovery requires a fresh attempt.
+
+- Claude upgrade tests now check the four transport files added since the
+  pre-Copilot release, including the staged Codex adapter. Preview, refusal,
+  commit and rollback use the same expected file set.
+
 - The optional retained-assessment material-source receipt writer now joins
   the selected physical lifecycle transaction before assessment intake and
   ledger/custody publication. A competing lifecycle operation refuses this
@@ -252,12 +398,64 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   refuses rather than replacing it. Existing successor formats and ordinary
   board refresh are unchanged; no complete Context inventory is claimed.
 
+- Codex trust checks and run-ledger helpers now start Python with bytecode
+  writes disabled. Their imports can no longer add cache files to a sealed
+  package. Existing extra files still fail package verification.
+
+- Staged Codex review and resume now ask the client to omit unused tool
+  groups for this thread. A start notification can precede the reply
+  only for the same thread and turn. Tool activity, premature completion
+  and conflicting identifiers still stop acceptance.
+
 - The ordinary Codex hook-prerequisite regression now checks the two
   existing persistent receipt-writer service markers on a late refusal,
   while preserving the exact unchanged-fixture and no-client-launch checks.
   This is a test-only correction; installed behavior and trust are unchanged.
 
+- Staged Windows Codex review and resume can now bind a separately reviewed
+  regular global instruction file before the project entry. Both limits still
+  apply. Unexpected files, reordered sources and changed bytes stop delivery.
+- Updated the Windows Lead package checksums for the two-source adapter.
+  The 19 admitted transitions and their roles are unchanged.
+
+- Staged Codex review and resume now include the selected instruction files
+  in the cumulative input limit alongside all frames and the task. Each
+  retrieval still has to fit the configured Codex instruction limit.
+  Conflicting completed answers block acceptance. In-flight native checks
+  observe dialogue cancellation and deadlines and reap a stopped worker.
+- Refreshed all 19 Windows Lead successor hashes for the revised launch checks.
+
+- Updated the Windows Lead package checksums after integrating the Context
+  closure changes with staged Codex delivery. The 19 approved transitions
+  retain their original inputs and role pairs. This source update does not
+  install a package or confer trust on any hook.
+- Codex reviewed-document checks now distinguish a missing profile receipt
+  from a receipt that covers other files but has no claim for the rules.
+  Installers also report which check rejected local insertions or section
+  anchors. These diagnostics expose no document text and grant no write access.
+- Staged Codex now checks the completed user message against the
+  submitted task before returning an answer. Missing, duplicate or
+  inconsistent task evidence stops acceptance.
+- Reject required procedures that contain only nested headings. Staged
+  Codex delivery now checks one answer identity through streaming and
+  completion and refuses commentary as the final answer.
+- Copilot users with one explicitly selected custom provider can now
+  verify a fully qualified model when the client omits a separate
+  provider ID. Check custom-provider status and the uncached session
+  catalog before sending and again before accepting the answer.
+
 ## 2026-12-31
+
+- The Windows process contract test now checks the existing optional Job
+  resource measurement flag, including its keyword-only form and disabled
+  default. This keeps the request check aligned with the existing runtime
+  without changing the public result format.
+
+- Windows reviewers can opt into staged Codex review or resume through
+  the source validator. Orche checks the complete managed route, verifies
+  each procedure and waits for the client before submitting one task.
+  Missing hook trust still blocks launch. Publication and default launches
+  are unchanged.
 
 - Closing a work item now respects newer group reviews of the same retained
   attachment. An applicable or unresolved finding for the current move cannot
@@ -299,6 +497,28 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   detached native PCRE2 source-evidence digest to a [retention-only Windows candidate](scripts/distribution/README.md#optional-windows-x64-native-operations-retention)
   without shipping the source-evidence file or authorizing a receiver.
 
+- The [Orche plan](docs/orchestrarium-2.0-plan.md#complete-the-free-plan-before-commercial-development)
+  keeps commercial extensions at the documentation stage until the full
+  free plan is accepted. Teams can finish Windows delivery without
+  starting a paid service or adding a dependency to Local.
+
+- With the updated Lead wait guidance, the standalone prefix check now
+  requires the working definitions, variable workload rule and engineering
+  responsibility rule in full within 32 KiB. Shorter wording keeps all
+  three in place. The external block stays intact. Routing tests cover
+  configuration values, the Grok policy name and separate SDK path together.
+
+- Preview rule IDs with `--list-rules`. An explicit
+  [rule profile](native/operations/README.md#rule-profiles-and-options)
+  can add instructions to selected routes, toggle each addition and
+  choose its individual options. Changes require a new reviewed reference.
+  Mandatory controls and installed files stay in place. A procedure
+  reduced to a label now fails even if the next bullet has text.
+- Maintainers can use `--stage-codex-text` to test procedure delivery
+  without asking Codex to activate every skill named in the rules.
+  The validator checks that the original text can be recovered exactly.
+  Raw retrieval, installed rules, managed launch and publication checks
+  stay unchanged.
 - Windows installation checks the native type of its existing receipt writer
   marker and opens it without following or recalling the final entry, before
   checking or locking that same data handle. A cloud or other reparse marker
@@ -372,6 +592,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   changing role policy, or waiving installed receipt and isolation checks.
 
 ## 2026-12-30
+
+- Maintainers can retrieve engineering, diagnosis, testing, cleanup,
+  dispatch, provider and project procedures for Codex and Claude Code.
+  The Rust selector splits the large engineering section into four intact
+  parts. Instruction bundle v4 records which routes allow retrieval only.
+  Rebuild and review the reference before use. Installed rules, launch
+  permissions, publishing checks and client budgets stay unchanged.
 
 - The optional source-only native dispatcher can assemble bounded confidential
   review windows into a complete preview input for the existing trusted receiving
@@ -464,6 +691,56 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   duplicate. Removal also refuses a modified or ambiguous owned registration
   before changing its configuration or managed payload.
 
+- Require the actual Codex home and working directory for project-bound
+  procedure delivery. Recheck role and task instructions before returning
+  an ordinary native command, including after skill selection.
+- Keep replacement SDK readers bound to one observed attempt without
+  granting replay or cancellation rights. Exclude stale and duplicate
+  completions from the offline admission model.
+- Cancel a pending Desktop overview read with Escape and retry with F5
+  without changing the underlying job.
+
+- Managed Codex and Claude launches require a project to check the current
+  instructions before dispatch. Ordinary Codex resolution now refuses a
+  changed or replaced model list file during skill selection.
+- The desktop header shows when a refresh is waiting for cancellation.
+  Press Escape again to drop that refresh without stopping the job.
+
+- Updated the 19 selected Lead role checksums for the combined installer
+  and skill changes so that validation uses the current Windows source.
+  The role mappings and installation permissions are unchanged.
+
+- Windows migration and installer tests now distinguish a refused rename
+  while a directory is in use from a successful substitution after
+  release. Recovery still has to reject the substituted receipt path
+  and complete once the original directory is restored.
+
+- Check the Codex repository boundary and refuse unmeasured descendant
+  fallbacks. Include the verified Claude project entry in user-only managed
+  input. Reject unqualified project instructions and retire failed hook
+  starts before retry. Keep installed rules and provider checks unchanged.
+- Stop SDK task dispatch and replies after caller cancellation. Bind unused
+  dispatch evidence to one grant in the offline coordination model. Reject
+  desktop rows for unavailable active directories and retain verified partial reads.
+- Bind the provider transport manifest to the updated SDK task runtime so
+  installer verification accepts its exact bytes and rejects drift.
+
+- The optional instruction preview now requests complete action delivery.
+  Claude checks inherited instructions above a Git root and refuses stale
+  startup records after a failed restart. Installed rules stay in place.
+- Cancelling an SDK call before dispatch preserves the attempt. A late
+  cancellation retains the worker receipt without replying to that caller.
+- Desktop keeps the last verified overview if a journal summary lacks
+  a count. Offline admission checks cover reversed quality reports.
+  Migration and rollback checks cover changed writers and replaced folders.
+
+- Managed Codex and Claude action delivery now rechecks instructions after
+  setup. A late change stops the launch and settles the existing receipt.
+- Cancelled child sessions keep completed work without returning a stale
+  reply. Desktop retains the verified snapshot on inconsistent scan results.
+- Transport tests use the adapter's own installed ledger. Native reminder
+  checks cover both a linked registration file and a linked profile.
+
 ## 2026-12-29
 
 - Distribution now qualifies the exact compiled MSI byte payload against the
@@ -539,6 +816,105 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   scientific PDFs use consistent typography and blue and terracotta accents
   by default, with explicit publication styles taking precedence.
 
+- Project rule delivery checks the current client instructions before
+  returning even a single procedure. A preview can no longer stand in
+  for missing Claude rules. Both clients can retry after repair.
+- SDK task results stay bound to their original launch across receipt
+  recovery. Desktop preserves prior evidence when a partial summary
+  contradicts the counted journals.
+- The [delivery plan](docs/orchestrarium-2.0-plan.md#distribution-and-independent-operation)
+  separates the dedicated coordinator profile, recovery proof and
+  distribution checks from the baseline Windows requirements.
+
+- [Windows acceptance](docs/orchestrarium-2.0-plan.md#windows-delivery-and-review)
+  now requires independent teams, adaptive account admission and a
+  shared pool on two PCs. Local work stays available on one machine.
+  Lead guidance admits useful work within confirmed limits and retains
+  uncertain reservations. The offline replay checks recovery and adjusts
+  two targets from accepted work. Installed behavior still needs verification.
+- Managed action launch preserves the provider argument separator across
+  Python versions. Claude profiles missing `-p` or requesting non-text input
+  are refused before task input or launch. Both pack validators check the
+  revised guidance.
+- The [Windows delivery plan](docs/orchestrarium-2.0-plan.md#windows-delivery-and-review)
+  separates compact rule acceptance from the Windows milestone and groups
+  repeated checks. The offline capacity replay now reverses a provisional
+  increase on late rejection without dropping outstanding reservations.
+  Installed scheduling and publication checks are unchanged.
+- Project delivery now rejects a changed Codex block and smaller local
+  instruction limits before sending a procedure. The isolated Claude
+  profile refuses additional project settings at startup and on each
+  submission. Operators can restore the checked inputs and retry.
+- The route resolver rejects repeated checkpoint or task authorization
+  records and duplicate fields. Rust checks the stated grounds for
+  escalation. Desktop retains the previous selection when a damaged
+  timestamp makes the latest observation unusable.
+- The [Orche plan](docs/orchestrarium-2.0-plan.md#capacity-and-progress-across-teams)
+  separates an account's working target from binding limits. Offline
+  examples compare different workloads and exercise rollback. Existing
+  runtime settings and approvals stay in effect.
+
+- The strict archive regression now distinguishes an unreadable owner
+  journal from an invalid attachment and checks the original cause,
+  ledger path and read phase before any transition.
+
+- Strict work-item transitions stop before moving a task if another
+  active status cannot be decoded as UTF-8. Ordinary Markdown still
+  retains its original bytes. The plan also distinguishes live
+  deployment checks from the offline exercise of disconnected shares.
+
+- Operators can check both Claude publication hooks against a reviewed
+  settings snapshot before launching an isolated session. Route preview
+  rejects inconsistent reviewer and author assignments. Project delivery refuses missing or
+  blank client entries. Desktop retains
+  confirmed evidence when a response substitutes arrays for named records.
+- On Windows, new private review files and directories explicitly name
+  the current user as owner. This prevents a group default from breaking
+  receipt creation. Existing empty slots with another owner fail before
+  capture. The installer recognizes the refreshed Lead content for the
+  same admitted source and destination pairs.
+
+- The [Claude project trial](native/operations/README.md#automatic-delivery-for-one-admitted-action)
+  now checks the session at startup and on submission. Repairing a
+  missing file no longer qualifies a session that started without it.
+  A larger diagnostic budget cannot raise the managed Codex limit.
+- Rust route preview can compare the original stage, artifact digest and
+  profile with the returned checkpoint. Desktop keeps the last confirmed
+  selection when the ledger omits a required field.
+- Private review rechecks material when the independent receiver returns.
+  If the input changed, restoring the old bytes cannot reuse the result.
+- Codex users can [check each review or resume procedure separately](native/operations/README.md#staged-codex-retrieval)
+  against a reviewed source without raising the instruction limit.
+  An incomplete reply or a changed rule stops the exchange.
+- Route preview rejects undeclared invocation fields that could change
+  how an agent starts. Desktop preserves the last confirmed selection
+  when a task name or evidence path contradicts the local CLI format.
+- Private history preview checks the original material after admission
+  before another window or independent review. A changed capture stops
+  the transfer. No decision is applied.
+- The [integration plan](docs/orchestrarium-2.0-plan.md#active-turns-and-external-visibility)
+  separates limits for trees, accounts and request rates, including
+  the evidence needed to resume work on several machines.
+- The [external client matrix](docs/orchestrarium-2.0-plan.md#active-turns-and-external-visibility)
+  identifies which versions were observed locally and which start and
+  stop signals still need to be verified before claiming a shared limit.
+  No route, grant or product default changed.
+
+- Project-bound instruction delivery now rejects stale local layers,
+  mismatched directories and conflicting hook fields. A verified expanded
+  Claude entry can be checked without importing it twice. The Codex
+  instructions identify Grok as a policy name. Recheck the complete
+  reference before using it. Installed instructions remain unchanged.
+- Rust route preview checks the checkpoint key against its stage and
+  artifact digest. Desktop keeps prior evidence when a missing project
+  incorrectly returns tasks.
+- The optional private-review callback preserves verified windows in the
+  same process and stops on uncertain delivery. The synthetic preview
+  exercises native assembly without publishing or changing a policy.
+- The [integration review](docs/orchestrarium-2.0-plan.md#task-control-and-tool-access)
+  records which interfaces work today, how independent teams can exchange
+  evidence and where distributed execution needs separate qualification.
+  The offline examples do not start a service or enable any provider.
 - Generated work-item boards now link to the exact archived evidence file even
   when its name contains spaces, parentheses, a hash, or a literal percent.
   Only the displayed Markdown destination is encoded; owner and input-digest
@@ -732,6 +1108,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   to the selected Goal. This lets operators tell a linked follow-up from work
   on another epic without changing admission, closure or completion checks.
 
+- The Orche 2.0 plan distinguishes external control of a task from a worker's
+  use of an SDK or tool. Reviewers can now identify missing client operations
+  without inferring support from a successful worker run. No runtime change.
+
 - Astra default routing now resolves the newest trusted compatible model
   from the current host's exact model/effort observation, rather than a
   concrete factory generation. A missing or flat inventory is not evidence
@@ -751,12 +1131,100 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   Legacy unflagged compatibility derives the newest trusted Sol
   generation without claiming a live availability observation.
 
+- Nested Claude sessions can read shared controls in the optional
+  instruction candidate. Review retries preserve packet order, and
+  route preview checks the requested checkpoint against the selected
+  task, role and profile. The SDK coordinator checks cancellation
+  before consuming a resume snapshot, launching a tool or returning
+  its output. Desktop details keep their scroll position only while
+  the same task in the same project remains selected.
+- Codex installation preview retains the receipt drift check while
+  recognizing factory roles for the selected model and effort pair.
+
 - The current repository Root can receive an actual independently reviewed
   retained attachment through the existing ledger writer without hand-building
   its evidence descriptor. Closure diagnostics identify the owning item and
   the ordinary receiving option, including exact intake of accepted reports. An unrelated task can then close normally;
   the attachment's bytes, role, report digest, authority and immutable custody
   still undergo their existing verification.
+
+- Operators can request all verified procedures for one client action
+  with a single byte-budget check. Review callers can detect edits to
+  earlier replies on restart by retaining a separate prefix receipt.
+- Desktop task details reveal the stale-data warning and return to the
+  top on recovery. Worker tests cover abrupt exit and disconnection.
+- Installer checks now exercise actual directory replacement, retained
+  writer markers, linked Claude storage and inherited science roles.
+  Windows tests without symlink privileges exercise real directory
+  junctions and verify that their targets survive rollback.
+- Orche source users can require a complete procedure set before handing
+  a task to the Codex or Claude wrapper. A changed route or missing
+  reference stops that handoff. Version 3 references include all six
+  client and action routes. Existing installations keep the full rules.
+- Reviewers can check resumed results against the last verified count.
+  Route previews can check a required skill against the caller's selection.
+  The SDK coordinator checks executor readiness before claiming a snapshot
+  and stops if the session changes during the owner's final checks.
+  The installer manifest now verifies the current coordinator and worker
+  sources so users can install this revision without a digest mismatch.
+- The desktop details pane reveals failure and recovery even when a task
+  first appeared in an incomplete scan. Repeated failures preserve scrolling.
+- The experimental Claude submit hook now blocks review and resume.
+  A real client sent only part of those procedures. Only the tested
+  publication route is eligible, with a 3,144-byte procedure ceiling.
+  The normal installer and publication checks are unchanged.
+- Source action delivery now uses the managed launcher in the same
+  process. This gives operators one owner for interruptions and the
+  terminal receipt. Interrupting a receipt write can no longer append
+  a second result to the same file. Explicit Claude profiles must accept a plain-text
+  task without interaction. Ordinary wrapper calls keep their defaults.
+- Route preview rejects an unavailable required skill even without
+  an independent selector. The SDK coordinator checks session identity
+  before consuming a resume snapshot and rechecks authority after
+  the runner returns, so a revoked result stays withheld.
+- The desktop panel reveals a changed failure explanation above older
+  evidence. Repeating the same diagnosis preserves the scroll position.
+- Action delivery repeats the policy and routing checks after reading
+  input. A changed instruction set stops the handoff. Route preview
+  refuses a claimed success that carries a failure diagnostic.
+- The SDK checks current authority before starting, claiming a saved
+  turn or restoring it. Desktop keeps the last confirmed selection when
+  a reported complete or empty result also carries a read error.
+- Private history review can now prepare text findings in a mixed range
+  after checking binary content. A binary finding still blocks handoff
+  even after the display fills. The receiving owner can retry a failed
+  identity check with the original material in memory and preview a
+  complete review without applying it. Ordinary push checks are unchanged.
+
+- Claude publication checks now bind a fresh startup to its run directory.
+  A moved directory or copied marker blocks delivery until the original
+  session state is restored or a new session starts.
+- SDK consumers can recover a matching task receipt without dispatching
+  again. An already recorded outcome stops late replies before a new file
+  is created. Live status reads check the original launch and outcome.
+- Route preview can compare the caller's original tier and effort limits
+  with the resolver report. A changed or missing limit stops the preview.
+- The offline admission model skips an outstanding receipt when filling
+  the next available slot after a handoff. The original hold stays charged.
+- Desktop users can page through long task details with PageUp and PageDown
+  while retaining the selection and keyboard focus.
+- The Claude transport test checks a clean preview before the first write.
+  It tracks both persistent receipt locks through refusal and rollback,
+  including their identities and contents, so an unrelated file still fails
+  the comparison.
+
+- Codex users working below a project now get a refusal before procedure
+  delivery when the client could skip the project's rules. The check
+  requires the default Git marker at the selected root and rejects an
+  intervening repository, including during a pending launch.
+- Native role selection rejects changes to the discovered task, instructions
+  or profile before dispatch. An incomplete saved report cannot start work.
+- SDK recovery retains the original launch even when a worker stops without
+  returning a result. Cancellation survives a later worker interruption.
+- The offline admission model frees a lost reservation once on confirmed
+  non-delivery. Missing or conflicting reports keep capacity reserved.
+- Switching projects in Desktop asks the previous overview read to stop
+  so the latest requested project can load without waiting for its timeout.
 
 ## 2026-12-28
 
@@ -840,6 +1308,34 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   distinction between displayed counts and complete historical coverage.
   Diagnostic reporting does not change the publication checks or authority.
 
+- Project maintainers can check a proposed Codex entry with explicit global
+  and nested instructions. The Rust check flags a hidden entry or combined
+  size over budget before installation, without emitting local instructions.
+- Route previews reject conflicting profile compatibility data. Desktop
+  users keep the last valid selection when a journal reports duplicate
+  or impossible evidence links.
+- SDK clients receive accepted cancellation acknowledgements before the
+  final result. A late cancellation cannot append a second reply.
+
+- Codex users can now distinguish a skill listed without a description
+  from a missing skill when the context is tight. The catalog diagnostic
+  still reports missing roles and rejects mismatched identities.
+
+- Maintainers can request the procedure keys for a Codex or Claude
+  publication, review or recovery action. Each read checks the saved
+  reference and the byte budget for that procedure alongside the entry.
+  Empty procedures and unrelated keys stop the handoff.
+- A source-only Rust check can assemble a full review or report how many
+  findings belong to intact windows after an interruption. It rejects
+  packet drift and incomplete windows. The trusted receiver and existing
+  publication checks still own all decisions.
+- Read-only routing previews now check the selected role text and any
+  attached task instructions against the invocation.
+- SDK callers retain an accepted cancellation acknowledgement even if
+  the provider disconnects before sending it.
+- Desktop users can reveal the focused first or last project again after
+  manual scrolling with Ctrl+PageUp or Ctrl+PageDown without a refresh.
+
 - A historical finding without an established commit/path binding has
   unverified origin, even if a blob ID and path digest are available. The
   [fork triage guide](docs/target-local-publication.md#local-history-diagnostics)
@@ -866,6 +1362,48 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   structured value or decoded from a saved result. JSON text still has
   its own raw UTF-8 byte check before parsing, then the same compact-form
   check. The limit itself has not changed.
+
+- Maintainers can use the [source-built dispatcher](native/operations/README.md)
+  to preview the evidence and access needed for chat, document review and
+  inspection. The read-only comparison rejects edits and write-capable roles
+  before dispatch. The installed resolver and hooks remain unchanged.
+- Run `python scripts/validate-agents-spine.py --rendered` to see the clean
+  project documents including client additions and imports. Separate
+  `--codex-budget` and `--claude-budget` byte limits catch overruns that a
+  check of the shared source alone misses. No user instructions are cut.
+- Repeated interruption of a child cancellation now waits for the same
+  cleanup request so the live coordinator cannot repeat or abandon it.
+  A failed cleanup still preserves the caller's cancellation.
+- If a refresh fails or the selected task is incomplete, the desktop preview
+  marks the last complete details as stale. Switching projects clears those
+  details so old evidence cannot be mistaken for a different project's data.
+
+- Pipe a resolved read-only selection into [the Rust preview](native/operations/README.md#read-only-route-preview)
+  to compare the expected task and role with the proposed invocation.
+  A model, effort or profession mismatch stops the preview. The report
+  excludes prompts and launch arguments.
+- Add `--project DIR` to the instruction budget check to count retained
+  project rules and delimiters before installation without editing files.
+- A lost reply after saving a review can no longer replace cancellation
+  with a receiver error while the SDK executor drains its worker. The
+  journal still prevents a second attempt at the recorded operation.
+- After a task list refresh, the desktop viewer brings a moved focused
+  task or selection into view. An unchanged list preserves manual scrolling.
+- Maintainers can now [generate and compare candidate instructions](native/operations/README.md#instruction-projections)
+  for Codex and Claude, including a source inventory and on-demand procedures.
+  The Rust dispatcher rejects ambiguous sections and missing entry controls.
+  Installation still uses full documents. The shorter Orche-only overlay
+  leaves more room for project rules. Publication consent and safety
+  exception authority now appear near the start of shared governance.
+- The Rust route preview rejects inconsistent requests and changes to
+  launch mode, agent type omission, context inheritance or fallback.
+  Resolver defaults and compatible explicit older models remain valid.
+- A lost cancellation reply or failed terminal write no longer hides the
+  SDK worker's original cancellation or protocol error.
+- When a refresh cannot confirm a task, the desktop viewer names it even
+  without an earlier snapshot. It explains known journal errors in Russian
+  and hides unrecognized diagnostic text. Tabbing to a project requests
+  scrolling to its button without switching projects.
 
 ## 2026-12-27
 
@@ -909,6 +1447,33 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   compare model costs and check what remains available when MCPHub is
   disconnected. The estimate separates the independent Windows client from
   the optional connector. No installed behavior or permissions changed.
+
+- The [Orche plan](docs/orchestrarium-2.0-plan.md#desktop-delivery-order)
+  now credits the Copilot request boundary from #199 once. Use
+  `python scripts/maintenance/task_checks.py --estimate QA1` to count open
+  Windows work including shared prerequisites. Add `HUB3` for the optional
+  MCPHub integration. Classification, chat and document assistance and
+  project hygiene are included in both estimates. Use `--breakdown`
+  instead of `--estimate` to see changes and checks by work type and
+  identify tasks without open prerequisites.
+- Task-specific defaults apply to skill-only roles. Ordinary selection
+  rejects a write-capable task under explicit read-only limits. A pin or
+  default must meet both caller limits for model tier and reasoning effort.
+  Invalid mutation classes, conflicting mechanical role assignments and
+  duplicate scope fields stop selection before an invocation is returned.
+- A Codex installer dry run now shows role files and registrations beside
+  their separate receipt claims so operators can review mismatches before
+  making changes.
+- The [desktop preview](native/desktop/README.md) can switch between
+  explicitly selected local projects and refresh the selected task from
+  the journal. Late replies cannot replace another project's data. The
+  single-snapshot mode still works without starting a reader process.
+  Use the arrow keys, Home and End to navigate tasks. Live mode also
+  offers F5 to refresh and Ctrl+PageUp or Ctrl+PageDown to switch projects.
+- Closing work or releasing retained evidence now stops at a nested Git
+  checkout, a linked worktree or recognizable bare or separate Git
+  storage. Review it separately so proof for the parent folder cannot
+  dispose of another project's changes.
 
 - The agent-run ledger offers a scoped read-only overview for CLI and desktop
   consumers, with counts, confined artifact links and observation times. It

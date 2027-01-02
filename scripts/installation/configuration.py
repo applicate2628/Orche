@@ -144,6 +144,21 @@ def validate_selected_document(text: str, kind: str, document_context, *,
     return start, end
 
 
+def codex_residual(text: str, frame: tuple[int, int], expected: str, retained_lines: list[int]) -> bytes:
+    """Keep local UTF-8 bytes in order. Only explicit insertions may differ from stock."""
+    start, stop = frame
+    lines = text[start:stop].split("\n")
+    if (any(type(n) is not int or not 1 < n < len(lines) for n in retained_lines)
+            or retained_lines != sorted(set(retained_lines))):
+        raise ValueError("Invalid retained lines")
+    selected = set(retained_lines)
+    other = "\n".join(line for n, line in enumerate(lines, 1) if n not in selected)
+    if other.replace("\r\n", "\n") != expected:
+        raise ValueError("Unaccounted Codex document change")
+    local = "".join(lines[n - 1] + "\n" for n in retained_lines)
+    return (text[:start] + local + text[stop:]).encode("utf-8")
+
+
 def reviewed_section_insertion(previous: str, current: str, document: str,
                                frame: tuple[int, int], title: str, document_blocks
                                ) -> tuple[int, str]:

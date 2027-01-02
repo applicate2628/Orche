@@ -163,9 +163,10 @@ def require_supported_byok_sdk(*, report_missing: bool = False) -> None:
 
 def _load_sdk():
     from copilot import CopilotClient, RuntimeConnection, AgentMessageSource
-    from copilot.rpc import PermissionDecisionReject, PermissionDecisionApproveOnce
+    from copilot.rpc import PermissionDecisionReject, PermissionDecisionApproveOnce, SessionModelListRequest
     from copilot.tools import Tool, ToolResult
     return SimpleNamespace(CopilotClient=CopilotClient, RuntimeConnection=RuntimeConnection,
+        SessionModelListRequest=SessionModelListRequest,
         AgentMessageSource=AgentMessageSource, PermissionDecisionReject=PermissionDecisionReject,
         PermissionDecisionApproveOnce=PermissionDecisionApproveOnce, Tool=Tool, ToolResult=ToolResult)
 
@@ -407,24 +408,42 @@ class CopilotExecutor:
                     self._assistant_message_deliveries.add(delivery)
         if self._event_error: self._request_abort()
 
-    async def _profile(self, request, effect):
+    async def _confirm_qualified_model(self, qualified, sdk):
+        # Some protocol-4 clients report the BYOK provider only in the
+        # qualified selection. Corroborate it in this same, single-model session.
+        rpc = self._session.rpc
+        status = await rpc.provider.get_status(timeout=self._timeout)
+        if status.has_custom_provider is not True:
+            raise CopilotError("copilot_byok_provider_mismatch")
+        catalog = await rpc.model.list(sdk.SessionModelListRequest(skip_cache=True), timeout=self._timeout)
+        rows = catalog.list
+        if (catalog.auto is not None or catalog.providers not in (None, [])
+                or type(rows) is not list or len(rows) != 1 or type(rows[0]) is not dict
+                or rows[0].get("id") != qualified
+                or any(rows[0].get(key, _BYOK_PROVIDER) != _BYOK_PROVIDER
+                       for key in ("provider", "providerId", "provider_id"))):
+            raise CopilotError("copilot_byok_provider_mismatch")
+
+    async def _profile(self, request, effect, sdk):
         await self._current(request,effect)
         if self._cancel_requested: raise asyncio.CancelledError()
         profile = await self._session.rpc.model.get_current(timeout=self._timeout)
         model = getattr(profile, "model_id", None)
         if self._byok_endpoint is not None:
-            if getattr(profile, "provider_id", None) != _BYOK_PROVIDER:
+            qualified = self._sdk_model(request)
+            if profile.provider_id is None and model == qualified and "/" not in request.model:
+                await self._confirm_qualified_model(qualified, sdk)
+            elif profile.provider_id != _BYOK_PROVIDER:
                 raise CopilotError("copilot_byok_provider_mismatch")
-            # The model RPC reports providerId separately from modelId. Both
-            # the provider-local ID and its exact SDK selection ID name the
-            # same one registered model only after binding the provider.
-            allowed_models = (request.model, self._sdk_model(request))
+            if self._observed_profile is not None and self._observed_profile[2] != profile.provider_id:
+                raise CopilotError("copilot_byok_provider_mismatch")
+            allowed_models = (request.model, qualified)
         else:
             allowed_models = (request.model,)
         if model not in allowed_models or getattr(profile, "reasoning_effort", None) != request.effort:
             raise CopilotError("copilot_profile_mismatch")
         # Keep the existing ledger model identity, not the local registry qualifier.
-        self._observed_profile = (request.model,profile.reasoning_effort)
+        self._observed_profile = (request.model, profile.reasoning_effort, getattr(profile, "provider_id", None))
 
     def _sdk_model(self, request):
         return f"{_BYOK_PROVIDER}/{request.model}" if self._byok_endpoint is not None else request.model
@@ -703,7 +722,7 @@ class CopilotExecutor:
                     await self._native_tip(request, expected_turn=request.native_continuation.native_turn_id)
                 unsubscribe = self._session.on(self._event)
                 if self._cancel_requested: raise asyncio.CancelledError()
-                await self._profile(request,"copilot_profile_before")
+                await self._profile(request,"copilot_profile_before",sdk)
                 if self._cancel_requested: raise asyncio.CancelledError()
                 await self._current(request,"copilot_send")
                 if self._cancel_requested: raise asyncio.CancelledError()
@@ -733,7 +752,7 @@ class CopilotExecutor:
                     if request.native_continuation is not None and native_turn_id == request.native_continuation.native_turn_id:
                         raise CopilotError("copilot_turn_not_new")
                 provider_status = "completed"
-                await self._profile(request,"copilot_profile_after")
+                await self._profile(request,"copilot_profile_after",sdk)
         except asyncio.CancelledError:
             self._cancel_requested = True
             error = "copilot_cancelled"

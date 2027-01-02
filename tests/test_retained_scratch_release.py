@@ -77,6 +77,46 @@ def add_artifact(archived: Path) -> None:
     (archived / "accepted-evidence.md").write_bytes(b"Accepted canonical evidence.\n")
 
 
+def test_release_preserves_a_linked_worktree_inside_retained_scratch(tmp_path: Path) -> None:
+    mutator, root, archived, scratch, event, _closure, _instant = archived_fixture(tmp_path)
+    add_artifact(archived)
+    checkout = scratch / "checkout"
+    subprocess.run(
+        ["git", "-C", str(root), "-c", "core.longpaths=true",
+         "worktree", "add", "-q", "--detach", str(checkout)],
+        check=True, timeout=30,
+    )
+    registration = (checkout / ".git").read_bytes()
+    (checkout / "unfinished.txt").write_bytes(b"another owner's edits")
+
+    with pytest.raises(mutator.LifecycleError) as raised:
+        release(mutator, root, archived, event)
+
+    assert raised.value.failure_id == "WI-SCRATCH-RELEASE-DRIFT"
+    assert (checkout / ".git").read_bytes() == registration
+    assert (checkout / "unfinished.txt").read_bytes() == b"another owner's edits"
+    assert not (archived / "retained-scratch-releases").exists()
+
+
+def test_release_preserves_git_storage_for_an_external_checkout(tmp_path: Path) -> None:
+    mutator, root, archived, scratch, event, _closure, _instant = archived_fixture(tmp_path)
+    add_artifact(archived)
+    storage = scratch / "storage"
+    checkout = tmp_path / "other"
+    subprocess.run(
+        ["git", "init", "-q", "--template=", "--separate-git-dir", str(storage), str(checkout)],
+        check=True, timeout=30,
+    )
+    head = (storage / "HEAD").read_bytes()
+
+    with pytest.raises(mutator.LifecycleError) as raised:
+        release(mutator, root, archived, event)
+
+    assert raised.value.failure_id == "WI-SCRATCH-RELEASE-DRIFT"
+    assert (storage / "HEAD").read_bytes() == head
+    assert not (archived / "retained-scratch-releases").exists()
+
+
 def test_release_plain_file_root_and_replay(tmp_path: Path) -> None:
     helpers = load_module(ROOT / "tests" / "test_retained_scratch_file_lifecycle.py", f"file_fixture_{id(tmp_path)}")
     root = tmp_path / "repo"

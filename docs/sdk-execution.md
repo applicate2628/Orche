@@ -1201,7 +1201,13 @@ checkpoints below retain their original scope; they are not fresh acceptance.
 | Antigravity | Native Lead startup skill/rule/SessionStart, advisory write and command hooks, and its own installed shared Codex SDK runtime. Reviewer, read-only Consultant and scoped Worker reuse existing dispatch/custody/receiving; no separate AGY SDK adapter. | Complete remaining supported native lifecycle/subagent handoff and live qualification. Synthetic installed-path checks are not AGY session or OS sandbox acceptance. |
 | Copilot | Explicit public Consultant (fresh and received-predecessor continuation), fresh Reviewer and scoped Worker; scoped child decision sessions through the existing Host lifecycle and canonical Windows receiving. Source/offline qualification only. | Qualify the current installed runtime and native session lifecycle; remaining native Lead/subagent integration must use verified vendor capabilities. |
 | Kimi | Current Kimi Code ACP owner, configuration-currentness handling and canonical receiving; private global tool policy is independent of agent-profile discovery. | Qualify the installed native runtime and remaining supported integrations. Do not substitute archived kimi-cli/kimi-sdk, an unqualified kimi-agent-sdk, or a model API. |
-| Grok | Candidate protocol support is not live-qualified execution. | Integrate the official Grok Build Agent Client Protocol (ACP) route, including account/tool enforcement and result receiving; do not invent a separate vendor SDK or substitute the xAI model API. |
+| Grok Build | [ACP exchange and process composition](#dormant-grok-acp-slice) are implemented offline. This is not live-qualified execution. | Keep launch unavailable. Qualify actual identity, effective internal tools, native compatibility and durable receiving before any admission. |
+| MiniMax Code | [ACP exchange](#minimax-code-acp-addition) via a borrowed Python client. Live acquisition is closed. | Verify the exact entry point, inherited tools, runtime permissions, account, owned streams and durable receiving. Keep the separate profile and receiving work with its existing owner. |
+| MiMoCode | [ACP exchange](#mimocode-acp-addition) with explicit model and variant checks and a callback drain. Live acquisition is closed. | Verify native process and local HTTP ownership, effective permissions, account, cancellation and durable receiving. |
+
+See the [agent and interface inventory](orchestrarium-2.0-plan.md#agent-and-interface-inventory)
+for role-specific evidence, alternatives and phase dependencies. These rows
+do not add providers to the [approved role matrix](#approved-roleaccess-acceptance-scope).
 
 ### Copilot provisioning boundary
 
@@ -1348,6 +1354,28 @@ It does not import CLI preferences, grant access, run credential commands,
 discover ambient settings, or select a fallback. The command-line wrapper
 does not discover a registry from `accountBinding`.
 
+**Checking the selected model.** The Copilot adapter checks the current
+model and effort before and after the call. A separate provider ID must
+match the one registered by Orche. Some protocol-4 sessions return a
+null provider ID and put the provider in the model name. In this case
+require all of the following on both reads.
+
+- The exact qualified ID is `orche-byok/<local ID>` with one separator.
+- `session.provider.getStatus` confirms a custom provider for the selection.
+- An uncached `session.model.list` has exactly that single entry, no
+  competing provider attribution, no account provider roster and no Auto
+  selection.
+
+A missing field, changed attribution form, unqualified model without a
+provider or failed check cannot authorize a send or release a result.
+These checks identify the selected route. They cannot establish the
+identity of the remote account. No failure selects a second account.
+Use a fresh task for each independently admitted operation.
+
+See the SDK 2.0.1 contracts for [selection](https://github.com/microsoft/copilot-sdk/blob/v2.0.1/java/sdk/src/generated/java/com/microsoft/copilot/generated/rpc/SessionModelGetCurrentResult.java),
+[provider status](https://github.com/microsoft/copilot-sdk/blob/v2.0.1/java/sdk/src/generated/java/com/microsoft/copilot/generated/rpc/SessionProviderGetStatusResult.java)
+and [catalog](https://github.com/microsoft/copilot-sdk/blob/v2.0.1/java/sdk/src/generated/java/com/microsoft/copilot/generated/rpc/SessionModelListResult.java).
+
 For an explicit Copilot BYOK selection, Orche checks the SDK package and import
 origin in the selected worker's isolated Python (`-I`) before a coordinator model
 call or a new task launch. A Host-only user-site or `PYTHONPATH` package cannot pass
@@ -1360,6 +1388,14 @@ a model. A cached Windows Job owner that cannot promise a quiet launch reports
 `copilot_byok_sdk_quiet_probe_unavailable`; Orche does not fall back to a console.
 The worker verifies again before use. Reading an existing task receipt does not
 run the probe.
+
+Before releasing the lock, the ledger writer binds the original task Host
+to the exact terminal event on confirmed placement or verified replay.
+If placement is uncertain, the host retains the expected fingerprint and
+the error still propagates. Only an independent read of the matching event
+can recover status. A missing or different event requires reconciliation.
+This includes a blocked task whose worker never started. A fingerprint
+cannot recover a missing result or authorize another execution.
 
 After a prompt-only task completes, the same live Host can call
 `await executor.read_admitted_task_result(request_id)` with the exact opaque ID
@@ -2462,6 +2498,12 @@ records actual version metadata separately; successful version-2 artifacts retai
 it alongside the structured review. Historical schema-version-1 records retain
 their original validation and matching rules. These objects contain no credentials.
 The existing launch, evidence, role and artifact identities remain authoritative.
+For worker results the receiver compares the launch digest retained at
+selection with the current launch before creating an artifact and again
+at settlement. A matching request or a receipt left by an interruption
+cannot substitute for that digest. Only historical review requests without
+a retained runtime selection use the original matching path. A task without
+that binding cannot settle.
 Successful receiving additionally requires the adapter's actual profile checks; a
 blocked early failure retains the selected launch configuration without inventing
 missing observed profile or runtime evidence.

@@ -23290,7 +23290,7 @@ class _RetainedConsumerScanPreparation:
                             transaction.observe_retained_inputs((current,))
             except (OSError, LifecycleError) as exc:
                 ledger = path.relative_to(work_items).as_posix()
-                raise LifecycleError("WI-LEDGER-RESOURCE-DRIFT", f"owner journal selection changed: {ledger}",
+                raise LifecycleError("WI-LEDGER-RESOURCE-DRIFT", f"cannot classify live incoming-link consumer: owner journal selection changed: {ledger}",
                     detail=LifecycleDiagnosticDetail("incoming-owner-ledger", (("phase", "ledger-read"),
                         ("ledger", ledger), ("cause", getattr(exc, "failure_id", type(exc).__name__)),
                         ("scanComplete", False)))) from exc

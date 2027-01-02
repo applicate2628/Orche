@@ -8,7 +8,10 @@ import ast
 from pathlib import Path
 import unittest
 
-from test_fresh_provider_wiring import calls, contains, expression, named, shape
+from test_fresh_provider_wiring import (
+    calls, contains, expression, install_transaction, named, require_receipt_settlement,
+    require_replacement_checks, shape,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -198,8 +201,7 @@ class SelectedCodexDocumentWiringTests(unittest.TestCase):
         final = self.definition("_record_selected_provider_receipt")
         guard = self.branch(final, "not transaction.enabled or set(batch.received) != set(batch.items)")
         self.assertIsInstance(guard.body[0], ast.Raise)
-        checks = calls(final, "_assert_selected_replacement")
-        self.assertEqual(len(checks), 2)
+        checks = require_replacement_checks(self, final)
         create = self.one(final, "create_file")
         self.assertLess(checks[0].lineno, create.lineno)
         self.assertGreater(checks[1].lineno, create.lineno)
@@ -297,7 +299,7 @@ class SelectedCodexDocumentWiringTests(unittest.TestCase):
         self.require(install, "bool(instruction_grants) or document_grant is not None or receipt_grant is not None")
         selected = self.branch(install, "selected_requested")
         self.require(selected, "transaction_paths.append(target / _PROVIDER_RECEIPT_NAME)")
-        transaction = self.one(install, "_InstallTransaction")
+        transaction = install_transaction(install)
         self.require(transaction, "fresh_receipt is not None or selected_requested")
         self.assertLess(selected.lineno, transaction.lineno)
         final = self.one(install, "_record_provider_install")
@@ -305,8 +307,7 @@ class SelectedCodexDocumentWiringTests(unittest.TestCase):
         scope = next(node for node in ast.walk(install) if isinstance(node, ast.With)
                      and any(contains(item.context_expr, "transaction") for item in node.items))
         self.assertIn(final, [item.value for item in scope.body[:-1] if isinstance(item, ast.Expr)])
-        self.assertEqual(ast.unparse(scope.body[-2]), "writer_check()")
-        self.assertEqual(ast.unparse(scope.body[-1]), "transaction.commit()")
+        require_receipt_settlement(self, install, scope, final)
 
 
 

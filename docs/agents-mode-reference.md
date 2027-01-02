@@ -147,6 +147,7 @@ Notes:
 
 Notes:
 - `parallelMode` is the general orchestrator fan-out rule for any helper or subagent lane, not only for external adapters.
+- In every mode, including `force`, apply [capacity discovery and refill](../shared/references/subagent-operating-model.md#10-rules-for-parallel-work). When availability is unknown, admit eligible tasks one at a time and recheck after each launch. A waiting task releases only confirmed free resources.
 - `parallelMode: manual` does not waive an explicit user-requested or repo-policy-required parallel bundle; it only disables ordinary judgment-based parallel fan-out as the default.
 - External-specific controls remain overlays on top of `parallelMode`: `externalOpinionCounts` governs same-lane external distinct-opinion requirements, and `external-brigade` governs one bounded parallel external helper set.
 - When work-item tracking is enabled, each admitted actual execution in a parallel helper lane, external-opinion lane, or brigade item uses one matching launch/terminal pair through the selected Root-owned route: Root records native and already-admitted direct external owner-equivalent executions; a supported provider wrapper records on Root's behalf only when it executes. Direct external equivalence remains under the [external-dispatch contract](../src.codex/skills/lead/external-dispatch.md), never with manufactured wrapper IDs. Do not require a wrapper, add a duplicate Root pair, or record polling/progress/readback/status acknowledgment as another execution. A separate substantive review or Root/internal acceptance remains recorded where required; managed callers use Lead step 3's finite demand-derived budget and carry it to receiving.
@@ -362,6 +363,49 @@ A successful search with no matches returns `available` and an empty list. Expli
 For ordinary native resolution, pass `--worker-skill-selection-json` with `{"id":"?","source":"?","required":false}` and the receiver's catalog on standard input. The selection comes from the admitted task, not the recommendations catalogue. The old `--worker-skill-id` option remains optional and preserves its existing result shape. Use one selector, not together; neither combines with `--task-action`.
 
 The typed result distinguishes an exact selection absent from a complete catalog, incomplete discovery that cannot establish absence, and a same-ID but different-source entry. Unconfirmed optional selections leave the ordinary invocation unchanged and report a diagnostic. An unconfirmed required selection returns a denial without an invocation. A confirmed selection carries its exact identity, source and requirement, but still requires the worker's actual read before dependent work. No selection grants launch permission.
+
+## Ordinary native caller limits
+
+For the Python interface, keep the original result of role discovery
+unchanged until resolution. Editing the task, profession instructions,
+options or default profile invalidates the selection even without an
+explicit caller limit. Run discovery again to select a different task.
+A saved JSON report can explain a choice but cannot authorize a launch.
+The resolver checks the discovered role and profession files again
+before returning a command. After a command-line skill selection, the
+final check also covers the attached task procedure. If a file changed
+during selection, repeat discovery. The launcher still owns checks at
+execution time.
+
+For ordinary Codex resolution, a file supplied to `--host-model-list-json`
+must be a stable regular file. A symbolic link or Windows reparse point
+at the file itself is refused. If the file is removed, replaced or edited
+during skill selection, capture the model list again and repeat resolution.
+Reading the list from standard input and describing options are unchanged.
+
+When resolving an ordinary Codex role, pass the approved scope through
+`--approved-scope-json` or the Python argument `approved_execution_scope`.
+For example, a caller can restrict one review to read-only work at a
+specified minimum tier and reasoning effort.
+
+```json
+{"readOnly":true,"routingConstraints":{"requiredModelTier":"frontier","requiredEffort":"high"}}
+```
+
+Either `readOnly: true` or `write: false` excludes a task that permits
+writes. These flags must be boolean when present. Their inverse values
+grant no rights. A general `read: true` does not imply read-only access.
+The optional `routingConstraints` object takes one or both fields shown
+above. Use the [role policy](../shared/role-routing-policy.v1.json)
+`modelTierOrder` and `effortOrder` respectively. Both limits apply to the
+effective choice, including defaults, pinned versions and checkpoints.
+The resolver checks each label separately. It makes no claim about
+equivalent quality across models.
+
+An invalid or unmet limit yields a `caller-scope` diagnostic and no
+invocation. Duplicate JSON keys or repeated scope arguments cause an argument error. Successful
+selection preserves the original scope. The host remains responsible for
+enforcing permissions at launch.
 
 ## Model upgrade invariant
 

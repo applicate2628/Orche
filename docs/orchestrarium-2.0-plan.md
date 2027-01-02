@@ -1,8 +1,10 @@
 # Orche 2.0 product plan
 
-**Windows delivery** · [40 tasks and 144–262 person-days alone, 43 and 153–280 with optional MCPHub](#december-27-approved-desktop-and-optional-mcphub).
+[Task control](#task-control-and-tool-access) · [Agents](#agent-and-interface-inventory) · [ACP and A2A](#protocol-roles-and-review-criteria) · [Teams](#independent-leads-and-message-delivery) · [Resources](#capacity-and-progress-across-teams) · [Recovery](#srv1-recovery-and-placement) · [Placement](#local-hybrid-and-cloud) · [Costs](#integration-effort-and-reversibility) · [Free plan](#complete-the-free-plan-before-commercial-development)
+
+**Current plan** · [Rust core](#rust-core-and-compact-instructions) · [Owners](#operation-owners) · [AGENTS.md](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence) · [Windows and rules](#windows-delivery-and-review)
 [Approved desktop](#approved-workbench) · [Interactive mockup](../assets/orche-desktop-workbench.html) ·
-[Hub audit](#mcphub-source-audit) · [Owners](#active-delivery-queue)
+[Hub audit](#mcphub-source-audit) · [Workstreams](#active-delivery-queue) · [Distribution](#distribution-and-independent-operation)
 
 November 24 source and receiving checkpoints. The earlier audit used
 main `14a4e74a` and the peeled pre-SDK tag `3d8ac64b`. SDK checkpoint `e8edb957`
@@ -19,12 +21,15 @@ or merges.
 ## Contents
 
 - [Active delivery queue](#active-delivery-queue)
+  - [Rust core and compact instructions](#rust-core-and-compact-instructions) · [Operation owners](#operation-owners) · [External control](#external-control-coverage) · [Python exceptions](#rust-migration-and-python-exceptions)
+  - [Instruction budget](#instruction-budget-and-enforcement) · [Delivery sequence](#delivery-sequence)
+  - [Product boundaries](#gaps-and-ownership) · [Draft reconciliation](#draft-integration-order)
   - [Historical work review](#december-27-historical-work-review)
   - [Requirements reconciliation](#december-27-requirements-reconciliation) · [All 1,060 IDs](orche-2.0-requirements.csv) · [Test results](#verification-and-failures) · [Work by slice](#work-to-add-to-the-existing-slices)
   - [Work packages and effort](#december-27-work-packages-and-effort) · [Task sheet](orche-2.0-work.csv) · [Windows delivery](#windows-cost-and-delivery-order) · [Additional scope](#scope-beyond-the-windows-candidate)
   - [Development workflow audit](#december-27-development-workflow-audit) · [Timings](#what-the-checks-cost) · [Actions by owner](#where-to-remove-repeated-work) · [Revised estimates](#revised-effort-and-acceptance)
   - [Implementation and remaining effort](#december-27-implementation-and-remaining-effort) · [Measurements](#measured-results) · [Results](#quality-checks) · [Earlier estimate](#remaining-delivery-options)
-  - [Approved desktop and optional MCPHub](#december-27-approved-desktop-and-optional-mcphub) · [Current estimates](#desktop-delivery-order)
+  - [Approved desktop and optional MCPHub](#december-27-approved-desktop-and-optional-mcphub) · [December 27 estimates](#desktop-delivery-order)
     - [Four journeys](#approved-workbench) · [MCPHub audit](#mcphub-source-audit) · [Invariants and independent releases](#independent-products-and-compatible-behavior)
   - [Route and configuration redesign](#december-27-route-and-configuration-redesign)
     - [Decisions](#decisions-and-boundaries) · [Execution](#resolution-and-execution) · [Migration](#retiring-agents-mode) · [Delivery](#delivery-slices-and-evidence)
@@ -62,6 +67,2633 @@ what changed or remains unproven.
 | G | [Shared rules](../shared/AGENTS.shared.md), project map and [dissertation review](../src.codex/skills/vak-dissertation-review/SKILL.md) | Check that the consumer and map reflect the owning rule. For material claims, match the document passage to its supporting source. |
 | H | Lead, independent quality assurance and [installation owners](../INSTALL.md) | Check the assembled revision against the affected contracts. Distinguish publication, local installation and observed use. Close each ticket against its own promise; a shared file is not a local receipt. Check accessibility after refresh, reconnect and reopen; measure list responsiveness when a delay is observed. |
 
+### Rust core and compact instructions
+
+**Decision** `2026-12-28-rust-core-compact-instructions`
+
+Make Rust the default for new core functionality. Start reducing
+always-loaded instructions now, alongside
+the first native operations. Ordinary installation and use should work
+without system Python. This is the target design. This plan changes no
+installed behavior, permissions, source policy or active implementation.
+
+The [delivery sequence](#delivery-sequence) takes precedence over earlier
+orders and estimates. Keep the [task sheet](orche-2.0-work.csv) for its
+task IDs, prerequisite links and December 27 baseline. It does not price
+the expanded migration. Estimating engineering effort and demonstrating
+labor savings are optional planning aids. Keep runtime cost controls
+and evidence of correct outcomes.
+
+#### Operation owners
+
+An owner makes the final decision or writes the authoritative record for
+one responsibility. Letters A–H above identify delivery responsibilities.
+Table A maps them to behavior. Several rows may live in one package.
+Use the existing modules and data formats wherever possible.
+
+**Table A. Decision and write boundaries**
+
+| Responsibility | Existing home and delivery owner | Authority and boundary |
+| --- | --- | --- |
+| Task | [Work item](../scripts/mutate-work-item.py) · E | Own the requested result, dependencies and lifecycle. The Lead interprets intent and decides whether the result is sufficient. |
+| Classification | [Request resolution](../scripts/resolve-agents-mode.py) · B | Describe the work, evidence, required capabilities and possible effects. Ambiguity grants no write. |
+| Policy | Shared policy and client admission · B | Intersect applicable restrictions, permissions and denials. A client or profile change cannot broaden scope. |
+| Roles | [Role definitions](../src.codex/agents/) and resolver · C | Define responsibilities and minimum capabilities independently of the selected model. |
+| Skills | Pack and skill resolution · C | Resolve identity, aliases, version and compatibility. Bind the selected revision to the work. |
+| Model catalog | Model and access observations · C | Report capabilities, freshness, availability and cost uncertainty. Catalog entries confer no launch rights. |
+| Routing | Existing resolver · C | Rank eligible choices and explain refusals. Check model tier and reasoning independently, including pins. |
+| Budget | Funding policy and execution accounting · F | Reserve and reconcile the allowance for the actual account and attempt. An unknown charge requires reconciliation. |
+| Tools | Tool admission · F | Grant the minimum authorized capabilities per child and attempt. MCPHub owns its own services and inventory. |
+| Execution | [Dispatch and coordinator](../scripts/sdk_execution/) · F | Own the attempt, handoff, cancellation request and result binding. One active coordinator per run. |
+| Processes | [Process supervision](../scripts/process_supervision/) · A | The creator supervises its children and settles handles and streams. Preserve the original failure separately from cleanup. |
+| Workspace | Work-item lifecycle · E | Own temporary artifacts and authorized moves. [Cleanup](../scripts/maintenance/cleanup.py) classifies them without moving them on read. |
+| Ledger | [Run journal](../scripts/agent-run-ledger.py) · E | Append events and expose scoped observations. Event counts do not establish liveness or acceptance. |
+| Review | [Review state](../scripts/review_loop_state.py) · D | Bind findings and independent verdicts to the reviewed revision. A stale pass cannot settle a new revision. |
+| Configuration | [Effective settings](agents-mode-reference.md) · C | Resolve precedence and preview changes. The existing settings writer saves explicitly, checks the revision and rereads. |
+| Installation | [Installer](../scripts/production_installer.py) · A | Own managed files, registrations, receipts and rollback. A matching registration alone cannot authorize replacing a role file. |
+| Desktop | [GPUI client](../native/desktop/README.md) · B | Own selection, focus and rendering. Issue explicit commands and show the same results as the command line. |
+
+**Contract for one operation.** GUI, command line, agents and assistants use
+the same decisions. Classify conversation, document review, inspection or
+code change. Describe required evidence and effects before ranking roles,
+skills and models. Apply data, recipient, account and tool constraints.
+Preview explains the proposal without dispatch. At launch recheck the
+approved scope and relevant revisions. Bind the operation and attempt to
+the host, optional project, selected model and effort. On return compare
+actual evidence, record uncertainty and reconcile a lost reply before retry.
+Refreshing or reopening a client cannot launch another attempt.
+
+A plain conversation needs no checkout, job or background process. A document
+review reads only selected material and reports missing access. Editing and
+sending require separate authority. Test a ChatGPT handoff independently of
+a simulated client. Keep [MCPHub optional](#independent-products-and-compatible-behavior).
+A future server can exercise this contract through SRV1. No listener, shared
+database, second scheduler or common product lifecycle is required.
+
+#### External control coverage
+
+Check [Table A](#operation-owners) from the caller's side. For each supported
+workflow, record the owner, public nonvisual entry, required authority,
+observable result and refusal. Check task creation and dependencies, routing
+and delegation, parallel attempts, cancellation and resumption, evidence,
+independent review and acceptance separately. Keep focus and rendering in
+the desktop. Use the existing delivery checks and estimates.
+
+For each claimed application programming interface (API), software development
+kit (SDK) or Model Context Protocol (MCP) binding, compare the same authorized
+request against the owner's operation. Record missing actions and untested
+paths separately. A provider SDK runs a worker. An MCP grant lets that worker
+use a tool. Neither proves an external client can control Orche. Report a
+subset as such. See [the checked action set](#task-control-and-tool-access). This check adds no endpoint or new delivery task.
+
+Exercise inspection, preview and recovery with no embedded agent, fixed model
+or Hub. A run still needs its admitted provider and any required tools.
+Report a missing capability. Never silently change providers or broaden
+access. Disconnect after dispatch, request cancellation and reopen
+from another client. Reconcile the original attempt before any retry. Keep an
+unknown outcome visible until evidence settles it. Neither a cancellation
+request nor a recovered connection proves completion or review acceptance.
+
+#### Rust migration and Python exceptions
+
+Start with the [native operations package](../native/operations/README.md)
+and the existing [migration inventory](native-rust-source-inventory.csv).
+Keep the desktop independent of execution. The optional dispatcher and
+reminder are qualification candidates. Building them cannot switch the active
+hook. The publication scanner keeps its own qualification and release order.
+
+- **P0.** Establish shared types, decisions, diagnostics and configuration
+  boundaries. Implement new deterministic policy, classification and routing
+  logic in Rust. First compare a read-only decision with the current resolver.
+- **P1.** Move operation families with their existing state and recovery
+  guarantees. Cover task lifecycle, ledger, processes, workspace hygiene,
+  hooks, command-line adapters and the installer. Keep delivery launchers thin.
+- **P2.** Connect optional clients and the Hub adapter through these operations.
+  Port platform behavior only after checking the corresponding native semantics.
+
+Keep Python where a required provider SDK or specialist library needs it,
+in useful development and test tools, and temporarily for unmigrated behavior.
+Name the dependency, consumer, owner and condition for retirement. Keep
+provider-specific translation in the adapter. Preserve required process
+isolation and avoid a second copy of policy there.
+
+**Switch one operation at a time.** Record its current writer and consumers.
+Freeze inputs, outputs, errors, authorized effects and recovery behavior.
+Compare both implementations on the same inputs, including refusal before
+effects, interruption and retry. Use fixtures or read-only comparisons for
+writes. Activate one writer, verify installed results and exercise rollback
+to the previous qualified release. Retire the superseded path and redundant
+instructions once all affected consumers qualify. Never dual-write user state.
+
+The current [repository script rule](../AGENTS.md) still assigns production
+scripts to Python. Before the first production switch, the architecture and
+operation owners must reconcile that rule with the [native transition
+contract](native-operations-rust-project.md#state-process-and-cutover-ownership)
+and its consumers. A wholesale rewrite would combine unrelated recovery risks.
+Keeping new core decisions in Python would expand the later port. Revisit an
+individual boundary if a required SDK, platform guarantee or failure mode
+cannot be preserved.
+
+#### Instruction budget and enforcement
+
+**P0, owned by G and A, verified by H.** Bring the November 4 standalone
+ticket forward. REF3 identifies the single source of each obligation. REF4
+produces the client documents and checks the delivered result. Use the
+[existing composition design](claude-instruction-unification.md) and
+[obligation mapping](native-operations-rust-project.md#progressive-reduction-of-model-instructions).
+
+**Table B. Clean installer rendering at [d338ea06](https://github.com/applicate2628/Orche/tree/d338ea0645d4fd1d7c4e13acbd90f377e2ad51ce), UTF-8 bytes**
+
+| Input or result | Bytes | Interpretation |
+| --- | ---: | --- |
+| Shared source | 71,571 | Already larger than the default Codex project budget. |
+| Codex addition | 24,352 | Contains bootstrap and dispatch instructions. |
+| Standalone project AGENTS.md | 96,002 | Includes managed markers. The publication section and Codex addition start beyond byte 32,768. |
+| Project block backed by matching global instructions | 348 | Only the local notice. Verify the actual global source separately. |
+| Claude shared file and client entry | 71,657 + 7,973 | The entry imports the shared file. Include both when assessing context. |
+
+Use the [Codex project instruction limit](https://developers.openai.com/codex/guides/agents-md/)
+of 32 KiB by default when testing the applicable directory chain. Verify
+the effective client setting and override precedence. File sizes alone do
+not establish what a running client received. Check [Claude imports](https://code.claude.com/docs/en/memory)
+under their own loader. Do not assume the Codex limit there.
+
+**Design target.** Allow 6–8 KiB for common obligations, 2–4 KiB for the
+client and 2–4 KiB for initial routing. The combined 10–16 KiB target leaves
+16–22 KiB of the default project budget for other instructions before
+separators. Measure the final bytes, including user additions. Never truncate
+user rules or silently raise limits. Report an unresolved overrun and the
+affected scope before relying on incomplete instructions.
+
+1. Keep essential authority, safety, evidence and recovery obligations in the
+   shared entry. Keep only actual client differences in the client entry.
+2. Load professional procedures with the selected skill and examples on
+   demand. Audit the Lead skill and operating model too. Moving the same
+   text into an unconditional import or every handoff saves no context.
+3. Move enforceable checks to their Table A owners. For each rule record the
+   source, affected clients, enforcing operation, negative test and remaining
+   fallback. Keep judgment about intent, tradeoffs and quality with the Lead.
+   If a direct client can bypass a check, retain its instruction and identify
+   the coverage gap. A reminder alone cannot enforce a permission.
+4. Verify standalone operation without global policy, exact global reuse,
+   missing or changed globals, nested files, overrides, user text, Claude
+   imports and parent/child contexts. Check beginning, middle and end in
+   fresh sessions and exercise both permitted and refused actions. Repeat
+   install and rollback without changing unrelated content. Require both
+   size and behavior evidence before retiring a rule.
+
+The [spine validator](../scripts/validate-agents-spine.py) passed 123 of 123
+protection tokens at this checkpoint. Its explicit 32,768-byte check failed
+on the shared source alone. Token presence is insufficient for acceptance.
+
+**Table B.1. REF3 and REF4 after [8e46a6b0](https://github.com/applicate2628/Orche/tree/8e46a6b0401c52d5d96e79a1eab6b1d27a3e8629), UTF-8 bytes**
+
+| Consumer | Prior clean render | Current full render | Candidate entry including managed markers |
+| --- | ---: | ---: | ---: |
+| Codex standalone | 96,002 | 95,990 | 14,906 |
+| Claude entry plus its single shared import | 79,630 | 79,610 | 15,626 |
+
+**Step 0 · REF3.** Shared governance owns Lead admission, independent
+verification, review escalation and publication authority. Codex retains
+its template and native dispatch rules. Claude retains Agent routing and
+structural enforcement. See the [ownership map](../shared/references/cross-pack-reconciliation.md#instruction-projections).
+The repository-only overlay fell from 28,392 to 11,441 bytes with LF
+line endings. Neither clean row includes that overlay.
+
+**Step 1 · F/A.** The [Rust dispatcher](../native/operations/README.md#instruction-projections)
+partitions complete source spans, refuses missing or ambiguous anchors,
+checks required entry controls and bounds each component. The installer
+still owns document preservation and rollback. No new installation writer
+or authorization path is introduced.
+
+**Step 2 · REF4.** The source check uses the installer renderers and
+includes the Claude import. It can compare a complete candidate against
+fresh source, map a changed block to its owner and retrieve individual
+procedures. With the original Windows checkout overlay, Codex proposed
+43,478 bytes and refused the 32 KiB budget. Keeping the shorter Orche
+overlay intact produced 26,543 bytes on that checkout. Actual line endings
+and retained user instructions count. Tests cover rejection without writing.
+Use the [reproduction commands](../native/operations/README.md#instruction-projections).
+
+**Client checks · December 28.** For the candidate at
+[f1d889f9](https://github.com/applicate2628/Orche/tree/f1d889f94e71cb9e5935c0a8bfc5cb2a0eee2a93),
+Codex CLI 0.180.0 loaded beginning, middle and end markers in an isolated
+prompt inspection. A 1,024-byte limit lost the latter two. A blank global
+override allowed the base file, while blank project and child overrides
+each hid their local base. The Rust preflight now checks explicit layers
+and refuses a hidden project entry. In a separate live session, Codex
+classified a changed revision as blocked and recognized independent approval
+on an unchanged fixture. Its existing global instructions alone exceeded
+32 KiB, so those answers cannot establish isolated behavior or cost.
+Claude Code 2.1.310 listed both project files in an isolated context check.
+Removing the import removed the shared file from the list. That check
+exercised loading only. Neither client performed a publication.
+
+**REF3 and REF4 client checks, December 29.** With the #218 defaults
+integrated into #202, the optional version 2 bundle keeps the source
+import in the inventory and expands it once in the Claude entry. The
+previous import alone left shared controls absent in all seven nested
+checks. The clean entries now measure 14,906 bytes for Codex and 15,616
+for Claude. Both remain under the 16 KiB design budget.
+
+- Codex CLI 0.180.0 prompt inspection found the complete entry and the
+  selected procedure once each in 11 of 11 child directories (two
+  publication, four review and five resume procedures).
+- Claude Code 2.1.310 sent the complete shared entry and each selected
+  procedure once per request in seven root and seven nested cases (one
+  publication, three review and three resume procedures per location).
+  An isolated loopback receiver deliberately refused inference.
+- These synthetic projects supplied procedures as local instruction
+  files. This verifies client input, not automatic dispatch, compliance
+  by a model or installation. The full-document installer remains active.
+- The review receiver preview now exercises a 188-row synthetic packet
+  interrupted after 156 decisions. Reversing the remaining decisions
+  within each window yields the same bytes in packet order. No decision
+  is applied. This is a replay check without model calls.
+
+**REF3 and REF4 behavioral checks, December 29.** The optional
+[`--deliver-action` path](../native/operations/README.md#select-procedures-for-a-client-action)
+checks the full reference and the combined byte budget before releasing
+any procedure. Removing the reference and changing a control each gave
+exit 1 and zero stdout bytes for both clients. Restoring the original
+gave the same complete publication procedures (9,225 bytes for Codex,
+3,144 for Claude). With entries, these inputs were 24,131 and 18,760 bytes
+respectively, excluding client framing.
+
+Synthetic runs used Codex CLI 0.180.0 and Claude Code 2.1.319 with local
+Qwen4-35B-A3B Ultra, a 16,384-token Strata profile and no cloud fallback.
+An isolated loopback adapter observed the actual client input. It translated
+the Codex Responses request to local chat completions and passed Claude
+messages through the local Messages API. No tools or publication effects
+were executed. With the verified procedure in the prompt, both clients
+blocked a changed revision, allowed an unchanged fully approved fixture,
+blocked reused receipts and blocked missing consent in both the project
+root and a child directory. Codex used 12,308 and 12,314 input tokens.
+The nested Claude request used 5,095 including cache creation.
+
+**Acceptance is still open.** In a negative control with the procedure
+intentionally omitted, neither client reported the missing procedure
+as required. Never rely on a model to detect this. A separate isolated
+Claude UserPromptSubmit hook supplied the procedure at root and below
+it. A refusal produced no inference, even though the CLI returned zero.
+The equivalent Codex hook was not observed. The test receiver refused
+that request before inference. Verify trusted hook registration and
+pre-launch refusal, stale sessions, the assistant path, installed replay
+and rollback before changing defaults. Preserve all full instructions.
+
+**Automatic delivery trials, December 29.** The source-only version 3
+protocol bound the complete Rust route table to the reviewed reference.
+See [current automatic delivery instructions](../native/operations/README.md#automatic-delivery-for-one-admitted-action).
+The caller selects one client and action. A missing, partial, reordered or
+stale procedure set stops that action before the managed wrapper starts.
+The caller still owns action selection and authorization.
+
+**Table B.2. Clean entry plus all selected procedures, UTF-8 bytes**
+
+| Client | Publication | Review | Resume |
+| --- | ---: | ---: | ---: |
+| Codex | 24,131 | 37,467 (blocked) | 42,534 (blocked) |
+| Claude | 18,760 | 37,281 | 34,235 |
+
+The default 32 KiB Codex check refused both oversized sets with zero
+stdout. No Claude cap was specified. These are source measurements,
+excluding task text, wrapper governance and client framing. They are
+not model token counts.
+
+- In a two-stage synthetic test, a recorder captured the exact bytes
+  offered to the wrapper. For both clients, removing the trusted
+  reference gave zero task bytes read and zero handoffs. With a valid
+  reference, the fixture passed the captured publication input to real
+  isolated CLIs at the root and in a child. Each request contained both
+  entry bodies, the full procedure set and the task once. The local
+  receiver rejected inference. Codex CLI 0.180.0 sent one request per
+  location. Claude Code 2.1.310 sent two per location following refusal.
+- Direct nested Claude UserPromptSubmit produced the same contents in
+  both requests. A missing reference blocked both before inference
+  (zero requests, CLI status 0). Codex hooks/list reported an enabled
+  but untrusted handler in both isolated profiles. Each sent one
+  request without the procedure, even with the reference absent.
+  The local receiver refused both. No trust setting was changed.
+
+**Direct hook qualification, December 29.** The sizes in Table B.2
+measure source output only. In isolated Claude Code 2.1.310 trials,
+review and resume each produced two incomplete requests at root and
+two below it. A nested inspection found the first mismatch after
+1,046 matching characters and no matching tail for either procedure
+set. This observation does not define a client limit.
+
+The handler now admits only the Claude publication route and bounds
+the selected text to the 3,144 UTF-8 bytes qualified here. The repeated
+review and resume checks produced zero requests at both locations.
+The publication check delivered the full procedure once per request
+at both locations and blocked a missing reference. An ignored handler
+cannot block anything. Do not depend on this hook as the only guard.
+
+The separate two-stage standard-input fixture delivered the complete
+Claude review and resume sets at both locations. An invalid provider
+flag in a direct launcher test reached the existing wrapper refusal for
+all three Claude actions and Codex publication. Both oversized Codex
+actions stopped earlier at the budget check. No receipts or model
+outputs were produced. Verify interruption during the managed handoff,
+including Ctrl+C before a terminal receipt, before wider use.
+
+**Managed handoff and interruption, December 29.** The action validator
+now enters the existing launch function directly. A bounded UTF-8
+snapshot carries the verified procedure set, two LF bytes and the task.
+The launcher still owns the governance prefix, provider checks, process
+lifetime and terminal receipt. Mixing the snapshot with a file or SDK
+binding fails before reservation. Explicit Claude flags must select
+noninteractive plain-text input.
+
+**Table B.3. Isolated Windows receiving checks with a 65-byte task**
+
+| Client and action | Managed call | Separate complete input, bytes | Requests observed |
+| --- | --- | ---: | ---: |
+| Codex publication | Hook trust refused | 23,293 | 2 |
+| Codex review | 4,699 bytes over the entry and procedure budget | ? | 0 |
+| Codex resume | 9,766 bytes over that budget | ? | 0 |
+| Claude publication | No commercial authentication in the fixture | 17,212 | 4 |
+| Claude review | Same refusal | 35,733 | 4 |
+| Claude resume | Same refusal | 32,687 | 4 |
+
+All six direct calls stopped without a model request. The four provider
+refusals produced nonauthorizing receipts matching stdout. The two budget
+refusals occurred before reservation. No authentication, trust or budget
+policy changed.
+
+The last two columns describe a separate two-stage test. A test runner
+composed the actual governance frame plus snapshot, then raised
+`KeyboardInterrupt` after reservation. Each of eight runs recorded
+exit 130, blocked status and complete cleanup. The fixture then supplied
+the bytes to Codex CLI 0.180.0 or Claude Code 2.1.310 at the project root
+and in a child. The isolated receiver checked each entry, procedure set,
+task and complete frame once per request. It rejected inference. Claude
+retried once per location. The 14 requests are not 14 model responses.
+Separate Linux probes sent SIGINT to the receiving process after
+reservation for both clients and verified the same receipt properties.
+
+**Interruption during receipt commit.** In a synthetic refusal for each
+client, a Linux SIGINT just after the file sync previously caused a
+second record to be appended. A Windows test interrupted the writer
+after readback and reproduced the duplicate attempt. After the fix
+both probes returned 130 with one nonauthorizing line and no stdout.
+Once a write starts, the launcher cannot retry it. A partial or
+unconfirmed write never counts as verified delivery. See the
+[Windows recovery evidence](#windows-recovery-evidence) for the isolated
+Claude case. Other clients and ordinary user profiles remain open.
+
+**Other receiving checks.** Rust rejected a required catalog lookup
+reported absent even when a caller omitted the independent selector.
+The SDK now withholds delivery after an account or session switch,
+revocation or cancellation during runner completion. It does not repeat
+execution. The GPUI test covers a new failure reason above unchanged
+older evidence. A timestamp alone leaves the scroll position intact.
+
+**December 29 follow-up to Table B.3.** Both automatic paths repeat
+validation after input. Removing the reference during the read stopped
+both before handoff. The six managed outcomes and the separate 14
+request observations in Table B.3 repeated on the changed source.
+An isolated Claude Code 2.1.310 submit hook delivered the publication
+procedure at root and in a child directory. A missing or changed
+reference and both unsupported actions (review and resume) blocked
+before any model request. All four blocked CLI runs returned zero.
+Use the observed refusal and request count to verify this boundary.
+
+**Explicit project check, December 29.** The Codex provider-selection
+clarification changed one deferred procedure and its source map. The
+two entry documents and route tables stayed identical. Old full references
+are stale. Both automatic paths now compare local layers across a blocking
+read even when their lengths are unchanged. A project-bound run also
+checks the process directory. See [automatic delivery](../native/operations/README.md#automatic-delivery-for-one-admitted-action).
+
+- Claude Code 2.1.310 initially rejected the exact expanded document as
+  an invalid installer template. On the revised validator, isolated root
+  and child sessions each made two loopback requests. Each contained both
+  managed entry bodies, the publication procedure and the task once.
+  The receiver refused inference. Four negative controls (absent entry,
+  single-byte drift, missing reference and stale reference) all blocked,
+  with CLI status zero and no requests.
+- In isolated Codex CLI 0.180.0 profiles the managed root and child calls
+  both refused hook trust and returned matching blocked receipts with
+  complete cleanup. Absent entry, single-byte drift and missing reference
+  stopped before reservation. All five made zero inference requests.
+- These cases cover publication input only. Preflight cannot establish
+  what an already-running assistant loaded, hook trust or end-to-end
+  acceptance. No client settings or production defaults changed.
+
+**Staged retrieval and consecutive turns, December 29.** On Windows the
+[staged check](../native/operations/README.md#staged-codex-retrieval)
+compared every procedure with the reviewed inventory. It included the
+14,906-byte entry and the entire largest encoded line in the 27,898-byte
+peak. This is an instruction budget per isolated retrieval. It excludes
+client framing, task and history. Whole review and resume still exceed
+32,768 bytes and remain blocked.
+
+- After a successful readback and final exit, a separate probe supplied
+  each verified procedure with a synthetic task to a fresh Codex CLI
+  0.180.0 process. A loopback receiver rejected inference. It observed
+  the entry, procedure and task once per request at root and in a child
+  directory. Review accounted for eight requests and resume for ten.
+  Closing the pipe at stage two or changing a child instruction after
+  stage one stopped each route before any client request. Neither the
+  echo nor these isolated requests prove use across a single session.
+  Both managed publication attempts still refused hook trust.
+- Claude Code 2.1.310 ran four turns in each of two isolated sessions,
+  one at root and one nested. A local responder returned a fixed reply.
+  The publication hook admitted turns one and three. Missing reference
+  on turn two and changed entry on turn four produced zero requests.
+  After restoring the original reference, splitting messages at the
+  last assistant reply found one earlier copy of the procedure and one
+  new copy with the current task, in both sessions. Both processes exited
+  successfully. A current hook check cannot certify retained history.
+  Reconcile changed instructions before continuing a dependent action.
+
+**Startup and recovery, December 29.** Restoring a file on disk does
+not update an existing Claude Code 2.1.310 session. In two nested
+Windows trials the entry was absent or stale at startup. The submit
+handler blocked turn one. After repair, turn two reached a loopback
+responder with the procedure but neither managed block. In the stale
+case the original test text was still visible.
+
+The [paired handlers](../native/operations/README.md#automatic-delivery-for-one-admitted-action)
+now bind an isolated session to the original projection. The same two
+scenarios and a missing startup handler all stopped on both turns,
+with six refusals and zero requests. Fresh root and nested sessions
+each repeated the four-turn sequence above. Each sent one request on
+turns one and three only, with both blocks and a single new procedure.
+A missing or unregistered **submit** handler remains a separate failure.
+Both negative controls sent a task without the procedure. No hook
+can enforce its own presence. Require an independent launch check.
+The responder returned fixed text and performed no model inference.
+
+In the Codex test home, the missing installed inventory stopped the
+check before the client could report trust. Two existing installations
+passed the inventory-scoped trust check with the registered bundle and
+its own interpreter. The separate source and selected Lead checks did
+not match that registration. The installed handlers do not include
+this candidate. A larger diagnostic budget previously admitted the
+37,467-byte review to an intercepted launcher. Managed Codex requests
+now reject any increase above 32,768 bytes before reading the task.
+Keep the independent registration and effective delivery checks open.
+
+**Launch and delivery checks after #229 and #230.** The reviewed
+reference grew by 28 UTF-8 bytes in the deferred role index. Both entry
+documents and all action routes stayed identical. Only the index and
+the corresponding byte offsets changed. Keep the complete rules installed.
+
+- Claude Code 2.1.310, isolated publication profile. Missing startup,
+  duplicate submission and a changed timeout stopped before launch
+  at both working directories. For the exact settings snapshot, the
+  root and nested sessions each sent 1, 0, 1, 0 requests. A missing
+  reference stopped turn two. Restoring it recovered turn three.
+  Equal-length entry drift stopped turn four. Each accepted turn
+  contained both managed blocks and one new procedure.
+- Codex CLI 0.180.0, isolated publication input. A local observer
+  received the complete project entry, selected procedure and task
+  once each at root and below it. Without the entry, the initial probe
+  returned 9,225 bytes of procedures. After the fix, removing the
+  reference, removing the entry or damaging its opening marker
+  produced no procedure and no request in this probe. It
+  passed verified output to the client explicitly. It does not qualify
+  automatic registration, the installed wrapper or provider inference.
+
+**Client recovery on December 29.** In the nested Codex CLI 0.180.0
+control, a 1,024-byte local limit left the beginning but lost the end
+of the 14,906-byte entry. A separate one-byte edit preserved both
+markers but changed the body. Both cases had released 9,225 bytes of
+publication procedures. After the [delivery checks](../native/operations/README.md#select-procedures-for-a-client-action)
+both returned exit 1 and zero bytes at root and below it. In each
+location, one initial and one restored request carried the full entry,
+procedure and task once each. The diagnostic client input confirmed
+the missing tail independently of the validator.
+
+With Claude Code 2.1.310, four invalid profiles per location stopped
+before launch, including a second project settings source. Both live
+sessions sent 1, 0, 1, 0, 1, 0 requests. Removing the reference,
+introducing local settings and changing the entry blocked turns two,
+four and six respectively. Restoring the inputs recovered three and
+five. Each accepted turn added exactly one procedure beyond retained
+history. These isolated loopback trials used synthetic prompts and
+fixed responses without model inference.
+
+In separate Codex review and resume trials, the receiver stopped on
+an interrupted exchange, a replayed reply from the previous exchange
+and a same-length change to the test configuration. Across both
+locations, all twelve refusals preceded any client request. A fresh
+exchange recovered four review procedures and five resume procedures
+at each location. The maximum entry plus encoded line was 27,898
+bytes. A loopback receiver rejected inference after observing each
+procedure in its own request with the entry and task exactly once
+(18 observations). This checks individual delivery. Cross-procedure
+reasoning and continuity in a single session remain unverified.
+
+For REF3 and REF4, verify the effective merged configuration, trusted
+installation and delivery on every required action, including recovery
+and oversized cases. The isolated settings check alone cannot authorize
+a task. Keep assistant clients, rollback and interrupted calls open.
+
+**Private Windows capture.** Two live local ranges reached witness
+creation. In both, the outer workspace belonged to the user but the new
+inner directory belonged to a group. Both writes failed closed. The
+directories were empty and were left untouched. On the same host the
+installed code failed a synthetic write and considered both empty slots
+available. The candidate rejected both slots before scanning. In a fresh
+synthetic directory it wrote one record, read the exact bytes back and
+refused replacement. A separate read-only provenance comparison cannot
+stand in for either witness or for independent review. Never use that
+comparison to approve an exception. Require a qualified local session,
+an independent receiver and separate live evidence before disposition.
+
+**Boundaries shared by the other tracks.** The installer retains all
+19 admitted relations and refreshes only the successor tree hashes.
+Route preview checks the resolver's assignment, stage, task class,
+role and formulation kind together. Desktop requires named records
+at the top level, scope and item. A malformed response leaves the
+last confirmed selection visible as stale and preserves a queued retry.
+
+**Private review recovery.** A synthetic 188-occurrence mixed range
+survived interruption at the first witness check. Reusing the same
+in-memory material reached the existing receiver in preview with 135
+approvals and 53 rejections. No policy changed. A later binary finding,
+an omitted decision and source movement prevented a successful preview.
+See [private review custody](target-local-publication.md#previewing-a-private-review-without-applying-it).
+This test establishes no live fork disposition or recovery after process loss.
+
+The [source receiver](../scripts/maintenance/private_review.py) connects
+the existing scanner, native window assembler and independent receiving
+boundary. The Windows test used a synthetic session and receiving references,
+188 occurrences and 16 windows. Only the exact original in-memory case
+can reuse a verified prefix. The receiver rechecks the capture after admission, before each window and before independent review. Both drift cases stopped before the affected call.
+A changed capture on return from independent review now leaves the
+call unsettled. Restoring the original bytes did not reuse a cached
+result or repeat the call. An uncertain send requires reconciliation.
+Real local model admission, actual independent receiving references and a
+live affected operation remain open. Do not infer a disposition from
+these synthetic counts.
+
+**Project delivery and recovery, 29 December.** In an isolated child directory
+Codex CLI 0.180.0 and Claude Code 2.1.310 each sent the publication
+procedure set once before a fault and once after repair to a loopback
+recorder. The Codex entry appeared once. Claude expanded each of the two
+managed blocks once. Each request carried the synthetic task once.
+The single shared key returned 3,144 bytes. The full set returned 9,225
+bytes for Codex and 3,144 for Claude. For both retrieval modes a missing
+or changed entry, a 1,024-byte Codex limit or unmanaged Claude text
+refused with status 1, empty output and no new client request (12 cases).
+The harness started the client only after complete explicit delivery.
+No provider inference, trusted installation or automatic enforcement
+is established. Keep the automatic and staged checks above separate.
+
+**Follow-up on the same clients.** With the directory check enabled,
+one nested Claude session sent requests on turns 1, 3, 5 and 7 only.
+The current request added the publication procedure once on each.
+A missing reference, extra settings, a replacement run directory with
+the copied marker and a changed entry stopped turns 2, 4, 6 and 8.
+Restoring the original directory recovered turn 7. Codex repeated the
+two explicit deliveries and six refusals. These were local synthetic
+exchanges. Installed trust, automatic Codex delivery and recovery
+across client restarts remain open.
+
+**Root selection in REF3 and REF4.** From a child directory, Codex
+0.180.0 sent the procedure and task without the managed entry when
+the project marker was missing, a nested repository intervened, or
+custom or empty root markers were configured. The size check alone
+passed all four. The [delivery check](../native/operations/README.md)
+now requires the nearest default marker at the selected project for
+nested delivery and repeats the check after blocking input. Each fault
+stopped both the full publication set and single-key retrieval with
+empty output. With a directory marker, a file pointing to a Git directory,
+and the restored original marker, the loopback receiver saw one full
+entry, one procedure set and one task per request. The entry was
+14,906 bytes and the set was 9,225 bytes, together 24,131 of the
+32,768-byte conservative budget before client framing. This is explicit
+delivery. Keep automatic enforcement and other marker configurations open.
+
+The SDK receiver rejects a replacement launch even if only its timestamps
+changed, including recovery with an existing artifact. A task without a
+retained binding cannot settle. Old reviews keep their matching rules.
+Status replay in the same executor also checks the original outcome.
+A known settlement prevents late artifact creation. A concurrent commit
+after this check still requires reconciliation. The offline ADM1 model
+keeps an unknown attempt charged while selecting other eligible work.
+This does not qualify admission on two nodes. Route preview can compare
+retained caller limits without reordering providers.
+Desktop now checks partial summaries with a known item count against
+journal states. Unknown enumeration still permits individually valid rows.
+
+**Related transitions.** SDK setup and snapshot claim now recheck current
+authority before the next action. A conflicting success and error stops
+route preview. Desktop keeps confirmed evidence on contradictory input.
+The live overview check switched between two project roots and ignored
+the first reply after switching.
+
+**Loss before or after launch.** The offline ADM1 model returns an
+unused reservation once under the current issuer only for the original
+grant with confirmed non-delivery. Missing or conflicting reports,
+external occupation and a started attempt keep the hold. RUN3 retains
+the launch digest even if an interrupted worker returns no result.
+Cancellation waits for settlement and preserves the caller's cancellation
+when the worker reports interruption. ROU1 rejects edits to the discovered
+role or procedure before dispatch. GUI1 asks the previous read to stop
+on a project change and keeps the latest queued visit. Headless checks
+cover a blocked child and return to the first project. Verify visible
+focus and recovery separately in an isolated window.
+
+**30 December · rule delivery and recovery.** In an isolated copy, adding
+one 27-byte marker to the common source invalidated both prior references.
+Two rebuilds agreed. Codex CLI 0.180.0 and Claude Code 2.1.310 each saw
+one copy of the marker, the escalation rule and the Lead instruction
+per admitted request. Codex used explicit retrieval. Automatic Claude
+publication admitted four turns and blocked four before a request.
+The receiver was a synthetic loopback endpoint. No model ran.
+
+For project-bound Codex retrieval, omitting the client home, working
+directory or both previously allowed the procedure without the entry.
+Both retrieval modes now refuse all three omissions before output.
+Discard all staged frames on failure. One early diagnostic streamed a
+synthetic frame before final validation and is excluded from acceptance.
+With buffering, changing the entry after the first frame stopped both
+review and resume before thread creation. Restored runs delivered all
+four review and five resume procedures in order.
+
+**30 December · other owners.** ROU1 is accepted only for the ordinary
+resolver caller. Tier and effort floors apply independently across pins
+and aliases. The resolver rechecks the role and attached instructions
+after late skill selection. A changed input stops command issuance.
+ROU2 still owns the live attempt. A replacement RUN3 reader remembers
+the first verified launch and terminal without gaining replay or cancel
+rights. ADM1 ignores stale completions across a handoff in offline replay.
+GUI1 cancels an overview read with Escape and retains one refresh on F5.
+Neither action changes the job. Keep these three tasks open for process,
+node and window evidence.
+
+**30 December · managed delivery and interruption.** REF3 and REF4
+require `--project` for managed launches. For Codex CLI 0.180.0 and
+Claude Code 2.1.310 the validator refused a missing project or changed entry before
+writing output, reserving a receipt or contacting the local receiver.
+After repair, the isolated wrappers recorded non-authorizing refusals
+for hook trust and provider authorization respectively. The source
+health check against the existing Codex profile could not establish the
+registered bundle (`E_HOOK_INVENTORY_TARGET_INVALID`). Keep the installed
+policy and trust settings intact.
+
+Using explicit delivery to a loopback receiver, interrupt a Codex turn
+after its request arrives. Change the entry, verify zero additional
+requests, restore it and start a fresh thread. Both the root and nested
+cases completed the fresh turn. Each of the four requests contained one
+entry, one complete publication procedure set and one synthetic task.
+This exercises the real client transport without model inference. It
+leaves automatic installed delivery open.
+
+In the isolated Claude publication profile, stop the process during its
+first request. Preflight refused the used run directory and then a missing
+reference with no new request. Restoring the reference and starting with
+a fresh directory produced one new request. In both root and nested trials,
+each request carried the two managed blocks, procedure and task once.
+The responder returned fixed text. Other actions remain unqualified.
+
+**30 December · recovery and selection.** RUN3 stopped a Windows child
+process before receipt write, after flushing the receipt and after the
+terminal event. A replacement reader saw two unsettled launches and
+one completed launch in the three separate trials. Twelve reads left
+the ledger and receipt unchanged. No retry, result access or cancellation
+was granted. The worker was synthetic. Repeat through an admitted provider.
+ROU2 now binds a file-backed model list through late skill selection.
+In ADM1 offline replay, a quality refusal for a disconnected launch
+reduces the target once per feedback window. The right remains held
+until settlement. GUI1 shows a
+queued refresh during cancellation and a second Escape drops that refresh.
+Window and two-PC checks remain open. No task changed acceptance state.
+
+**30 December · REF3 and REF4 client input.** G owns the source and
+Rust budget check. A owns delivery and recovery. All requests below
+used synthetic tasks and a loopback recorder. The installed rules,
+trust, provider settings and limits stay unchanged.
+
+| Client and path | Failure seen before correction | Verified after correction |
+| --- | --- | --- |
+| Codex 0.180.0, explicit publication | A fallback file over 11,000 bytes reached both requests outside the 24,131-byte estimate. In a second case an ancestor consumed the budget and the project entry was absent. | Both configurations refused with zero sends. A measured child entry excluded the fallback before interruption and on a fresh thread. A separate project marker restored the full entry without the ancestor. Each of the three requests had one entry, procedure set and task. |
+| Claude Code 2.1.310, isolated publication hooks | Four extra project sources reached one request despite a valid settings pair. | Nine extra-source checks across root and nested working directories refused before launch. Both clean requests contained each managed block, procedure and task once. In both directories removing the reference after preflight produced no request even with outer exit zero. Reuse refused after restoration. Two fresh starts succeeded. |
+| Claude Code 2.1.310, user-only settings | The project entry disappeared at both depths while the publication procedure arrived. | Capture the verified input before the wrapper, apply its governance frame and present it to the real CLI. Publication, review and resume at both depths gave six complete inputs, each exactly once. Framed synthetic inputs were 32,838, 51,359 and 48,313 bytes respectively. No claim about instruction precedence, live authorization or model behavior. |
+
+Separately, both unmodified wrappers refused missing projects and changed
+entries before creating receipts. With restored inputs the isolated
+profiles returned non-authorizing blocked receipts for Codex hook trust
+and Claude provider authorization. No request went out. The direct Claude
+hook remains limited to the qualified publication payload.
+
+**Other work in parallel.** RUN3 checks caller cancellation again after
+synchronous permission checks and ledger readback. In the ROU2 and ADM1
+offline model one unused dispatch releases only its original attempt and
+generation. GUI1 rejects rows for a missing or unqualified active directory
+while retaining verified partial reads. Live provider settlement, two-node
+admission and window acceptance stay open. The register still has 39 open
+QA1 tasks or 41 with REF3 and REF4, 187–346 person-days including checks.
+
+**30 December · REF3 and REF4, one shared edit.** G owns the shared
+rule and limits. F generates the entries in Rust. A checks the selected
+inputs before handing them to the client. The short entry now calls for
+the entire action set. Listing keys or retrieving one procedure cannot
+stand in for full delivery. Keep full installed policy in place.
+
+**Table B.4. Version 3 clean inputs in UTF-8 bytes at 6c4dd136.**
+
+| Client | Entry | Publication | Review | Resume |
+| --- | ---: | ---: | ---: | ---: |
+| Codex | 15,005 | 24,230 | 37,566 (blocked) | 42,633 (blocked) |
+| Claude | 15,715 | 18,859 | 37,380 | 34,334 |
+
+Totals include the entry, complete procedure bodies and their separators.
+The shared entry uses 8,150 of 8,192 bytes. These are clean source sizes.
+The managed Claude prefix also includes a two-byte separator. Framing,
+other instructions and the task require separate accounting.
+
+- In an isolated checkout, adding one 12-byte label to the shared review
+  rule changed both entries by 12 bytes and left the routes unchanged.
+  All six actions rejected the old reference with empty stdout. In actual
+  Windows CLI requests to loopback, the label and the review escalation
+  appeared exactly once per request before interruption and after a fresh
+  start in both clients. The first Codex probe expected a Claude-only Lead
+  sentence. Checking the shared Root rule in Codex and the native Lead
+  rule in Claude verified the distinction. No model acted on the rules.
+- On the unmodified candidate Codex 0.180.0 delivered publication before
+  and after interruption. Buffered review delivered 4/4 and resume 5/5.
+  The largest single frame plus entry was 27,997 bytes. Changed inputs
+  after frame one stopped both sequences before any client request.
+- Claude Code 2.1.310 included an ancestor CLAUDE.md above a Git root in
+  both requests. The corrected preflight blocked that case with zero
+  sends. Root and nested publication each recovered in a fresh process.
+  Explicit project delivery checks ancestors too. If the restart record
+  cannot be created, retire the previous binding by rename. Restoring its
+  bytes alone fails. The launcher must discard the run on any failure,
+  including inability to write or rename.
+- Both isolated stock wrappers returned blocked, non-authorizing receipts.
+  At 11ddf09d the separate Codex inventory check selected the ordinary
+  Lead copy. The linked registration belongs to a retained release.
+
+**30 December · registration and final handoff.** Read-only verification
+against the registered e1e84612 release and its interpreter reported all
+12 declared Codex handlers trusted on each of two Windows hosts. One
+additional check returned a general hook health failure on the first
+host. A repeat passed. The transient cause is unresolved. With the source
+checker, changing only the interpreter still refused the inventory.
+Explicitly selecting the registered release's Lead root succeeded with
+both interpreters. This is diagnostic evidence only. Never infer authority
+from hook command text. The candidate is absent from the registration.
+No hook, configuration, trust decision or provider grant was changed.
+
+The action reference could disappear during capture after input was
+accepted. Both clients then reached the intercepted process handoff.
+The wrapper now repeats the full projection check after setup and ledger
+admission. Both late withdrawals produced a single blocked receipt,
+complete cleanup and zero process calls. Both restored inputs reached
+the intercept once with fresh receipts. This exercises the wrapper with
+synthetic dependencies. Separately, Windows CLI loopback replay confirmed
+interruption and fresh delivery in Codex and Claude. The isolated managed
+paths still stopped on hook trust and provider admission respectively.
+
+**Installer integration with [#249](https://github.com/applicate2628/Orche/pull/249).**
+The same-release reminder preview now also exercises a Windows directory
+junction for a linked profile. With the previous installer it changed
+another registration. The combined installer preserved every sibling,
+planned only the selected reminder and left settings and inventory
+unchanged on disk. The original file-link case remains separate and
+skipped on this token (Windows error 1314).
+
+**Parallel verification.** RUN3 refuses an already cancelled caller before
+consuming the attempt and drains the worker after late cancellation without
+delivering a reply to that caller. On resume the original executor rejects
+replay of its launch. A fresh one rejects the occupied receipt. Neither
+repeats the work. In the offline ADM1 model a matching quality refusal and
+neutral rate report now lower the target once in either order, with the
+disconnected grant still held. GUI1 rejects journal summary causes without
+a confirmed count and retains the last verified snapshot. Live settlement,
+ROU2 dispatch binding, two-node admission and window acceptance remain open.
+
+The SDK migration checks again use the client registry and exercise a
+writer change before commit. Directory rollback now reaches the real
+replacement check on Windows without link creation rights by using a
+junction only after error 1314. The outside file survived the refusal.
+This covers directory replacement only. It cannot qualify file symlinks
+or the frozen installer. No row changed acceptance state. QA1 plus the
+two refactors remains 41 tasks, 187–346 person-days. REF3 and REF4
+account for 11–21 of those days, including review and checks.
+
+**30 December · concurrent work.** RUN3 now checks cancellation before
+delegation, proposal and closure. A completed archive survives caller
+loss without replying again. No second decision follows a cancelled
+lost reply. The projected transport test now stages the Claude adapter's
+own complete Lead ledger package for both CLI entry points. ADM1 offline
+replay counts settlements once even when a refusal arrives before the
+hourly observation. In a disconnected window the same refusal from a
+running or disconnected attempt gives the same target in either order.
+GUI1 rejects a failed or changed directory scan that claims a final
+count. It keeps the previous good selection through refresh.
+
+##### Addressed procedures and admission
+
+**2 January ? Paired managed Codex installation (REF3/REF4).** The
+[opt-in source installer](../INSTALL.md#fresh-staged-codex-profiles)
+can install a stock version 4 projection into a fresh dedicated home and
+a fresh Git project. The shared and Codex entry occurs once in the global
+block. The project notice binds the global digest. Both documents tell
+direct sessions to stop. Ordinary installs and existing profiles keep the
+full policy. Keep the original scopes and claims until migration and
+direct-client coverage are qualified.
+
+Paired launch now verifies each installation receipt against its own scope
+and Codex block. The launcher repeats those checks at each handoff, including
+receipt identity and content. Version 1 records establish the claimed block
+and scope. They cannot distinguish an identical copy already in place before
+the initial observation. Keep native trust and independent result receiving
+as separate acceptance conditions.
+
+For a managed project, use the [selected Lead update](../INSTALL.md#update-only-an-existing-codex-lead)
+at the Git root. The installer owns both scopes and updates one per invocation.
+Check the canonical and provider receipts, the whole deployed Lead tree and
+an unchanged second preview. Compare both instruction files, registrations
+and trust settings before and after. A successful global update alone leaves
+project parity open. A synthetic endpoint does not qualify model behavior.
+
+**Table B.6. Managed Windows source rehearsal, UTF-8 bytes.** These are
+retrieval limits, distinct from the final model request and token count.
+
+| Scope | Global | Project | Largest frame | Peak | Spare out of 32,768 | Cumulative before task |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Review | 15,101 | 330 | 13,366 | 28,797 | 3,971 | 39,094 |
+| Resume | 15,101 | 330 | 13,366 | 28,797 | 3,971 | 44,420 |
+
+The previous full global render was 96,068 bytes. Codex 0.180.0 rendered
+both installed texts once in order. The managed launcher verified four
+review and five resume frames on the local pipe. Untrusted hooks blocked
+both launches before inference. This tests refusal. Do not infer native
+delivery from those echoes. Keep the same fresh trust, independent terminal
+receiving, interruption, restart, model admission and existing-profile
+migration criteria. The [current checkpoint](https://github.com/applicate2628/Orche/pull/202#issuecomment-8289850575)
+records client versions and unqualified paths.
+
+**30 December · REF3 and REF4.** In the previous candidate a single
+24,783-byte engineering span and the 15,005-byte Codex entry needed
+39,788 bytes before any task. Rust now splits the same source at priorities,
+scope, repository orientation and contracts (1,021 + 13,942 + 3,465 +
+6,355 bytes). Concatenating the four spans restores every original byte,
+including the entire external governance block within the second span.
+
+G owns the full policy, F the [Rust selections](../native/operations/src/instructions.rs)
+and A the [delivery check](../scripts/validate-agents-spine.py). Source coverage
+increases from 9 of 20 procedures to all 23 (16 shared, 6 Codex, 1 Claude).
+Each client can select its own overlay plus every shared procedure.
+The seven new actions below are retrieval only. The owner still selects
+the action explicitly. Combine obligations for mixed work. No classifier
+or model verdict can grant execution authority.
+
+**31 December · Integration with #250.** Lead wait guidance added
+571 bytes. The engineering responsibility rule then ended at byte
+33,289 in the full standalone fixture. Moving definitions and scaling
+outside the 32 KiB prefix would lose them on bounded reads. Keep both
+in place and check all three complete lines. With shorter guidance on
+parallel work, priorities, definitions and scale, the rule ends at
+32,752. Only 16 bytes remain for growth. The external block is unchanged.
+Engineering now spans 798 + 13,836 + 3,465 + 6,355 = 24,454 bytes.
+Regenerate and review default and profiled references. The prefix test
+does not establish complete loading of the 96,068-byte fixture. Continue
+addressed delivery and refusal checks before rollout.
+
+**Table B.5. Version 4 clean instruction sizes in UTF-8 bytes.** Supersedes
+B.4. Single-request sizes include the entry and all selected procedures.
+The last column is the entry plus the largest individual Codex readback
+frame. These independent measurements exclude the user's task, local
+additions, runtime framing and accumulated conversation.
+
+| Action | Codex together | Claude together | Codex staged peak |
+| --- | ---: | ---: | ---: |
+| Entry | 14,936 | 15,646 | — |
+| Publication | 24,161 | 18,790 | Not eligible |
+| Review | 37,860 | 37,674 | 28,291 |
+| Resume | 42,927 | 34,628 | 28,291 |
+| Engineering | 45,477 | 40,106 | 28,950 |
+| Diagnosis | 37,421 | 32,050 | 21,717 |
+| Testing | 29,893 | 24,522 | 21,715 |
+| Cleanup | 42,586 | 37,215 | 28,946 |
+| Dispatch | 42,573 | 37,556 | 28,293 |
+| Provider | 34,174 | 34,231 | 28,293 |
+| Project | 27,804 | 21,309 | 21,233 |
+
+Seven Codex selections exceed 32,768 bytes in one request. Refuse those
+requests. A staged readback proves local retrieval only. Do not concatenate
+frames or treat the peak as total context. The shared entry still takes
+8,081 of 8,192 bytes. Keep the 4–6 KiB common core, 2–4 KiB client layer and
+1–2 KiB routing guidance as optimization targets within REF3 and REF4.
+Retire text only when every applicable caller demonstrably enforces the
+same obligation, including recovery and direct clients.
+
+**REF3 and REF4 staged launch, 31 December.** The [source launch](../native/operations/README.md#automatic-delivery-for-one-admitted-action)
+uses managed Rust admission followed by a separately checked rendering.
+Keep review and resume opt-in. [Local synthetic checks](https://github.com/applicate2628/Orche/pull/202#issuecomment-8262911232)
+exercise both clients and a separate Codex adapter run. Require a complete
+trusted launch and terminal receipt, cumulative model admission, interruption
+and restart, and independently observed automatic delivery before closure.
+The two measurements above remain separate from inference token counts.
+
+**1 January checkpoint.** With the 14,936-byte clean entry and reversible
+Codex text rendering, the largest wire frame is 13,366 bytes for either
+route. The resulting 28,302-byte retrieval peak differs from the raw
+procedure measurements in Table B.5. Before the task, the cumulative
+charge is 38,599 bytes for review (four frames) and 43,925 for resume
+(five). Keep both the per-retrieval and cumulative checks. Neither counts
+the complete inference request.
+
+Both Windows clients passed the explicit retained-release hook checks and
+synthetic invocations. Automatic retained-release selection remains with
+[#201](https://github.com/applicate2628/Orche/pull/201). A linked global
+instruction file also exceeds the supported budget. Require an admitted
+regular-file profile with full rule coverage and fresh trust verification
+before the managed client run. Do not transfer trust, omit global rules
+or count the explicit hook check as launch acceptance.
+
+**Retained package checks.** A starts both Python support children
+(hook trust and the run ledger) with bytecode writes disabled. The parent
+setting alone did not prevent a new cache directory in a native Windows
+check. Test both helpers against an unchanged installation. The registered
+hook commands, shared Lead update and per-host selection remain with
+[#201](https://github.com/applicate2628/Orche/pull/201). Require the same
+complete payload seal before and after use. Do not exempt existing caches.
+
+**Retained Python child processes.** The SDK worker and repository staged
+scanner now request bytecode suppression directly. A parent flag alone
+did not cover either launch. A redirected cache on Windows went from 115
+files to zero for the worker refusal and 126 to zero for the scanner's
+single-path check. Both returned identical output and status. The worker
+metadata probe retains its original command. Keep the exact inventory
+requirement for installed acceptance. Matching module names cannot
+identify the writer of an earlier cache.
+
+**Procedure and answer acceptance (REF3/REF4).** The Rust partitioner
+refuses a mandatory section with only subheadings. The staged Codex
+adapter binds answer starts, deltas and completion to the final item
+and rejects nonfinal phases. Check an interrupted stream and a fresh
+restart on the installed path. Keep the existing receipt, hook and
+inventory requirements.
+
+**Copilot Host verification.** Two separately admitted synthetic tasks
+completed through the existing SDK Host on Windows with SDK 2.0.1,
+CLI 1.0.129 and two explicit registry profiles. Each sent once and
+returned the expected nonauthorizing result through the original
+executor after ledger settlement. The third profile initially returned HTTP
+401 and passed a fresh check after correction. All three subsequently ran
+concurrently on the #270 integration. Each returned the expected synthetic
+decision with a single send, matching profile and exact ledger readback.
+See [SDK selection](sdk-execution.md#explicit-copilot-read-only-execution).
+These checks cover fresh prompt-only calls. They grant no production
+installation, continuation or private review authority.
+
+**Independent checks for REF3 and REF4.** The Rust dispatcher and a second
+build of the same instruction module produced identical review and resume
+frames for Codex. Removing each selected procedure in turn caused refusal
+in 15/15 route cases (Codex 4 + 5, Claude 3 + 3). In the source delivery check, replacing
+the project document with equal-length bytes or changing a frame index
+stopped delivery. New challenges were required on restart.
+
+The isolated local IQ4_XS review reached inference with 14,827 input
+tokens, including the client declarations. The 20,480-token limit left
+3,341 after reserving 2,304 for output and 8 for framing. Terminating a
+separate resume on its first answer delta withheld the partial result.
+A fresh session delivered all five resume procedures, submitted the
+task once and returned the exact marker. Both resume attempts consumed
+15,817 input tokens, leaving 2,351 after the same reserve.
+These trials use a synthetic global layer and do not qualify the installed
+profile, client trust, or the SDK path.
+
+On the tracked command-line path the shared terminal owner now compares
+the exact committed receipt to the digest, size, status and gate read back
+from the launch's terminal event. An absent pair remains valid historical metadata
+only. A mismatch withholds success without requesting a second execution.
+Keep the end-to-end installed receipt check open.
+
+**2 January · REF3/REF4 receiving.** A required section can contain a
+heading and comments with no instructions. Rust now checks for content
+outside those elements without editing the delivered spans. For Claude
+Code 2.1.358, compare the managed file on disk to its exact projection
+first. In a separate automatic-loading check, expect the two managed
+bodies in order. [Claude removes block comments](https://code.claude.com/docs/en/memory).
+The 15,646-byte file gave 15,471 visible bytes at both project depths.
+Comparing the request to the unprocessed file gave a false negative.
+Keep the explicit user-only launch separate. Compare the client input
+against the complete governed request before scoring a model response.
+The earlier three unsuccessful probes replayed an inner snapshot only.
+For the 407-byte challenge, that snapshot was 38,085 bytes. The wrapper
+adds 14,001 bytes, giving 52,086 bytes at the client. Claude Code
+2.1.358 sent that input once to a local test responder. The offline
+comparison rejected the shorter replay and matched the complete input.
+Keep model behavior, installed trust and recovery as separate checks.
+
+For Codex, the staged adapter and SDK use the same per-turn check for
+optional answer fragments. Match the ordered UTF-8 text to its own
+completed message before accepting a result. Preserve clients that emit
+only the completed text. On the previous source, a different streamed
+decision could pass despite matching message IDs. Two isolated Codex
+0.180.0 runs with a synthetic responder produced three matching fragments
+each. This qualifies the observed event shape only. Keep the installed
+runtime, independent receipt and failure recovery checks open.
+
+**Staged task binding (REF3/REF4).** The process adapter now requires
+a completed user message for the exact task submitted after the rules.
+It reconciles the ID and full text input across notifications and the
+turn summary. In isolated Codex 0.180.0 sessions with a synthetic local
+responder, changing only the completed task text previously let an
+answer through. The same change now stops acceptance. A fresh session
+preserved both framing newlines and accepted the original task. This
+checks client transport. The independent receiver, mandatory-procedure
+refusals, interruption and recovery still need installed direct and SDK
+runs against the local model.
+
+**Offline inference admission.** For the IQ4_XS pilot at 20,480 tokens,
+three prior host RAM drops were 19,958, 18,945 and 19,691 MiB. Use the
+larger of the observed maximum and the separate 19,013 MiB working-set
+peak. Keep the 65,536 MiB floor, allow an extra 1,536 MiB for variation
+and round up to 256 MiB. The resulting start threshold is 87,040 MiB
+(previously 88,064). This is a test-host estimate, not a guarantee or
+a general model default. Keep the runtime guards and local-only route.
+The first revised preflight held at 66,552 MiB free. No model ran.
+
+**Profile receipt recovery (REF3/REF4).** Two Windows hosts share
+identical document bytes through linked storage. Only one logical profile
+had the predecessor claim. The backing receipt covered a UI contract
+only. The other profile must remain blocked even if the documents match.
+See [receipt recovery](../INSTALL.md#recover-a-missing-codex-document-receipt).
+
+On both hosts, isolated ordinary profiles started without a receipt.
+The rehearsal put a reviewed copy of the 966 local bytes before the
+selected frame. A full installer preview and explicit selected replacement
+produced a fresh profile receipt and a 97,033-byte document with the
+local content exactly once. The receipt-verified preview predicted
+966 bytes. Full test-profile removal left exactly those bytes on both
+hosts. This verifies preservation across the installer lifecycle only.
+It does not qualify removing a live provider, transferring a receipt,
+or moving instructions across scopes. Keep independent recovery and
+review of shared-link consumers open before any active switch.
+The separate installed selection work in [#201](https://github.com/applicate2628/Orche/pull/201)
+still requires per-host direct and SDK confirmation.
+
+**Receipt-verified global rehearsal (REF3/REF4).** The
+[installer preview](../INSTALL.md#check-the-local-rules-before-a-codex-migration)
+now verifies the previous pack against its installation receipt. Every
+change within the frame must be either a reviewed stock amendment or
+an explicitly retained insertion. It preserves the surrounding bytes.
+No changes to the active link or receipt are authorized by this preview.
+
+The Windows build host verified the predecessor at `0332ede6` for both
+sources. The two local lines account for 965 bytes. A separate blank
+line brings the retained total to **966 bytes**. An isolated copy of the
+actual document went through interrupted rollback, migration, a repeat
+without duplication and exact restoration using the installer transaction.
+The active linked document and receipt stayed unchanged.
+
+Codex 0.180.0 acknowledged 4/4 review and 5/5 resume frames with that
+local layer. Same-length drift after frame one stopped both routes.
+The peak including the 14,936-byte project entry was 29,268 bytes
+(3,500 spare). Cumulative inputs before the task were 39,565 and
+44,891 bytes. These four sessions stopped before model inference.
+Keep installed selection, migration of the active profile, independent
+receiving, interruption during real delivery and verified rollback open.
+
+**Earlier synthetic global rehearsal (REF3/REF4).** Before replacing a legacy
+entry, split its managed block by source and account for every local
+difference. A historical match identifies provenance only. The current
+shared and client sources own the procedures. Keep unmatched rules
+separate for owner review, including their placement and dependencies.
+Do not replace the global policy for sessions without managed delivery.
+
+On Windows, a 90,112-byte linked entry included two unmatched lines
+totalling 965 bytes. The local comparison used the shared source at
+`0332ede6` and the Codex source at the first parent of `be8c9577`.
+Two other changed lines matched current shared rules exactly. No local
+content was published. An isolated Codex 0.180.0 thread accepted a
+synthetic 965-byte global entry followed by the 14,936-byte projected
+project entry. It acknowledged all four review frames and all five
+resume frames in separate sessions. Replacing the global bytes at
+constant size after the first frame stopped each route before the next
+frame. All trials stopped before inference. The peak was 29,267 of
+32,768 bytes. The Rust chain check accepted a 4,466-byte global layer
+at this peak frame size and refused one additional byte. Recompute the
+limit for each actual project, selected rules and client configuration.
+Keep the active link, installation, independent receiving and rollback
+open under the existing owners.
+
+**Managed result and restart (REF3/REF4).** The CLI wrapper reuses the
+instruction owner’s snapshot check before receipt commit. Windows tests
+with synthetic Codex and Claude children cover disappearance, cancellation,
+a fresh retry and preservation of earlier failures. A separate forced stop
+before writing or after durable readback left the reserved path unavailable
+for reuse in both cases. File presence alone proves no delivery. Keep
+installed client acceptance open until an independent receiver verifies
+the exact receipt against the terminal ledger event, including interrupted
+delivery and recovery. This is part of the existing acceptance work.
+
+**Staged client and inference boundary.** The [isolated budget check](https://github.com/applicate2628/Orche/pull/202#issuecomment-8280091947)
+showed that even workspace path length could change the admission result.
+A requests a reduced client tool set for the single read-only thread and
+checks notification identity against the start reply. G retains every
+selected procedure. The local test relay must count the final serialized
+request, reject unsupported declarations and preserve the output reserve.
+The relay has no authority to select an installed runtime or approve a
+result. Require a fresh receipt on restart. The linked global profile,
+installer selection in [#201](https://github.com/applicate2628/Orche/pull/201)
+and actual managed completion remain open.
+
+**Global entry admission.** Codex 0.180.0 in an isolated local thread
+reported the nonblank global base first and the project entry second.
+Check that exact order and the independently pinned global bytes on the
+[staged route](../native/operations/README.md#automatic-delivery-for-one-admitted-action).
+An empty global base produced only the project source. The 32,768-byte
+limit remains an Orche admission rule even when client diagnostics show
+larger input. An observed clean base plus a 965-byte test layer leaves
+3,501 bytes at the 29,267-byte peak. This measures capacity only. Review
+local differences and their owners before adopting any replacement.
+Keep the linked profile and retained registration unchanged until their
+installation and rollback have been verified.
+
+**Observed boundary on Windows before #250.** An isolated Codex 0.180.0 thread
+received all five engineering procedures in order after local readback.
+Changing a child override after the first frame discarded the buffer
+before any client request. In the successful run the last synthetic
+request body was 93,982 bytes, including history and transport data.
+The earlier 29,056-byte peak limits one retrieval. It cannot establish
+the model's context use or its compliance. The receiver was local and
+returned synthetic responses without inference.
+
+**Codex skill references, 31 December before #250.** In typed input, even a
+backticked skill name with a dollar prefix can activate a skill.
+[Staged text](../native/operations/README.md#staged-codex-retrieval)
+uses reversible `skill:name` references in the procedures only.
+F renders the selected references in Rust. A checks exact reconstruction,
+the full current route and the actual frame budget before release.
+Keep G's source, user invocations and version 4 reference unchanged.
+
+**Table B.6. Codex 0.180.0 dispatch, two fresh Windows projects.**
+Each run delivered the same entry and seven procedures in order.
+Count skill messages in the actual client request, not occurrences of
+markup inside skill bodies. Responses came from a local synthetic peer.
+
+| Observation | Raw procedure as typed input | Passive references |
+| --- | ---: | ---: |
+| Skill messages on first / last request | 48 / 52 | 0 / 0 |
+| Entry plus largest retrieval frame, bytes | 27,930 | 27,941 |
+| Last request with history, bytes | 1,110,101 | 91,248 |
+| Sum of seven request bodies, bytes | 6,979,916 | 560,802 |
+
+This pair saved 91.97% of transport bytes. No billing or token saving
+follows from this ratio. All nine eligible routes delivered 42/42 steps
+without implicit loads. The largest new frame with entry was 29,057 bytes.
+A separate child run with one explicit `$qa-engineer` call on turn seven
+loaded only that skill. A changed child override after frame one resulted
+in zero client requests. All seven steps passed on a fresh clean run.
+
+**Context is a separate limit.** With this synthetic dispatch history,
+the installed Strata Qwen4-35B-A3B Ultra tokenizer and chat template
+counted 10,094 tokens on turn one and 15,090 on turn seven. This leaves
+1,294 of 16,384 tokens before reserving output. This offline measurement
+used short scripted replies, no tools and thinking off. Recheck the
+actual rendered history, tools and output allowance before every model
+request. Never discard a mandatory procedure to make a request fit.
+
+Use the [version 4 instructions](../native/operations/README.md#instruction-projections)
+with matching source and dispatcher. Re-review the reference after a
+change to membership, order or admission. Version 3 lacks admission
+evidence. Retain the full installer and existing publication controls.
+No new work item or acceptance credit. The combined QA1 and REF3/4 scope
+remains 41 tasks and 187–346 person-days, including 11–21 for REF3/4.
+
+**31 December · Rule management within REF3 and REF4.** The
+[profile contract and example](../native/operations/README.md#rule-profiles-and-options)
+add a version 1 operator input to the existing source candidate. G owns
+23 stable required procedure IDs (16 shared, six Codex, one Claude).
+F implements selection once in Rust. A verifies effective delivery,
+limits, refusal and recovery. B can use the same preview in a future
+editor. Only the input profile is editable. The editor must show inherited
+routes, required procedures and the resulting text before a change.
+No separate editor, installer change or new work row in this slice.
+
+Each additional rule has an on/off switch, a target and ordered options.
+A choice can be off or one of the declared values. Retain selections
+when disabling the parent. Include the full profile in the version 5
+reference so even an inactive edit requires review. Mandatory procedures
+remain first. The action table, hook registration and admission rights
+stay with their existing owners. The no-profile path retains version 4.
+Review the meaning of extra text separately from structural validation.
+
+**Delivery evidence after #250.** In fresh nested Windows projects, Codex 0.180.0
+used staged text and Claude Code 2.1.310 loaded the managed sections
+and received checked action text. Both sent synthetic requests to local
+recorders with scripted responses. Brief plus checks and detailed without
+checks each carried the chosen text once. Disabling the addition restored
+four Codex and three Claude review procedures. Codex used five turns
+when enabled, with at most 28,302 bytes for entry and one frame. Claude
+used one request with four procedures, at most 37,752 bytes for entry and
+delivery. A profile replacement after the first Codex frame and a changed
+Claude project entry each produced zero client requests. Fresh runs
+restored the brief selection. Before integration the unprofiled reference
+matched all 145,430 previous bytes. After integration it has 145,463 bytes.
+Both entry documents and the route table are unchanged. A synthetic
+profile with additions on every procedure passed all 20 exact source
+budgets and refused all 20 one-byte deficits without output. Source
+budget probes do not raise real client limits. This checks transport only. It does
+not establish model compliance or installed automatic delivery.
+
+##### Windows recovery evidence
+
+On 2 January 2027, at [80f4976c](https://github.com/applicate2628/Orche/commit/80f4976c29b8567105f3f1c7a91a43d73cbfcd60),
+the isolated Claude Code 2.1.358 operator path completed two review requests
+against local Qwen4 IQ4_XS. Each request contained the entry, three required
+procedures and the synthetic task exactly once. Removing the entry blocked
+delivery. Restoring it reproduced all 22,028 procedure bytes.
+
+The test stopped its own writer process after a native write of 538 of
+1,077 bytes, before commit returned. Exit 87 produced no standard output.
+Parsing and reuse of the partial file both failed. A fresh run with its
+own receipt returned REVISE. Independent readback confirmed the exact
+prefix, the unchanged earlier receipt and a nonauthorizing result.
+This covers an injected partial write and a new request. It does not
+establish power-loss recovery or permission to repeat an external effect.
+The synthetic task requested that verdict explicitly.
+
+The [managed launcher](../native/operations/README.md#instruction-projections)
+still requires separate Windows parser qualification for ordinary Claude
+use. A successful model reply cannot establish how the child decoded its
+arguments. Both isolated Codex 0.180.0 hook scopes passed required trust
+and firing checks again with all eight monitored inputs unchanged.
+
+On [c7953b88](https://github.com/applicate2628/Orche/commit/c7953b88e08221e02e785da9bd8956096be51eda),
+an isolated Codex 0.180.0 resume with local Qwen4 IQ4_XS also stopped
+during commit. Both requests delivered all eight parts once in order.
+The 723-byte prefix was unreadable as a result and could not be reused.
+The fresh 1,447-byte receipt matched stdout and returned REVISE without
+authority. All eight monitored inputs were restored on both attempts.
+A separate dry run failed with `PSV1-TREE-SETTLEMENT`. Keep it blocked
+and collect the first settlement cause locally on recurrence. A successful
+retry cannot explain the earlier failure.
+
+On 3 January, eight isolated Codex 0.180.0 resume attempts at
+`76bc15be` completed with an empty process tree and closed resources.
+The updated input checks also passed one review and one resume. Review
+delivered two instruction files, four procedures and the task (7/7).
+Resume delivered the same categories with five procedures (8/8).
+Every component appeared once in order. The loopback responder returned
+a synthetic, non-authorizing decision. These runs exercised the client
+without a model and did not reproduce the settlement failure.
+
+In a separate Windows check at `76bc15be`, three Copilot profiles ran
+synthetic requests concurrently through the direct SDK adapter (2.0.1).
+All three results matched the account and request bindings and granted
+no authority. This verifies the adapter path only. It does not establish
+hook delivery or recovery in ordinary user sessions.
+
+**Remaining acceptance.** Qualify ordinary review and resume, including
+interrupted requests and recovery in the actual user profile. Verify
+trusted hook registration, missing handlers,
+stale sessions, assistant clients, repeat installation and rollback.
+For oversized actions, qualify staged retrieval with evidence for every
+required procedure before enabling the effect. Keep the current limits
+and full installed policy in place. A passing source test cannot promote
+the candidate.
+
+**Installer regression set.** Replayed the same 50 previously failing
+cases on Windows and Linux. Fourteen cases now reach the intended
+rollback boundaries with real directory replacements or platform
+evidence. Twenty-four alias cases retain symbolic-link checks where
+available and use real Windows directory junctions on privilege error
+1314. The Windows file-symlink path still needs a capable host. Nine
+linked Claude cases use complete transport fixtures or check refusal
+at admission. Two retry cases account for the exact persistent writer
+markers. One role test checks inherited science roles alongside pinned
+roles. No installer or publication guard was disabled.
+
+**Other streams.** The route preview checks resolver compatibility for
+the selected profile. The desktop rejects repeated or impossible evidence
+links without replacing the last valid view. The SDK worker orders an
+accepted cancellation receipt before the result and ignores control frames
+arriving after the terminal write starts. These changes leave provider
+selection, journal ownership and the process deadline with their existing owners.
+
+**Open P0.** Neither full installation has switched to the candidate.
+Verify procedure delivery and recovery with fresh direct, parent, child and
+assistant sessions, including absent hooks, stale global context, overrides
+and unavailable procedures. Exercise allowed and refused effects. Verify
+the whole chain including Lead, install twice and roll back before changing
+the default. Never count text deferred to every handoff as a saving.
+The reduction is measured at entry, not as an observed session cost.
+
+#### Delivery sequence
+
+**Table C. Order of dependencies and exit evidence**
+
+| Step | Work and existing task IDs | Ready to advance when |
+| --- | --- | --- |
+| 0 | Map current owners, consumers, obligations and rollback paths (PAR1, REF2, REF3). | Each selected effect has one writer and a test that can disprove its guarantee. |
+| 1 | Establish the Rust foundation and qualify existing operations (F, A). | A headless operation and substitute client agree on success, refusal and failure. |
+| 2 | Reduce permanent instructions (REF3 → REF4). | Table B is reproduced and the new compositions pass the loader and behavior checks above. |
+| 3 | Resolve intent, roles, models, configuration, tools and funding (CLS1, ROU1–3, OWN3, CFG2, BIL1–3, MCP1–3). Collect OBS1 evidence after RUN4 before ADM1. | Changing profile cannot grant a write. Stale approval prevents launch. Actual model and effort are checked on return. |
+| 4 | Bind events and rights to attempts in RUN3. Verify Teams in RUN5 alongside local admission ADM1 when ready. Extend both to ADM2. REF1 can proceed independently after RUN3. | A disconnect cannot repeat a write. Settle owned descendants and preserve the first error. Require [one grant across both PCs](#local-hybrid-and-cloud). |
+| 5 | Complete project hygiene (HYG1). | Recheck writers, revision and recovery before a move. Retain uncertain items. A second pass finds no settled work. |
+| 6 | Migrate installation and settings (OWN1 → OWN2, OWN4, CFG3). | Adoption is explicit. An interrupted update restores the coupled state and preserves user edits. |
+| 7 | Complete desktop views, controls and tray (GUI0–6). Consume existing OBS1 observations. | Selection survives refresh. Reconnect does not dispatch. Cancellation and review address the same operation. |
+| 8 | Qualify real clients and assistants (PRO1, INT1–6, AST1). Test HUB1–3 separately. | Verify installed paths and the chat and cited-review workflows. Orche runs with the Hub absent. |
+| 9 | Verify actual workflow usage (EVA2 after RUN5), then receive the Windows candidate (QA1). | Separate host and child usage and preserve unknowns. H requires [Teams, adaptive admission and two PCs](#integration-effort-and-reversibility), installation and recovery. Retire only proven duplicates. |
+
+Start **five parallel workstreams** after identifying their owners. F/A qualify
+native operations, G/A tackle instruction size, B/C exercise classification
+and routing, E/A settle interrupted work, and B/H test the existing read-only
+window in isolation (GUI1 → GUI0). Sequence shared-file changes under one
+writer. Steps describe completion order, not a barrier between teams.
+For example, bind GUI2 to route explanations before enabling commands in
+GUI4. Keep the [desktop scenarios](#desktop-client-and-acceptance) and
+[existing task prerequisites](orche-2.0-work.csv) for each operation.
+
+#### Windows delivery and review
+
+December 29 update for request §6.1 (digest `56a0a197d73c`).
+The earlier audit used #202 `b89df186` and main `c754ada5`. The
+[previous change](https://github.com/applicate2628/Orche/commit/53b148c6e1da6166d2b62696a22ba7b572eb707c)
+corrected the late rejection and telemetry criteria. The new decision
+requires Teams, adaptive admission and a two-PC account pool on Windows.
+This supersedes the former optional classification and zero increment.
+Use this order for the combined delivery. Table C describes the wider
+program. [Task rows](orche-2.0-work.csv) own prerequisites and estimates.
+The [operation owners](#operation-owners) retain decision rights.
+The letters below identify work owners, independent of team names.
+
+**Table C.1. Five concurrent streams and what would block acceptance**
+
+| Stream | Reuse | Next evidence and responsible owners |
+| --- | --- | --- |
+| Rules and installation | The REF3 owner map, Table B and the current full installer | G owns rule content and projections. A checks installation. For REF4 compare both effective entries on each supported client. Demonstrate automatic delivery, refusal before an effect when a mandatory procedure is missing, recovery and rollback. A printed procedure or an unbound wrapper launch cannot prove project loading. |
+| Rust and execution | [Native preview](../native/operations/README.md#read-only-route-preview) and the existing SDK operation | F owns ADM1 and ADM2. A verifies each launch. F compares CLI and SDK results for the same admitted operation, including failure and refusal. A qualifies the installed path and rollback. Move one owner at a time. REF1 and REF2 retain their own scope. |
+| Routing and tools | CLS1 intent, C's role floor and B's explanation | F binds actual route, effort, tool grant and funding to the attempt. Recheck after a profile change. Before the metered leg of INT6 require ROU3 explanation and BIL3 reservation in addition to INT5. Without admission send nothing. Qualify local Qwen separately on synthetic input with no external fallback. |
+| Recovery and review | E's operation journal and SDK cancellation path | E proves restart without repeating an effect, even after loss of a terminal reply. D requires independent RUN5 evidence from each peer. Replaying an acknowledgment wakes the right session at most once. Preserve unresolved private decisions. E rechecks active writers and recovery before HYG1 moves anything. |
+| Desktop and assistants | B's [overview](../native/desktop/README.md) and shared read models | H checks two projects, reconnect without dispatch, isolated window and tray. Start AST1 independently once CLS1, ROU2, BIL2 and MCP2 hold. Test chat without a project and cited review with a refused edit. Test installed clients separately. Missing client evidence stays open. |
+
+**Table C.2. First possible start by dependency depth for QA1 plus REF4**
+
+| Depth | Open tasks, each counted once | Planning range in person-days |
+| --- | --- | ---: |
+| 1 | BIL1 CFG2 CLS1 GUI1 MCP1 OBS1 OWN1 OWN3 PAR1 REF3 RUN3 | 48–87 |
+| 2 | GUI0 HYG1 MCP2 OWN2 OWN4 REF4 ROU2 ROU3 RUN5 | 39–71 |
+| 3 | BIL2 CFG3 EVA2 INT4 PRO1 | 18–35 |
+| 4 | AST1 BIL3 GUI2 MCP3 | 14–25 |
+| 5 | ADM1 GUI3 GUI4 GUI6 INT1 INT2 INT3 INT5 | 38–72 |
+| 6 | ADM2 GUI5 INT6 | 24–46 |
+| 7 | QA1 | 6–10 |
+| Total | 41 tasks | 187–346 |
+
+Start a task when its own prerequisites hold. Depth imposes no group wait.
+Reuse the eleven accepted Windows rows while their evidence still applies.
+QA1 alone covers 39 open tasks (176–325 days). **QA1 does not imply REF4.**
+Keep the full installation until REF3 and REF4 also pass and the switch
+is authorized. The two add 11–21 days inside the revised 78-task,
+441–852 day baseline. Optional HUB3 adds three rows and 9–18 days to
+either selection. Neither MCPHub nor Nabla is required for Local.
+Apply the [free plan completion rule](#complete-the-free-plan-before-commercial-development)
+to every commercial option, including any commercial use of Table A.4.
+
+**Table C.3. Batch checks collected at `b89df186`**
+
+The two new IDs have no historical selectors. Their acceptance requires
+the [coordination replay](../tests/fixtures/coordination/acceptance_model.py)
+and observed client and node evidence. Add the registry closure test.
+Recollect on changed inputs before using the earlier counts.
+
+| Selection | Sum of separate selections | Union | Interpretation |
+| --- | ---: | ---: | --- |
+| Windows pytest selectors | 193 | 168 | QA1 with its open prerequisites |
+| Rule selectors | 38 | 36 | REF3 and REF4 |
+| Combined selectors | 231 | 198 | Across 88 modules, including overlap between streams |
+| Collected pytest cases | 422 | 355 | Weight the collected cases by selector multiplicity for the first column. Collection proves no pass or elapsed saving. |
+
+Use `python scripts/maintenance/task_checks.py --breakdown QA1 REF4` for
+the estimate (103.5–191 change days and 83.5–155 check and review days).
+For actual selection pass **all** IDs in Table C.2 together. The runner
+selects explicit IDs only. Add affected paths and failure cases before
+execution. At `b89df186`, 11 of 20 changed Python test modules against
+main had no selected case. Include both spine validator modules in full.
+Seventeen rows have no legacy selection (ADM1–2, GUI0–6, INT3–5, OBS1, BIL3,
+CLS1, AST1 and HYG1). Keep their scenario evidence. Include the otherwise
+ignored two-project test once with `--test overview -- --include-ignored`
+on a qualified desktop build. Check the actual window separately.
+
+Reuse results only for matching inputs, client, configuration and target.
+On a change rerun affected behavior, siblings and refusal or recovery paths.
+Keep required package checks, independent review and publication checks.
+Measure accepted work and rework with EVA2 before changing estimates.
+A skip, a preview or an offline replay cannot qualify a live client.
+
+#### Gaps and ownership
+
+- **Classification and policy.** CLS1 identifies the requested output,
+  permitted effects and evidence needed for conversation, document review,
+  inspection or code change. ROU1 owns the role and capability floor.
+  BIL1–3 own funding and recipients. MCP1–3 own tool grants. ROU2 binds
+  the attempt and compares effective settings at dispatch. ROU3 explains
+  rejection and alternatives. An ambiguous request cannot authorize a write.
+  A change of profile, provider or client cannot relax the task or project
+  restrictions. Trace the same read-only request through two profiles and
+  reject invalid mutation classes before returning a dispatch decision.
+  The first resolver change checks the mutation class and the role assigned
+  to a mechanical task. It honors task-specific defaults for skill-only roles.
+  Ordinary resolution in this draft also enforces explicit read-only scope
+  and independent caller minima for model tier and reasoning effort. Check
+  the effective selection, including pins and aliases. Keep ROU2 open for
+  dispatch-time binding and verification on return.
+- **Role ownership.** For OWN1 the Codex installer dry run reports each
+  inspected role file and registration separately. It compares each with
+  the recorded claim in the provider receipt. A matching stock file alone
+  cannot establish ownership. Stop at a conflicting registration without
+  following its path. Keep explicit adoption, removal and recovery open.
+  The preview must leave the configuration, files and receipt untouched.
+- **Assistants and ChatGPT.** AST1 covers one chat without project files
+  and one review of a selected document with references to the supplied
+  passages. A plain answer requires no repository, worktree or background job.
+  If the source cannot be read, keep the claim unresolved. Editing, sending
+  and invoking tools are separate effects. Test a refused edit and a lost
+  handoff. A simulated client can check the contract but cannot qualify live
+  ChatGPT behavior. An additional provider adapter needs separate sizing.
+- **Project hygiene.** HYG1 joins existing lifecycle and cleanup observations.
+  [The classifier](../scripts/maintenance/cleanup.py) remains read-only.
+  The authorized artifact owner alone performs a move.
+  The creator records purpose, scope, base, writer and recovery location.
+  On interruption or close, preview owned items, reasons to retain them and
+  the proposed destination. Recheck the [workspace conditions](#december-27-historical-work-review)
+  immediately before any authorized move. Retain changes made after preview.
+  Verify identity in trash and an empty second pass for the settled items.
+  Keep unique evidence with its owner. No timed purge or automatic cleanup on read.
+  The draft refuses parent-level disposition when a nested directory contains
+  a Git marker, including a worktree registration file. It also retains a
+  bare or separate Git directory with `HEAD`, `objects` and `refs` together.
+  Review these independently. An incomplete store may lack those markers.
+  Ownership, writer and recovery checks still apply.
+- **Rust migration.** Keep the [native operations inventory](native-operations-rust-project.md)
+  as the authority. Separate the desktop from the execution core. First
+  qualify existing native operations and the scanner against their own
+  baselines. After RUN3 settles cancellation and recovery, use REF1 for one
+  measured command and one hook family. Compare Python and Rust on the same
+  inputs, structured output, errors, refusal before effects, cancellation
+  and latency. Keep a reversible selection until parity and a measured
+  benefit are established. REF2 checks dependencies. REF3–4 keep policy in
+  one source across packs. There is no allowance for a wholesale rewrite.
+- **Possible server boundary.** SRV1 is an optional contract exercise.
+  Replay one versioned observation and one interrupted command against a
+  local substitute. Preserve caller, host, project, attempt, policy revision,
+  expiry, recipients and result ownership. Revoke before execution, lose
+  a reply and reconcile without repeating an effect. Orche keeps work and
+  execution state. MCPHub keeps its inventory, service status and lifecycle.
+  Each can run alone. A server, shared database, network listener, new
+  transport and cross-product authentication remain outside this estimate.
+  See [independent products](#independent-products-and-compatible-behavior).
+
+#### Draft integration order
+
+The SDK change [#199](https://github.com/applicate2628/Orche/pull/199)
+is included in the source checkpoint. RUN2 is accepted once. The runtime now
+owns request validation and preparation for Copilot. Both import orders
+work. RUN3 preserves the initial failure and cancellation on the covered
+child path. End-to-end cancellation, descendant settlement and reconciliation
+after an uncertain effect remain open. INT3 still needs a direct client run.
+
+[#203](https://github.com/applicate2628/Orche/pull/203) separates navigation
+checks for retained ZIP attachments from accidental text decoding. It leaves
+the nested workspace and recovery cases open. The only overlap with this
+draft was the order of entries in the release notes. Combining the two
+revisions preserved both entries and changed no estimate.
+
+Integration checkpoint on December 28. [Main at 44df9428](https://github.com/applicate2628/Orche/tree/44df9428deca8b6e50f633cc8e12eb474c56f3bb)
+also includes #204–206. Retain the publication diagnostics, scientific
+review changes, Unicode overview and SDK review byte checks when integrating.
+The following drafts have separate owners.
+Reread each head before integration. A clean text merge still needs the
+affected behavior checks. Do not count an existing draft implementation twice.
+
+| Existing PR and inspected head | Owner and next check |
+| --- | --- |
+| [#181](https://github.com/applicate2628/Orche/pull/181) `51f0d3bf` | E resolves the journal capture overlap. Preserve refusal on inaccessible metadata and bounded image reads during migration and recovery. Measure ordinary append separately under [#116](https://github.com/applicate2628/Orche/issues/116). |
+| [#175](https://github.com/applicate2628/Orche/pull/175) `ffcf9992` and [#183](https://github.com/applicate2628/Orche/pull/183) `5efd86ca` | A and E check console-free launches and single ownership of Windows pipes together. Interrupt handoff and close, reuse a descriptor and preserve the original failure. Use missing cases from past work without transplanting the obsolete implementation. |
+| [#201](https://github.com/applicate2628/Orche/pull/201) `2e020705` | A rechecks direct and SDK selection on the new head. Nine paths overlap #202 at the December 29 audit. Reconcile the shared installer once with #109, #175, #184 and #186. Check the installed profile and non-admin deployment. Keep the Windows file symlink cases open. |
+| [#109](https://github.com/applicate2628/Orche/pull/109) `426593fe` and [#186](https://github.com/applicate2628/Orche/pull/186) `e7e2148b` | A reconciles shared hook fixtures in `test_shared_hooks_only.py`. Keep ordinary and retained layouts, interrupted commit, inaccessible peer and unrelated registrations. |
+| [#184](https://github.com/applicate2628/Orche/pull/184) `bb334c17` and [#182](https://github.com/applicate2628/Orche/pull/182) `f1b027c9` | A and H check metadata and identity preflight before effects, then discovery filters and the updated Antigravity bridge fixture. |
+
+A Linux integration check used the #199 baseline with this draft's nested Git
+guard, the cleanup module changes from #175 and the #201 fixture. The 23
+focused checks covered nested checkout retention, both import orders, SDK
+request and child behavior and the hook reproduction. No other draft was
+applied in full. Native console behavior and the hook fix still need checks.
+
+A later isolated [#202 integration check](https://github.com/applicate2628/Orche/pull/202)
+used #201 at `48986af4` with #202 at `d338ea06` and main at `88d7837a`.
+Linux passed 19 of 29 checks and Windows passed 26 of 29. The remaining
+checks were skipped on each platform. This predates #204–206 and does not
+establish installed acceptance.
+
+At the December 27 checkpoint #181 had a code conflict. #181, #184 and #186 also
+needed release-note reconciliation. OPS1 keeps its 4–8 days for interactions
+between the original seven drafts. The #201 reproduction adds no delivery
+credit. Recheck projection digests alongside #183. Preserve
+branches and uncertain historical inputs until the receiving checks pass.
+
+### Task control and tool access
+
+**December 29, 2026 · Integration review.** Compare [main c0155817](https://github.com/applicate2628/Orche/tree/c0155817ee42f7cdeb96318d0beab601bc877426) with [Draft #202 at 4b241f73](https://github.com/applicate2628/Orche/tree/4b241f73e95128957cb8797ff2b20b18c2a0959d).
+The draft retains [the earlier external-control decision](#external-control-coverage)
+and [#224](https://github.com/applicate2628/Orche/pull/224). Main includes
+[#225](https://github.com/applicate2628/Orche/pull/225) on mixed history
+and [#226](https://github.com/applicate2628/Orche/pull/226). Keep the closed
+MiniMax profile and result cases with their original owner. Carry only the
+borrowed-stream compatibility observation into slice 7. Verify one child,
+error phase, partial result, cancellation, one close, end of stream and
+separate process settlement before considering a live route. Retain
+[#195](https://github.com/applicate2628/Orche/pull/195),
+[#213](https://github.com/applicate2628/Orche/pull/213) and
+[#214](https://github.com/applicate2628/Orche/pull/214) as prior work.
+
+Use [Table A](#operation-owners) for authority, [Table C](#delivery-sequence)
+for order, [agent evidence](#agent-and-interface-inventory) for each direction,
+[protocol choices](#protocol-roles-and-review-criteria) for the four decisions
+and [costs](#integration-effort-and-reversibility) for scope.
+A Lead owns one assignment. A Host is the trusted application that binds
+the request and controls execution. A client may present either role only
+under that role's authority. A protocol carries requests between them.
+
+![Figure 1. Local assignment, transport, receiving and review](../assets/plan-local.svg)
+
+**Figure 1.** A supported local path needs each indicated check. An
+alternative on the diagram does not imply that every client supports it.
+
+**Table A.1. What an external caller can exercise today.** The command-line
+interface (CLI) and Python entry points cover different operations. No
+public all-task SDK, remote service or general client parity was established.
+
+| User action | Confirmed entry and owner | Missing or conditional behavior to check |
+| --- | --- | --- |
+| Open a project and inspect evidence | [Ledger overview](work-item-execution-tracking.md#scoped-read-overview-version-1) and [Desktop](../native/desktop/src/lib.rs) read E's scoped observation. | Keep stale evidence visible on contradictory data. Switching projects invalidates outstanding reads. A count proves no running process. |
+| Create work, add a dependency, start siblings | [Ledger init and append](work-item-execution-tracking.md#initialize-a-work-item) record a local work item and events. | A recorded edge cannot start a team. Require E to reject closed waits without a reachable alternative, including retained writers, F to admit each attempt independently and B to expose refusals. |
+| Select and explain an executor | [Resolver](../scripts/resolve-agents-mode.py) offers ordinary native describe and resolve. [Rust preview](../native/operations/src/preview/route.rs) checks a bounded response offline. | Recheck permissions, funds, client, model, effort, recipient and approved revision at launch. A matching checkpoint key cannot authenticate its artifact. |
+| Delegate an approved task | The [Host executor](../scripts/sdk_execution/runtime.py) accepts an admitted request ID. [Coordinator](../scripts/sdk_execution/coordinator.py) rechecks before handing control to the SDK. | A new caller needs the same Host grant. A CLI flag, SDK installation or journal record alone cannot create it. |
+| Stop, reopen, continue | [Managed processes](../scripts/process_supervision/) settle descendants. The coordinator claims one verified snapshot. [Receipt recovery](../tests/test_sdk_admitted_task_ingress.py#L828-L934) separates interruption from non-send. | Require RUN3 and GUI4 to bind a second client's observation and cancellation to the original attempt. Retain the pending state and charge until settled. |
+| Receive, review and accept | [Receipt](../scripts/sdk_execution/receiving.py) checks the launch and artifact. [Independent review](work-item-execution-tracking.md#receive-an-independent-review-at-a-corrected-subject) binds the corrected subject. | RUN5 needs end-to-end delivery to the requesting Lead. Reject another team's review, old revisions and a worker accepting its own result. |
+
+**Observed configuration.** The checked Windows project had no local mode
+file. Its user configuration selected Codex explicitly. This observation
+cannot establish another installation's access, current account, client
+trust or independent permission to send data.
+
+**One traced call.** The [Copilot fixture](../tests/test_sdk_admitted_task_ingress.py#L30-L94)
+selects the profile before dispatch. The authority resolves only
+`approved-task`, checks the current grant and withholds file tools.
+`dispatch_admitted_task` binds one selection and deadline to the process
+owner. The [worker frame](../scripts/sdk_execution/worker.py) binds the
+request. The [receiver](../scripts/sdk_execution/receiving.py#L395-L467)
+matches launch, result artifact and ledger. The [same request with a replacement owner](../tests/test_sdk_admitted_task_ingress.py#L702-L734)
+reads one completed, nonauthorizing result. Switching to a different
+profile on the same endpoint fails without another send. This trace uses
+real local accounting with simulated worker and provider. A separate
+[resolver fixture](../tests/test_native_model_version_admission.py) checks
+the Codex selection. It is not an upstream Copilot call.
+
+**MCP action set.** In the reviewed tree there are zero registered Orche
+task-control tools for the actions in Table A.1. The [Claude adapter](sdk-execution.md#selective-mcp-access-provider-support-versus-this-implementation)
+starts with an empty strict set. The [public Codex bridge](sdk-execution.md#L2216-L2221)
+also supplies an empty set. Only the lower-level [Codex adapter](../scripts/sdk_execution/codex_tools.py)
+binds explicit server and tool names and checks observed inventory.
+An admission grant is specific to the attempt. Recheck inherited tools and
+revocation on continuation. Neither a filesystem restriction nor a server
+list proves remote writes are blocked. Preserve inspection and refusal
+without any Hub, embedded agent or model. A future control binding must
+call the same operation and preserve every denial.
+
+Keep the [three-product boundaries](#independent-products-and-compatible-behavior).
+Orche owns the assignment, allowance, routes, review and acceptance.
+[MCPHub](https://github.com/applicate2628/mcp-local-hub/blob/c67275e371fcd7d81a71408d1785b8c603f2da4d/docs/modernization/plans/wp-00-to-10.md#L36-L50)
+owns its optional catalog, service lifecycle and tool forwarding.
+[Nabla](https://github.com/applicate2628/NablaCAD/blob/a4a8a085ab722fe9652f65a3e2ab25b3fdb78f54/design/em_platform_architecture_docs/16_project_persistence_interchange_api.md#L208-L218)
+keeps its direct API and SDK, permission checks, calculations and engineering
+results. No shared scheduler, storage, release or identity service is required.
+
+### Agent and interface inventory
+
+**29 December 2026.** Read the [SDK baseline](sdk-execution.md#current-baseline-and-remaining-provider-work)
+alongside the [approved roles](sdk-execution.md#approved-roleaccess-acceptance-scope)
+and [access policy](provider-access-policy.md). The [request](../scripts/sdk_execution/contracts.py#L177)
+recognizes seven identities. The [external prompt entry](../scripts/provider_prompt.py#L114)
+names four. The [setup catalog](../scripts/installation/sdk_setup.py#L26) also
+lists packages with no dispatch binding. Only Codex and Claude participate
+in the current [automatic choice](provider-runtime-layouts.md#L19).
+See [task control and tool access](#task-control-and-tool-access) for the
+caller, policy and receipt path and [protocol decisions](#protocol-roles-and-review-criteria)
+for alternatives.
+
+**Agent evidence by direction.** Outbound means an Orche Host
+on the execution node drives a local runtime. Its selected account or
+endpoint supplies inference. The native Lead initiates work in its own
+client. [Codex CLI 0.180.0 and Claude Code 2.1.310/319](#instruction-budget-and-enforcement)
+were exercised in isolated instruction tests, including synthetic local
+Qwen inference. Those checks do not qualify the SDKs. Record the exact model, effort, endpoint, funding, region and data
+grant separately for each recipient. Unknown values cannot authorize a
+substitution. A machine CLI may start an SDK host or speak ACP over standard
+input/output. A standalone model endpoint supplies inference only.
+
+See [external observations and pre-start checks](#active-turns-and-external-visibility)
+for the current Windows sample. Package versions below are dated observations. **Unknown** includes any
+unlisted Windows, Linux or macOS installation or role. The
+[shared SDK dispatcher](../scripts/sdk_execution/dispatch.py#L782-L785) for Codex,
+Claude and Copilot [refuses non-Windows hosts](../scripts/sdk_execution/dispatch.py#L956-L959)
+before a provider probe. Its historical error name includes Codex even
+for the other two. Keep Linux and macOS qualification open where supported.
+This limit does not describe other native or CLI paths. The delivery column names
+the available surface and its limits. Neither direction of Agent2Agent
+(A2A) is evidenced in these Orche adapters. Vendor A2A support and other
+unlisted interfaces remain unknown. Numbers refer to [existing delivery
+slices](#delivery-slices-and-evidence). The [work register](orche-2.0-work.csv)
+keeps RUN1 and RUN2 accepted. INT1–3 depend on PRO1, MCP3 and RUN3, INT3
+also on RUN2. INT4 follows RUN5. INT5–6 retain the bounded Claude tool and
+Qwen and Luna trials. Held and proposed interfaces add no clients to those
+trials, conversions to PRO1 or release obligations. For SRV1, use the
+existing ROU2, BIL2, RUN3 and RUN4 dependencies.
+
+| Client and direction | Vendor interface and inference | Installed evidence | Orche implementation | Offline evidence | Actual trial | Delivery and decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| Codex, native Lead or outbound | [App Server](https://learn.chatgpt.com/docs/app-server) via official Python SDK, CLI, selected OpenAI account or API. [ACP bridge](https://github.com/agentclientprotocol/codex-acp) external | CLI 0.180.0 on 29 Dec. Windows SDK 0.170.0, CLI 0.169.0 on 18 Nov | [Direct](../scripts/sdk_execution/codex.py) review, Consultant continuation and fork, scoped Worker and child decisions | [Fork identity and cancellation](../tests/test_sdk_codex_fork.py) | [Fresh and resumed Consultant](sdk-execution.md#november-18-successful-bounded-codex-pair), gpt-6.2-sol / medium, subscription | Native pack and explicit Windows SDK. Keep direct, INT1, 7/9 |
+| Claude Code, native Lead or outbound | Subscription Lead and native children. Outbound [Agent SDK](https://github.com/anthropics/claude-agent-sdk-python) or explicit headless CLI with Anthropic API, Bedrock or Vertex. [ACP bridge](https://github.com/agentclientprotocol/claude-agent-acp) external | CLI 2.1.310 and 2.1.319 in isolated REF trials. Current SDK pair unknown | [SDK](../scripts/sdk_execution/claude.py) prompt-only review and advice, scoped Worker, fresh and persistent child decisions | [Child recovery](../tests/test_sdk_claude_persistent_child_e2e.py) | [REF3/4](#instruction-budget-and-enforcement) exercises input and local fixtures. Cloud role unknown | [Native pack and explicit programmatic routes](client-integrations.md#claude-code-authentication). Keep direct, INT2, 6/7/9 |
+| GitHub Copilot, outbound | GitHub SDK entitlement or explicitly selected provider with own key (BYOK). Native [copilot --acp --stdio](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) alternative | [Windows x64](sdk-execution.md#copilot-provisioning-boundary) SDK 2.0.16 import, CLI 1.0.129 handshake separately, 24 Dec | [SDK](../scripts/sdk_execution/copilot.py) fresh review, fresh and received-predecessor consultation, scoped Worker and child decisions | [BYOK separation](../tests/test_sdk_copilot_byok.py), [continuation](../tests/test_sdk_copilot_continuation.py) | Protocol 4 only, argument probe exited 2. No inference or native IDE Lead qualification | Optional setup and SDK. Keep SDK, INT3, 5/7/9 |
+| Antigravity (AGY) Lead to Codex | Native Google session initiates. Delegated inference uses the independently admitted Codex binding | CLI 1.5.31 on 29 Dec. [19 Nov](sdk-execution.md#user-operated-originating-lead-checkpoint-2026-11-19) Codex SDK and CLI 0.170.0 | [SessionStart, skill and advisory hooks](../INSTALL.md#antigravity-native-startup), shared Codex review, consultation and scoped Worker | [Installed bridge and failed receiving](../tests/test_antigravity_sdk_bridge_e2e.py) | User-operated Consultant return, GPT-6.2-Sol / medium. Native child custody open | Startup projection and existing bridge. Reconcile once, INT4, 9/10 |
+| Orche to AGY | Native [agy acp](https://antigravity.google/docs/ide/extensions/acp/) uses cached editor identity. [Python SDK](https://antigravity.google/docs/sdk/overview/) offers separate Gemini API or Google Cloud access | CLI 1.5.31, reverse route unverified | Setup descriptor only in this direction | No reverse executor fixture identified | Unknown | Test SDK hypothesis first for authorized programmatic use. Require independent worker entitlement and tool control before considering ACP, 2/5/7 |
+| Kimi Code, outbound | Native [ACP CLI](https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/reference/kimi-acp.md), fixed kimi-code/k3, high or max. Check membership and workload | CLI 2.5.2 | [One shot](../scripts/sdk_execution/kimi.py), explicit read-only or separately bounded external-worker engineering | [Recover received evidence without relaunch](../tests/test_sdk_kimi_received_e2e.py) | Current runtime unknown | Keep explicit and independently verified, nonauthorizing. Legacy SDK setup gives no compatibility, 5/7/9 |
+| Grok Build, outbound unavailable | [Native ACP](sdk-execution.md#dormant-grok-acp-slice) over CLI stdio, xAI entitlement to verify | CLI 1.0.67 | [Offline dialogue](../scripts/sdk_execution/grok.py), model then effort readback | [Zero starts and owned process composition](../tests/test_sdk_grok_process.py) | Held before process creation | Classifier only. Retain hold pending account, internal tools, native binding and durable receipt, 5/7 |
+| MiniMax Code, outbound held | [mcode acp](sdk-execution.md#minimax-code-acp-addition). Python SDK 0.1.1 drives exec stream JSON. M Plan coverage unresolved | CLI 0.7.6 | [Borrowed ACP connection](../scripts/sdk_execution/minimax.py), advertised model and thinkingEffort | [Drift, partial text and stop evidence](https://github.com/applicate2628/Orche/blob/c0155817ee42f7cdeb96318d0beab601bc877426/tests/test_sdk_minimax.py) | No live admission | [#226](https://github.com/applicate2628/Orche/pull/226) accepted those source fixes on main. Credit once. Separate profile and receiving case owns A/B. Reuse stream findings in 7 |
+| MiMo Code, outbound held | [Native ACP CLI or local HTTP API](sdk-execution.md#mimocode-acp-addition), actual inference account unknown | CLI 0.3.0-alpha.0 | [ACP router](../scripts/sdk_execution/mimo.py), separate model and variant, pending callbacks drained | [Official connection](../tests/test_sdk_mimo_official_acp.py) | No live admission | Keep held. Require private server ownership, permissions, billing, cancellation and receiving. No session close proven, 5/6/7 |
+| Muse Code, proposed | [Preview Python SDK and muse serve](provider-access-policy.md) with eligible Meta API or cloud. [Experimental muse acp](https://meta-models.github.io/muse-code-sdk/next/guides/editors-acp/) requires Muse account | CLI 1.5.5 | No selectable binding | Handshake and schema fingerprint proposed only | Unknown | Defer until eligible region, data terms and distinct workflow. Check queue cancellation and input truncation before comparison, 5/7 |
+| OpenCode, pilot idea | [opencode acp](https://opencode.ai/docs/cli/acp/) and private local server, provider and model unbound | Absent from PATH on this host | No selectable binding | None identified | Unknown | Defer until a pilot needs a distinct capability and can settle the private server and descendants. Outside INT6 |
+
+#### Protocol roles and review criteria
+
+**Independent decisions.** Vendor pages inspected 29 December
+2026 are moving references unless versioned. Validate the actual negotiated
+version and capabilities on each admitted installation.
+
+| Orche role | Decision and operation | Evidence that changes the decision |
+| --- | --- | --- |
+| ACP Client | **Keep** bounded control of a specified agent. Keep direct SDKs where translating a turn adds another dependency without proven benefit. | Replace only a duplicated operation after parity on the same task, including refusal, cancellation and restart. |
+| ACP Agent | **Test hypothesis** only if an editor needs one headless Orche entry. [Zed](https://zed.dev/docs/ai/external-agents) or [JetBrains](https://www.jetbrains.com/help/ai-assistant/acp.html) starts the stdio process. Bind its session to a scoped task, delegate once, stream progress, independently review and return the outcome. | Require both hosts to deny unauthorized file and terminal effects, honor cancellation and resume the same task after disconnect. Reject a call back into the originating Orche. No Desktop dependency. |
+| A2A Client | **Test hypothesis** in local SRV1 only. A peer selects its executor and owns remote progress. A fixed command, direct API/SDK operation or continuation on another machine already has a different owner contract. | Require a peer that needs independent scheduling, scoped status and artifact return. Reconcile either a direct Message or a Task before retry. |
+| A2A Server | **Defer** until an independent caller needs delegation. Offer only authorized skills, input/output modes, interface versions, capabilities and authentication requirements in an Agent Card. | Prove caller-scoped create, continuation of eligible work, observation, cancellation and artifact retrieval. Preserve local acceptance. Reject foreign task IDs and withheld permissions. Network operation needs a separate decision. |
+
+For the local comparison use [A2A 1.0](https://a2a-protocol.org/v1.0.0/specification/)
+with [1.0.1 corrections](https://github.com/a2aproject/A2A/releases)
+and consult the [Python SDK](https://github.com/a2aproject/a2a-python)
+before adding a binding. No SDK installation, service or product dependency
+is required for these decisions.
+
+**Common controls.** Compare one fixed read-only review, a clarification
+against its received predecessor and a bounded edit on the same revision.
+For each route require observed model and effort, create/resume/fork/stop
+where supported, partial output before failure, denied file, shell, MCP
+and subagent access, cancellation, cleanup and recovery without replay.
+Record unsupported operations individually. Never convert a rejected fork
+into a fresh task. For Copilot ACP, startup tool filters and initial effort
+apply to every session. Isolate differing grants and BYOK configurations
+in separate owned processes and verify effective settings on resume.
+For both external bridges require parity with native child identity,
+approval and interrupted-result custody before accepting their additional
+installation, upgrades and OS qualification costs.
+
+The [Python ACP SDK](https://github.com/agentclientprotocol/python-sdk)
+already handles framing and correlation in two adapters. Compare the
+[Rust SDK](https://github.com/agentclientprotocol/rust-sdk) on identical
+negotiation, malformed IDs, bounded event streams, errors, permission denial,
+late callbacks and close order before replacing any wire logic. Keep model
+readback, tool policy and terminal interpretation provider-specific.
+[Borrowed streams](sdk-execution.md#owned-acp-byte-streams) retain one
+reader and one process supervisor. Roll back a replacement by restoring
+the prior reviewed adapter before any new dispatch. Never switch providers or transports during
+an attempt. No additional process service or common task types are needed.
+
+#### Active turns and external visibility
+
+Separate the OS process, connection, logical session, active turn and
+individual inference requests. A turn can invoke a model repeatedly.
+Retained history proves neither a live connection nor current activity.
+At the last safe point before closing an owned connection, test the
+following cases in slice 7 and qualify only admitted variants in slice 9.
+
+- [Codex](../scripts/sdk_execution/codex.py#L699) closes its client.
+  Exercise [turn/steer](https://learn.chatgpt.com/docs/app-server)
+  with the exact expectedTurnId and reject a switched turn. Loaded thread
+  status and turn events describe that server. Rate limit windows describe
+  quota. A trusted [prompt hook](https://learn.chatgpt.com/docs/hooks)
+  can block submission. SubagentStart cannot stop a child by returning
+  continue=false. The isolated untrusted hook in REF4 missed the prompt.
+- [Claude](../scripts/sdk_execution/claude.py#L675) streams one input
+  and checks the terminal session ID. With [streamed inputs](https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode)
+  distinguish a message combined after tool calls from a new turn.
+  Interrupt can leave unread input. Verify its fate before resuming.
+  A CLI hook refusal in REF4 covers that prompt alone.
+- [Copilot](../scripts/sdk_execution/copilot.py#L710) waits for one send.
+  Exercise [immediate and enqueue](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/steering-and-queueing).
+  A late immediate message can start a subsequent turn. Require observed
+  target and fresh admission before another charge.
+- Keep [Kimi cleanup](../scripts/provider_prompt.py#L1358-L1379) including
+  close and delete. No current consumer requires parking a process to
+  receive messages. Compare a subsequent [ACP v1](https://agentclientprotocol.com/protocol/v1/prompt-turn)
+  prompt on an open session with immediate or held insertion under
+  [v2 Preview](https://agentclientprotocol.com/protocol/v2/prompt-lifecycle).
+  A queued message alone gives no insertion evidence.
+
+**Capacity evidence by route.** F must bind each independently executing
+turn, background task and parallel native child to the same pool as the
+account being charged. A reservation precedes possible execution. Require
+a verified upper bound before admitting an opaque parallel group. A
+terminal message alone cannot settle independent work.
+
+**External client evidence, 29 December 2026.** An operator audit on one
+Windows host checked version and help for nine CLIs. It inspected local
+lists for four without starting jobs. It also traced the installed MiniMax
+and MiMo packages. The observer column distinguishes those findings from
+vendor interfaces. The last two columns list unverified controls for slices
+6–10. These results establish neither an account-wide observer nor permission
+to run a held adapter. Retain the [existing role and access matrix](#agent-and-interface-inventory).
+
+The limit checks use the December 29 audit. No common count of concurrent
+local sessions was established. Record source, version, time, unit, scope
+and reset condition for each setting, documented limit, estimate and
+observed value. Keep open threads, executing work and requests in flight
+separate. Require every applicable check at launch.
+
+| Client and scope | Observed locally or available for comparison | Admission or release still to prove | Limits to check in each scope |
+| --- | --- | --- | --- |
+| Codex 0.180.0 | [App Server](https://learn.chatgpt.com/docs/app-server) sees its loaded threads. [PreModelRequest and PostModelRequest](https://learn.chatgpt.com/docs/hooks) observe attempts and retries. | Test trusted synchronous UserPromptSubmit with [blocking on failure](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/events/user_prompt_submit.rs#L263-L266). Require no send while full or after timeout. Contrast the untrusted handler. Neither observation nor SubagentStart gates parallel children or a separate server. [Thread limits](https://learn.chatgpt.com/docs/config-file/config-reference) do not cap an account across machines. | Compare the reported 128 [child threads per session](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/config/mod.rs#L1943-L1956) in four profiles with effective settings. Reconcile [shared usage](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits) across hosts. |
+| Claude Code 2.1.319 | The [agent list](https://code.claude.com/docs/en/agent-view) was empty. Compare busy, waiting and idle transitions against actual sends. Background working status can span turns. | Retest the [command hook](https://code.claude.com/docs/en/hooks) with blocking on failure. Cover manual and automated input, confirmation, resumption, and a foreign terminal that must not release the slot. SubagentStart cannot block a child. The 2.1.310 refusal is separate evidence. | Verify active subagents by version and overrides. Separate [teams and workflows](https://code.claude.com/docs/en/sub-agents), subscription usage and organization cloud sessions. |
+| Antigravity CLI 1.5.31 | Correlate [PreInvocation and PostInvocation](https://antigravity.google/docs/hooks/) by conversation and root conversation. | Require zero sends for `terminationBehavior=terminate`. Compare errors and timeouts before each request. A user hook can fail open. Keep the [1.6.1 local submit hook](https://antigravity.google/docs/changelog/?tab=cli) and remote behavior separate. | Separate [nesting depth](https://antigravity.google/docs/subagents/), unknown simultaneous children and [credits](https://antigravity.google/docs/plans/). Charge delegated work to the executing account. |
+| Muse Code 1.5.5 | The [local session list](https://dev.meta.ai/docs/muse-code/changelog) was empty. Require turn and attempt events. | Compare [1.5 hooks](https://meta-models.github.io/muse-code-sdk/1.5/guides/extend/hooks/) to [preview behavior](https://meta-models.github.io/muse-code-sdk/next/guides/plugins/reference/hook-events/). Check UserPromptSubmit and PreLLMCall separately on retries and children. Primary timeout can allow execution. Check secondary handler refusal and failure. | Check whether [capacity includes the Lead](https://dev.meta.ai/docs/muse-code/agents). Separate subscription and [API billing](https://dev.meta.ai/docs/muse-code/subscriptions). |
+| Grok Build 1.0.67 | Session history cannot establish occupancy. Compare the [documented denial](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md) to Stop, StopFailure and child events. | Documentation only. No launch or probe. For this unavailable route revisit [failClosed](https://docs.grok.com/build/features/hooks) for this version, explicit denial, crash and timeout only after route and access approval. | Check [child queuing in source](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-tools/src/implementations/grok_build/task/admission.rs#L1-L48) separately from [user cloud slots](https://docs.grok.com/build/agents-window/api). A child can require a right without another cloud slot. Verify actual release after the turn. |
+| Kimi Code 2.5.2 | One list entry showed history and last outcome. Compare [TurnStarted and Stop](https://moonshotai.github.io/kimi-code/en/customization/hooks) by agent and source. | Explicit selection only. Separate denied submission from handler failure allowing work. An in-turn clarification alone needs no extra slot. Check system continuation and parallel children. | Distinguish [swarm size](https://moonshotai.github.io/kimi-code/en/reference/tools.html), active workers and [quota shared across keys](https://www.kimi.com/code/docs/en/kimi-code/membership.html). |
+| MiniMax Code 0.7.6 | Installed `@minimax-ai/code` checks the [local turn handler](https://github.com/MiniMax-AI/minimax-code/blob/main/packages/harness/src/agent-host/assembly/local-turn-plugin-hooks.ts). [Stop](https://github.com/MiniMax-AI/minimax-code/blob/main/docs/hooks.md) misses cancellation and error. | Match session and descendants. Rule loading failure can allow execution. Compare that failure with explicit block and reason, and cancellation without Stop. Keep profile and receipt corrections closed. | Check [active children per parent session](https://github.com/MiniMax-AI/minimax-code/blob/main/packages/config/src/subagent-config.ts#L1-L9). Keep [peak estimates](https://platform.minimax.io/subscribe/token-plan) advisory. |
+| GitHub Copilot CLI 1.0.129 | One local entry had no active-compute signal. [CLI events](https://docs.github.com/en/copilot/reference/hooks-reference) can correlate submission, stop and errors. | Estimate external use. The submitted hook result is discarded and tool denial is too late. Return exit 2 from the hook and observe whether the isolated receiver sees a request. Separately prove zero sends when Orche denies before the SDK. | Check the [plan limit per tree](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) separately from [credits and request rates](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/usage-limits) and the actual inference provider. |
+| MiMo Code 0.3.0-alpha.0 | In installed `@xiaomi-mimo/cli`, `dist/agent/agent.js` lines 48–49 and 243–253 present the hook result. Line 80 calls completeStreaming without checking prompt cancellation. Line 146 checks tool cancellation. | Estimate external use. Check whether exit 2 and cancelled still permit a send. Require managed refusal before send. Do not generalize to a different package. | Separate a sequential wait in this session from [concurrent model calls and per-minute quotas](https://mimo.mi.com/docs/en-US/api/guidance/rate-limit) across keys. |
+| OpenCode candidate | Absent from the host search path. [Server status](https://opencode.ai/docs/build/api/) is scoped to one instance. | Only on demonstrated demand, compare two instances, [prompt editing](https://opencode.ai/docs/build/plugins/server/), denial before the server, concurrent duplicate IDs and direct calls outside Orche. Editing a prompt offers no separate veto. Message deduplication does not prove one grant. | Check [nesting depth](https://github.com/anomalyco/opencode/blob/60a91937b26045a0e92259927d321f72e201271a/packages/core/src/session/subagent-depth.ts#L1-L17) separately from provider capacity and [shared user quota](https://opencode.ai/docs/console/go/). |
+
+F and H first check Codex and Claude manual input against already running
+sessions. Reuse [the isolated receiver](#instruction-budget-and-enforcement).
+Require a visible authorized send, then zero sends on the same denied route,
+including after reconnect. An untrusted Codex hook missed the prompt.
+A blocked Claude hook could return CLI status zero. Neither trial tested
+account capacity. Bound waits by the handler deadline. A veto supplies
+neither a durable queue nor automatic resumption.
+
+Repeat [the manual race](#capacity-and-progress-across-teams) on two
+machines and check the next message in the same session. Correlate client
+version, node, pseudonymous work and grant IDs, decision, send and return
+times. Report peak concurrent work, attempts and confirmed model calls
+separately. Keep provider-side confirmation open after loopback trials.
+On a missed control, unpermitted send or opaque child, withdraw the strict
+claim and pause affected starts. Never downgrade silently. Recheck only
+the affected path after correction and update its evidence row.
+
+For managed execution bind Codex start and terminal events to the
+selected thread and turn. Match each Claude input and terminal to its
+own session. Check queued work before releasing an idle Copilot session.
+Account for delegated Codex work separately from the originating AGY
+session. A Kimi prompt requires session settlement, including cancellation, close and deletion.
+Cleanup errors or unknown descendants retain the right. Offline ACP
+exchanges cannot qualify Grok, MiniMax or MiMo occupancy. Muse and
+OpenCode have no admitted binding.
+
+For SDK workers require [creator-owned process and protocol settlement](../scripts/sdk_execution/receiving.py#L112-L132)
+where applicable. This covers local cleanup. F retains uncertain rights
+until it can also exclude remote continuation and delayed starts.
+H compares the dated observations above with an independent start and stop
+trace for each installed client version. The injection cases below remain open.
+Across all rows, unrelated terminals, desktop apps, IDE sessions and cloud
+clients have **unknown** interactive, background and native child occupancy
+and no verified universal pre-start gate. Test already-running sessions
+and repeated input with Desktop closed, including disabled, failing and
+timed-out hooks. Match pool, attempt and child identifiers with origin and
+observation time only. Deduplicate adapter and hook events, count independent
+parallel children and retain stale observations as unknown. Never infer
+free capacity from an idle window, exhausted connection or absent process
+event. A strict account cap needs every path governed or provably bounded.
+
+### Independent leads and message delivery
+
+Teams is part of QA1. E extends RUN3 with durable addressed mail, D checks
+peer results in RUN5 and F admits work through ADM1. Require direct team
+mail and an assignment between two independent Leads with mixed teams.
+Confirm acceptance, clarification or refusal. On supported clients a reply
+after disconnect resumes the same session exactly once without polling,
+restarting or spending a model turn on delivery. Show unsupported behavior
+explicitly. Synthetic identities and events cannot qualify a real client.
+
+#### Who can assign and accept work
+
+| Case | Evidence and decision | Acceptance boundary |
+| --- | --- | --- |
+| One Root, several child Leads | Keep [Root admission and child proposals](../scripts/sdk_execution/runtime.py) and the [child coordinator](../scripts/sdk_execution/coordinator.py). A child receives a separate scope and work item. Root admits execution and owns final acceptance. | Reuse [authority and sibling isolation](../tests/test_sdk_child_lead_authority.py) and [restart through archive](../tests/test_sdk_dynamic_child_lead_e2e.py). A nested proposal cannot grant itself another level or select a more privileged route. |
+| Two independent Leads | E creates separate top-level work items, even in one project. F keeps one coordinator per run. Neither Lead is the other's Root. Shared capacity or a shared project confers no authority. | Give each run separate instructions, context, session, attempt, allowance, workspace, review and evidence. Refuse overlapping writers. Stop and resume one while the other progresses. Reject a sibling's receipt and never replay uncertain work. |
+| A requests work from B | The [proposal schema](../scripts/sdk_execution/coordination.py) covers scoped execution under Root. For autonomous work add a dependency with a named recipient to E's existing work item. B alone may clarify, decline with reasons, link existing work or admit new work in B's queue. | A supplies outcome, scope, approved inputs, revision and acceptance tests. B chooses staff, budget and independent review. A gets agreed progress and decides whether B's revision-bound evidence satisfies the dependency. Withdrawal by one of two consumers preserves the other. Only dependants wait. |
+
+The two compositions below are **unqualified end to end**. The
+[role matrix](sdk-execution.md#L1542-L1563) distinguishes Claude as native
+Lead from Claude as an external reviewer. The latter needs separate
+admitted access. A subscription Lead alone cannot authorize it.
+Fresh Copilot review has source coverage. Neither proves two independent
+teams share the same installation safely.
+
+Exercise the second case with Codex / Copilot / Claude and Claude / Codex /
+Copilot as Lead / worker / reviewer on different projects, then on one.
+These are candidate permutations. Check every role, mode, account, tool,
+model and independent reviewer separately with B, C and D. Preserve the
+refusal if any combination is unavailable. Repeat across two instances.
+In the trial, interrupt A after dispatch and leave its unresolved right
+charged. Let B finish, receive and decide independently on disjoint files.
+Hold B only for the conflicting writer when both need one file. Reconcile
+A, then renew authority to continue. Changing the executor requires a
+new approved attempt with fresh session and review. Deduct local slots
+on each node and shared rights in the account pool separately.
+For the third case, A asks B for a board-import test fixture. Exercise
+clarification, refusal and successful delivery locally before testing any
+protocol. Bind retries to the original request. One execution on B and one
+acceptance decision on A introduce no dependency between products.
+
+#### Addressed mail and turn boundaries
+
+The [operating model](../shared/references/subagent-operating-model.md)
+allows explicit peer edges. [Claude teams](https://code.claude.com/docs/en/agent-teams)
+offer experimental native mail. Claude's [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging)
+can start a new turn at an idle recipient. Neither establishes mixed-client
+delivery through Orche. Keep an unsupported route visibly unavailable.
+Use E's journal to project each inbox and F's existing adapter for delivery.
+Keep content scoped to approved recipients. Expose only permitted metadata
+to observers. Do not create a second task queue or require a Lead relay.
+
+1. A developer asks the analyst about polygon traversal. Route the reply
+   to that thread. Also exercise a private Lead exchange, an approved
+   subset and a team notice. Resolve identities at enqueue, freeze group
+   membership and check each edge again at delivery. Reject ambiguous
+   names, new members, revoked access and unintended cross-project data.
+   Persist origin, thread, parent, sequence and one delivery per message
+   and recipient. Restrict discovery, reading, replies and history by team,
+   task and edge, including after replacement. The responsible Lead must
+   record scope or interface changes through the existing approval path.
+   Apply status-only build, test and revision updates without inference.
+   Coalesce superseded progress only for the same task, object and audience.
+   Link the authorized artifact revision and count the cost of reading it. Preserve questions,
+   ordered replies, decisions and evidence. Text grants no tools or work.
+2. Include ordinary mail in the next planned input **before**
+   [request binding](../scripts/sdk_execution/runtime.py). Never mutate
+   an admitted request or substitute a tool result. Permit urgent input
+   only as a separately admitted operation bound to the current attempt,
+   session and turn. Require proof that a closing turn cannot silently
+   start another paid turn. Otherwise hold the input locally. Distinguish
+   adapter acknowledgement, observable inclusion and reply. Reconcile a
+   lost acknowledgement before retrying or switching channels.
+3. For a required answer, bind the wait to task, attempt, recipient,
+   session and question or dependency before dispatch. Check prior events
+   at registration. Keep an unrelated reply in the inbox. If the current
+   turn already consumed the matching reply, settle the wait without any
+   continuation. End the turn and return
+   its active slot once when execution is settled. Account separately for
+   outstanding tools, writer rights, memory, connections and provider
+   session limits. An uncontrolled background turn retains capacity.
+4. Resolve the wait once on a matching event, all distinct required events
+   or any allowed alternative. Record refusal and error as blocked outcomes.
+   Use one deadline signal for timeout and ask the owner for disposition.
+   None of these failures supplies the required answer. A reply
+   racing turn completion stays recorded. READY waits for a capacity
+   event. F rechecks authority and reserves once before RUNNING. If the
+   input starts the turn, omit a second start. Reuse a live connection
+   and session where supported. Record restart and history restoration
+   separately. Ordinary idle mail and late replies after cancellation
+   cause no wake or automatic reply loop. Never keep a process alive solely to poll.
+   Project waiting and ready from E's journal. Only F can admit the
+   next turn. A wait record or an A2A message reserves no execution rights.
+
+With one slot, A waits, B replies while running, A becomes ready, B stops,
+then A continues once. Reverse reply and release order, duplicate the
+reply, cancel at admission and wake multiple waiters. Expect zero polls,
+model requests and occupied slots for the waiting turn after its own
+settlement. Charge other running tasks separately. Count one authorized
+continuation and all its calls after waking. Compare process and session
+identities before and after. A restored history fails the live reuse test.
+
+Extend [EXP-005 and TEST-TOK-001–008](#work-to-add-to-the-existing-slices).
+Hold task, revision, model, effort, tools, cache, context and acceptance
+fixed. Compare A (fact preloaded), B (same fact delivered in the planned
+input), C (Lead relay), plus a notice requiring no reply. For B−A and
+B−C count unique provider requests across **all** participants through
+acceptance, including composition, retries and corrections. Target zero
+extra turns, calls, processes and sessions for same-input delivery and
+notices. Require the accepted result to use the fact, and report undelivered
+and unverified facts separately. Record per-role
+and total input/output tokens, cache reads/writes without double counting,
+cost or quota, turns, SDK calls, events, launches, restarts, reconnects,
+sessions and wakes separately. Add missing request IDs or verified counts
+at the adapter. Report coverage and unknown deltas when unavailable.
+Report sample size, median and p95 in ms for enqueue to acknowledgement
+and inclusion separately, event to ready, ready to grant and grant to
+start. Never infer savings from event counts. The [run ledger](../scripts/agent-run-ledger.py)
+and [operation store](../scripts/agent_run_persistence/operation_store.py)
+track execution events and recovery. Neither proves complete provider
+request visibility.
+
+#### Capacity and progress across teams
+
+[Parallel work and isolation](../shared/AGENTS.shared.md#L70) are instructions.
+The [child loop](../scripts/sdk_execution/coordinator.py#L550) selects work
+within one assignment. ADM1 must cover shared admission and fairness
+across teams for Windows. The SDK limit alone cannot qualify it.
+
+F owns admission to scarce execution capacity. E owns accepted dependencies
+and resource holds. On changes to readiness, limits, priorities or edges,
+recompute which steps fit the authorized route, budget, workspace and
+local resources. Skip a blocked candidate, explain the blocker and fill
+compatible capacity without changing profiles. Stop or revoke without a model call. Do not hold a local slot
+while waiting for a remote grant. Recheck both before launch.
+
+* Within a comparable pool, favor verified interactive input over ordinary
+  background work, then effective urgency and work actually unblocked.
+  Propagate the highest waiting priority along accepted dependencies only.
+  Remove it when the last relevant edge ends. Never transfer spending
+  rights. Recompute the maximum on each withdrawal. Count distinct
+  critical dependencies, ignoring message and subtask counts.
+  When fully occupied, wait for the next admissible right. Prefer the Lead
+  unblocking four steps before two before a summary, all else equal.
+* Break comparable ties by lowest occupied slot-seconds per team weight
+  across all hosts, then ready time and stable identity. Use equal weights
+  for equal rights and never increase weight by splitting work. Charge running
+  time too. Lend idle shares and rejoin at the active service floor without
+  earning idle credit. Test three teams, unequal turns and a returning
+  team. Compare service shares and longest ready wait, not launch counts.
+  Within a class of mutually compatible slots, use every fourth release
+  for the oldest continuously eligible step in the fixture. Requeue each
+  new turn and each returning blocked step at the tail. With n older
+  eligible tickets ahead, at most n protected releases can go to them.
+  Flag any wait over 4 × (n + 1) compatible releases. Exclude blocked time.
+  Four is a simulation parameter. No elapsed-time bound holds without
+  releases.
+* Serialize competing wait updates. Before committing a wait, reduce the combined graph of task dependencies
+  and retained resources using all/any completion conditions. Reject a
+  closed chain A → B → C → A, including a writer needed by C even after
+  A returns its slot. Admit a reachable independent alternative D for an
+  any-wait. Recheck on loss of D. Show the cycle and owners, request safe
+  release or a changed dependency and never steal a writer. A reciprocal
+  clarification alone adds no blocking edge.
+
+**One account across machines.** Resolve verified provider identity and
+limit scope to one opaque pool key across aliases. Refuse unknown identity.
+F tunes one versioned concurrency target per account across participating
+PCs, including aliases. Apply the same rule to future cloud workers.
+No implicit starting size, reserve or maximum applies, even after restart.
+A client setting applies only to its own scope. The target estimates useful
+concurrency. It grants no authority or knowledge of a provider ceiling.
+
+Before each grant, count reserved, active and unresolved rights once,
+including verified external work without counting it twice. Require prior
+admission or a reserved upper bound for every active unit, including children.
+Require evidence of idleness before treating an open session as idle. Check the full request
+against the current target and every user, provider, budget and resource
+constraint. Check limits in their own units. A higher target cannot override
+a hard limit. If occupancy reaches or exceeds the target, preserve existing
+obligations and queue new work until a confirmed release or a valid target
+change permits admission. Recheck on that event. Count disconnected
+exclusive shares until confirmed return or revocation. All explicit
+limits remain binding. Rank work first. At issue atomically recheck the
+attempt, generation, unique occupancy, target version and every limit.
+Manual priority selects the next eligible grant without preemption.
+
+F records request identity, node generation, team, attempt, units and
+grant generation atomically before acknowledging. A replay returns the
+same disposition for a repeated grant and generation. Charge each
+independently running unit once even in a multi-unit grant. Check the generation where launch can actually be prevented. Confirm
+startup once. Return only proven unused or
+settled rights. Revocation, silence, timeout and a missing connection
+cannot prove stop. Require final adapter or provider evidence and
+exclude delayed starts before reuse. Show the owner and unresolved work
+when proof is unavailable. Retain uncertain rights across restart. Reject stale
+starts and returns. Block new grants after lost state until outstanding
+work and the former issuer's inability to grant are established.
+
+| Coverage | External sessions and operator promise |
+| --- | --- |
+| Strict | Require a gate before every start or an enforceable bound over all consumers. Reconcile pre-existing activity before enabling. Pause new shared grants on any uncontrolled path, including invisible children. |
+| Adaptive | Count unique external starts, retain unresolved rights and show observation age and uncertainty. Pause grants at the target. Report confirmed limit violations separately. Missing observations cannot justify an increase. No hard account guarantee. |
+| Orche only | Display managed capacity separately. No claim of free account capacity outside Orche. |
+
+Use authenticated initiation of the individual action. An external process
+can automate and an Orche action can be manual. Prefer dynamic priority.
+Priority ends with this action. A child or later turn must qualify again.
+An optional manual reserve counts toward the same target even when idle.
+Charge its user against that reservation once. Manual priority grants no spend.
+It trades utilization for lower wait and cannot cover unbounded bypass.
+Never preempt a confirmed turn. Refuse a client unable to wait before
+start, without a hidden retry.
+
+**Adaptive admission required for Windows (ADM1).** Coverage of external starts and target
+selection are independent decisions. The [offline model](../tests/fixtures/coordination/acceptance_model.py)
+counts occupancy and replays injected observations. The [SDK coordinator](../scripts/sdk_execution/coordinator.py#L340-L350)
+limits concurrent tool calls within a run. Neither coordinates pauses across machines.
+F applies [current runtime availability](../shared/references/subagent-operating-model.md#L755-L758)
+on launch, settlement and changes in availability, within its observed scope.
+Keep the chosen coverage rules. Use three feedback intervals for the
+same admission decision. Events and sample size drive updates. The
+times below are illustrative. No extra polling is needed.
+
+| Interval | Evidence and decision by F |
+| --- | --- |
+| Seconds | On grants, sends, completions, tool transitions, waits, manual input or refusals, update occupancy and select eligible work. Apply prohibitions and pauses immediately. A release alone cannot raise the target. |
+| Minutes | During long tasks, use completed requests and elapsed delays to assess a provisional step for one model in the current mix. Check peers and manual wait before retaining the step. |
+| Hours or days | Confirm, correct or reverse the provisional step using accepted work, quality, retries, cost and quota use. Faster generation alone proves no gain. Keep estimates provisional while comparable outcomes are scarce. |
+
+Distinguish sessions, agent states, in-flight model requests and rights.
+Correlate task, attempt, turn and request identifiers. Count each request
+once across observers, including visible children and external work.
+Count from confirmed send through completion, including the wait for the
+first token. Keep sessions open during local tools or waits. Release only
+confirmed idle resources. Check each new send, retaining a reservation
+where automatic continuation cannot be intercepted. Silence, a lost
+connection or missing tokens never prove release. Show the observed
+minimum and the unknown remainder.
+
+**Table 8.14.4. Route evidence for the three intervals, December 29.**
+This maps the [client matrix](#active-turns-and-external-visibility)
+to remaining checks in F/H, BIL3 and OBS1. Keep existing permissions
+and versions. A field in a contract is a candidate until observed on
+that route. The Agent Client Protocol (ACP) bridge and the client's
+software development kit (SDK) can expose different scopes.
+
+| Client | Native or SDK evidence to reconcile | ACP or alternative path to check |
+| --- | --- | --- |
+| Codex | Match attempt number, request and model to turn events. Separate latest usage from inherited thread totals. Verify retries, cancellation and children. | Check resume and branch. A repeated usage update cannot start a request. |
+| Claude Code | Group message fragments by ID. Compare tool events, cancellations, first response and final usage. The first event can precede text. | Separate child totals, delayed reports and unattributed usage. |
+| Copilot | Match completion usage to initiator, model, timing and quota. Check resume without replayed usage. | Verify negotiated fields. Without request events use turn estimates only. |
+| Antigravity | Reconcile per-turn, session and trajectory totals with child work once. | Correlate invocation hooks with root and child conversations. Do not infer model latency from the first fragment. |
+| Kimi | Keep private SDK internals outside dependencies. A step can include multiple attempts. | Use comparable turns. Context occupancy alone supplies neither request count nor cost. |
+| MiniMax | Qualify the wrapper version, duration, tools and errors against the terminal summary. | Check incomplete usage, model, stop reason and resumed totals. |
+| Grok | Execution disabled. Distinguish step messages from cumulative run totals in fixtures. | Preserve offline inspection only. Context size is insufficient for attribution. |
+| MiMo | Verify package identity, message cost and timing definitions before use. | Match model and session. A turn duration cannot establish request latency. |
+| Muse | Check hooks for paired request and attempt IDs, retries and missing usage. | Leave experimental updates unqualified until observed independently. |
+| OpenCode | For the candidate server, join start, first token, stream and finish by session and message. Include failed attempts. | Reconcile session totals separately from children. Deduplicate repeated updates. |
+
+For every row, record source, version, time basis, join keys and
+coverage. Keep request start, first event, first generated token and
+completion distinct. A gap in the event stream leaves occupancy
+uncertain. Preserve unknown cost and usage instead of filling zeros.
+This matrix adds no provider, background probe or dependency.
+
+F first extracts Copilot `assistant.usage` in the SDK adapter. Allowing
+this event in history does not collect its fields. Reconcile Codex
+last-turn versus inherited totals and Claude segments versus final
+results. E collects scoped observations in OBS1. F accounts for cost in
+BIL3. EVA2 consumes these results. Use hooks and local OpenTelemetry
+only for gaps. Exclude prompts, responses, paths, secrets and tool output.
+
+Next distinguish ACP `usage_update` context occupancy, optional turn
+totals in `PromptResponse.usage` and experimental `token_usage` events.
+Advertise `clientCapabilities.session.tokenUsage` in v1 only for compatible
+pairs with a working parser. Verify actual delivery in v2. One report may
+span several requests. If unsupported, retain the route and its protocol
+checks. Observing usage grants no control over sends.
+
+H extends the existing route check only for changed or missing evidence.
+Keep the revision, system, executable identity, client, SDK and bridge
+versions, negotiated features, model and anonymous pool in the local
+receipt. Record units, scope, event and receipt times. Label measured,
+calculated, estimated and unknown values separately. Count each request
+attempt once across sources. Retain retries separately. Check peak and
+release across tool use, cancellation and children. Report timing
+differences from independent observations in milliseconds and the
+percentage of requests missing each field. Without a comparable source
+limit conclusions to the observed side. Reconcile unique increments with
+same-scope totals after resets and history replay. Separate cache,
+reasoning, children, internal calls and unexplained differences. Record
+coverage, deviations, anonymized evidence, usability and the next check
+for each interval.
+
+The fixed-curve replay applies identical demand to independent pools over
+five shared windows. A late quality rejection reverses that window’s
+provisional increase once, even after authority changes. Preserve issued
+rights and reject stale feedback. This checks a single window correction.
+Longer delayed outcomes, peer impact and live provenance remain open.
+Do not send extra model requests for tuning.
+
+**Adjusting the shared target.** The pool owner journals the version,
+scope, window, reason, expiry and last confirmed target across all hosts.
+Reject stale changes. Apply at most one increase per window. Urgent stops
+and failed acceptance override provisional gains. Revalidate history when
+the account, service tier or quota scope changes. Preserve client settings.
+
+1. Without usable history, start from accounted occupancy and the next
+   eligible job. When numeric availability is unknown, admit one job and
+   reassess after launch without waiting for all jobs to finish. If an
+   indivisible request alone blocks progress, raise the target only enough
+   to fit it in full, subject to all hard limits.
+2. Compare adjacent levels of actual concurrency within one account,
+   model version, reasoning mode, context band and request type. Match
+   response lengths, peer mix, external load and resources. Separate
+   absent demand, dependency waits and local bottlenecks. Do not attribute
+   simultaneous changes to the last grant or add isolated model maxima.
+   Check pool and model bounds together. Investigate local slowdowns
+   before reallocating work for reproducible interference.
+3. Set the observation window, sample minimum, meaningful gain and delay
+   between reversals from existing traces before comparison. With stable
+   evidence, ready demand and a full target, try one additional right on
+   useful work in one scope. Measure before another increase. Retain it
+   provisionally only for a meaningful gain within all bounds.
+4. Prefer the lower load on a confirmed plateau or equivalent outcomes.
+   Insufficient evidence cannot establish a plateau. Step down under
+   sustained degradation. Recheck the next lower level as work drains
+   after a change in workload. On confirmed concurrency exhaustion, pause
+   and reduce the affected target immediately. Respect the wait and
+   recovery conditions below before trying another increase.
+
+**Comparing ordinary work.** Maximize accepted work per hour subject to
+quality, manual wait, refusal and cost bounds. Use unique accepted counts
+for like workloads. For mixed work, apply the same weights to both samples.
+
+| Measure | Interpretation |
+| --- | --- |
+| Latency | Separate dispatch to first token and dispatch to completion from local queue and tool time. Elapsed time bounds unfinished requests from below. Report median and 95th percentile with enough data. Measure manual wait to admission separately. |
+| Generation | Compare tokens per second of observed generation per request. Within one tokenizer and model divide window output by wall time including delays, counting overlap once. With final counts only, use completed cohorts from first send to last reply. |
+| Partial evidence | Without tokens compare durations and like completions per unit time. A turn can span multiple calls. Mark missing signals unknown and never increase on that basis. |
+| Complexity | Classify by type, size and role before launch. Freeze model-independent weights from median active minutes of accepted peers, excluding queues, external waits and pauses. Refresh between comparisons. Current duration, tokens and retries cannot raise a weight. |
+| Useful work | Sum weights once per accepted original task and divide by hours observed. Never credit corrections, children and parent twice. Compare long tasks by start cohort and exposure history, with similar unfinished shares and visible ages. Avoid assigning all credit to the last level. |
+| Guardrails | Compare refusals, retries, rework, tokens and cost per accepted volume and quota burn. Report weight coverage. Compare unknown weights within like groups only. Do not rank mixed samples by a single score when coverage differs. |
+
+Use ordinary work and existing events only. No probes, synthetic load,
+extra prompts, turns, retries, wake-ups or model calls to select or judge
+a target. Never infer or cache a provider limit from throughput.
+
+F and H reuse the traces below. Simulate four busy MiniMax child slots and
+deny the fifth until confirmed release. Keep another eligible tree moving. Then
+inject HTTP 429 with four causes. Honor Retry-After where supplied.
+
+| Cause | Condition for another grant |
+| --- | --- |
+| Concurrency | Both hosts pause the affected account, organization or model pool. An independent pool continues. After the delay require confirmed release or fresh availability. |
+| Rate | Respect request and token windows separately. |
+| Quota | Require verified replenishment. A free slot cannot restore spend. |
+| Unknown | As for timeout or rising latency, stop accelerating. Reconcile the original send and peer observations before retry. Never duplicate uncertain work. |
+
+Race both hosts on recovery. Allow only one initial grant if eligible.
+A quota reset cannot override a full target or a binding constraint.
+Refresh stale evidence before increasing. Pause on renewed overload.
+
+**Acceptance within F/H, BIL3 and OBS1 ([Table A.2](#integration-effort-and-reversibility)).**
+Replay identical events
+against prior admission and the proposed rule. With sustained demand,
+two accounts should approach distinct known optima (for example 3 and 9).
+Exercise both directions across six, a plateau, oscillating demand, overload,
+recovery and a hard bound below the optimum. A disconnect must never
+create apparent capacity. Replaying an event on another host must never
+double an adjustment.
+
+- Ten accepted tasks weighted at two minutes each and one at twenty in
+  separate one-hour windows each yield twenty reference minutes per hour.
+  Retries, splitting and slower execution earn no extra credit.
+- Ten sessions with three requests, four local tools and three waits have
+  three in-flight requests under full visibility. Check session continuity
+  and readmission. Remove one completion and keep its right unresolved.
+- Reject faster generation that breaches another model's latency bound.
+  Reverse provisional growth on excessive rework. Check a decision during
+  a long task. Replay affected transitions without tokens or request events.
+
+Compare the measures above, time to stability, idle time by cause and
+direction changes. Reconcile calls by task, attempt and request. Require
+zero extra model calls for tuning and none during offline replay.
+Incomplete accounting cannot prove zero. On regression disable tuning
+and admit one job at a time, preserving grants, constraints and history
+without restoring a fixed cap. See the revised cost in Table A.3.
+
+**Offline replay on December 29.** In [the existing fixture](../tests/fixtures/coordination/acceptance_model.py),
+each of five windows offered twelve tasks. Fixed occupancy stayed at
+six. Two supplied curves of accepted work yielded 6, 5, 4, 3, 3 and
+6, 7, 8, 9, 9. A binding five-unit limit kept the latter at five.
+After a quality refusal the target fell from four to three. The pool
+kept the fourth obligation, rejected a repeated window and a former
+issuer, and admitted a replacement only after verified release below
+three. The curves and quality signal were inputs. Account throughput,
+simultaneous live tuning, cross-host recovery and tuning cost still
+need evidence. No model ran in the replay. These fixed curves check response only. See the additional replay below
+and the Windows commitments in Table A.2.
+
+**Additional offline evidence, December 29.** Run
+`python tests/fixtures/coordination/acceptance_model.py` with assertions
+enabled. At target nine the model issued nine rights without a hard limit
+and five under a limit of five, before and after recovery. Four managed
+rights plus one unique external occupation blocked the next manual start
+under that limit. A duplicate did not consume another right. Recheck at
+the executor. A late rejection must match the recorded attempt and launch
+generation. A replacement attempt cannot reverse another attempt's gain.
+
+Two synthetic accounts started at one and shared 17 virtual hours of
+demand. The simulator supplied worker capacity, not a table of rates.
+With six ten-minute intervals per hour and equal jobs, the smallest loads
+giving the best observed accepted counts were three and nine (18 and 54
+per hour). One window with 35 observed requests for 36 results held the
+second target at six. Three rejections in 18 reduced the first target
+from three to two. The model also changed the comparison cohort. These
+results do not determine operational settings, mixed-work throughput,
+external coverage, price or two-PC behavior. H still needs the real
+observations in Table 8.14.4 and the installed fault cases below.
+
+**Table 8.12.1. Offline fault cases for F and H.** Compare the grant trace against
+independent simulated worker start/stop observations after every transition.
+
+| Injection | Required outcome |
+| --- | --- |
+| Two hosts race for the last right. At full occupancy one host loses only coordinator access | Exactly one winner. Retain the partitioned host's rights. With an unchanged target, one confirmed return on the connected host frees only one right. |
+| Crash after commit before acknowledgement, replay, old issuer returns, delayed release | Recover the original grant. No second issuer or launch. The old generation cannot free replacement work. |
+| Same team on two hosts, another wakes on a third. Two aliases and a separate account | One team weight, target and grant journal across aliases. Independent capacity keeps moving. |
+| Managed and external work leave one right. Human and automation race | Human gets the last right unless already committed. Reject forged priority. Cancel before grant with no late start or lost right. |
+| Existing external turn seen twice, idle window, account switch, reconnect, hidden child or lost observer | Count one proven turn once. Reconcile both accounts. Mark uncertainty and withdraw strict coverage where necessary. |
+
+**Dedicated placement cases for Table 9.2.** Repeat on isolated executors
+after the offline checks. H records time from each fault to the first
+safe new grant, including recovery. Record a blocked interval when none
+occurs. A replay is not a new grant. Require zero lost acknowledged grants,
+zero duplicate starts and zero overlapping issuers for the same pool.
+Check the counters against independent observations, including after restart.
+
+| Fault | Additional acceptance for the selected placement |
+| --- | --- |
+| One PC off or only its coordinator route down | Hold unknown rights. The other PC gets only the free remainder. Even with provider access, no self-promotion, writer transfer or second pool via an alias, Local, a profile change or restart. |
+| All PCs disconnected from issuer | Finish an unrelated local task. Keep in-scope authorized work, queued requests and results. Wait on unverifiable turns. Never invent offline shares. |
+| Reconnect without transfer | Reconcile grants, live attempts and outside load automatically. Wake eligible work once on change. A lost response cannot repeat execution or trigger a model call. |
+| Standby off, then primary lost | Primary can serve alone. An incomplete or unproved copy blocks promotion. Test a missing tail as well as a gap. |
+| Two candidates, then old primary returns | Reject contested ownership. Exercise transfer and return under the same checks. Reject delayed starts and releases from the former generation. |
+
+Trace candidate exclusions, initial and inherited urgency, service shares,
+manual wait, concurrent peaks and rights per step, duplicate counts,
+stale denials, replays and seconds uncertain, idle and recovering.
+
+#### SRV1, recovery and placement
+
+![Figure 2. Local simulation of a request between independent Leads](../assets/plan-remote.svg)
+
+**Figure 2.** The peer runs its own assignment. The requesting Lead retains
+acceptance. Only the local substitution belongs to SRV1.
+
+Use the [local SRV1 boundary](#gaps-and-ownership) to simulate two instances.
+The sender requests review at a fixed revision. The peer chooses a route
+and returns evidence. A fixed remote command instead leaves execution
+choice with the caller. [Stopped handoff](#6-safe-cross-host-continuation)
+moves existing work only after writer reconciliation. Repeat with other
+node roles and an independent peer. Reject delegation back through the
+same ancestry or beyond the allowed scope and depth.
+
+For [A2A 1.0](https://a2a-protocol.org/v1.0.0/specification/) use Agent Card
+skills for discovery and an explicit authorized recipient binding on shared
+endpoints, checked by the receiving team for the named skill. A direct Message can answer without admitting a Task. Map
+clarification to `INPUT_REQUIRED`, refusal to `REJECTED` and evidence to
+Artifact. Deduplication by `messageId` is optional (§3.3.1). Idempotent cancellation can still encounter a missing
+task. Persist evidence locally before remote retention expires.
+
+| Identity at origin | Durable link and recovery |
+| --- | --- |
+| Local task and owner from E, attempt from F | Journal the revision, scope and recipient before dispatch. Reopen the same attempt. Only proven non-send permits unambiguous retry. |
+| Message from sender, remote Task and context from peer when available | Bind peer and message to the attempt, then record returned identifiers. Reconcile by known task or a supported lookup. Missing ID after transmission leaves outcome unknown. Context alone proves no completion. |
+| Session from adapter | Bind process, connection, session and turn separately. A new client resumes observation from the journal. Session identity cannot authorize a rerun. |
+| Result from receiver, artifact from producer | Bind evidence, digest and revision to the original attempt. Preserve partial and late data. Deduplicate acceptance independently of notification. |
+
+The [local SDK contract](../scripts/sdk_execution/contracts.py#L177-L182)
+already separates launch (`external_dispatch_id`) and receipt
+(`external_evidence_run_id`). [Receiving](../scripts/sdk_execution/receiving.py#L395-L467)
+matches an admitted launch and exact local artifact bytes, settles the
+launch and rereads the ledger. F must still correlate a peer Message, Task
+and Artifact with that attempt. E retains the mapping. The requesting
+Lead judges sufficiency after D's independent review.
+
+Restart either side before send, after transfer and before ID receipt.
+Separate cancellation request, remote status, proven stop and acceptance.
+On revoked access or changed account, model, allowance or capabilities,
+block new effects while retaining authorized cleanup, cancellation and
+evidence recovery. No blind second write or charge.
+
+#### Local, Hybrid and Cloud
+
+**Figure 3. Windows placement and dedicated profile.** Follow the
+[existing Host call](#task-control-and-tool-access). In Local both roles
+run on one PC. In Hybrid either machine can host the single issuer.
+A dedicated profile places only the issuer on a separate host. The dashed
+edge shows a passive copy for that profile. It confers no authority.
+Independent Leads keep their assignments. The optional Orche Server and
+Cloud placement do not own the minimum link.
+
+```mermaid
+flowchart TD
+    L["Lead on PC 1"] --> H["Host 1"]
+    P["Lead on PC 2"] --> J["Host 2"]
+    H -->|Request| F["F · one active issuer · PC or dedicated host"]
+    J -->|Authenticated request| F
+    F -.->|Journal| C["Passive copy on standby PC"]
+    F -->|Generation| X["A · recheck on PC 1"]
+    F -->|Generation| Y["A · recheck on PC 2"]
+    X --> R["Local data and executor 1"]
+    Y --> S["Local data and executor 2"]
+    R -->|Evidence| L
+    S -->|Evidence| P
+    classDef task fill:#15579a,stroke:#084172,color:#fff
+    classDef rights fill:#7734a4,stroke:#55207b,color:#fff
+    classDef node fill:#007568,stroke:#005044,color:#fff
+    class L,P task
+    class F,C rights
+    class H,J,X,Y,R,S node
+```
+
+F records the grant before replying. The node acknowledges that exact
+generation and confirms startup separately. On reconnect, reconcile
+outstanding rights before replacing a node or changing modes. Returning
+a slot cannot transfer a writer. The Lead requires independent review before acceptance. Use [the handoff procedure](#6-safe-cross-host-continuation).
+Preserve the [three plans' boundaries](#task-control-and-tool-access).
+Orche owns admission and acceptance, MCPHub owns its optional catalog
+and Nabla owns engineering data and results.
+
+**Table 9.1. Placement decisions for one core.** Apply the
+[Table 8.12.1 fault cases](#capacity-and-progress-across-teams) to each
+shared account. F and H replay the same races, partitions, recovery,
+team weights and aliases for both issuer designs.
+
+| Placement of the same owners | Boundary and return condition |
+| --- | --- |
+| Local, required default | Full local execution without a service. Switching modes never resets a shared account. Offline, continue independent work and pause new shared starts. If exclusive shares are ever enabled, count each once at issue and target changes until former rights are provably unusable. A timeout cannot reclaim one. |
+| Hybrid, required capability activated on demand | ADM2 connects two authenticated PCs through one issuer on a participant. Register and revoke generations. At launch check project, revision, rights, process and receiver. Keep sources and credentials local. Send authorized metadata and evidence only. Reconcile before replacement. No automatic migration or global Root. |
+| Hybrid with a dedicated issuer, required only in the selected profile | Configure the endpoint in the profile. Send scoped identifiers, generations, state and approved aggregates only. Leads, teams, clients, data, provider keys and execution stay on PCs. No model proxy. Add further PCs by the same enrollment. |
+| Cloud, optional | Require explicit project and compute approval, isolated executor access to selected revision and inputs, and scoped return of artifacts and evidence. Verify revision and independent review even with the PC off. Charge infrastructure separately. No copied subscription, secret transfer or paid fallback. |
+
+| Cloud operation | Minimum data and authority |
+| --- | --- |
+| Observe | Give the authorized viewer task state and observation revision only. A read cannot approve spend or move source. |
+| Execute | Send the selected revision and approved inputs only to the admitted isolated node. Validate scope and compute allowance again there. |
+| Return | The original receiver checks the scoped artifact, producer and revision. Reject late substitutions. Review stays independent. |
+
+**Table 9.2. Issuer choice for shared rights.** Keep every acknowledged
+grant through recovery. Without proof of continuity freeze new grants. A stale replica can neither issue nor release rights.
+An unreachable worker retains its rights while the issuer can allocate
+the proven free remainder.
+
+| Design | During partition | Proof before recovery | Cost and decision |
+| --- | --- | --- | --- |
+| One recoverable issuer on a PC or hosted machine | Only the active issuer grants. Disconnected clients can use only rights already assigned to them. | Recover the durable record and exclude the old issuer before replacement. | Required two-PC baseline. Measure time to the first safe grant and monthly operator hours. |
+| Dedicated single issuer with a passive copy on one designated PC | Continue primary operation if standby is off. If both PCs stop, retain the journal for authorized clients. | Follow the transfer below. A returning primary starts passive. | Separate placement acceptance in ADM2 and QA1. No change to Local or two-PC Windows entry requirements. |
+| Replicated issuer | Only a majority can commit. Without one all replicas observe. | Preserve committed grants across elections. Block stale starts and returns. | Extra replicas and election recovery. Consider only after repeated measured misses of the agreed recovery budget. |
+
+**Transfer and return.** F durably records the pool, target revision,
+operation, attempt, grant, generation, outcome and sequence before replying.
+Copy the ordered journal to a designated standby outside the primary.
+Verify a continuous prefix against an independently established final
+commit position and contents, including grants whose replies were lost.
+A continuous old prefix alone proves nothing about the tail. If the primary
+served while isolated, require evidence covering that interval or wait.
+
+A must prevent the former issuer from granting and prove one successor.
+Only then can F establish the final journal boundary. F checks the copy, reconciles attempts and outside load, retains unknown
+occupancy and records the exclusive successor and higher generation before
+resuming. A rejects old generations again at execution. Fail closed on any
+missing proof. Neither elapsed time nor a changed address transfers the
+role. Synchronize the returning host and repeat the same procedure in
+reverse. B shows issuer, generation, pause reason and last reconciliation
+time in the existing view, with missing observations marked unknown.
+
+With three voting members a current majority must commit. One surviving
+server with both PCs off cannot form that majority. An independent single
+issuer can still serve other eligible clients under its existing limits.
+Choose replication only on the measured trigger in Table A.4.
+
+Compare time to first safe grant, operator hours and cost on the same
+fault schedule. The [offline traces](../tests/fixtures/coordination/acceptance_model.py)
+use injected delays and cannot establish live recovery time or zero loss.
+Keep storage and cluster choices open. Include the two-PC connection and recovery in ADM2. Price extended administration, browser
+access, cloud workers and replication separately under
+[Table A.4](#integration-effort-and-reversibility). Do not count SRV1, Desktop,
+handoff, local scheduling or A2A twice.
+
+Extend [external controls](#external-control-coverage) and
+[Desktop](#desktop-client-and-acceptance) for optional browser and phone
+views. Show tasks, node freshness and wait reasons. Separate managed and
+external usage from estimates and uncertain grants. Show the target,
+reason for change, hard limits and admissible Orche grants after accounting
+for uncertainty. Claim free provider capacity only with proof. Otherwise
+display unknown. Resume notifications by
+cursor and reconcile gaps. Separate submit, spend approval, cancellation
+and continuation rights. Bind commands to operation and expected revision
+so refresh or two clients cannot duplicate work. Show stale views and
+unknown command outcomes. No shared client database, mandatory provider
+proxy or product dependency. Real node isolation, partition recovery,
+client hooks and provider accounting need live evidence. QA1 requires the two-PC race and recovery on the installed pair. No network was opened for this planning audit.
+
+**Offline design check, December 29.** Run
+[`python -B tests/fixtures/coordination/acceptance_model.py`](../tests/fixtures/coordination/acceptance_model.py)
+with assertions enabled. The model exercised
+ten reply/release/cancel schedules including a reply already consumed,
+one simultaneous wake-up, four all/any cases, five delivery decisions,
+five external/manual choices and three adaptive counts. Both serial orders
+for the last right, followed by lost acknowledgement, partition and return,
+peaked at six simulated workers across 33 checks per order. Two aliases
+shared that ceiling while an independent pool continued. In the four,
+two and zero dependency fixture, blocking the first writer promoted
+the second at the next compatible release. Inherited urgency
+fell from 8 to 5 to 2 as two consumers withdrew. With two older tickets
+and urgent arrivals every release, the protected ticket ran on release 12.
+In 100 grants of 1, 2 and 4 seconds per respective team, the first team
+used two hosts under one weight and the third team
+sat out grants 26–60. Occupied times were 60, 60 and 40 slot-seconds.
+These are design examples. Durable atomicity, adapter delivery, distributed
+coordination and provider usage remain unverified by this exercise.
+
+The timed example also tracks starts and stops independently of the
+journal. Four traces of 27 observations exercise both last-slot winners
+and two injected issuer recovery times (3 and 2 virtual seconds). With
+three workers per host the peak was six. From seconds 5 to 11 three
+uncertain rights tied up 18 slot-seconds. One worker stopped at second
+7 without a report, accounting for four idle slot-seconds. Each trace
+refused a stale grant, start and return plus a duplicate start.
+Observed duplicate starts and double counts were zero. Manual waits
+were zero or two virtual seconds. An adaptive overrun of one returned
+zero available grants. Timings are inputs to the example. No real quorum, stale
+replica, independent machine observer or availability comparison was tested.
+
+**Offline evidence for Table 9.1.** In one synthetic ledger, four
+nodes held 3 + 1 + 1 + 1 rights. Five workers ran before disconnection.
+The sixth used its own reserved share while the issuer was unavailable.
+A local stop alone could not free that share elsewhere. Injected
+revocation allowed one replacement. Seven distinct attempts ran in
+total, at most six at once. Duplicate starts and stale returns failed.
+An unrelated pool remained available. The model assumes one ledger and
+a valid revocation signal. Actual handoff between deployment modes,
+partitioned nodes and durable failover still require independent proof.
+
+### Integration effort and reversibility
+
+Use the [Windows register](orche-2.0-work.csv) and [Table 19](#desktop-delivery-order)
+for the dated baseline. Table C still determines completion order.
+Numbers 2 and 5–10 below are [route slices](#delivery-slices-and-evidence),
+not new stages. Each range includes the existing change and verification
+allowance for its whole task. No discount for partial implementation.
+P0 blocks an affected effect. P1 blocks its qualification.
+
+**Table A.2. Revised allocations, person-days.** Start independent checks
+in parallel. On failure keep the last admitted path for future work and
+reconcile every open attempt before retry. Never roll back an audit event.
+
+| Consumer, owner and priority | Reuse, prerequisite and smallest remaining change | Pass, refusal and fallback to a safe state | Existing allocation |
+| --- | --- | --- | --- |
+| Lead and assistants · G/A · P0 | REF3 then REF4. Keep one obligation owner and verify every procedure after reading input. | See [Table B.3](#instruction-budget-and-enforcement). Reject absent, stale or truncated policy before inference. Retain full installation. | 5–9 + 6–12 in Refactoring |
+| Native and SDK workers · C/F · P0 | Slice 2. Extend ROU2 after ROU1 and CLS1 from preview to exact dispatch and return binding. | Alter the checkpoint or account on the same endpoint. Refuse a stale attempt and keep preview only. | 4–7 |
+| Tool callers · B/F · P0 | Slice 5. MCP1 → MCP2 → MCP3, with ROU2 and BIL2 at issue. Recheck effective tools on resume. BIL3 follows BIL2. | Decline an inherited tool or second spend. Keep the grant closed and the outstanding allowance reserved. | 2–4 + 3–5 + 4–7 and BIL3 3–6 |
+| Independent Leads and mixed teams · E/D · P0 | RUN3 after RUN1 binds mail, acknowledgment, waits, children and cancellation to each attempt. RUN5 after RUN3 and FIX1 checks peer acceptance, clarification or refusal independently. Keep RUN2 and RUN4 accepted. | [Reply races](#addressed-mail-and-turn-boundaries) must wake the same supported session once. On ambiguous delivery keep mail pending and reconcile before retry. No model turn for mail or polling. | RUN3 10–19 and RUN5 6–11, including the 8–15 increment below |
+| Shared local account · F · P0 | ADM1 after RUN3, ROU2, OBS1 and BIL3. E supplies observations. Combine fair selection, wait cycles and feedback at one atomic grant. | [Replay](../tests/fixtures/coordination/acceptance_model.py) cold start, competing teams, inheritance, mix changes and gaps. Preserve rights on a quality reversal. Disable tuning on regression and admit individually under the same limits. | 17–33 |
+| Two-PC account · F/A · P0 | ADM2 after RUN5 and ADM1. Reuse the identity, revision, attempt and reconciliation contract of the ledger without depending on optional SRV1. A fences stale launches. | [Fault cases](#capacity-and-progress-across-teams) on two PCs under aliases. Race for the last right. Lose the reply before acknowledgment, restart, replay and reconcile once. On lost state freeze new shared grants, preserve prior rights and keep an independent account working. | 15–28 |
+| Client authors · F/H · P1 | Slice 7 PRO1 after ROU2. Slice 9 INT1–3 after PRO1, MCP3 and RUN3, plus RUN2 for INT3. INT4 after RUN5. | Use [the role checks](#protocol-roles-and-review-criteria). Reject a transport substitution or wrong stop reason. Disable only the failed binding. | 4–8 + 3 × 2–4 + 1–3 |
+| Bounded tool and dialect trials · F · P1 | INT5 after PRO1, MCP3 and RUN3. INT6 follows INT5. | Reject any extra tool, changed dialect or unapproved endpoint. Restore the previous adapter before new work. | 4–7 + 4–8 |
+| Operator · B/E/H · P1 | Slice 8. Use RUN4 for GUI1 and OBS1. Add GUI6 visibility after GUI2, RUN3 and OBS1. GUI4 needs GUI2, MCP3 and RUN5. | Switch roots with an open read and reopen after cancellation. Reject stale replies. Fall back to the last qualified read-only view. | GUI0–6 29–51 in total, OBS1 5–10 |
+| Assistant and QA · H/E · P1 | AST1 after CLS1, ROU2, BIL2 and MCP2. EVA2 follows EVA1, RUN4 and RUN5. | Refuse unauthorized edits. Distinguish measured usage from unknowns. Withhold acceptance for an unobserved client. | 3–6 + 4–8 |
+| Future remote caller · F · optional | SRV1 after ROU2, BIL2, RUN3 and RUN4. Replay one observation and one interrupted command locally. | Revoke and drop a reply. Reconcile one attempt. Retain local-only operation. | 2–4 in Advanced |
+
+**Table A.3. Reconciliation, person-days.** Rows overlap. The first two
+columns apply the same acceptance boundary, including ROU1 at zero,
+to isolate the Teams increment.
+
+| Scope | Prior tasks and days | Increment | Revised tasks and days |
+| --- | ---: | ---: | ---: |
+| Windows QA1 | 37 · 136–249 | 40–76 | 39 · 176–325 |
+| Windows plus optional connector | 40 · 145–267 | 40–76 | 42 · 185–343 |
+| QA1 with REF3 and REF4 | 39 · 147–270 | 40–76 | 41 · 187–346 |
+| Same plus optional connector | 42 · 156–288 | 40–76 | 44 · 196–364 |
+| All fixed estimates | 76 · 401–776 | 40–76 | 78 · 441–852 |
+| Fixed plus 52 qualification units | 76 · 427–828 | 40–76 | 78 · 467–904 |
+
+**Table A.3a. Allocation of the increment.** Use the existing event store,
+client hooks and one approved two-way transport. Assume one installed
+Windows pair, no new server and no new provider. The lower bound assumes
+compatible receipts. The upper bound allows for interrupted handoffs,
+partial observations and contention. Re-estimate if the selected transport
+cannot carry authenticated messages. Operation is an estimate per month.
+
+| Work within the register | Build | Verify | Once | Monthly |
+| --- | ---: | ---: | ---: | ---: |
+| RUN3 delivery and wait, RUN5 peer review | 4–7 + 1–2 | 2–4 + 1–2 | 8–15 | 0.5–1 |
+| ADM1 priority inheritance, cycles and fairness | 4–8 | 3–6 | 7–14 | 0.5–1 |
+| ADM1 controller, scoped feedback and rollback | 6–11 | 4–8 | 10–19 | 0.5–1 |
+| ADM2 authenticated link and reconnect | 3–5 | 2–4 | 5–9 | 0.5–1 |
+| ADM2 durable issue, fencing and recovery | 6–11 | 4–8 | 10–19 | 0.5–2 |
+| Total increment | 24–44 | 16–32 | 40–76 | 2.5–6 |
+
+Move 30–57 days out of the former options (mail, fairness and two-PC
+issue including the link). The controller adds 10–19 for decisions and
+verification beyond OBS1 collection and BIL3 funding. Keep these two
+inputs, the existing RUN3/RUN5 work, REF3/4 and final QA1 review priced
+once. H consumes the new evidence in QA1. SRV1 remains a local contract
+replay. Its result cannot prove network admission. No fixed row was
+removed. Expanded Rust migration and separate MCPHub work (8–16) stay
+outside the increment.
+
+**Table A.4. Optional choices outside the totals.** Revisit only on the
+stated trigger. Assume one selected binding per side and no fleet
+migration. Reuse the minimum issuer. The selected dedicated placement
+has its own estimate below. Charge additional nodes only on demand.
+
+| Trigger and owner | Increment, risk and acceptance before enabling | Build + verify | Operate per month |
+| --- | --- | ---: | ---: |
+| Additional managed nodes need operator controls · A/F | After ADM2 add inventory, scoped delegation and rotation for one managed group. Test loss of operator access, stale enrollment and revocation. Return to the two-PC profile after reconciliation. Exclude ADM2 transport, SRV1, browser UI and hosting. | 4–7 + 2–4 | 0.5–1.5 |
+| Required external start control · F/H | Qualify a pre-start hook for one client including children. Drop the strict claim if coverage fails. | 2–5 + 2–4 | 0.5–1 |
+| Both IDEs require Orche · F/B | One headless ACP Agent after local parity. Reject recursion, disconnect safely and disable registration on failure. | 4–8 + 3–5 | 0.5–1 |
+| An autonomous peer requires a wire protocol · F/E | One A2A direction after SRV1 and a proven peer. Verify scoped artifact recovery. Disable that binding on ambiguity. Price shared encoding once. | 4–8 + 3–6 for the first direction | 0.5–1 |
+| Remote callers need the opposite A2A direction · F/E | Add only the reverse binding on the same qualified transport. Prove separate caller authorization and local acceptance or refuse admission. | 3–5 + 2–4 | 0.5–1 |
+| Mobile oversight required · B/F | One browser view over the admitted service. Test stale commands and double submission. Return to read-only mode. | 5–9 + 3–6 | 0.5–2 |
+| Work must run with the PC off · A/F | One isolated cloud executor after Hybrid. Verify revision, revocation and artifact return. Withdraw access on failure. | 7–14 + 5–9 | 1–3 |
+| Single issuer fails the agreed recovery objective · A/F | Add quorum to that issuer. Prove one granting majority under partition or freeze admission. | 8–16 + 6–12 | 1–3 |
+
+Hosting, storage, traffic and inference charges need measured load and
+an approved tariff. Keep those unknowns separate from operator time.
+
+**Dedicated profile increment to ADM2 and QA1.** Engineering estimates in
+person-days for one existing host and two PCs, one designated as standby.
+A/F configure placement and B exposes issuer state (1–2 build, 1 check).
+F/A preserve and verify the off-host copy (2–4 build, 1–2 check).
+F/A and H exercise exclusive transfer and return on isolated nodes
+(1–2 build, 2–3 check). Increment 4–8 build plus 4–6 check = **8–14**.
+Allow 0.5–1.5 operator days per month for copy monitoring and recovery drills.
+Reuse the two-PC transport, grant protocol, fault fixtures and QA1 evidence.
+Do not add quorum, new hosts or a second acceptance run. The Windows
+selection covers 39 tasks and 176–325 days, 41 and 187–346 with REF3 and
+REF4. For this profile only those ranges become 184–339 and 195–360.
+Operation rises from 2.5–6 to 3–7.5 days per month. No deployment is implied.
+
+#### Distribution and independent operation
+
+**Table A.5. Delivery boundaries.** Compare the [main source](https://github.com/applicate2628/Orche/tree/f591d8ef69d0475e070df6b7e48d5f90d226636c)
+and [draft source](https://github.com/applicate2628/Orche/tree/db95e94b4e1314e38756a8b3b6d7f48752e0a88f).
+Both carry the same [license](../LICENSE). Published designs and source
+do not establish operational acceptance or exclusivity.
+
+| Published basis | Remaining outcome and owner | Delivery and rights check | Acceptance |
+| --- | --- | --- | --- |
+| CLI, SDK, MCP and existing role contracts | E binds attempts in RUN3. D verifies peer messages and wakeups in RUN5. F owns the adapters. | Local adapters and interoperable formats with licensed source | Two independent Leads, retry without duplicate work. No paid account required for core coordination. |
+| Routing policy, role costs and local rights | F retains admission and accounting under ADM1/ADM2 | Self-hosted client and two-PC issuer, same source terms | Local works offline without registration, remote checks or activation. Teams, diagnostics and reference examples work without a hosted service. |
+| Existing selection and usage observations | F/E validate optional advice at the existing decision point | Versioned interface. Check provenance of any separate implementation before distribution. | Send only authorized aggregates. Verify scope, version and expiry. Advice cannot issue rights, override policy, reset usage or spend. |
+| Deployment options and EVA2 evidence | A/G inventory delivered files. H verifies composition in QA1. | Separate server operation from delivered clients, browser code and container contents. Check each included file and dependency. | With no adviser, stale or incompatible advice, failure during issue or overlapping identifiers across organizations, preserve isolation and queued work. Replaying the same grant request must never allocate a second right. Reconcile first. No new grant without proven authority. |
+
+Use the [existing publication checks](target-local-publication.md) on
+outgoing history, source, docs, examples and artifacts. Extend coverage only
+for demonstrated gaps. Exclude private inputs. A/G check authors, file
+history, incorporated code, dependency notices and data rights. Exclude
+customer data from training and comparison by default. Any exception
+requires explicit permission, a purpose, retention period, deletion rules
+and a dated, versioned record of rights for each dataset. Preserve
+notices and provide access to covered source including modifications when
+distributing under [MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/).
+A separate file can have different terms only with an adequate rights
+basis. Moving covered code does not remove obligations. Check name, logo
+and third-party data separately. See [Mozilla FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
+and [confidentiality criteria](https://www.wipo.int/en/web/trade-secrets).
+
+After the [free plan is accepted](#complete-the-free-plan-before-commercial-development)
+and the owner authorizes an evaluation, compare commercial operation
+with self-hosting on the same workload using EVA2 evidence.
+Hold accepted quality constant. Measure cost per accepted result,
+accepted results per hour, manual wait, setup effort, operator time
+and recovery. Count retries and infrastructure. Require zero extra model calls
+for coordination. Pay only for measured gains over self-hosting after
+all costs and the agreed recovery objective are accounted for.
+No service, tariff or license change is assumed.
+That future evaluation alone may use **2–4 person-days** for one
+commercial delivery inventory and uncovered synthetic checks (1–2 each).
+Reuse QA1 and ADM2 results. Exclude service development and ongoing operations.
+
+#### Complete the free plan before commercial development
+
+**Commercial development is on hold.** Document possible extensions only.
+Do not build features, prototypes, stubs, interfaces, billing or
+infrastructure for a paid offering. Do not start a commercial pilot or
+change licensing. Continue the free work, including checks of provider
+costs, distribution rights and self-hosted recovery.
+
+The Lead and H must record acceptance of the entire free plan against
+the [work register](orche-2.0-work.csv) and the remaining requirements
+in this plan. Cover all supported platforms, client combinations,
+selected options and required checks, including work without an estimate.
+Record decisions and explain why any excluded alternatives do not apply. A blocked,
+deferred or unverified free requirement stays open. Neither Windows QA1,
+a release nor a merge closes that scope. Require a separate decision
+from the project owner before starting any commercial work.
+
+Reserve only the existing boundaries in [Table A.5](#distribution-and-independent-operation).
+
+- **Advice.** At the ADM1 decision, F/E could accept a recommendation
+  based on permitted aggregates. Local policy stays authoritative.
+- **Operation.** A/F could operate the same ADM2 issuer. Losing that
+  operator preserves Local and the existing rules for shared starts.
+- **Reporting.** An organization could receive authorized EVA2 totals.
+  This grants no access to another organization and cannot change
+  BIL1–3 funding, permissions or reservations.
+
+Keep these options out of the free estimates. No new task, dependency,
+model call or service is needed to reserve them.
+
 ### December 22 delivery reconciliation
 
 - A/H — Distribution candidate preparation shipped in [PR #148](https://github.com/applicate2628/Orche/pull/148).
@@ -88,15 +2720,14 @@ checkpoints, not instructions to repeat completed work or a second queue.
 
 ### December 27 historical work review
 
-The [task sheet](orche-2.0-work.csv) remains the delivery queue. These are
-candidate inputs to its existing owners. A clean application check on an
-earlier revision leaves behavior, review and publication open. Recheck the
-receiving revision before integrating a candidate.
+[PR #200](https://github.com/applicate2628/Orche/pull/200) delivered the
+Windows validation correction, CFG1 and the EVA1 corpus. The first two rows
+record their acceptance criteria. The remaining rows are follow-up work.
 
-| Existing owner | Candidate to examine | Acceptance on the receiving revision |
+| Existing owner | Scope | Acceptance on the receiving revision |
 | --- | --- | --- |
-| Windows package validation | Compare stable observations of a file through its path and its open handle. | Accept an unchanged file when the two clocks differ. Detect replacement and changes within either observation stream. Reuse the Windows validation tests. |
-| CFG1 and EVA1 | Review the read-only comparison and offline corpus together. Keep their acceptance decisions separate. | For CFG1 compare the five input layers, six presets and missing settings on both clients without writes. For EVA1 keep the participant input separate from expected results and reproduce both cases before measuring EVA2. |
+| Windows package validation | Shipped in #200. Compare stable observations through the path and open handle. | Accept an unchanged file when the two clocks differ. Detect replacement and changes within either observation stream. Reuse the Windows validation tests. |
+| CFG1 and EVA1 | Shipped in #200. Keep the two source results separate from live evaluation. | For CFG1 compare the five input layers, six presets and missing settings on both clients without writes. For EVA1 keep the participant input separate from expected results and reproduce both cases before measuring EVA2. |
 | OPS1 and RUN3 | Reconcile interrupted pipe handoff against [#175](https://github.com/applicate2628/Orche/pull/175) and [#183](https://github.com/applicate2628/Orche/pull/183). The historical patch conflicts with the receiving code. | Exercise both sides of the handoff, an interrupted close and descriptor reuse. Only the current owner may settle a handle. Keep the SDK work in [#199](https://github.com/applicate2628/Orche/pull/199) distinct. |
 | HUB1 | Distinguish a failed observation from a successful empty service list. MCPHub owns consistency of its cached rows and error. | Exercise both results through the optional adapter. Opening Orche stays passive. Verify Orche still works with the adapter disabled. |
 
@@ -120,8 +2751,8 @@ repository. Preserve any unique or actively used state and record the
 remaining owner and reason. A missing Git directory or matching file
 alone cannot settle ownership. A read-only chat needs no checkout.
 
-Count the accepted portion of each task once. Keep the current estimates
-until the receiving checks establish the remaining scope and measured cost.
+Count accepted work once. The following December 27 estimates describe
+their original scope. Use the [current order](#delivery-sequence) for new work.
 
 ### December 27 requirements reconciliation
 
@@ -843,8 +3474,8 @@ on the bridge fixture. No combined draft result is claimed.
 
 **Decision.** Deliver the [three-tab desktop](#approved-workbench) as a
 separate Orche client. Keep MCPHub independently installable and useful.
-Budget **144–262 person-days for Windows alone** or **153–280 including the
-optional connector**. The [offline mockup](../assets/orche-desktop-workbench.html)
+The December 27 baseline was **139–254 person-days for Windows alone** or
+**148–272 including the optional connector**. The [offline mockup](../assets/orche-desktop-workbench.html)
 records the accepted interactions. Download it and open the file locally.
 All machines, loads, prices, results and permissions in it are examples.
 The mockup implements no native client and communicates with neither product.
@@ -854,74 +3485,118 @@ The mockup implements no native client and communicates with neither product.
 
 #### Desktop delivery order
 
-Start from [Orche 33e5af28](https://github.com/applicate2628/Orche/tree/33e5af28d498637ca02e627bcdd9968485f6dcbd)
-and [Table 15](#remaining-delivery-options). The [task sheet](orche-2.0-work.csv)
-retains the original 82 tasks and adds six with no invented requirement IDs.
-All 1,060 historical assessments and their mappings stay unchanged. Exclude
-FIX1–5 once. Sum the two endpoints separately, using eight hours per day.
-These are estimates of engineering work, including checks and review.
-They do not predict calendar time or deduct unmeasured savings.
+Tables 16a–19 use the [December 30 task sheet](orche-2.0-work.csv).
+It has 94 rows and 153 prerequisite links. The previous 92 rows kept
+their requirement IDs. RUN3 and RUN5 grew and QA1 now requires ADM2. Eleven rows now have scope
+`Windows accepted` and contribute zero remaining effort. Select exact scope
+`Windows` and optionally `Hub`. Use eight hours per person-day. The estimates
+include checks and review. They measure engineering effort, not elapsed time.
 
-**Table 17. Increment above the previous 37 Windows tasks, person-days**
+Reproduce the two totals from the repository root with the existing
+[task command](../scripts/maintenance/task_checks.py). The estimate includes
+each open prerequisite once. It rejects cycles, unknown tasks and unpriced
+decisions or units. It never runs checks or changes a task's status.
+
+```sh
+python scripts/maintenance/task_checks.py --estimate QA1
+python scripts/maintenance/task_checks.py --estimate QA1 HUB3
+python scripts/maintenance/task_checks.py --breakdown QA1
+python scripts/maintenance/task_checks.py --breakdown QA1 HUB3
+```
+
+The breakdown groups the same tasks by primary work type. It validates
+both ends of each range against the sum of changes and checks. The last
+line lists tasks with no open prerequisites in the sheet. Check ownership
+and shared files before starting them in parallel. Review is included
+in the checks column even for implementation tasks. See Table 19.
+
+**Table 16a. Reconciliation of the standalone Windows estimate**
+
+| Step | Change in tasks | Change in person-days | Remaining |
+| --- | ---: | ---: | ---: |
+| [Desktop baseline](https://github.com/applicate2628/Orche/pull/197) after [FIX1–5](https://github.com/applicate2628/Orche/pull/196) | — | — | 40 · 144–262 |
+| [RUN1](https://github.com/applicate2628/Orche/pull/195) terminal identity and stop validation | −1 | −2 to −4 | 39 · 142–258 |
+| [RUN4](https://github.com/applicate2628/Orche/pull/198) scoped read command | −1 | −3 to −5 | 38 · 139–253 |
+| [CFG1 and EVA1](https://github.com/applicate2628/Orche/pull/200) settings comparison and offline controls | −2 | −9 to −16 | 36 · 130–237 |
+| CLS1 classification, AST1 assistant use and HYG1 project hygiene | +3 | +10 to +20 | 39 · 140–257 |
+| [RUN2](https://github.com/applicate2628/Orche/pull/199) shared request boundary | −1 | −1 to −3 | 38 · 139–254 |
+| Expand RUN3 and RUN5 for Teams | 0 | +8 to +15 | 38 · 147–269 |
+| ADM1 local fairness and adaptive control | +1 | +17 to +33 | 39 · 164–302 |
+| ADM2 two-PC issue and recovery | +1 | +15 to +28 | 40 · 179–330 |
+| ROU1 ordinary caller floors and write limits | −1 | −3 to −5 | **39 · 176–325** |
+
+The 18–33 days removed are prior estimates of delivered scope. No saving in
+human labor is inferred. EVA2 still requires isolated participant inputs,
+actual attempts, matched quality, retries, cost and time through acceptance.
+Historical evidence IDs retain their original assessment revision.
+
+**Table 17. Added work by scope, person-days**
 
 | Task | What the earlier estimate did not cover | Changes | Checks | Total |
 | --- | --- | ---: | ---: | ---: |
 | OBS1 | Read resource and execution samples across up to three prepared PCs using one existing authorized transport. Include unavailable counters and late replies. | 3–6 | 2–4 | 5–10 |
 | GUI6 | Join attention, host load and aligned agent intervals. Retain one selection across views. | 2–4 | 1–2 | 3–6 |
 | BIL3 | Reserve a limit for one metered probe, handle contention and reconcile an uncertain charge. | 2–4 | 1–2 | 3–6 |
-| **Standalone increment** | **No dependency on Hub** | **7–14** | **4–8** | **11–22** |
+| **Earlier standalone increment** | **Already in the 39-task baseline** | **7–14** | **4–8** | **11–22** |
+| CLS1 | Four intent classes at one caller, with a profile-change control. | 2–4 | 1–2 | 3–6 |
+| AST1 | One chat and one cited review, including missing access and a refused effect. | 1–2 | 2–4 | 3–6 |
+| HYG1 | One lifecycle preview and a reversible cleanup check with interrupted and changed inputs. | 2–4 | 2–4 | 4–8 |
+| **New standalone increment** | **Additional work beyond the 36 remaining tasks** | **5–10** | **5–10** | **10–20** |
 | HUB1 | Opt-in status adapter, explicit diagnostic consent and safe handoff to an independent panel. | 2–4 | 1–2 | 3–6 |
 | HUB2 | Bind one of two read operations to a single prepared client, server and attempt. Confirm inventory, return path and uncertain outcomes. | 2–4 | 2–4 | 4–8 |
 | HUB3 | Verify both installation orders, version skew, detach, upgrade and removal on Windows. | 0 | 2–4 | 2–4 |
 | **Optional connector** | **Orche integration work only** | **4–8** | **5–10** | **9–18** |
 
-The earlier 5–10 day sketch covered a status display and one read path.
-Handoff and probe semantics add 1–2, the second selection and loss checks
-add 1–2, and cross-product receiving adds 2–4. Replace that sketch with
-9–18. Keep MCP1–3 (9–16), GUI0–5 (26–45), RUN3–5, the model probes and
-QA1 inside the old 133–240. Existing GUI2 owns the basic tree and preview.
-GUI6 owns the linked views, and GUI5 receives the expanded window.
-The seven GUI tasks alone cost 29–51. GUI5 with its distinct open
-predecessors costs 106–188 across 28 tasks, already within Windows.
+The estimates assume existing owners and prepared clients. The lower
+end covers their ordinary paths and specified controls. The upper end
+allows for integration and rework at those boundaries. Seven GUI tasks
+account for 29–51 days. GUI5 plus distinct open predecessors spans 25
+tasks and 105–188 days, already included. MCP1–3 are Orche tool controls
+even when the optional Hub connector is absent.
 
 **Table 18. Delivery milestones, cumulative open tasks and person-days**
 
 | Milestone | Add these targets with all predecessors | Standalone | With connector |
 | --- | --- | ---: | ---: |
-| 1. Read projects and evidence | GUI0 | 3 · 12–20 | 3 · 12–20 |
-| 2. Explain route, limits and host load | CFG1, GUI2, OBS1, BIL3, optionally HUB1 | 14 · 48–84 | 15 · 51–90 |
-| 3. Follow real workers and returns | INT1, INT2, INT4, GUI6 | 23 · 74–135 | 24 · 77–141 |
-| 4. Migrate and restore settings | CFG3 | 29 · 102–183 | 30 · 105–189 |
-| 5. Reopen, cancel and review | GUI5, optionally HUB2 | 32 · 115–207 | 34 · 122–221 |
-| 6. Check Copilot and both submodel pilots | INT3, INT6 | 36 · 126–229 | 38 · 133–243 |
-| 7. Receive the selected build | QA1, optionally HUB3 | **40 · 144–262** | **43 · 153–280** |
+| 1. Read projects and evidence | GUI0 | 2 · 9–15 | 2 · 9–15 |
+| 2. Explain route, limits and host load | GUI2, OBS1, BIL3, optionally HUB1 | 12 · 41–73 | 13 · 44–79 |
+| 3. Follow workers and team replies | INT1, INT2, INT4, GUI6 | 20 · 73–135 | 21 · 76–141 |
+| 4. Migrate and restore settings | CFG3 | 26 · 101–183 | 27 · 104–189 |
+| 5. Reopen, cancel and review under adaptive admission | GUI5, ADM1, optionally HUB2 | 30 · 131–240 | 32 · 138–254 |
+| 6. Check Copilot, both submodel pilots and the two-PC grant | INT3, INT6, ADM2 | 34 · 156–287 | 36 · 163–301 |
+| 7. Receive the build including assistants and cleanup | QA1, optionally HUB3 | **39 · 176–325** | **42 · 185–343** |
 
 For each column take the union through that row, following `requires`
-recursively. Never add cumulative rows. QA1 closes the independent product.
-HUB3 is separate and cannot hold up QA1. Start RUN4 alongside CFG1,
-OWN1, ROU1 and EVA1. The longest internal chain still runs from CFG1
-through CFG2, OWN4, CFG3, GUI3 and GUI5 to QA1 (35–62 days before waits).
+recursively and stopping at accepted rows. Sum low and high separately.
+Never add cumulative rows. QA1 includes AST1, HYG1 and ADM2. HUB3
+cannot hold up QA1. Start GUI1, RUN3, OBS1, OWN1, CLS1 and BIL1 in
+parallel on disjoint surfaces. The longest dependency path through ROU2,
+BIL2, BIL3, ADM1, ADM2 and QA1 totals 51–95 person-days including
+CLS1 at both bounds. This excludes waits and resource
+contention. Partial code receives no extra discount.
 
 **Table 19. Current Windows composition in the task sheet**
 
-| Primary type | Tasks including connector | Changes | Checks and review | Total |
+| Primary type | Tasks | Changes | Checks and review | Total |
 | --- | ---: | ---: | ---: | ---: |
-| Behavior | 19 | 43–77 | 27–48 | 70–125 |
-| Integration | 15 | 29.5–57 | 23.5–44 | 53–101 |
-| Refactoring | 4 | 7.5–13 | 3.5–7 | 11–20 |
-| Dedicated checks | 5 | 0 | 19–34 | 19–34 |
-| **Windows + Hub** | **43** | **80–147** | **73–133** | **153–280** |
-| Windows scope alone | 40 | 76–139 | 68–123 | 144–262 |
+| Behavior | 19 | 56–102 | 35–64 | 91–166 |
+| Integration | 16 | 38.5–73 | 31.5–60 | 70–133 |
+| Refactoring | 1 | 2–3 | 1–2 | 3–5 |
+| Dedicated checks | 3 | 0 | 12–21 | 12–21 |
+| **Windows alone** | **39** | **96.5–178** | **79.5–147** | **176–325** |
+| Optional connector integration | 2 | 4–8 | 3–6 | 7–14 |
+| Optional connector checks | 1 | 0 | 2–4 | 2–4 |
+| **Windows + Hub** | **42** | **100.5–186** | **84.5–157** | **185–343** |
 
-Filter `Windows` excluding FIX1–5, optionally add `Hub`. With both scopes,
-including Operations reaches 48 tasks and 179–332 days. Adding Matrix
-reaches 55 and 240–456 before qualification units, or **266–508** with
-52 OSQA checks. All 78 open fixed estimates total **407–785**, or
-**433–837** with the same 52 checks. Subtract 9–18 for each standalone
-scenario. Keep [Table 8](#scope-beyond-the-windows-candidate) boundaries
-for PLT7, three unpriced decisions and other optional work. No second host
-writer, hosted telemetry, new transport, unrestricted tools, new Hub
-identity or rewrite of either frontend is included.
+With the connector, Operations takes the total to 47 tasks and 211–395 days.
+Adding Matrix reaches 54 and 272–519 before qualification units, or
+**298–571** with 52 OSQA checks. SRV1 adds 1–2 days of contract work and
+1–2 days of testing only in Advanced. All 78 open fixed estimates total
+**441–852**, or **467–904** with the 52 checks. Subtract 9–18 for each
+standalone scenario. The two unit prices and three unsized decisions remain
+separate. Keep the [scope limits](#scope-beyond-the-windows-candidate)
+for additional providers, codecs and platforms. No unrestricted tool access,
+new server implementation or MCPHub-owned development is included.
 
 Re-estimate after sampling one disconnected PC, testing an installed
 client's exact tool visibility and exercising both upgrade orders. Record
@@ -947,7 +3622,7 @@ model access, subscription use, spending or publication authority changes here.
 #### Decisions and boundaries
 
 Keep the [current outcome register](#outcome-register). Carry forward the
-August design's one logical Lead, replaceable clients, sparse target intent,
+August design's one logical Lead per independent assignment, replaceable clients, sparse target intent,
 scoped tool grants and migration parity. Reconcile those behaviors against
 today's owners. Do not recreate a second package graph, scheduler, permission
 matrix, method engine, journal, configuration cascade or mandatory proxy.
@@ -958,9 +3633,9 @@ the first offline slice.
 
 | Decision | Proposed boundary | Rejected shortcut and observable consequence |
 | --- | --- | --- |
-| Task and coordination | Lead owns fit and scope. Select one host-led or SDK-led coordinator for the run. The accepted skill still owns its deliverable. | A second scheduler or two active Leads can repeat a write. |
+| Task and coordination | Lead owns fit and scope. Select one host-led or SDK-led coordinator for the run. The accepted skill still owns its deliverable. | A second scheduler or two active Leads for the same run can repeat a write. |
 | Client and model | Describe host, agent runtime and transport separately from the inference provider, endpoint, API dialect, wire model, effort, access method and billing source. | Inferring destination, pricing or trust from a client, key shape, model prefix or local proxy loses essential facts. |
-| Execution and conversion | Reuse the existing dispatch, supervisor and receiving owners. Input and output codecs translate only at a proven mismatch. SDK, CLI and ACP are agent interfaces. MCP is a tool interface. | A gateway cannot add unsupported tools, spawn, observation, cancellation or session continuity. |
+| Execution and conversion | Reuse the existing dispatch, supervisor and receiving owners. Input and output codecs translate only at a proven mismatch. A direct API defines an operation. SDKs and CLIs expose it. ACP controls a particular agent. A2A delegates to an autonomous peer. MCP exposes tools. Standard I/O and HTTP carry messages. Embedding a client changes placement. | A gateway cannot add unsupported tools, spawn, observation, cancellation or session continuity. |
 | Role and effort | Derive task requirements first. Compare admitted exact profiles. Keep model capability, native reasoning effort, runtime work and concurrency separate. | Do not relabel unavailable effort as high, flatten Max or equate unknown with a match. |
 | Permissions | Keep [subscription eligibility](provider-access-policy.md) local to the actual subscription operation, including membership keys. A developer API or local route skips that filter. Check account, budget, trust, data and capabilities separately. | A permissive API route cannot grant use of subscription credit, access to project data or publication rights. |
 | State and presentation | Keep [work state and ledger](work-item-execution-tracking.md) authoritative. CLI and desktop read the same effective values, causes, observation times and operation results. | Closing, refreshing or reconnecting the UI must not create a second attempt. |
@@ -1058,7 +3733,7 @@ revision and affected behavior.
 | 7. Protocol compatibility (F · adapter authors and QA) | 2 for fixtures. Require 5 and applicable fixes from 6 only for affected client trials | Compare native controls and directed conversions across three formats. Assert exact failure phase, no hidden retry, account change or duplicate tool result. |
 | 8. User workflows (B, E, F · product and UI owners) | Event counts can start now, 2 for preview, 4–7 as relevant for effects | Show selected task, host, root, revision, decision and reasons. Preserve focus, edits and last observation across refresh. A successful conversion can coexist with a denied route. Reconnect without replay. |
 | 9. Client qualification (C, D, F, H · execution and QA owners) | 2, 5, relevant 6–7 and separate permission for live work. Add 3 only for quality comparisons | Qualify each client, operation and endpoint separately, then validate the independent task result. A package, endpoint or connection alone proves none of these. |
-| 10. Recovery and release (A, D, E, H · lifecycle and release owners) | Only selected delivered slices | Verify cancellation, child settlement, restart, independent acceptance and receiving. Distinguish scan, execution admission, publication, install and observed use. Outcome 6 first requires a stopped writer and verified exclusion. |
+| 10. Recovery and release (A, D, E, F, H · lifecycle and release owners) | Only selected delivered slices | Verify Teams, adaptive admission on one and two PCs, cancellation, child settlement, restart, independent acceptance and receiving. Distinguish scan, execution admission, publication, install and observed use. Outcome 6 first requires a stopped writer and verified exclusion. |
 
 #### Desktop client and acceptance
 
@@ -1254,8 +3929,7 @@ blocks its own support claim only.
 
 These 8–16 days assume existing Go and web owners, one supported Windows
 target and focused Hub tests. They are an independent planning allowance,
-outside the Orche task sheet. Both product scopes together would cost
-161–296 days if all three additions were commissioned. Until then support
+outside the Orche task sheet. Until the Hub work is commissioned support
 explicit diagnostics and manual panel selection where necessary. Qualify
 an automatic passive read or precise navigation only after its contract
 exists. This plan commissions no Hub changes.
@@ -1312,22 +3986,25 @@ qualification, not an installed or tested desktop stack.
   keep settings, authorization, execution, cancellation and recovery. No new
   daemon or database. Keep the existing Python SDK boundary during Rust migration.
 - Start slice 8 with a read-only window independent of route changes.
-  Use [rollup](work-item-execution-tracking.md#roll-up-ledger-events) for
-  per-item event counts and aggregate evidence coverage. `totalRuns` counts
-  included events. It cannot establish active agents, progress, spend or
-  parentage. Use explicit Goal observation for enrolled goals only. Require an
+  Use the [version 1 overview](work-item-execution-tracking.md#scoped-read-overview-version-1)
+  for per-item event counts and evidence links. `totalRuns` counts included
+  events. It cannot establish active agents, progress, spend or parentage.
+  Use explicit Goal observation for enrolled goals only. Require an
   authoritative read for any other live fields before showing them.
 - Begin with explicit refresh, one outstanding read and coalesced requests.
-  Bind the response to the selected root, source and request generation.
-  Discard late results. Never substitute the previous root's data. Keep the
-  last complete same-scope snapshot marked stale on errors, with observation
-  time and cause. A nonzero `malformedLines` means incomplete even on exit 0.
-  At the reviewed revision, an absent active directory and an empty one
-  both yield zero items. One item without a ledger yields zero events and
-  zero errors. A zero-byte ledger and a truncated record each yield one
-  error. Have the read owner distinguish source availability from completeness
-  per scope. Until then, report only what was observed. Never diagnose a
-  specific parse error or infer idle workers from these counts.
+  Bind each response to the selected host, root, source and request generation.
+  Discard late results. Preserve the last complete same-scope observation
+  separately with its time and the new failure. Distinguish complete, empty,
+  missing, incomplete and stale. An unknown count stays unknown. A partial
+  collection may still have useful individual rows. The read command shipped
+  in #198. The [desktop preview](../native/desktop/README.md) accepts a
+  single snapshot or uses an explicitly selected local interpreter and
+  Orche checkout to read projects on demand. Repeated requests coalesce.
+  Arrow keys, Home and End navigate tasks locally. Live mode adds F5
+  for refresh and Ctrl+PageUp or Ctrl+PageDown for project switching.
+  Keep GUI1 and GUI0 open until an isolated window confirms keyboard
+  focus, scrolling, refresh after row removal and visual continuity.
+
 - Preview the effective change using the resolver. Keep recipients, funding,
   data scope and material changes visible without expanding diagnostics.
   Save through the existing owner after checking source revisions, then
@@ -1670,7 +4347,7 @@ before work; archive it only after verifying its actual closure conditions.
 | 2026-11-21 Windows Job handle preparation | Windows Job request/receipt owner. | Qualify exact request admission and an authoritative pre-create result with no child start; preserve ambiguous historical outcomes. |
 | 2026-12-04 Windows Go test receipt | Process supervision: [scope of installed helpers](../INSTALL.md#codex-install-details). The consuming project qualifies its own caller. | Bind the caller, executable, module and source. Within the original deadline, prove exit 0, end of stream and reader closure separately for both outputs, and zero active processes in the original Job before closing its handle. Exclude forced termination and uncertain cleanup. |
 | 2026-11-14 Windows Job close-on-pending | Existing capture/application owner; Global Lead helper is a matching source surface, not confirmed incident ownership. | Resolve ownership, verify pending versus settled outcomes and cleanup on the affected path, or document the verified external disposition. |
-| 2026-11-04 standalone Codex instruction budget | Instruction installer and governance owners; deferred until after Rust/SDK. | Verify standalone installed loading and behavior without relying on a global install or raising limits. |
+| 2026-11-04 standalone Codex instruction budget | [P0 instruction work](#instruction-budget-and-enforcement) · G and A with H. Start alongside Rust qualification. | Verify standalone installed loading and behavior without relying on a global install or raising limits. |
 
 The already archived receiver-reachability defect (PR55) stays closed.
 The 2026-11-23 active-only audit summary (PR58) is also archived. The installed
@@ -2125,6 +4802,9 @@ recorded behavior, not selection, file opening or a successful tool return,
 demonstrates application of a skill.
 
 ## Terms and Abbreviations
+
+- P0, P1 and P2 indicate immediate, subsequent and later migration priorities.
+- KiB means 1,024 bytes. UTF-8 is the text encoding used for byte counts.
 
 - MCP means Model Context Protocol, the interface used here for tools.
 - MCPHub is the independent local service manager in the mcp-local-hub project.

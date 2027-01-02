@@ -21,6 +21,11 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
+if __package__ == "scripts.sdk_execution":
+    from ..process_supervision.codex_stages import AnswerDeltas
+else:
+    from process_supervision.codex_stages import AnswerDeltas
+
 from ._async import drain_owned
 from .codex_tools import CodexMcpScope, CodexMcpScopeError, MAX_SERVERS
 from .contracts import (
@@ -436,6 +441,7 @@ class CodexReviewAdapter:
         provider_status = None
         final_items: dict[str, dict[str, Any]] = {}
         pending_items: set[str] = set()
+        deltas = AnswerDeltas()
 
         def capture(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
             nonlocal total_bytes, capture_error
@@ -630,7 +636,8 @@ class CodexReviewAdapter:
                     # UnknownNotification. Preserve those bytes, never infer success.
                     if hasattr(payload, "params"):
                         capture(method, _object(payload.params))
-                        if method in {"turn/started", "turn/completed", "item/started", "item/completed", "thread/tokenUsage/updated", "model/rerouted"}:
+                        if method in {"turn/started", "turn/completed", "item/started", "item/completed",
+                                      "item/agentMessage/delta", "thread/tokenUsage/updated", "model/rerouted"}:
                             raise AdapterError("unknown_or_invalid_notification")
                         continue
                     payload = _object(payload)
@@ -648,6 +655,10 @@ class CodexReviewAdapter:
                         item_id = _identifier(_object(payload.get("item")).get("id"))
                         if item_id not in final_items:
                             pending_items.add(item_id)
+                    elif method == "item/agentMessage/delta":
+                        item_id = _identifier(payload.get("itemId"))
+                        if item_id in final_items or not deltas.append(item_id, payload.get("delta")):
+                            raise AdapterError("inconsistent_answer_stream")
                     elif method == "item/completed":
                         accept_item(_object(payload.get("item")))
                     elif method == "thread/tokenUsage/updated":
@@ -662,6 +673,8 @@ class CodexReviewAdapter:
             if self._approval_requested:
                 raise AdapterError("unexpected_approval_request")
             if status == "completed":
+                if not deltas.matches(final_items):
+                    raise AdapterError("inconsistent_answer_stream")
                 # Match the official SDK's final-message selection, including its
                 # supported phase-less compatibility form; no prose verdict parser.
                 messages = [item for item in reversed(tuple(final_items.values())) if item.get("type") == "agentMessage"]

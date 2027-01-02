@@ -54,8 +54,11 @@ def _stage(repo: Path, path: str, content: str) -> None:
 
 
 def _gate(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = _env()
+    env.pop("PYTHONDONTWRITEBYTECODE")
+    env["PYTHONPYCACHEPREFIX"] = str(repo / "cache")
     return subprocess.run(
-        [sys.executable, "-B", str(GATE), *args], cwd=repo, env=_env(),
+        [sys.executable, "-B", str(GATE), *args], cwd=repo, env=env,
         text=True, encoding="utf-8", capture_output=True, check=False,
     )
 
@@ -96,7 +99,7 @@ def test_invalid_indexed_notes_rejected_with_valid_working_copy(repo: Path) -> N
 def test_scanner_failure_precedes_exemption_and_notes(repo: Path) -> None:
     _stage(repo, "scripts/changed.py", "# Synthetic change\n")
     scanner = repo / "src.codex/skills/lead/scripts/check-publication-safety.py"
-    scanner.write_text("raise SystemExit(7)\n", encoding="utf-8")
+    scanner.write_text("import sys\nraise SystemExit(7 if sys.dont_write_bytecode else 8)\n", encoding="utf-8")
     assert _gate(repo, "--release-notes-exempt", "reviewed local hygiene").returncode == 7
 
 

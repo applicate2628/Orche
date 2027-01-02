@@ -232,7 +232,7 @@ RUNTIME_HELPERS = (
     "validate-work-item-state.py",
     "validate-work-item-state.sh",
     "validate-provider-prompt-projections.py",
-) + SDK_RUNTIME_HELPERS
+) + SDK_RUNTIME_HELPERS + ("process_supervision/codex_stages.py",)
 CODEX_RUNTIME_HELPERS = ("check-hook-health.py", "universal_hooks_manifest.py")
 TRANSPORT_PROJECTION_FILES = (
     "model_routing/launch_policy.py",
@@ -245,7 +245,7 @@ TRANSPORT_PROJECTION_FILES = (
     "invoke-grok-prompt.py",
     "external-prompt-governance.md",
     "external-role-taxonomy.v1.json",
-) + SDK_RUNTIME_HELPERS
+) + SDK_RUNTIME_HELPERS + ("process_supervision/codex_stages.py",)
 TRANSPORT_PROJECTION_MANIFEST = "provider-prompt-projections.v1.json"
 _CLAUDE_TRANSPORT_LAYOUT_NAME = ".orche-claude-transport-layout.v1.json"
 _CLAUDE_TRANSPORT_LAYOUT_PAYLOAD = b'{"schema":"orche.claude-independent-transport.v1"}\n'
@@ -895,7 +895,7 @@ def _parser(provider: str, *, prog: str | None = None) -> argparse.ArgumentParse
         ),
     )
     parser.add_argument("--update-owned-lead", action="store_true",
-                        help="Global Codex only: update the existing owned Lead, its composed runtime and receipts")
+                        help="Codex only: update the owned Lead and receipts at this Git root or with --global")
     parser.add_argument("--update-owned-skill", action="append", default=[], metavar="NAME",
                         help="Global Codex only: update one already owned non-Lead skill and its receipts")
     parser.add_argument("--reconcile-owned-skill-member", action="append", metavar="RELATIVE",
@@ -909,6 +909,9 @@ def _parser(provider: str, *, prog: str | None = None) -> argparse.ArgumentParse
     parser.add_argument("--dry-run", "-DryRun", action="store_true")
     parser.add_argument("--allow-unsafe-target", "-AllowUnsafeTarget", action="store_true")
     parser.add_argument("--no-hypothesis-hook", "-NoHypothesisHook", action="store_true")
+    parser.add_argument("--staged-codex-instructions", nargs=2, type=Path, action="append",
+                        metavar=("DISPATCHER", "REFERENCE"),
+                        help="Fresh managed Codex review/resume only: install one reviewed projection across global and project")
     parser.add_argument("--standalone-instructions", action="store_true",
                         help="Keep complete project instructions even with a matching native global policy")
     parser.add_argument(
@@ -956,7 +959,7 @@ def _repo_root(script: Path) -> Path:
     return script.resolve().parent.parent
 
 
-def _git_root() -> Path:
+def _git_root(*, required: bool = False) -> Path:
     proc = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
         capture_output=True,
@@ -965,6 +968,8 @@ def _git_root() -> Path:
         errors="replace",
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
+    if required and (proc.returncode != 0 or not proc.stdout.strip()):
+        raise ValueError("owned project Lead requires an existing Git worktree")
     return Path(proc.stdout.strip()).resolve() if proc.returncode == 0 else Path.cwd().resolve()
 
 
@@ -2164,7 +2169,9 @@ def _installer_failure_text(error: BaseException) -> str:
                     "copy-close", "scalar-parent-close", "descriptor-read-reset", "scalar-close", "scalar-acquisition",
                     "file-copy", "file-acquisition", "file-close", "construction", "disposal-close", "snapshot-acquisition",
                     "residual-creator", "retention-acquisition", "migration-stage", "capability", "prepared", "projection-set", "security-creation",
-                    "reviewed-document-manifest", "reviewed-document-predecessor", "reviewed-document-token", "reviewed-document-alias"}
+                    "reviewed-document-manifest", "reviewed-document-predecessor", "reviewed-document-token", "reviewed-document-alias",
+                    "reviewed-receipt-missing", "reviewed-receipt-unclaimed",
+                    "reviewed-document-section", "reviewed-document-residual"}
         def safe_context(value):
             return value if type(value) is str and value in contexts else "unavailable"
         filesystem_types = (
@@ -8385,7 +8392,12 @@ def _target(provider: str, args: argparse.Namespace) -> tuple[str, Path, Path | 
         project = target.parent
     else:
         mode = "repo"
-        project = _git_root()
+        if getattr(args, "update_owned_lead", False):
+            project = _git_root(required=True)
+            if project != Path.cwd() or not (project / ".git").exists():
+                raise ValueError("run the selected Lead update at the project root")
+        else:
+            project = _git_root()
         target = project / suffix
     target = Path(os.path.abspath(target))
     if mode != "global":
@@ -10384,7 +10396,8 @@ def _preflight_native_regular_file(path: Path, relative: Path) -> bytes | None:
         or _is_reparse_metadata(metadata)
     ):
         raise ValueError(f"E_CREATE_ONLY_TYPE_COLLISION: {relative}")
-    return path.read_bytes()
+    with _held_local_input(path, metadata, metadata.st_size) as (payload, _):
+        return payload
 
 
 def _read_native_config_selection(config_path: Path, transaction: _InstallTransaction,
@@ -10605,9 +10618,62 @@ def _migrate_native_role_controls(payload: bytes, parsed: dict[str, Any], profil
         return None
 
 
+def _check_native_role_directory(target_agents: Path) -> None:
+    try:
+        target_metadata = target_agents.lstat()
+    except FileNotFoundError:
+        return
+    if (
+        not stat.S_ISDIR(target_metadata.st_mode)
+        or target_agents.is_symlink()
+        or _is_reparse_metadata(target_metadata)
+    ):
+        raise ValueError("E_CREATE_ONLY_TYPE_COLLISION: agents")
+    for entry in sorted(os.scandir(target_agents), key=lambda candidate: candidate.name):
+        if entry.name == CODEX_ROLE_MANIFEST:
+            raise ValueError(f"E_CREATE_ONLY_COLLISION: agents/{entry.name}")
+
+
+def _preview_native_role(name: str, expected: dict, actual: object, installed_digest: str | None,
+                         stock_digest: str, receipt: dict, *, collision: bool = False) -> None:
+    """Show observed evidence only. A stock file or matching claim grants no authority."""
+    if installed_digest is None:
+        file_state = "missing"
+    elif installed_digest == stock_digest:
+        file_state = "stock"
+    elif (installed_digest in _STOCK_NATIVE_ROLE_MIGRATION_SHA256.get(name, ())
+          or installed_digest == _ASTRA_62_FACTORY_ROLES.get(name)):
+        file_state = "prior"
+    else:
+        file_state = "edited"
+    if collision:
+        registration = "foreign"
+    elif actual is None:
+        registration = "missing"
+    elif actual == expected:
+        registration = "stock"
+    elif actual in _STOCK_NATIVE_ROLE_REGISTRATION_PRIORS.get(name, ()):
+        registration = "prior"
+    else:
+        registration = "edited"
+
+    def claim(recorded, observed):
+        if recorded is None:
+            return "unclaimed"
+        return "match" if recorded == observed else "drift"
+
+    native = get_client("codex")["native_config"]
+    file_key = (Path(native).parent / expected["config_file"]).as_posix()
+    roles = receipt.get("configs", {}).get(native, {}).get("roles", {})
+    print(f"  [dry-run] Native role {name} file={file_state} registration={registration} "
+          f"file-claim={claim(receipt.get('files', {}).get(file_key), installed_digest)} "
+          f"registration-claim={claim(roles.get(name), actual)}")
+
+
 def _preflight_codex_native_roles(
     root: Path, source_agents: Path, target_agents: Path, config_path: Path,
     *, prior_factory_pair: tuple[tuple[Path, str], ...] = (),
+    preview_record: dict | None = None,
 ) -> _CodexNativeRolesPlan:
     """Classify the complete native-role/config change before transaction entry."""
 
@@ -10633,6 +10699,10 @@ def _preflight_codex_native_roles(
     if _uses_root_inline_table(config_text, parsed, "agents"):
         raise ValueError("E_CREATE_ONLY_CONFIG_INLINE_AGENTS")
 
+    if preview_record is not None:
+        flag = (features or {}).get("multi_agent_v2")
+        print(f"  [dry-run] Native roles multi_agent_v2={str(flag).lower() if flag is not None else 'unset'} "
+              f"receipt={'present' if preview_record else 'absent'}")
     payload = original_config
     expected_by_name = {
         registration.name: {
@@ -10649,6 +10719,15 @@ def _preflight_codex_native_roles(
             if (isinstance(actual, dict) and actual.get("config_file") == expected["config_file"]
                 and type(actual.get("description")) is str and actual["description"].strip()):
                 continue
+            if preview_record is not None:
+                # The foreign path is untrusted. Inspect only the expected manifest leaf.
+                _check_native_role_directory(target_agents)
+                role = manifest["roles"][name]
+                observed = _preflight_native_regular_file(
+                    target_agents / role["relativePath"], Path(expected["config_file"]))
+                digest = hashlib.sha256(observed).hexdigest() if observed is not None else None
+                _preview_native_role(name, expected, actual, digest, role["sha256"],
+                                     preview_record, collision=True)
             raise ValueError(f"E_CREATE_ONLY_COLLISION: agents.{name}")
         payload = _replace_stock_registration_description(
             payload, name, str(actual["description"]), str(expected["description"])
@@ -10694,21 +10773,7 @@ def _preflight_codex_native_roles(
         )
     _parse_codex_config(payload)
 
-    try:
-        target_metadata = target_agents.lstat()
-    except FileNotFoundError:
-        target_metadata = None
-    if target_metadata is not None:
-        if (
-            not stat.S_ISDIR(target_metadata.st_mode)
-            or target_agents.is_symlink()
-            or _is_reparse_metadata(target_metadata)
-        ):
-            raise ValueError("E_CREATE_ONLY_TYPE_COLLISION: agents")
-        for entry in sorted(os.scandir(target_agents), key=lambda candidate: candidate.name):
-            if entry.name == CODEX_ROLE_MANIFEST:
-                raise ValueError(f"E_CREATE_ONLY_COLLISION: agents/{entry.name}")
-
+    _check_native_role_directory(target_agents)
     role_files: list[_NativeRoleFilePlan] = []
     contract_reader = _load_module_from_path(
         "orchestrarium_native_role_contract", root / "scripts/resolve-agents-mode.py")
@@ -10727,6 +10792,9 @@ def _preflight_codex_native_roles(
             hashlib.sha256(installed).hexdigest() if installed is not None else None
         )
         source_digest = hashlib.sha256(source_payload).hexdigest()
+        if preview_record is not None:
+            _preview_native_role(name, expected_by_name[name], agents_config.get(name),
+                                 installed_digest, source_digest, preview_record)
         accepted_prior = None
         configured = False
         if installed_digest is not None and installed_digest != source_digest:
@@ -10880,39 +10948,90 @@ def _lead_receipt_bytes(digest: str, *, schema: str = _LEAD_RECEIPT_SCHEMA) -> b
                        separators=(",", ":")) + "\n").encode("utf-8")
 
 
+# FileAttributeTagInfo: OFFLINE and RECALL_ON_DATA_ACCESS. 0x40000 is
+# ambiguous EA in this info class, not an enumeration RECALL_ON_OPEN.
+_RECALL_REQUIRED_ATTRIBUTES = 0x1000 | 0x400000
+
+
+@contextmanager
+def _held_local_metadata(path: Path):
+    """Pin a Windows file and reject disguised placeholders before any data open."""
+    if os.name != "nt":
+        yield None
+        return
+    with _exposed_hook_snapshot_placeholders(), _WindowsBoundNode(path, purpose="readonly-metadata") as held:
+        attributes, tag = held.attribute_tag()
+        if tag or attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY
+                                | _RECALL_REQUIRED_ATTRIBUTES):
+            raise ValueError("invalid local input metadata")
+        yield held.proof, (attributes, tag)
+
+
+@contextmanager
+def _held_local_input(path: Path, metadata: os.stat_result, limit: int):
+    """Keep the no-recall Windows binding through final identity and content checks."""
+    if (not stat.S_ISREG(metadata.st_mode) or _is_reparse_metadata(metadata)
+            or metadata.st_size > limit):
+        raise ValueError("invalid local input metadata")
+
+    with ExitStack() as resources:
+        opened = None
+        if os.name == "nt":
+            expected = resources.enter_context(_held_local_metadata(path))
+            opened = resources.enter_context(_WindowsBoundNode(path, purpose="readonly"))
+            if (opened.proof, opened.attribute_tag()) != expected:
+                raise ValueError("local input identity")
+            observed = opened.python_metadata()
+            if not os.path.samestat(metadata, observed) or observed.st_size != metadata.st_size:
+                raise ValueError("local input identity")
+            stream = os.fdopen(opened.descriptor, "rb", closefd=False)
+        else:
+            stream = path.open("rb")
+        with stream:
+            payload = stream.read(limit + 1)
+        if len(payload) > limit:
+            raise ValueError("oversized local input")
+        if len(payload) != metadata.st_size:
+            raise ValueError("local input changed during read")
+        yield payload, opened
+
+
+@contextmanager
+def _held_receipt(path: Path, metadata: os.stat_result, limit: int):
+    def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate receipt key")
+        return result
+
+    with _held_local_input(path, metadata, limit) as (payload, opened):
+        record = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_pairs)
+        yield payload, record, opened
+
+
 def _read_lead_receipt(path: Path) -> tuple[bytes, tuple[int, int, int, int], str, str] | None:
     try:
         metadata = path.lstat()
     except FileNotFoundError:
         return None
-    if not stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode) or _is_reparse_metadata(metadata):
-        raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID")
     try:
-        payload = path.read_bytes()
-        if len(payload) > 256:
-            raise ValueError("oversized receipt")
-        def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-            result = dict(pairs)
-            if len(result) != len(pairs):
-                raise ValueError("duplicate receipt key")
-            return result
-        record = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_pairs)
-        if (not isinstance(record, dict)
-            or set(record) != {"schema", "treeSha256"}
-            or record["schema"] not in {_LEAD_LEGACY_RECEIPT_SCHEMA, _LEAD_RECEIPT_SCHEMA}
-            or not isinstance(record["treeSha256"], str)
-            or re.fullmatch(r"[0-9a-f]{64}", record["treeSha256"]) is None
-            or payload != (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8")):
-            raise ValueError("receipt shape")
-    except (UnicodeError, ValueError) as exc:
+        with _held_receipt(path, metadata, 256) as (payload, record, _):
+            if (not isinstance(record, dict)
+                or set(record) != {"schema", "treeSha256"}
+                or record["schema"] not in {_LEAD_LEGACY_RECEIPT_SCHEMA, _LEAD_RECEIPT_SCHEMA}
+                or not isinstance(record["treeSha256"], str)
+                or re.fullmatch(r"[0-9a-f]{64}", record["treeSha256"]) is None
+                or payload != (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8")):
+                raise ValueError("receipt shape")
+            identity = (metadata.st_dev, metadata.st_ino, metadata.st_mode,
+                        getattr(metadata, "st_file_attributes", 0))
+            current = path.lstat()
+            if ((current.st_dev, current.st_ino, current.st_mode,
+                 getattr(current, "st_file_attributes", 0)) != identity
+                    or current.st_size != metadata.st_size or current.st_mtime_ns != metadata.st_mtime_ns):
+                raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID")
+    except (OSError, UnicodeError, ValueError) as exc:
         raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID") from exc
-    identity = (metadata.st_dev, metadata.st_ino, metadata.st_mode,
-                getattr(metadata, "st_file_attributes", 0))
-    current = path.lstat()
-    if (current.st_dev, current.st_ino, current.st_mode, current.st_size, current.st_mtime_ns) != (
-        metadata.st_dev, metadata.st_ino, metadata.st_mode, metadata.st_size, metadata.st_mtime_ns
-    ):
-        raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID")
     return payload, identity, record["treeSha256"], record["schema"]
 
 
@@ -10973,49 +11092,43 @@ def _read_nonlead_receipt(path: Path) -> _NonLeadReceiptObservation | None:
         metadata = path.lstat()
     except FileNotFoundError:
         return None
-    if not stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode) or _is_reparse_metadata(metadata):
-        raise ValueError("E_CANONICAL_SKILLS_RECEIPT_INVALID")
     try:
-        payload = path.read_bytes()
-        if len(payload) > _NONLEAD_RECEIPT_MAX_BYTES:
-            raise ValueError("oversized receipt")
-        def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-            result = dict(pairs)
-            if len(result) != len(pairs):
-                raise ValueError("duplicate receipt key")
-            return result
-        record = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_pairs)
-        if (not isinstance(record, dict) or set(record) != {"schema", "skills"}
-            or not isinstance(record["schema"], str)
-            or record["schema"] not in {_NONLEAD_RECEIPT_SCHEMA, _NONLEAD_MEMBER_RECEIPT_SCHEMA}
-            or not isinstance(record["skills"], dict)
-            or any(not _safe_nonlead_name(name) for name in record["skills"])):
-            raise ValueError("receipt shape")
-        if (record["schema"] == _NONLEAD_MEMBER_RECEIPT_SCHEMA
-            and len({name.casefold() for name in record["skills"]}) != len(record["skills"])):
-            raise ValueError("receipt skill alias")
-        entries = []
-        for name, value in record["skills"].items():
-            if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None:
-                entries.append((name, value))
-            elif (record["schema"] == _NONLEAD_MEMBER_RECEIPT_SCHEMA
-                  and isinstance(value, dict) and set(value) == {"members"}):
-                entries.append((name, _validate_nonlead_members(value["members"])))
-            else:
-                raise ValueError("receipt entry")
-        if payload != _nonlead_receipt_bytes(record["skills"], schema=record["schema"]):
-            raise ValueError("receipt encoding")
-        current = path.lstat()
-        if (current.st_dev, current.st_ino, current.st_mode, current.st_size, current.st_mtime_ns) != (
-            metadata.st_dev, metadata.st_ino, metadata.st_mode, metadata.st_size, metadata.st_mtime_ns
-        ):
-            raise ValueError("receipt identity")
-        native_node = _InstallTransaction._capture_node(path)
-        if (native_node.data != hashlib.sha256(payload).hexdigest()
-            or native_node.python_identity != (metadata.st_dev, metadata.st_ino, metadata.st_mode,
-                                               getattr(metadata, "st_file_attributes", 0))
-            or not _InstallTransaction._point_matches(path, native_node, check_file_content=True)):
-            raise ValueError("receipt native identity")
+        with _held_receipt(path, metadata, _NONLEAD_RECEIPT_MAX_BYTES) as (payload, record, bound):
+            if (not isinstance(record, dict) or set(record) != {"schema", "skills"}
+                or not isinstance(record["schema"], str)
+                or record["schema"] not in {_NONLEAD_RECEIPT_SCHEMA, _NONLEAD_MEMBER_RECEIPT_SCHEMA}
+                or not isinstance(record["skills"], dict)
+                or any(not _safe_nonlead_name(name) for name in record["skills"])):
+                raise ValueError("receipt shape")
+            if (record["schema"] == _NONLEAD_MEMBER_RECEIPT_SCHEMA
+                and len({name.casefold() for name in record["skills"]}) != len(record["skills"])):
+                raise ValueError("receipt skill alias")
+            entries = []
+            for name, value in record["skills"].items():
+                if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None:
+                    entries.append((name, value))
+                elif (record["schema"] == _NONLEAD_MEMBER_RECEIPT_SCHEMA
+                      and isinstance(value, dict) and set(value) == {"members"}):
+                    entries.append((name, _validate_nonlead_members(value["members"])))
+                else:
+                    raise ValueError("receipt entry")
+            if payload != _nonlead_receipt_bytes(record["skills"], schema=record["schema"]):
+                raise ValueError("receipt encoding")
+            current = path.lstat()
+            if (current.st_dev, current.st_ino, current.st_mode, current.st_size, current.st_mtime_ns) != (
+                metadata.st_dev, metadata.st_ino, metadata.st_mode, metadata.st_size, metadata.st_mtime_ns
+            ):
+                raise ValueError("receipt identity")
+            if bound is not None:
+                os.lseek(bound.descriptor, 0, os.SEEK_SET)
+            native_node = _InstallTransaction._capture_node(path, bound_node=bound)
+            opening = (bound.descriptor, native_node) if bound is not None else None
+            if (native_node.data != hashlib.sha256(payload).hexdigest()
+                or native_node.python_identity != (metadata.st_dev, metadata.st_ino, metadata.st_mode,
+                                                   getattr(metadata, "st_file_attributes", 0))
+                or not _InstallTransaction._point_matches(
+                    path, native_node, check_file_content=True, borrowed_opening=opening)):
+                raise ValueError("receipt native identity")
     except (OSError, UnicodeError, ValueError) as exc:
         raise ValueError("E_CANONICAL_SKILLS_RECEIPT_INVALID") from exc
     identity = (metadata.st_dev, metadata.st_ino, metadata.st_mode,
@@ -11433,7 +11546,7 @@ def _preflight_canonical_skills(
 ) -> _CanonicalSkillsPlan:
     """Bind the complete affected set before the transaction applies any member."""
 
-    if owned_lead_only and (not global_install or member_selection is not None or claude_transport_root is not None
+    if owned_lead_only and (member_selection is not None or claude_transport_root is not None
                             or replace_unreceipted_lead_sha256 or replace_unreceipted_skill_sha256 or replace_modified_lead):
         raise ValueError("E_CANONICAL_LEAD_SELECTION_INVALID: separate existing owned Lead only")
     if select_role_projection is not None and not owned_lead_only:
@@ -13013,11 +13126,12 @@ def _codex_instruction_pack(root: Path, target: Path, shared_text: str, codex_te
 def _prepare_codex_agents(root: Path, source: Path, target: Path, *,
                          mutable_owner: _CreateOnlyMutablePath | None = None,
                          project_scope: bool = False, prefer_global: bool = False,
-                         preimages: dict[Path, str | None] | None = None) -> _DocumentResult:
+                         preimages: dict[Path, str | None] | None = None,
+                         dependencies: dict[str, _SelectedGlobalPolicy] | None = None) -> _DocumentResult:
     """Read exact inputs and propose Codex text without writing or claiming ownership."""
-    pack, _global_source = _codex_instruction_pack(
-        root, target, (root / "shared" / "AGENTS.shared.md").read_text(encoding="utf-8"),
-        (source / "AGENTS.codex.md").read_text(encoding="utf-8"), prefer_global=prefer_global)
+    texts = ((root / "shared" / "AGENTS.shared.md").read_text(encoding="utf-8"),
+             (source / "AGENTS.codex.md").read_text(encoding="utf-8"))
+    pack, global_source = _codex_instruction_pack(root, target, *texts, prefer_global=prefer_global)
     existing = (_read_owned_text(target, mutable_owner, preserve_newlines=True)
                 if preimages is None else preimages[target])
     scope = "project" if project_scope else "global"
@@ -13026,6 +13140,9 @@ def _prepare_codex_agents(root: Path, source: Path, target: Path, *,
     result, = _render_document_outcomes(
         "codex", scope, {logical_path: before},
         lambda _kind, text: _render_codex_document(text, pack))
+    if global_source is not None and dependencies is not None:
+        dependencies[logical_path] = _SelectedGlobalPolicy.capture(
+            root, target, global_source, _codex_document_payload(*texts), mutable_owner.transaction)
     return result
 
 
@@ -13060,13 +13177,16 @@ def _write_document_outcomes(documents, dry_run, owner) -> None:
 def _merge_codex_agents(root: Path, source: Path, target: Path, dry_run: bool, *,
                        mutable_owner: _CreateOnlyMutablePath | None = None,
                        project_scope: bool = False, prefer_global: bool = False,
-                       proposed: _DocumentResult | None = None) -> None:
+                       proposed: _DocumentResult | None = None,
+                       global_policy: _SelectedGlobalPolicy | None = None) -> None:
     if proposed is None:
         proposed = _prepare_codex_agents(
             root, source, target, mutable_owner=mutable_owner, project_scope=project_scope,
             prefer_global=prefer_global)
     if project_scope:
         _warn_codex_project_budget(proposed.after.decode("utf-8"), target=target)
+    if global_policy is not None:
+        global_policy.assert_current(mutable_owner.transaction)
     _write_document_outcomes(((target, proposed),), dry_run, mutable_owner)
 
 
@@ -13199,9 +13319,24 @@ class _OrdinaryDocument:
     proposed: _DocumentResult
     receipt_sha256: str | None
     held: bool
+    global_policy: _SelectedGlobalPolicy | None = None
 
 
-def _prepare_ordinary_documents(root, provider, mode, source, target, owner, preimages, prior, *, prefer_global=False):
+def _check_staged_codex_scope(home: Path, project: Path | None) -> None:
+    # Even an empty override is unsupported by staged source admission.
+    if os.environ.get("CODEX_HOME") != str(home) or _contains_reparse(home):
+        raise ValueError("explicit ordinary Codex home required")
+    for directory in (home, project):
+        if directory is not None:
+            try:
+                (directory / "AGENTS.override.md").lstat()
+            except FileNotFoundError:
+                continue
+            raise ValueError("staged Codex installation cannot use overrides")
+
+
+def _prepare_ordinary_documents(root, provider, mode, source, target, owner, preimages, prior, *,
+                                prefer_global=False, staged_pair=None):
     """Bind one ordinary render and ownership disposition before effects."""
     project_scope = mode != "global"
     paths = (target,) if provider == "codex" else (target, target.parent / "AGENTS.md")
@@ -13216,9 +13351,25 @@ def _prepare_ordinary_documents(root, provider, mode, source, target, owner, pre
                 pass
             else:
                 raise ValueError("E_PROVIDER_CONFIG_MODIFIED: document appeared after observation")
-    if provider == "codex":
+    dependencies = {}
+    if staged_pair is not None:
+        if provider != "codex" or preimages[target] is not None or prior:
+            raise ValueError("staged Codex installation cannot replace an existing document")
+        base, notice = staged_pair
+        key = "AGENTS.md" if project_scope else ".codex/AGENTS.md"
+        if project_scope:
+            payload = base[len(CODEX_BEGIN) + 1:-(len(CODEX_END) + 1)]
+            policy = _SelectedGlobalPolicy.capture(root, target, "AGENTS.md", payload, owner.transaction)
+            if policy.source.raw != base.encode():
+                raise ValueError("expected exact staged Codex global instructions")
+            dependencies[key] = policy
+        proposals = _render_document_outcomes(
+            "codex", "project" if project_scope else "global", {key: None},
+            lambda _kind, text: _render_codex_document(text, notice if project_scope else base))
+    elif provider == "codex":
         proposals = (_prepare_codex_agents(root, source, target, project_scope=project_scope,
-                                           preimages=preimages, prefer_global=prefer_global),)
+                                           preimages=preimages, prefer_global=prefer_global,
+                                           mutable_owner=owner, dependencies=dependencies),)
     else:
         proposals = _prepare_claude_docs(root, source, target, project_scope=project_scope,
                                          preimages=preimages)
@@ -13229,7 +13380,8 @@ def _prepare_ordinary_documents(root, provider, mode, source, target, owner, pre
         output, claim, held = configuration.reconcile_managed_document(
             doc.renderer_input, doc.after.decode("utf-8"), doc.kind, old_claims[doc.path],
             _claude_document_context)
-        results[doc.path] = _OrdinaryDocument(replace(doc, after=output.encode("utf-8")), claim, held)
+        results[doc.path] = _OrdinaryDocument(replace(doc, after=output.encode("utf-8")), claim, held,
+                                              None if held else dependencies.get(doc.path))
     if provider == "claude" and any(plan.held for plan in results.values()):
         # Claude's provider instructions import this same shared document. A
         # held input cannot authorize changing its companion projection.
@@ -14300,9 +14452,7 @@ def _held_reviewed_cloud_input_exposed(path: Path, expected_sha256: str):
                 raise ValueError("E_HOOK_SNAPSHOT_INVALID: unsupported readonly reparse tag")
         elif tag:
             raise ValueError("E_HOOK_SNAPSHOT_INVALID: inconsistent readonly tag")
-        # FileAttributeTagInfo: OFFLINE and RECALL_ON_DATA_ACCESS. 0x40000 is
-        # ambiguous EA in this info class, not an enumeration RECALL_ON_OPEN.
-        if attributes & (0x1000 | 0x400000):
+        if attributes & _RECALL_REQUIRED_ATTRIBUTES:
             raise ValueError("E_HOOK_SNAPSHOT_RECALL_REQUIRED: payload read not attempted")
         return tag, directory
 
@@ -15547,6 +15697,18 @@ def _provider_ownership_module(root: Path):
     return _load_module_from_path("orche_provider_ownership", root / "scripts/installation/ownership.py")
 
 
+def _read_provider_ownership(root: Path, target: Path, owner: _CreateOnlyMutablePath,
+                             provider: str, mode: str) -> tuple[str | None, dict]:
+    receipt_path = owner.destination((target / _PROVIDER_RECEIPT_NAME).relative_to(owner.anchor))
+    if receipt_path.exists() and receipt_path.stat().st_size > 4 * 1024 * 1024:
+        raise ValueError("E_PROVIDER_RECEIPT_INVALID: size")
+    before = _read_owned_text(receipt_path, owner, preserve_newlines=True)
+    record = (_provider_ownership_module(root).decode_record(
+        before.encode("utf-8"), provider, "global" if mode == "global" else "project")
+        if before is not None else {})
+    return before, record
+
+
 def _provider_configuration_module(root: Path):
     return _load_module_from_path("orche_provider_configuration", root / "scripts/installation/configuration.py")
 
@@ -15798,8 +15960,7 @@ def _record_provider_install(root, provider, mode, target, anchor, transaction, 
                 or batch.receipt_before != (before.encode("utf-8") if before is not None else None)
                 or set(batch.received) != set(batch.items)):
             raise _selected_error(provider, "receipt finalization", invalid=True)
-        for key, selected in batch.items.items():
-            _assert_selected_replacement(selected, selected.owner, batch.received[key], provider)
+        _assert_selected_replacements(batch)
         selected_record = codec.decode_record(batch.payload, provider, scope)
         for outcome in batch.outcomes:
             if outcome.kind == "file":
@@ -15954,8 +16115,7 @@ def _record_provider_install(root, provider, mode, target, anchor, transaction, 
     elif _read_owned_text(receipt, owner, preserve_newlines=True) != before:
         raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify")
     if selected_updates is not None:
-        for key, selected in selected_updates.items.items():
-            _assert_selected_replacement(selected, selected.owner, selected_updates.received[key], provider)
+        _assert_selected_replacements(selected_updates)
         if _read_owned_text(receipt, owner, preserve_newlines=True) != payload.decode("utf-8"):
             raise _selected_error(provider, "receipt outcome")
     for bound in bindings:
@@ -16061,6 +16221,27 @@ class _SelectedGlobalPolicy:
     document: Path
     pack: str
     source: _SelectedSource
+
+    @classmethod
+    def capture(cls, root, document, name, payload, transaction):
+        pack = CODEX_BEGIN + "\n" + payload + CODEX_END + "\n"
+        path = _matching_native_codex_global_policy(root, document, pack, return_path=True)
+        if path is None or path.name != name:
+            raise _selected_error("codex", "global source")
+        witness = _capture_selected_source(path, transaction)
+        text = witness.raw.decode("utf-8").replace("\r\n", "\n")
+        bounds = _provider_configuration_module(root).owned_block(text, "codex", _markdown_document_context)
+        if bounds is None or text[bounds[0]:bounds[1]] != pack.rstrip("\n"):
+            raise _selected_error("codex", "global source changed")
+        return cls(root, document, pack, witness)
+
+    def assert_current(self, transaction):
+        # A byte witness alone cannot detect a new override or a changed native home.
+        current = _matching_native_codex_global_policy(
+            self.root, self.document, self.pack, return_path=True)
+        if (current != self.source.path
+                or transaction._image_file_bytes(self.source.path, self.source.node) != self.source.raw):
+            raise _selected_error("codex", "global source selection")
 
 
 @dataclass(frozen=True)
@@ -16238,16 +16419,8 @@ def _prepare_selected_codex_document(
     pack, global_source = _codex_instruction_pack(root, document, *texts, prefer_global=prefer_global)
     global_policy = None
     if global_source is not None:
-        full_pack = CODEX_BEGIN + "\n" + _codex_document_payload(*texts) + CODEX_END
-        global_path = _matching_native_codex_global_policy(root, document, full_pack + "\n", return_path=True)
-        if global_path is None or global_path.name != global_source:
-            raise _selected_error("codex", "global source")
-        witness = _capture_selected_source(global_path, transaction)
-        text = witness.raw.decode("utf-8").replace("\r\n", "\n")
-        bounds = _provider_configuration_module(root).owned_block(text, "codex", _markdown_document_context)
-        if bounds is None or text[bounds[0]:bounds[1]] != full_pack:
-            raise _selected_error("codex", "global source changed")
-        global_policy = _SelectedGlobalPolicy(root, document, full_pack + "\n", witness)
+        global_policy = _SelectedGlobalPolicy.capture(
+            root, document, global_source, _codex_document_payload(*texts), transaction)
     payload = pack[len(CODEX_BEGIN) + 1:-(len(CODEX_END) + 1)]
     after = _render_selected_document(
         before.decode("utf-8"), "codex", payload, _markdown_document_context,
@@ -16266,16 +16439,8 @@ def _assert_selected_sources(selected: _SelectedReplacement, owner: _CreateOnlyM
     for source in selected.sources:
         if owner.transaction._image_file_bytes(source.path, source.node) != source.raw:
             raise _selected_error(provider, "source")
-    policy = selected.global_policy
-    if policy is not None:
-        # A byte witness alone cannot detect a newly shadowing override or a
-        # changed native home. Re-resolve the same visible policy on every check.
-        current = _matching_native_codex_global_policy(
-            policy.root, policy.document, policy.pack, return_path=True)
-        if (current != policy.source.path
-                or owner.transaction._image_file_bytes(
-                    policy.source.path, policy.source.node) != policy.source.raw):
-            raise _selected_error(provider, "global source selection")
+    if selected.global_policy is not None:
+        selected.global_policy.assert_current(owner.transaction)
 
 
 def _assert_selected_replacement(
@@ -16285,6 +16450,11 @@ def _assert_selected_replacement(
     _assert_selected_sources(selected, owner, provider)
     if owner._assert_bound_file(selected.path, node, selected.parents) != selected.after:
         raise _selected_error(provider, "outcome")
+
+
+def _assert_selected_replacements(batch: _SelectedProviderUpdates) -> None:
+    for key, selected in batch.items.items():
+        _assert_selected_replacement(selected, selected.owner, batch.received[key], batch.provider)
 
 
 def _apply_selected_replacement(
@@ -16328,8 +16498,7 @@ def _record_selected_provider_receipt(batch: _SelectedProviderUpdates) -> None:
         return
     if not transaction.enabled or set(batch.received) != set(batch.items):
         raise _selected_error(batch.provider, "incomplete outcomes")
-    for key, selected in batch.items.items():
-        _assert_selected_replacement(selected, selected.owner, batch.received[key], batch.provider)
+    _assert_selected_replacements(batch)
     fresh = _fresh_provider_receipt_files(batch.provider, batch.scope, batch.receipt, owner)
     selected_keys = {item.path for item in batch.outcomes}
     fresh = {key: value for key, value in fresh.items() if key not in selected_keys}
@@ -16363,8 +16532,7 @@ def _record_selected_provider_receipt(batch: _SelectedProviderUpdates) -> None:
     else:
         receipt_after = _publish_bound_provider_receipt(
             owner, batch.receipt, batch.receipt_node, batch.receipt_parents, batch.receipt_before, payload)
-    for key, selected in batch.items.items():
-        _assert_selected_replacement(selected, selected.owner, batch.received[key], batch.provider)
+    _assert_selected_replacements(batch)
     for witness in fresh.values():
         owner._assert_fresh_file(witness)
     if batch.receipt_node is None:
@@ -16425,20 +16593,33 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         invalid_manifest("manifest syntax or storage")
     if type(options) is not dict:
         invalid_manifest("invalid reviewed manifest")
-    include_ui = options.get("adoptCanonicalUi")
+    residual = options.get("schema") == "orche.codex-residual.v1"
+    include_ui = options.get("adoptCanonicalUi", False)
     insert_section = "insertSection" in options
     selection_key = "insertSection" if insert_section else "rule"
-    fields = {"schema", "previousSourceRoot", "previousSharedSha256", "previousCodexSha256",
-              selection_key, "adoptCanonicalUi"}
-    if include_ui is True:
-        fields.add("previousUiSha256")
-    if (type(include_ui) is not bool or set(options) != fields
-            or (insert_section and include_ui)
-            or options["schema"] != "orche.codex-documents.v1"
-            or not all(type(options[k]) is str for k in fields - {"adoptCanonicalUi"})
-            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 /-]{0,79}", options[selection_key])):
-        invalid_manifest("invalid reviewed manifest")
-    selection_name = options[selection_key]
+    fields = {"schema", "previousSourceRoot", "previousSharedSha256", "previousCodexSha256"}
+    if residual:
+        fields.add("documentSha256")
+        names = options.get("reviewedRules")
+        if (apply or approved is not None or set(options) != fields | {"reviewedRules", "retainedLines"}
+                or not all(type(options[k]) is str for k in fields)
+                or type(options["retainedLines"]) is not list or type(names) is not list
+                or len(names) > 32 or not all(type(name) is str for name in names)
+                or len(set(names)) != len(names)):
+            invalid_manifest("invalid or writable residual preview")
+    else:
+        fields.update({selection_key, "adoptCanonicalUi"})
+        if include_ui is True:
+            fields.add("previousUiSha256")
+        if (type(include_ui) is not bool or set(options) != fields
+                or (insert_section and include_ui)
+                or options["schema"] != "orche.codex-documents.v1"
+                or not all(type(options[k]) is str for k in fields - {"adoptCanonicalUi"})):
+            invalid_manifest("invalid reviewed manifest")
+        selection_name = options[selection_key]
+        names = [selection_name]
+    if not all(re.fullmatch(r"[A-Za-z][A-Za-z0-9 /-]{0,79}", name) for name in names):
+        invalid_manifest("invalid reviewed selection")
     previous = Path(options["previousSourceRoot"])
     if not previous.is_absolute() or previous == root or _contains_reparse(previous):
         fail("direct predecessor source root required")
@@ -16461,11 +16642,11 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
             fail("UI source bytes not selected", context="reviewed-document-predecessor")
 
     configuration = _provider_configuration_module(root)
-    label = re.escape(selection_name)
-    rule = re.compile(r"(?m)^((?:- \*\*" + label + r":\*\*|  \*\*" + label
-                      + r"\.\*\*)[^\r\n]+)\r?$")
 
-    def unique_rule(text, span):
+    def unique_rule(text, span, name):
+        label = re.escape(name)
+        rule = re.compile(r"(?m)^((?:- \*\*" + label + r":\*\*|  \*\*" + label
+                          + r"\.\*\*)[^\r\n]+)\r?$")
         visible, _code_spans = _markdown_document_context(text)
         comments = tuple(item.span() for item in re.finditer(
             r"<!--[\s\S]*?(?:-->|$)", visible))
@@ -16475,15 +16656,16 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
             fail("selected stock rule is absent or ambiguous")
         return matches[0]
 
-    def stock_line(payload):
+    def stock_line(payload, name):
         text = payload.decode("utf-8")
-        begin, end = unique_rule(text, (0, len(text)))
+        begin, end = unique_rule(text, (0, len(text)), name)
         return text[begin:end]
 
-    if not insert_section:
-        old_line, new_line = stock_line(prior), stock_line(sources[new_shared][1])
+    def amendment(name):
+        old_line, new_line = stock_line(prior, name), stock_line(sources[new_shared][1], name)
         if old_line == new_line:
             fail("no selected stock amendment")
+        return old_line, new_line
 
     home = _resolve_global_home()
     target = home / ".codex"
@@ -16508,7 +16690,11 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         inputs.update({ui_canonical: read(ui_canonical), ui_local: ordinary(ui_local)})
         if inputs[ui_canonical][0][0] != canonical / UI_CONTINUITY_CONTRACT_TARGET:
             fail("canonical contract has an unselected redirected leaf")
-    inputs[receipt] = ordinary(receipt)
+    # A linked document does not move installation authority to its backing directory.
+    try:
+        inputs[receipt] = ordinary(receipt)
+    except FileNotFoundError:
+        fail("profile receipt missing", context="reviewed-receipt-missing")
 
     def assert_rule_only_disjoint():
         if include_ui:
@@ -16545,25 +16731,6 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
         fail("one marked Codex frame required")
     configuration.validate_selected_document(text, "codex", _markdown_document_context,
                                              document_digest=digest(before), span=frame)
-    if insert_section:
-        try:
-            begin, replacement = configuration.reviewed_section_insertion(
-                prior.decode("utf-8"), sources[new_shared][1].decode("utf-8"),
-                text, frame, selection_name, _markdown_top_level_blocks)
-        except ValueError as exc:
-            fail(str(exc), context="reviewed-document-section")
-        end = begin
-    else:
-        begin, end = unique_rule(text, frame)
-        if text[begin:end] != old_line:
-            fail("current rule does not equal selected stock predecessor")
-        replacement = new_line
-    amended = text[:begin] + replacement + text[end:]
-    after = amended.encode("utf-8")
-    configuration.validate_selected_document(
-        amended, "codex", _markdown_document_context, document_digest=digest(after),
-        span=(frame[0], frame[1] + len(replacement) - (end - begin)))
-
     receipt_before = inputs[receipt][1]
     record = _provider_ownership_module(root).decode_record(receipt_before, "codex", "global")
     # Assemble stock as the ordinary installer does, using the two exact
@@ -16573,9 +16740,53 @@ def _reviewed_codex_documents(root: Path, manifest: Path, approved: str | None, 
     prior_pack, _ = _codex_instruction_pack(root, document, *prior_texts, prefer_global=False)
     stock_claim = configuration.block_digest(prior_pack, "codex", _markdown_document_context)
     old_claim = record.get("configs", {}).get(".codex/AGENTS.md")
+    if old_claim is None:
+        fail("no profile claim for the Codex document", context="reviewed-receipt-unclaimed")
     if stock_claim is None or old_claim != {"kind": "block", "blockKind": "codex", "sha256": stock_claim}:
         fail("historical Codex receipt does not corroborate selected predecessor",
              context="reviewed-document-predecessor")
+    if residual:
+        if digest(before) != options["documentSha256"]:
+            fail("residual document changed")
+        expected = prior_pack.rstrip("\n")
+        for name in names:
+            old_line, new_line = amendment(name)
+            selected = unique_rule(text, frame, name)
+            if expected.count("\n" + old_line + "\n") != 1 or text[slice(*selected)] != new_line:
+                fail("unverified stock amendment")
+            expected = expected.replace("\n" + old_line + "\n", "\n" + new_line + "\n", 1)
+        try:
+            local = configuration.codex_residual(text, frame, expected, options["retainedLines"])
+        except ValueError as error:
+            fail(str(error), context="reviewed-document-residual")
+        if authority is not None:
+            authority.assert_current()
+        if any(read(path) != saved for path, saved in {**manifest_and_inputs, **inputs}.items()):
+            fail("residual inputs changed")
+        print(json.dumps({"status": "preview", "authorizing": False,
+                          "documentSha256": digest(before), "retainedSha256": digest(local),
+                          "retainedBytes": len(local)}, sort_keys=True))
+        return 0
+    if insert_section:
+        try:
+            begin, replacement = configuration.reviewed_section_insertion(
+                prior.decode("utf-8"), sources[new_shared][1].decode("utf-8"),
+                text, frame, selection_name, _markdown_top_level_blocks)
+        except ValueError as exc:
+            fail(str(exc), context="reviewed-document-section")
+        end = begin
+    else:
+        old_line, new_line = amendment(selection_name)
+        begin, end = unique_rule(text, frame, selection_name)
+        if text[begin:end] != old_line:
+            fail("current rule does not equal selected stock predecessor")
+        replacement = new_line
+    amended = text[:begin] + replacement + text[end:]
+    after = amended.encode("utf-8")
+    configuration.validate_selected_document(
+        amended, "codex", _markdown_document_context, document_digest=digest(after),
+        span=(frame[0], frame[1] + len(replacement) - (end - begin)))
+
     if stock_claim in {configuration.block_digest(value, "codex", _markdown_document_context)
                        for value in (text, amended)}:
         fail("stock claim must not acquire the mixed frame")
@@ -16739,9 +16950,9 @@ def _install_receipt_writers(root: Path, paths, *, dry_run: bool, fresh_allowed:
         raise _InstallFailure(str(error), "transaction", error) from error
 
 
-def _selected_lead_provider_payload(codec, payload, key, receipt_key, receipt_before, before, after):
+def _selected_lead_provider_payload(codec, payload, key, receipt_key, receipt_before, before, after, *, scope="global"):
     """Restrict existing aggregate ownership to a fully corroborated Lead subtree."""
-    record = codec.decode_record(payload, "codex", "global")
+    record = codec.decode_record(payload, "codex", scope)
     files, directories = record["files"], record.get("directories", [])
     prefix = key + "/"
     def split(manifest):
@@ -16762,7 +16973,7 @@ def _selected_lead_provider_payload(codec, payload, key, receipt_key, receipt_be
     removed_dirs = old_dirs - new_dirs
     next_dirs = [path for path in directories if path not in removed_dirs]
     next_dirs.extend(sorted(new_dirs - old_dirs))
-    return codec.serialize_record(dict(record, files=next_files, directories=next_dirs), "codex", "global")
+    return codec.serialize_record(dict(record, files=next_files, directories=next_dirs), "codex", scope)
 
 
 _SELECTED_LEAD_ROLE_PROJECTION_SCHEMA = "orche.selected-lead-role-projections.v1"
@@ -16786,6 +16997,7 @@ def _plan_selected_lead_role_projection(
     key: str, receipt_key: str, canonical_receipt: bytes | None, provider_receipt: bytes | None,
     installed_manifest: tuple[tuple[str, str], ...], installed_pair: tuple[bytes, bytes] | None,
     stock_manifest: tuple[tuple[str, str], ...], projected_pair: tuple[bytes, bytes] | None,
+    scope: str = "global",
 ) -> _SelectedLeadRoleProjectionPlan | None:
     """Plan a paired projection only from caller-bound package and canonical-owner bytes.
 
@@ -16867,7 +17079,7 @@ def _plan_selected_lead_role_projection(
         raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
     try:
         _selected_lead_provider_payload(codec, provider_receipt, key, receipt_key,
-                                        canonical_receipt, installed_manifest, installed_manifest)
+                                        canonical_receipt, installed_manifest, installed_manifest, scope=scope)
     except ValueError as exc:
         raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
     installed_hashes = companion_hashes(installed_pair)
@@ -17022,11 +17234,15 @@ def _selected_lead_projection(alias: Path, canonical: Path):
             _CreateOnlyMutablePath._identity(alias) if pointer is not None else None, pointer)
 
 
-def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
+def _update_owned_lead(root: Path, args: argparse.Namespace) -> int:
     """Update only an existing canonical Lead, including its composed runtime."""
-    home = _resolve_global_home()
-    target = home / ".codex"
-    agents, authority = _canonical_agents_binding(root, home / ".agents", "global")
+    mode, target, project = _target("codex", args)
+    scope = "global" if mode == "global" else "project"
+    home = target.parent
+    dry_run = args.dry_run
+    agents, authority = _canonical_agents_binding(root, home / ".agents", mode)
+    if project is not None and _contains_reparse(agents / "skills" / "lead"):
+        raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
     skills = agents / "skills"
     lead = skills / "lead"
     alias = target / "skills" / "lead"
@@ -17034,17 +17250,16 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
     receipt = target / codec.RECEIPT_NAME
     if not target.is_dir() or _contains_reparse(target) or not lead.is_dir():
         raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
-    _require_provider_copy_isolation(root, "codex", "global", target, None)
+    _require_provider_copy_isolation(root, "codex", mode, target, project)
     plan = transaction = None
     primary = cleanup = None
     changed = False
     try:
         projection = _selected_lead_projection(alias, lead)
         read_transaction = _InstallTransaction([], enabled=False)
-        supplier = _bind_selected_lead_role_supplier(root, read_transaction)
         reader = _CreateOnlyMutablePath(home, read_transaction, dry_run=True)
         skills_reader = _canonical_agents_writer(authority, reader)
-        bindings = _provider_payload_bindings(root, "codex", "global", target, read_transaction, (skills_reader,))
+        bindings = _provider_payload_bindings(root, "codex", mode, target, read_transaction, (skills_reader,))
         key = _provider_payload_path(lead, bindings, logical=True).relative_to(home).as_posix()
         receipt_key = _provider_payload_path(skills / _LEAD_RECEIPT_NAME, bindings,
                                             logical=True).relative_to(home).as_posix()
@@ -17068,6 +17283,8 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
         except (OSError, ValueError) as exc:
             raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify", exc) from exc
         if info is None:
+            if project is not None:
+                raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
             old = None
         else:
             if not stat.S_ISREG(info.st_mode) or _is_reparse_metadata(info) or info.st_size > codec.MAX_BYTES:
@@ -17083,15 +17300,16 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
                 except (OSError, ValueError) as exc:
                     raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
 
-        observed = _admitted_tree_manifest(read_transaction, lead, ignore_runtime_cache=True)
         try:
             previous = _read_lead_receipt(skills / _LEAD_RECEIPT_NAME)
         except ValueError as exc:
             raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify", exc) from exc
         if previous is None or previous[3] != _LEAD_RECEIPT_SCHEMA:
             raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
+        observed = _admitted_tree_manifest(read_transaction, lead, ignore_runtime_cache=True)
         if _tree_manifest_sha256(observed) != previous[2]:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
+        supplier = _bind_selected_lead_role_supplier(root, read_transaction)
         selected_role_files = ()
         choice = {}
         if supplier is not None or old is None:
@@ -17106,18 +17324,18 @@ def _update_owned_lead(root: Path, *, dry_run: bool) -> int:
                 return _select_declared_lead_role_projection(
                     supplier, stock_manifest=stock_manifest, installed_manifest=observed,
                     installed_pair=installed_pair, codec=codec, key=key, receipt_key=receipt_key,
-                    canonical_receipt=previous[0], provider_receipt=old,
+                    canonical_receipt=previous[0], provider_receipt=old, scope=scope,
                 )
 
             choice = {"select_role_projection": select_roles}
         plan = _preflight_canonical_skills(root / "src.codex" / "skills", skills, root=root,
-            global_install=True, owned_lead_only=True, dry_run=True, **choice)
+            global_install=mode == "global", owned_lead_only=True, dry_run=True, **choice)
         if plan.lead_receipt.observed != previous:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
         if old is not None:
             try:
                 updated = _selected_lead_provider_payload(codec, old, key, receipt_key,
-                    previous[0], observed, plan.stage.manifest)
+                    previous[0], observed, plan.stage.manifest, scope=scope)
             except ValueError as exc:
                 raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
         changed = observed != plan.stage.manifest
@@ -17803,6 +18021,13 @@ def _hooks_enabled(args: argparse.Namespace) -> bool:
 
 def _install_usage_error(provider: str, args: argparse.Namespace, register_hooks: bool) -> tuple[int, str] | None:
     """Return the original argument diagnostic without resolving or changing any target."""
+    if args.staged_codex_instructions is not None:
+        defaults = vars(_parser(provider).parse_args([]))
+        allowed = {"global_install", "target", "allow_unsafe_target", "dry_run", "staged_codex_instructions"}
+        if (provider != "codex" or not register_hooks or len(args.staged_codex_instructions) != 1
+                or any(not path.is_absolute() for path in args.staged_codex_instructions[0])
+                or any(value != defaults[key] for key, value in vars(args).items() if key not in allowed)):
+            return 2, "FAIL: staged Codex installation requires hooks and one absolute dispatcher/reference pair"
     if args.replace_current_claude_transport:
         selection = args.replace_current_claude_transport
         defaults = vars(_parser(provider).parse_args([]))
@@ -17831,9 +18056,9 @@ def _install_usage_error(provider: str, args: argparse.Namespace, register_hooks
     if args.update_owned_lead:
         defaults = vars(_parser(provider).parse_args([]))
         allowed = {"global_install", "update_owned_lead", "dry_run"}
-        if (provider != "codex" or not args.global_install
+        if (provider != "codex"
                 or any(value != defaults[key] for key, value in vars(args).items() if key not in allowed)):
-            return 1, 'FAIL: --update-owned-lead is a separate global Codex operation.'
+            return 1, 'FAIL: --update-owned-lead is a separate Codex operation at the Git root or with --global.'
         if not args.dry_run and os.name == "posix" and (
                 not {os.open, os.mkdir, os.stat} <= os.supports_dir_fd
                 or not all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW", "fchmod"))
@@ -17943,7 +18168,7 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
         return code
     if args.update_owned_lead:
         try:
-            return _update_owned_lead(_repo_root(Path(__file__)), dry_run=args.dry_run)
+            return _update_owned_lead(_repo_root(Path(__file__)), args)
         except (OSError, RuntimeError, ValueError) as exc:
             return _finish_install_result(provider, None, args.dry_run, False, exc, None)
     if args.update_owned_skill:
@@ -18034,6 +18259,15 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
     try:
         mode, target, project = _target(provider, args)
         _require_provider_copy_isolation(root, provider, mode, target, project)
+        staged_pair = None
+        if args.staged_codex_instructions:
+            # Never convert an existing installation or silently select a different home.
+            staged_home = _resolve_global_home() / ".codex"
+            _check_staged_codex_scope(staged_home, project)
+            if os.path.lexists(target) or os.path.lexists((project or staged_home) / "AGENTS.md"):
+                raise ValueError("fresh managed Codex target and explicit ordinary home required")
+            validator = _load_module_from_path("orche_staged_spine", root / "scripts/validate-agents-spine.py")
+            staged_pair = validator.staged_install_documents(root, *args.staged_codex_instructions[0])
         document_grant = _parse_codex_document_grant(tuple(args.replace_codex_document))
         receipt_grant = _parse_claude_receipt_grant(tuple(args.replace_claude_receipted_instructions))
         instruction_grants = (_parse_claude_instruction_grants(
@@ -18270,12 +18504,17 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             assert codex_agents_target is not None
             prior_factory_pair = _native_role_factory_pair(
                 canonical_plan, canonical_lead, global_install=mode == "global")
+            preview_record = None
+            if args.dry_run:
+                preview_before, preview_record = None, {}
+                if target.parent.is_dir():
+                    reader = _CreateOnlyMutablePath(
+                        target.parent, _InstallTransaction([], enabled=False), dry_run=True)
+                    preview_before, preview_record = _read_provider_ownership(
+                        root, target, reader, provider, mode)
             codex_native_role_plan = _preflight_codex_native_roles(
-                root,
-                source / "agents",
-                codex_agents_target,
-                target / "config.toml",
-                prior_factory_pair=prior_factory_pair,
+                root, source / "agents", codex_agents_target, target / "config.toml",
+                prior_factory_pair=prior_factory_pair, preview_record=preview_record,
             )
         assert canonical_plan is not None
         if args.dry_run and args.replace_modified_lead:
@@ -18448,14 +18687,10 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             if hook_localization is not None:
                 _apply_hook_file_localization(hook_localization, transaction, create_only)
                 print("  Hook file localized" if not args.dry_run else "  [dry-run] hook file localization selected")
-            receipt_path = target / ".orche-install.v1.json"
-            create_only.destination(receipt_path.relative_to(create_only.anchor))
-            if receipt_path.exists() and receipt_path.stat().st_size > 4 * 1024 * 1024:
-                raise ValueError("E_PROVIDER_RECEIPT_INVALID: size")
-            ownership_before = _read_owned_text(receipt_path, create_only, preserve_newlines=True)
-            previous_record = (_provider_ownership_module(root).decode_record(
-                ownership_before.encode("utf-8"), provider,
-                "global" if mode == "global" else "project") if ownership_before is not None else {})
+            ownership_before, previous_record = _read_provider_ownership(
+                root, target, create_only, provider, mode)
+            if provider == "codex" and args.dry_run and preview_before != ownership_before:
+                raise ValueError("E_PROVIDER_RECEIPT_DRIFT")
             if (provider == "codex" and prior_factory_pair in _ASTRA_NATIVE_FACTORY_ROLES
                     and any(item.accepted_prior in _ASTRA_NATIVE_FACTORY_ROLES[prior_factory_pair].values()
                             for item in codex_native_role_plan.role_files)):
@@ -18601,9 +18836,13 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
             ordinary_documents = ({} if document_grant is not None else
                 _prepare_ordinary_documents(
                     root, provider, mode, source, docs_target, create_only, config_before,
-                    previous_record.get("configs", {}),
+                    previous_record.get("configs", {}), staged_pair=staged_pair,
                     prefer_global=mode != "global" and not args.standalone_instructions))
             ordinary_proposals = tuple(plan.proposed for plan in ordinary_documents.values())
+            if staged_pair is not None:
+                proposed, = ordinary_proposals
+                if proposed.after != staged_pair[0 if mode == "global" else 1].encode():
+                    raise ValueError("staged Codex instructions changed during preparation")
             held_documents = tuple(key for key, plan in ordinary_documents.items() if plan.held)
             if held_documents:
                 print("  WARNING: leaving managed instruction documents unverified and unchanged: "
@@ -18807,7 +19046,8 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 else:
                     proposed, = ordinary_proposals
                     _merge_codex_agents(root, source, docs_target, args.dry_run, mutable_owner=create_only,
-                                        project_scope=mode != "global", proposed=proposed)
+                                        project_scope=mode != "global", proposed=proposed,
+                                        global_policy=ordinary_documents[proposed.path].global_policy)
             else:
                 _merge_claude_docs(root, source, docs_target, args.dry_run,
                                    mutable_owner=create_only, project_scope=mode != "global",
@@ -18945,6 +19185,11 @@ def install(provider: str, argv: list[str] | None = None, *, selected_commit_jou
                 _verify_retained_runtime_files(retained_command_payloads, claude_commands_owner)
             if hook_settings_dependency is not None:
                 transaction.assert_readonly_path(hook_settings_dependency, check_content=True)
+            for plan in ordinary_documents.values():
+                if plan.global_policy is not None:
+                    plan.global_policy.assert_current(transaction)
+            if staged_pair is not None:
+                _check_staged_codex_scope(staged_home, project)
             writer_check()
             transaction.commit()
         applied = not args.dry_run
