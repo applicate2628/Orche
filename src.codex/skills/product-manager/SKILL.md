@@ -35,6 +35,7 @@ Codex may dispatch `$product-manager` through the policy-admitted ordinary plann
 - Evidence, assumptions, and judgment calls are clearly separated.
 - Each demand-side claim in the business or user rationale cites the accepted `$product-analyst` artifact or the user's words verbatim, or is labeled `ASSUMPTION (UNVERIFIED)` with the step that resolves it.
 - Every target success signal names its baseline, target, measurement source, and check moment so closure can reconcile the delivered outcome or record `outcome-unmeasured: <reason>`.
+- If a post-delivery measurement is already scheduled within the authorized scope, include its existing owner and concrete trigger or date with the check moment in the same decision package. A scheduled measurement is not a measured outcome; do not invent a follow-up just to fill these details.
 - End with one explicit gate decision: `PASS`, `REVISE`, or `BLOCKED`.
 
 ## Working rules

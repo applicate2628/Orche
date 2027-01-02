@@ -70,6 +70,19 @@ description: "Computational scientist: frame physics and numerics."
 - Separate modeling decisions from pure algorithm-structure decisions when both are present.
 - Escalate discrete algorithm design back to `$algorithm-scientist` when the main question is not scientific modeling or numerics.
 
+## Scientific evidence method
+
+When an accepted claim depends on a representation-to-computation mapping,
+independent measurement or numerical cost comparison, apply the relevant
+parts of the Scientific evidence method at
+`references/scientific-evidence-method.md` relative to the canonical
+`computational-scientist` skill in this client's selected installed skill
+pack. Read that method directly, without launching another profession.
+Carry it through the existing artifact and numbered claims in either mode.
+If unavailable, identify the missing dependent evidence without inventing
+a new gate or weakening the accepted claim. Preserve the existing scientific
+review, performance and QA boundaries and all evidence-access limits.
+
 ## Meshing boundary
 
 - `computational-scientist` owns discretization strategy and solver-level mesh requirements: element type, mesh resolution, refinement criteria, stability constraints, and convergence targets.

@@ -70,6 +70,15 @@ description: "Physics, numerics, simulation: solver, discretization, stability, 
 - Separate modeling decisions from pure algorithm-structure decisions when both are present.
 - Escalate discrete algorithm design back to `$algorithm-scientist` when the main question is not scientific modeling or numerics.
 
+## Scientific evidence method
+
+When an accepted claim depends on a representation-to-computation mapping,
+independent measurement or numerical cost comparison, apply the relevant
+parts of [Scientific evidence method](references/scientific-evidence-method.md).
+Carry them through the existing artifact and numbered claims in either mode;
+do not add an artifact, a role, an automatic gate, or authority to acquire
+evidence. Use the existing scientific review, performance and QA boundaries.
+
 ## Meshing boundary
 
 - `computational-scientist` owns discretization strategy and solver-level mesh requirements: element type, mesh resolution, refinement criteria, stability constraints, and convergence targets.
