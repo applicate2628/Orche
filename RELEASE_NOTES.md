@@ -75,6 +75,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   bounded no-response and physical EOF/child cleanup without qualifying
   provider launch, Windows Job containment or account/session authority.
 
+- Lead handoffs and conditional stage templates retain declared independent
+  algorithm and scientific evidence review through planning, implementation,
+  QA and delivery, without adding a universal reviewer or changing launch,
+  external-role, or publication authority. Existing domain, QA and
+  architecture verdicts keep their separate owners.
+
 ## 2027-01-01
 
 - Optional Windows process diagnostics no longer turn an observer timeout or

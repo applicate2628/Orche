@@ -82,7 +82,7 @@ The canonical brief should capture:
 - acceptance criteria
 - surfaces that should remain untouched or receive explicit smoke coverage
 - critical risks and their owners
-- required roles and mandatory reviewers
+- required roles and mandatory reviewers, including applicable declared domain review modes and claim/criterion references
 - any non-core installed or repo-local specialist selected, if applicable
 - explicit integration owner, if the work spans multiple implementation phases or specialists
 - batch-close consultant-check status and any additional optional consultant usage, if any
@@ -195,7 +195,7 @@ For a complex cross-cutting diagnosis, a new scientific formulation, a critical 
    - Role: `$planner`
    - Output: one gated phase plan.
 4. `Implement`
-   - Roles: `$backend-engineer`, `$frontend-engineer` for web/React UI, `$graphics-engineer`, `$visualization-engineer`, `$geometry-engineer`, `$qt-ui-engineer` for Qt desktop UI, `$model-view-engineer`, `$data-engineer`, `$toolchain-engineer`, `$platform-engineer`, `$external-worker`, or another explicitly approved implementation specialist
+   - Roles: `$backend-engineer`, `$frontend-engineer` for web/React UI, `$graphics-engineer`, `$visualization-engineer`, `$geometry-engineer`, `$qt-ui-engineer` for Qt desktop UI, `$model-view-engineer`, `$data-engineer`, `$scientific-software-engineer`, `$toolchain-engineer`, `$platform-engineer`, `$external-worker`, or another explicitly approved implementation specialist
    - Output: one implementation package for one approved phase.
    - Cross-cutting hygiene (invoke explicitly, outside the feature phase): `$knowledge-archivist`
    - If an archivist patch changes repository-wide control-plane semantics, route it through `$architecture-reviewer` before lead acceptance.
@@ -205,13 +205,14 @@ Every substantive result receives a separate nonauthoring check under the shared
 5. `QA`
    - Roles: `$qa-engineer`, `$ui-test-engineer`, `$external-reviewer` as needed
    - Output: one verification package per verification role, including basic performance acceptance when relevant.
+   - When the accepted route requires algorithm-evidence or scientific-conformance review, use the existing independent domain assignment before generic QA if it is a prerequisite; see the shared **Declared domain-review carry-forward** and [role handoffs](subagent-contracts.md). Do not count the domain verdict as QA or schedule it twice.
 6. `Independent review`
-   - Roles: `$architecture-reviewer`, `$performance-reviewer`, `$security-reviewer`, `$ux-reviewer`, `$accessibility-reviewer`, `$external-reviewer` as needed
+   - Roles: `$architecture-reviewer`, `$performance-reviewer`, `$security-reviewer`, `$ux-reviewer`, `$accessibility-reviewer`, `$external-reviewer` as needed; `$algorithm-scientist` or `$computational-scientist` for their explicitly assigned independent domain-review mode when required and not already accepted.
    - Output: one review package per independent reviewer.
    - For each reviewer, choose the review strategy before delegating (see Review strategy rule below).
 7. Human or CI gate
    - Output: explicit human approval, CI status, or documented external blocker.
-   - For publication, `$lead` runs the publication-safety scan and `$knowledge-archivist` is the default publication-gate approver; the approver must be a different role than the role that accepted the artifact into the pipeline. When handling a scan finding or a rebuild with prior findings, read [Reviewed publication exceptions](operating-model.md#reviewed-publication-exceptions).
+   - For publication, `$lead` runs the publication-safety scan. Apply the technical publication-readiness reviewer selection in the shared `repository-publication-safety.md` contract: use `$knowledge-archivist` when its actual independent read-only route is admissible, otherwise an existing suitable independent review-eligible nonwriting route. The approver must be a nonauthor and a different role than the role that accepted the artifact into the pipeline. Give that reviewer the exact repository, staged tree, selected scope, current scan evidence and applicable release-note checks for a scoped PASS/REVISE/BLOCKED readiness verdict; reuse current matching scan evidence rather than repeating it merely for the handoff. Technical readiness does not replace the human gate or native publication callback. When handling a scan finding or a rebuild with prior findings, read [Reviewed publication exceptions](operating-model.md#reviewed-publication-exceptions).
 8. Optional batch-close consultant sweep
    - Role: `$consultant`
    - Output: one non-binding advisory memo that performs a final missed-change and residual-risk sweep, then ends with an explicit reusable second prompt for continuing the work.

@@ -13,7 +13,7 @@ description: "Ordered phases, acceptance criteria, rollback notes."
 
 ## Input contract
 
-- Require an accepted design artifact, accepted UX design guidance when the change is user-facing, plus any accepted algorithm, security, or performance constraints that apply.
+- Require an accepted design artifact, accepted UX design guidance when the change is user-facing, plus all applicable accepted specialist constraints (including algorithmic, scientific, security, performance and reliability constraints when selected).
 - Take only the repo constraints and delivery context needed to plan execution.
 - The must-not-break surfaces and approved seam set ARE the architect's **Change-Surface Contract**; consume it as given and allocate phases WITHIN it — you do not redefine the seam or blast radius.
 - Escalate missing design or specialist decisions instead of inventing them in the plan.
@@ -41,7 +41,7 @@ description: "Ordered phases, acceptance criteria, rollback notes."
 - If a phase cannot fit inside the architect's Change-Surface Contract (it requires unrelated module edits, shared abstraction churn, dependency-direction changes, or a touch of a protected surface), ESCALATE it as a `REVISE`-to-architect instead of normalizing the expanded surface in the plan.
 - Give each acceptance criterion a stable per-phase id (`AC1`, `AC2`, ...) so `$qa-engineer` can map evidence back to it ("AC3 verified / AC5 failed"). AC-IDs are append-only per phase within a plan revision — never renumber an existing criterion; a removed criterion's id is retired, not reused.
 - Derive each acceptance criterion from the accepted contract or oracle; write it as an absolute observable assertion with the contract/oracle's value, count, order, or invariant. Do not invent literals. Where a guarantee changes, plan its shared General-case over local symptoms checks at the affected consumer using the existing per-phase criteria. Ask `what would this criterion let pass?` for every criterion; if empty output, a no-op, or both modes being equally broken would satisfy it, rewrite it before returning the plan.
-- Call out phases that require specialist review before implementation or merge.
+- Call out phases that require specialist review before implementation or merge. For the shared **Declared domain-review carry-forward**, preserve the accepted claim/criterion, owning reviewer mode and evidence requirement in the existing phase criteria and next role sequence; do not replace it with generic QA or a producer self-check.
 - Split shared or core module changes into explicit enabling phases with tighter review instead of hiding them inside feature work.
 - When planning a non-foundation feature, require the design to specify a stable feature identifier, owner, default state, and a single settings/capability registry entry that gates the feature, and to verify both the enabled and disabled paths (including absence of side effects in the disabled path — no UI, hotkey, command-palette entry, background watcher, network request, or persistence write reaches the feature when its gate is off).
 - Prioritize critical-path and concrete enabling phases by dependencies; a blocker delays only dependent phases. Apply Lead's plan-checkpoint rule: choose work that lowers total remaining verified delivery cost when its expected benefit outweighs step, replanning, and rework cost.
