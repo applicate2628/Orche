@@ -29,13 +29,17 @@ needed to compute the accepted observable. For the selected cases:
   account for discarded components when they could change the result.
   State behavior for relevant unmapped, ambiguous, degenerate or invalid
   inputs under the existing failure contract.
-- Carry those requirements through the existing model claims to the
-  geometry or representation implementer and Scientific Software Engineer.
-  Check the actual delivered mapping against an independently specified
-  expected result, not just shape, counts or a round-trip using the same
-  implementation on both sides. Use a valid relabeling, reorientation or
-  equivalent representation and a distinguishable wrong association or
-  sign where that risk matters. A structural topology pass, a residual
+- In modeling mode, carry those requirements through the existing model
+  claims to the geometry or representation implementer and Scientific
+  Software Engineer. Specify the independently expected mapping result
+  and applicable discriminating checks; naming a planned check does not
+  establish its execution. When the delivered mapping and its authorized
+  evidence are available within the accepted inspection or explicitly
+  assigned conformance-review scope, check the actual mapping against
+  that independent result, not just shape, counts or a round-trip using
+  the same implementation on both sides. Use a valid relabeling,
+  reorientation or equivalent representation and a distinguishable wrong
+  association or sign where that risk matters. A structural topology pass, a residual
   convergence flag, or agreement after both routes reuse the same mapping
   cannot alone establish preservation of the scientific observable.
 

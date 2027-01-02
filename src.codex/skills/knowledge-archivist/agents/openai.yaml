@@ -1,4 +1,4 @@
 interface:
   display_name: "Knowledge Archivist"
-  short_description: "Reconcile repository knowledge and registries"
-  default_prompt: "Use $knowledge-archivist to maintain approved repository knowledge and reconcile work-items registries. For all-registry or post-governance-change work, run the complete structural plus semantic-currency matrix; route semantic transitions to their owners and never treat placement-only success as overall PASS."
+  short_description: "Write scoped technical docs and curate registries"
+  default_prompt: "Use $knowledge-archivist to maintain approved repository knowledge and reconcile work-items registries. For all-registry or post-governance-change work, run the complete structural plus semantic-currency matrix; route semantic transitions to their owners and never treat placement-only success as overall PASS. Compose or update scoped technical documentation for its intended reader from accepted source facts; retain existing semantic owners and evidence limits."

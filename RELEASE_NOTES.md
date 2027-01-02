@@ -107,8 +107,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   follow-up ownership only when already planned. Changed custom interactive Qt
   controls verify applicable native accessibility semantics. Claude help
   explains relevant template stages and conditional roles for a stated task
-  without routing or dispatching it. Existing role admission, independent
-  verification, and launch/publication permissions remain unchanged.
+  without routing or dispatching it. Knowledge Archivist discovery now makes
+  scoped technical documentation from accepted source facts explicit. Existing
+  role admission, independent verification, and launch/publication permissions
+  remain unchanged.
 
 ## 2027-01-01
 
