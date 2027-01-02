@@ -1,5 +1,5 @@
 """Relative bundle launch must never fall back to ambient Python."""
-from synthetic_bundle_support import build_synthetic_bundle
+from synthetic_bundle_support import build_synthetic_bundle, synthetic_application
 import importlib.util
 import json
 import hashlib
@@ -173,23 +173,6 @@ def test_missing_retention_target_never_executes(launcher,tmp_path,monkeypatch):
     calls=[];monkeypatch.setattr(launcher,'_exec_child',lambda *args:(calls.append(args),0)[1])
     assert launcher.main(['--retain-to'])==2
     assert not calls
-
-
-def synthetic_application(builder, tmp_path):
-    source = tmp_path / 'source'
-    template = PATH.parents[2]
-    for entry in builder.APP_INPUTS:
-        selected = source / entry
-        if (template / entry).is_dir():
-            selected.mkdir(parents=True)
-        else:
-            selected.parent.mkdir(parents=True, exist_ok=True)
-            selected.write_bytes((template / entry).read_bytes())
-    distribution = source / 'scripts/distribution'
-    distribution.mkdir()
-    for name in ('build.py', 'launch.py'):
-        (distribution / name).write_bytes(PATH.with_name(name).read_bytes())
-    return source
 
 
 def test_retention_uses_shared_builder_and_refuses_existing_target(launcher,tmp_path):

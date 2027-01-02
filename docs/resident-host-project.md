@@ -45,7 +45,7 @@ ordinary deployment must be qualified independently.
 
 ## Ordinary lifetime source entry
 
-The fixed Windows executable is orche-resident-host.exe. Its only admitted
+The default lifecycle build of orche-resident-host.exe has only one admitted
 invocation is the sole literal argument run. The real supervising parent
 owns the process and its lifetime-only standard-input pipe. The entry
 requires an inherited pipe, not a console or ordinary file. Holding the
@@ -63,6 +63,55 @@ for the terminal outcome. Neither a pipe nor a successful exit is an
 authority source. The first isolated native qualification uses only
 benign child processes controlled by the test owner, never a real
 interactive session or protected operation.
+
+## Optional foreground observation source phase
+
+The later **operator-observation** Cargo feature adds a distinct source-build
+variant of the same resident executable. The feature is disabled by default.
+The default `run` entry and its inherited lifetime-only pipe remain unchanged;
+the optional Windows build recognizes a separate sole literal
+`run-interactive` entry. It requires the same inherited pipe and an ordinary
+local active console session. It creates its own foreground window, not a
+detached credential dialog or a request channel. Closing that window or the
+owner's lifetime pipe discards the local observation and requests cancellation
+of any outstanding operation. This does not attest cancellation completion
+inside Windows. Input bytes remain refused; the exit code describes lifetime,
+never consent.
+
+The fixed observation-button notification in this window is the only path
+that can begin the WinRT desktop request. The host matches the notification's
+control identifier and child window handle. The notification can come from
+ordinary pointer, keyboard or accessibility interaction; matching it does not
+independently authenticate the input origin or establish a physical human
+gesture. There is no internal automatic prompt, retry or second request.
+The host uses the official Windows Rust bindings for the documented desktop
+interoperability API. Its checks of the local session, window owner and active
+application window at request and result are point-in-time observations.
+The message loop also observes window/session availability and session-change
+notifications; observed context loss invalidates or discards the result. These
+checks do not independently prove continuous foreground or session identity.
+Only the official verified result in a still-current context displays a
+positive **observation**; non-verified, stale or uncertain results remain
+canceled, unavailable or failed. This does not establish an independently
+authenticated operator, local session authority or deployment owner.
+No external caller configures the message, no credential is captured, and the
+result is only a visible in-process status: it is not serialized into
+diagnostics, emitted as a token, persisted, or used to authorize or start any
+operation. The optional foreground observation has no managed review owner or
+protected route.
+
+This source variant deliberately has no installation or package-selection
+route. The original schema-11 component is only the noninteractive lifecycle
+asset, and its existing build qualification does not apply to a changed
+manifest, lockfile, source tree or feature-enabled build. A separately
+qualified future distribution must identify this variant, its exact new
+inputs, dependency notices, interactive owner and observed native behavior.
+The normal distribution verifier and activation remain unchanged. Separate
+native acceptance uses an expressly authorized ordinary interactive test
+session, including successful and canceled verification, unavailable platform,
+device/policy refusal, lifetime loss and window/session changes. Compile and
+non-UI state/refusal tests are source evidence only, not native verification
+or authorization.
 
 ## Initial component: ordinary inert build qualification
 

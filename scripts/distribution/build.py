@@ -8,7 +8,7 @@ sandbox against a hostile concurrent writer and does not authenticate a release.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hashlib
 import importlib.util
 import os
@@ -928,16 +928,20 @@ def _valid_receiver_generation(value) -> bool:
             and all(type(member) is int and member > 0 for member in value))
 
 
-def _receiver_directory_generation(path: Path, launcher, namespace) -> list[int]:
+def _receiver_bound_generation(handle, launcher, namespace) -> list[int]:
+    generation = list(launcher._retained_directory_generation(namespace, handle))
+    if not _valid_receiver_generation(generation):
+        raise ValueError('Receiver directory generation is unavailable')
+    return generation
+
+
+def _receiver_directory_generation(path: Path, launcher, namespace, *, share_delete=False) -> list[int]:
     """The stock native volume/file index/creation witness, not pathname stat."""
     _ordinary_directory_path(path)
     handle = namespace.WindowsPrivateObjectOwnerV1._open_verified_handle(
-        path, directory=True, share_delete=False)
+        path, directory=True, share_delete=share_delete)
     try:
-        generation = list(launcher._retained_directory_generation(namespace, handle))
-        if not _valid_receiver_generation(generation):
-            raise ValueError('Receiver directory generation is unavailable')
-        return generation
+        return _receiver_bound_generation(handle, launcher, namespace)
     finally:
         namespace._close_windows_handle(handle, 'Receiver directory generation')
 
@@ -982,6 +986,106 @@ def _receiver_promotion_coordinates(store: Path, releases: Path, identity: str,
                                          destination, pending, receipt)
 
 
+class _ReceiverPendingBinding:
+    """The one live receiver-owned pending object, not a pathname rename."""
+    def __init__(self, owner, handle):
+        self._owner = owner
+        self._handle = handle
+        self.generation = owner.generation(handle)
+        self._attempted = False
+
+    def promote(self):
+        if self._attempted or self._handle is None:
+            raise ValueError('Receiver pending promotion already attempted or closed')
+        self._attempted = True
+        self._owner.check_parent()
+        if self._owner.generation(self._handle) != self.generation:
+            raise ValueError('Receiver pending generation changed')
+        self._owner.namespace._publish_received_directory(
+            self._handle, self._owner.parent, self._owner.selected.destination.name)
+
+
+class _ReceiverParentBinding:
+    def __init__(self, selected, launcher, namespace, kernel, parent, root, parent_generation, root_generation):
+        self.selected, self.launcher, self.namespace, self.kernel = selected, launcher, namespace, kernel
+        self.parent, self.root = parent, root
+        self.parent_generation, self.root_generation = parent_generation, root_generation
+
+    def generation(self, handle):
+        return _receiver_bound_generation(handle, self.launcher, self.namespace)
+
+    def check_parent(self):
+        if self.parent is None or self.root is None:
+            raise ValueError('Receiver parent binding is closed')
+        for path, handle, expected in ((self.selected.releases, self.parent, self.parent_generation),
+                                       (self.selected.root, self.root, self.root_generation)):
+            if (self.generation(handle) != expected or
+                    _receiver_directory_generation(path, self.launcher, self.namespace) != expected):
+                raise ValueError('Receiver parent generation changed')
+
+    def destination_generation(self):
+        return _receiver_directory_generation(self.selected.destination, self.launcher, self.namespace,
+                                              share_delete=True)
+
+    @contextmanager
+    def hold_pending(self):
+        self.check_parent()
+        handle = self.namespace.WindowsPrivateObjectOwnerV1.open_relative(
+            self.parent, self.selected.pending.name, directory=True, create=False,
+            read_only=True, _receiver_pending_directory=True)
+        binding = None
+        try:
+            binding = _ReceiverPendingBinding(self, handle)
+            yield binding
+        finally:
+            if binding is not None:
+                binding._handle = None
+            self.namespace._close_windows_handle(handle, 'Receiver pending directory')
+
+    @contextmanager
+    def hold_receipt(self):
+        self.check_parent()
+        with ExitStack() as stack:
+            yield self.launcher._open_retained_seal(
+                self.namespace, self.kernel, stack, self.root, self.selected.receipt.name,
+                label='Receiver promotion record')
+
+    @contextmanager
+    def hold_destination(self):
+        self.check_parent()
+        handle = self.namespace.WindowsPrivateObjectOwnerV1.open_relative(
+            self.parent, self.selected.destination.name, directory=True, create=False, read_only=True)
+        try:
+            yield self.generation(handle)
+        finally:
+            self.namespace._close_windows_handle(handle, 'Receiver retained directory')
+
+
+@contextmanager
+def _held_receiver_parent(selected, launcher, namespace):
+    """Hold the actual selected release and record-parent chains through settlement.
+
+    Input/assembly exclusivity is still supplied by the independently trusted
+    calling owner; this resource only binds the promotion namespace.
+    """
+    from ctypes import wintypes
+    kernel = launcher._retained_kernel()
+    kernel.CloseHandle.argtypes, kernel.CloseHandle.restype = [wintypes.HANDLE], wintypes.BOOL
+    coordinates = (selected.destination, selected.receipt)
+    volumes = launcher._local_retained_volumes(kernel, coordinates)
+    with ExitStack() as stack:
+        holders = tuple(launcher._held_retained_parent(
+            namespace, kernel, stack, volumes[path.drive.upper()], path, owner_control=False)
+                        for path in coordinates)
+        binding = _ReceiverParentBinding(selected, launcher, namespace, kernel, holders[0][0], holders[1][0],
+                                         list(holders[0][1][-1]), list(holders[1][1][-1]))
+        binding.check_parent()
+        try:
+            yield binding
+        finally:
+            binding.parent = binding.root = None
+
+
 def retain_staged_candidate_data(store: Path, releases: Path, identity: str, expected_sha256: str, *,
                                  attempt_id: str, resume: bool = False, resident_host_build_sha256=None) -> Path:
     """Retain inert staged bytes under an already qualified Windows receiver.
@@ -990,28 +1094,33 @@ def retain_staged_candidate_data(store: Path, releases: Path, identity: str, exp
     pins. Neither this helper nor its byte/identity receipt establishes that
     trust, authorizes activation, changes permissions or selects a token.
     """
-    store, releases, root, detached, attempt_name, destination, pending, receipt = (
-        _receiver_promotion_coordinates(store, releases, identity, expected_sha256, attempt_id))
+    selected = _receiver_promotion_coordinates(store, releases, identity, expected_sha256, attempt_id)
     launcher = _launcher_module()
     # The namespace is loaded only from the same trusted receiver as build.py,
     # never from the staged candidate or the retained destination.
     namespace = launcher._distribution_module(
         Path(__file__).resolve().parents[2], 'scripts/private_object_namespace.py',
         'orche_receiver_namespace')
-    def generation(path):
-        return _receiver_directory_generation(path, launcher, namespace)
+    with _held_receiver_parent(selected, launcher, namespace) as bound:
+        return _retain_bound_candidate(selected, bound, identity, expected_sha256, attempt_id,
+                                       resume, resident_host_build_sha256)
 
+
+def _retain_bound_candidate(selected, bound, identity, expected_sha256, attempt_id,
+                            resume, resident_host_build_sha256):
+    store, releases, root, detached, attempt_name, destination, pending, receipt = selected
+    launcher, namespace = bound.launcher, bound.namespace
     inputs = dict(schema='orche-received-promotion.v1', candidateId=identity,
                   sealSha256=expected_sha256, attemptId=attempt_id,
-                  releases=str(releases), releasesGeneration=generation(releases),
+                  releases=str(releases), releasesGeneration=bound.parent_generation,
                   pendingName=pending.name)
 
-    def recover_record():
-        info = receipt.lstat()
+    def recover_record(stream):
+        info = os.fstat(stream.fileno())
         if not launcher._direct_regular_file(info) or not 0 < info.st_size <= 16384:
             raise ValueError('Receiver promotion record is not one bounded ordinary file')
-        with receipt.open('rb') as stream:
-            raw = stream.read(16385)
+        stream.seek(0)
+        raw = stream.read(16385)
         record = json.loads(raw)
         if (type(record) is not dict or set(record) != set(inputs) | {'directoryGeneration'}
                 or any(record[key] != value for key, value in inputs.items())
@@ -1021,23 +1130,27 @@ def retain_staged_candidate_data(store: Path, releases: Path, identity: str, exp
             raise ValueError('Receiver promotion record differs from the exact attempt')
         return record
 
-    def verify_final(record):
+    def verify_final(record, stream):
+        bound.check_parent()
         if (_receiver_path_present(pending)
-                or generation(releases) != inputs['releasesGeneration']
-                or generation(destination) != record['directoryGeneration']):
+                or bound.destination_generation() != record['directoryGeneration']):
             raise ValueError('Receiver promotion remains unconfirmed or the retained owner differs')
         seal = verify_payload_seal_file(destination, detached, expected_sha256)
         _require_received_candidate(destination, seal, identity, resident_host_build_sha256)
-        if (generation(releases) != inputs['releasesGeneration']
-                or generation(destination) != record['directoryGeneration']):
+        bound.check_parent()
+        if (bound.destination_generation() != record['directoryGeneration']
+                or recover_record(stream) != record):
             raise ValueError('Receiver promotion identity changed during readback')
         return destination
 
     if resume:
-        # A record is created only after the trusted stock assembly and
-        # independent seal check, before its no-replace move. Match the moved
-        # directory itself; equal foreign bytes are not attempt custody.
-        return verify_final(recover_record())
+        # A record is created only after trusted stock assembly and independent
+        # seal check before no-replace promotion. Hold the exact recovered object.
+        with bound.hold_receipt() as stream, bound.hold_destination() as observed:
+            record = recover_record(stream)
+            if observed != record['directoryGeneration']:
+                raise ValueError('Receiver promotion remains unconfirmed or the retained owner differs')
+            return verify_final(record, stream)
     if any(_receiver_path_present(path) for path in (destination, pending, receipt)):
         raise FileExistsError('Receiver promotion destination or attempt is occupied')
     staged, seal = _read_received_stage(root / attempt_name, detached, identity, expected_sha256,
@@ -1056,15 +1169,18 @@ def retain_staged_candidate_data(store: Path, releases: Path, identity: str, exp
         data = launcher._manifest(staged, retain_only=True, resident_host_build_sha256=resident_host_build_sha256)
         launcher._assemble_retained_bundle(staged, pending, data, builder=trusted,
                                            resident_host_build_sha256=resident_host_build_sha256)
-    verify_payload_seal(pending, seal, expected_sha256)
-    record = dict(inputs, directoryGeneration=generation(pending))
-    _write_candidate_record(receipt, record)
-    if (recover_record() != record
-            or generation(releases) != inputs['releasesGeneration']
-            or generation(pending) != record['directoryGeneration']):
-        raise ValueError('Receiver promotion preparation changed')
-    os.rename(pending, destination)  # Windows rename never replaces an existing destination.
-    return verify_final(record)
+    with bound.hold_pending() as acquired:
+        # The exact object stays held from the seal check through publication and readback.
+        verify_payload_seal(pending, seal, expected_sha256)
+        record = dict(inputs, directoryGeneration=acquired.generation)
+        _write_candidate_record(receipt, record)
+        with bound.hold_receipt() as stream:
+            bound.check_parent()
+            if (recover_record(stream) != record or _receiver_directory_generation(
+                    pending, launcher, namespace, share_delete=True) != record['directoryGeneration']):
+                raise ValueError('Receiver promotion preparation changed')
+            acquired.promote()
+            return verify_final(record, stream)
 
 
 class ReceiverHandoff(NamedTuple):
