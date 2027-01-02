@@ -548,6 +548,14 @@ def _project_instructions(root: Path, native: Path, route: list[str] | None = No
     return bundle, delivery, rendered
 
 
+# A larger diagnostic projection never lifts the client delivery ceiling.
+_CODEX_INSTRUCTION_LIMIT = 32 * 1024
+
+
+def _codex_budget(args) -> int:
+    return _CODEX_INSTRUCTION_LIMIT if args.codex_budget is None else args.codex_budget
+
+
 def _managed_input(args) -> bool:
     """Use the same route, project binding and budgets for launch and input comparison."""
     return args.launch_action is not None or args.check_launch_input is not None
@@ -619,14 +627,14 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool, guard=None) ->
         "project": layer(project, proposal=proposal_size),
         "descendants": [layer(directory) for directory in folders],
     }
-    budget = 32768 if args.codex_budget is None else args.codex_budget
+    budget = _codex_budget(args)
     if (args.for_action and args.for_action[0] == "codex"
             and (_delivers_action_text(args) or args.stage_action or _managed_input(args))):
         # A file can tighten the conservative chain estimate, never raise it.
         # Recheck even absent inputs after a blocking task or frame read.
         if _delivers_action_text(args) and (home is None or args.codex_cwd is None):
             raise ValueError("project delivery requires --codex-home and --codex-cwd")
-        if budget > 32768:
+        if budget > _CODEX_INSTRUCTION_LIMIT:
             raise ValueError("project delivery cannot raise the Codex budget")
         sources = [(directory, ".codex/config.toml") for directory in [project, *folders]]
         if home:
@@ -645,7 +653,7 @@ def _check_codex_chain(args, proposal_size: int, *, report: bool, guard=None) ->
                 raise ValueError("invalid Codex fallback filenames")
             if folders and fallbacks:
                 request["fallback_configured"] = True
-            limit = settings.get("project_doc_max_bytes", 32768)
+            limit = settings.get("project_doc_max_bytes", _CODEX_INSTRUCTION_LIMIT)
             if type(limit) is not int or limit <= 0:
                 raise ValueError("invalid Codex instruction limit")
             budget = min(budget, limit)
@@ -916,7 +924,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
     # A caller may measure larger documents offline, never raise the
     # instruction limit for a managed Codex handoff.
     if (_managed_input(args) and args.for_action[0] == "codex"
-            and args.codex_budget is not None and args.codex_budget > 32768):
+            and _codex_budget(args) > _CODEX_INSTRUCTION_LIMIT):
         raise ValueError("managed launch cannot raise the Codex budget")
 
     # Never opt a real client or a hook into diagnostic routes.
@@ -1039,7 +1047,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             selected = docs[entry].encode() + b"\n\n" + selected
             sizes[entry] = len(selected)
     for client, total, budget in (
-        ("codex", sizes["AGENTS.md"], 32768 if args.codex_budget is None else args.codex_budget),
+        ("codex", sizes["AGENTS.md"], _codex_budget(args)),
         ("claude", sizes[".claude/CLAUDE.md"], args.claude_budget),
     ):
         if report:
@@ -1255,7 +1263,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.stage_action:
         if not args.for_action or args.for_action[0] != "codex" or args.for_action[1] == "publication":
             parser.error("staged retrieval requires a non-publication Codex route")
-        if args.codex_budget is not None and args.codex_budget > 32768:
+        if _codex_budget(args) > _CODEX_INSTRUCTION_LIMIT:
             parser.error("staged retrieval cannot raise the Codex budget")
     # The two registered commands run with default budgets and instruction layers.
     if args.check_hook_settings and any(value is not None for value in (

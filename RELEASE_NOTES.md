@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- The Codex instruction validator now uses one byte limit for preview
+  defaults and delivery checks. Larger preview budgets still cannot raise
+  the delivery limit. Installer tests now exercise the active receipt
+  writer and verify exact persistent lock files after linked-root rollback.
 - The data-only Windows x64 candidate receiver can retain one independently
   selected development resident-host build without starting it. The exact
   build record, fixed executable and notices must agree with the separately

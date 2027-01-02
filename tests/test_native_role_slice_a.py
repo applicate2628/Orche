@@ -41,6 +41,7 @@ SUPPORTED_NATIVE_FIELDS = {
 }
 sys.path.insert(0, str(ROOT / "scripts"))
 import production_installer as installer  # noqa: E402
+from installation import receipt_writer_lease as lease  # noqa: E402
 from linked_runtime_subroots import LinkedRuntimeSubrootAuthority  # noqa: E402
 import linked_runtime_subroots as runtime_subroots  # noqa: E402
 
@@ -2383,6 +2384,17 @@ def test_native_parent_scalar_birth_is_unique_current_and_not_duplicated(tmp_pat
         transaction.commit()
 
 
+def _assert_rollback_inventory(root: Path, before: dict, domains) -> None:
+    """Only the predicted persistent writer markers may survive rollback."""
+    expected = dict(before)
+    for domain in domains:
+        assert domain.lock.parent == root and domain.lock.name not in expected
+        metadata = domain.lock.lstat()
+        assert stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
+        expected[domain.lock.name] = ("file", metadata.st_mode, hashlib.sha256(domain.payload()).hexdigest())
+    assert _no_follow_inventory(root) == expected
+
+
 @pytest.mark.parametrize("fault_stage", ("scalar", "native"))
 def test_native_parent_fresh_global_fault_rollback_retry(tmp_path: Path, monkeypatch, fault_stage: str) -> None:
     home = tmp_path / "fresh-home"
@@ -2393,8 +2405,6 @@ def test_native_parent_fresh_global_fault_rollback_retry(tmp_path: Path, monkeyp
     before = _no_follow_inventory(home)
     # The two persistent bootstrap markers coordinate future writers, even
     # after rollback. Predict their exact slots before any directory exists.
-    lease = installer._load_module_from_path(
-        "fresh_lease_test", ROOT / "scripts/installation/receipt_writer_lease.py")
     domains = [lease.bind_receipt(path, fresh_allowed=True) for path in (
         home / ".codex" / installer._PROVIDER_RECEIPT_NAME,
         home / ".agents" / "skills" / installer._NONLEAD_RECEIPT_NAME,
@@ -2412,12 +2422,8 @@ def test_native_parent_fresh_global_fault_rollback_retry(tmp_path: Path, monkeyp
         assert installer.install("codex", arguments) == 1
     assert injected
     assert len({domain.lock for domain in domains}) == 2
-    for domain in domains:
-        assert domain.bootstrap and domain.lock.parent == home
-        metadata = domain.lock.lstat()
-        assert stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
-        before[domain.lock.name] = ("file", metadata.st_mode, hashlib.sha256(domain.payload()).hexdigest())
-    assert _no_follow_inventory(home) == before
+    assert all(domain.bootstrap for domain in domains)
+    _assert_rollback_inventory(home, before, domains)
     assert installer.install("codex", arguments) == 0
     received = _no_follow_inventory(home)
     assert installer.install("codex", arguments) == 0
@@ -2950,6 +2956,12 @@ def test_global_provider_linked_canonical_agents_root_rolls_back_after_fault(
     before = _no_follow_inventory(backing)
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("HOME", str(home))
+    domains = []
+    if provider == "codex":
+        # Only Codex uses this linked root for its canonical skills.
+        domain = lease.bind_receipt(logical / "skills" / installer._NONLEAD_RECEIPT_NAME, fresh_allowed=True)
+        assert not domain.bootstrap
+        domains.append(domain)
     original = installer._install_ui_continuity_contract
     contract_bytes = (ROOT / installer.UI_CONTINUITY_CONTRACT_SOURCE).read_bytes()
     calls = 0
@@ -2976,7 +2988,7 @@ def test_global_provider_linked_canonical_agents_root_rolls_back_after_fault(
     assert published == [(contract_bytes if provider == "codex" else canonical_prior, contract_bytes)]
     assert installer._CreateOnlyMutablePath._identity(logical) == link_identity
     assert os.readlink(logical) == raw_target
-    assert _no_follow_inventory(backing) == before
+    _assert_rollback_inventory(backing, before, domains)
     assert canonical_leaf.read_bytes() == canonical_prior
     assert provider_leaf.read_bytes() == provider_prior
 
