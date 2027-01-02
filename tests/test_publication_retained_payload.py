@@ -463,12 +463,19 @@ def test_interrupted_history_retries_from_fresh_reader_and_proof(tmp_path, monke
                 self.interrupt = interrupt
                 self.requests = []
 
-            async def read(self, value, expected_type=None, *, scan_deadline):
+            async def read(
+                self, value, expected_type=None, *, scan_deadline,
+                blob_index_format=None, raw_stage=None, tree_index=None,
+            ):
                 self.requests.append(value)
                 if self.interrupt and value == blobs[1] and self.requests.count(value) == 2:
                     blocked.set()
                     await proceed.wait()
-                return await super().read(value, expected_type, scan_deadline=scan_deadline)
+                return await super().read(
+                    value, expected_type, scan_deadline=scan_deadline,
+                    blob_index_format=blob_index_format, raw_stage=raw_stage,
+                    tree_index=tree_index,
+                )
 
         async def scan(reader):
             return await scanner._scan_selected_history_async(

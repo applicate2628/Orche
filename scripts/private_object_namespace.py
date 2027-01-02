@@ -560,6 +560,7 @@ class WindowsPrivateObjectOwnerV1:
         _metadata_only: bool = False,
         _metadata_slot=None,
         _metadata_absolute: bool = False,
+        _fixture_read_slot=None,
         _new_private_receipt: bool = False,
         _new_private_original_nonce: str | None = None,
         _receiver_pending_directory: bool = False,
@@ -586,6 +587,16 @@ class WindowsPrivateObjectOwnerV1:
             raise ValueError("private original requires its fresh receipt operation")
         if _metadata_slot is not None and (not _metadata_only or _metadata_slot.value is not None):
             raise ValueError("native output slot requires an unowned metadata-only observation")
+        if _fixture_read_slot is not None and (
+            _fixture_read_slot.value is not None or not read_only or not read_control or create
+            or _metadata_only or _metadata_slot is not None or _metadata_absolute
+            or _new_private_receipt or _receiver_pending_directory or security_descriptor is not None
+            or collision_path is not None or missing_is_absent
+            or not isinstance(parent, int) or parent <= 0
+            or not isinstance(name, str) or name in {"", ".", ".."}
+            or any(char in name for char in ("/", chr(92), ":", chr(0)))
+        ):
+            raise ValueError("fixture read slot requires a held directory and one existing read-only child")
         if _metadata_absolute and (
             not _metadata_only or _metadata_slot is None or parent is not None
             or not isinstance(name, str) or "\0" in name or not Path(name).is_absolute()
@@ -696,7 +707,8 @@ class WindowsPrivateObjectOwnerV1:
                 None,
             )
             io_status = IO_STATUS_BLOCK()
-            opened = wintypes.HANDLE() if _metadata_slot is None else _metadata_slot
+            opened = (_metadata_slot if _metadata_slot is not None else
+                      _fixture_read_slot if _fixture_read_slot is not None else wintypes.HANDLE())
             options = FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT | (
                 FILE_DIRECTORY_FILE if directory else FILE_NON_DIRECTORY_FILE | (0 if read_only else FILE_WRITE_THROUGH)
             )
@@ -1047,8 +1059,8 @@ def publication_blob_stage_owner(root: Path | None = None):
 
 
 @contextmanager
-def publication_private_namespace(root: Path, *, existing_only: bool = False):
-    """Hold and revalidate a dedicated, current-user-only local namespace."""
+def _publication_private_namespace_binding(root: Path, *, existing_only: bool = False):
+    """The existing private namespace lifecycle, with its native binding held."""
     root = Path(root)
     binding = _CaptureNamespaceBinding(existing_only=True) if existing_only else _CaptureNamespaceBinding()
 
@@ -1065,7 +1077,7 @@ def publication_private_namespace(root: Path, *, existing_only: bool = False):
     try:
         binding.acquire(root)
         validate_private()
-        yield root
+        yield binding
         validate_private()
     except BaseException as failure:
         primary = failure
@@ -1082,6 +1094,14 @@ def publication_private_namespace(root: Path, *, existing_only: bool = False):
                 if primary is None:
                     raise OSError("publication stage namespace close incomplete")
                 primary.add_note("publication stage namespace close incomplete")
+
+
+@contextmanager
+def publication_private_namespace(root: Path, *, existing_only: bool = False):
+    """Hold and revalidate a dedicated, current-user-only local namespace."""
+    root = Path(root)
+    with _publication_private_namespace_binding(root, existing_only=existing_only):
+        yield root
 
 
 def _verified_current_windows_owner(handle):
@@ -1162,6 +1182,265 @@ def _history_receipt_workspace(workspace, repo):
                     selected = (len(where), right.split()[0])
         return selected[1] in {"ext2", "ext3", "ext4", "btrfs", "xfs", "zfs", "tmpfs", "f2fs"}
     return False
+
+
+def _release_fixture_read_exact(stream, expected_size, chunk_bytes, deadline):
+    """Digest-only bounded default-stream read and EOF proof."""
+    import hashlib
+    import time
+    if type(expected_size) is not int or expected_size < 0 or type(chunk_bytes) is not int or chunk_bytes <= 0:
+        raise ValueError("release fixture byte bounds")
+    digest = hashlib.sha256()
+    remaining = expected_size
+    while remaining:
+        if time.monotonic() >= deadline:
+            raise OSError("release fixture deadline")
+        requested = min(remaining, chunk_bytes)
+        chunk = stream.read(requested)
+        if type(chunk) is not bytes or len(chunk) != requested:
+            raise OSError("release fixture incomplete bounded read")
+        digest.update(chunk)
+        remaining -= requested
+    if time.monotonic() >= deadline or stream.read(1) != b"":
+        raise OSError("release fixture EOF unavailable")
+    if time.monotonic() >= deadline:
+        raise OSError("release fixture deadline")
+    return digest.hexdigest()
+
+
+def _release_fixture_snapshot(info, generation, expected_size):
+    attrs = info.dwFileAttributes
+    # Ordinary selected default-stream data only. The pre-open observation
+    # must exclude directories, devices, reparse and offline/recall objects.
+    if attrs & (0x10 | 0x40 | 0x400 | 0x1000 | 0x40000 | 0x400000) or info.nNumberOfLinks != 1:
+        raise OSError("release fixture ordinary leaf unavailable")
+    identity = (info.dwVolumeSerialNumber, (info.nFileIndexHigh << 32) | info.nFileIndexLow,
+                (info.ftCreationTime.dwHighDateTime << 32) | info.ftCreationTime.dwLowDateTime)
+    size = (info.nFileSizeHigh << 32) | info.nFileSizeLow
+    if identity != generation or size != expected_size:
+        raise OSError("release fixture selected generation mismatch")
+    # Compare the same native view throughout. Access time can change on read.
+    last_write = (info.ftLastWriteTime.dwHighDateTime << 32) | info.ftLastWriteTime.dwLowDateTime
+    return identity, size, attrs, info.nNumberOfLinks, last_write
+
+
+@contextmanager
+def _release_fixture_output_slot(resource):
+    """Own a native output slot before acquisition; never transfer the result."""
+    from ctypes import wintypes
+    slot = wintypes.HANDLE()
+    primary = None
+    try:
+        yield slot
+    except BaseException as failure:
+        primary = failure
+        raise
+    finally:
+        handle = slot.value
+        if handle is not None:
+            try:
+                _close_windows_handle(handle, "CloseHandle(" + resource + ")")
+            except BaseException as release:
+                if _record_metadata_cleanup(primary, release, resource):
+                    raise
+            finally:
+                # Close is attempted only by this slot. An uncertain close is
+                # reported, never repeated on a possibly reused native value.
+                slot.value = None
+
+
+class _ReleaseFixtureBorrowedReader:
+    """Synchronous bounded disk reads; the native output slot owns the handle."""
+
+    def __init__(self, slot, size, chunk_bytes):
+        import ctypes
+        from ctypes import wintypes
+        self._ctypes = ctypes
+        self._wintypes = wintypes
+        self._slot = slot
+        self._native = slot.value
+        self._handle = wintypes.HANDLE(self._native)
+        self._active = True
+        self._size = size
+        self._position = 0
+        self._chunk_bytes = chunk_bytes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._type = kernel.GetFileType
+        self._type.argtypes = [wintypes.HANDLE]
+        self._type.restype = wintypes.DWORD
+        self._read = kernel.ReadFile
+        self._read.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                               ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        self._read.restype = wintypes.BOOL
+        self._seek = kernel.SetFilePointerEx
+        self._seek.argtypes = [wintypes.HANDLE, ctypes.c_longlong,
+                               ctypes.POINTER(ctypes.c_longlong), wintypes.DWORD]
+        self._seek.restype = wintypes.BOOL
+        self.verify_disk()
+
+    def _require_live(self):
+        if not self._active or self._native is None or self._slot.value != self._native:
+            raise OSError("release fixture borrowed reader is no longer live")
+
+    def invalidate(self):
+        self._active = False
+
+    def verify_disk(self):
+        self._require_live()
+        if self._type(self._handle) != 1:  # FILE_TYPE_DISK
+            raise OSError("release fixture opened type changed")
+
+    def read(self, requested):
+        self._require_live()
+        remaining = self._size - self._position
+        if (type(requested) is not int or not 0 < requested <= self._chunk_bytes
+                or requested > remaining and not (remaining == 0 and requested == 1)):
+            raise ValueError("release fixture native read bounds")
+        data = self._ctypes.create_string_buffer(requested)
+        count = self._wintypes.DWORD()
+        if not self._read(self._handle, data, requested, self._ctypes.byref(count), None):
+            raise self._ctypes.WinError(self._ctypes.get_last_error())
+        if count.value > requested or count.value > remaining:
+            raise OSError("release fixture native read count")
+        self._position += count.value
+        return data.raw[:count.value]
+
+    def seek(self, offset):
+        self._require_live()
+        if type(offset) is not int or not 0 <= offset <= self._size:
+            raise ValueError("release fixture native seek bounds")
+        position = self._ctypes.c_longlong()
+        if not self._seek(self._handle, offset, self._ctypes.byref(position), 0):
+            raise self._ctypes.WinError(self._ctypes.get_last_error())
+        if position.value != offset:
+            raise OSError("release fixture native seek unavailable")
+        self._position = position.value
+        return self._position
+
+
+@contextmanager
+def _release_fixture_intake(workspace, checkout, leaf, expected_generation,
+                            expected_size, expected_sha256, *, max_bytes, chunk_bytes, deadline):
+    """Windows-only private fixture input; neither a Release subject nor a grant."""
+    import re
+    import time
+    if os.name != "nt":
+        raise OSError("release fixture native owner unavailable")
+    if (type(expected_size) is not int or type(max_bytes) is not int
+            or not 0 < expected_size <= max_bytes or type(chunk_bytes) is not int or chunk_bytes <= 0
+            or type(expected_generation) is not tuple or len(expected_generation) != 3
+            or any(type(part) is not int or part < 0 for part in expected_generation)
+            or type(expected_sha256) is not str or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256)):
+        raise ValueError("release fixture producer pins unavailable")
+    if (type(leaf) is not str or not leaf or leaf in {".", ".."}
+            or any(char in leaf for char in ("/", chr(92), ":", chr(0)))
+            or leaf.rstrip(" .") != leaf or any(not char.isprintable() for char in leaf)
+            or os.path.isreserved(leaf)):
+        raise ValueError("release fixture requires an immediate ordinary leaf")
+
+    import ctypes
+    workspace = Path(workspace)
+    checkout = Path(checkout)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    if (not workspace.is_absolute() or not re.fullmatch(r"[A-Za-z]:", workspace.drive)
+            or kernel.GetDriveTypeW(workspace.anchor) != 3):
+        raise OSError("release fixture local workspace unavailable")
+    # Reuse the existing storage applicability predicate (private, local,
+    # outside checkout), never its history-review or publication authority.
+    if not _history_receipt_workspace(workspace, checkout):
+        raise OSError("release fixture workspace unavailable")
+
+    owner = WindowsPrivateObjectOwnerV1
+    # Each slot's lexical cleanup is established before its native output
+    # call, including interruption after the native output but before return.
+    # Namespace final validation and closure occur while all slots are live.
+    with (
+        _release_fixture_output_slot("release-fixture-parent") as parent_slot,
+        _release_fixture_output_slot("release-fixture-metadata") as witness_slot,
+        _release_fixture_output_slot("release-fixture-data") as leaf_slot,
+        _publication_private_namespace_binding(workspace, existing_only=True) as binding,
+    ):
+        if not _history_receipt_workspace(workspace, checkout):
+            raise OSError("release fixture held workspace changed")
+        # Borrow the actual held ancestor. The additional security-readable
+        # root must be precisely the namespace's already held root object.
+        if len(binding.entries) < 2 or binding.entries[-2][0] != workspace.parent:
+            raise OSError("release fixture held ancestor unavailable")
+        parent = owner.open_relative(
+            binding.entries[-2][1], workspace.name, directory=True, create=False,
+            read_only=True, read_control=True, _fixture_read_slot=parent_slot,
+        )
+        parent_identity = _CaptureNamespaceBinding._windows_identity(parent)
+        if (parent != parent_slot.value
+                or parent_identity != _CaptureNamespaceBinding._windows_identity(binding.root_resource)):
+            raise OSError("release fixture root identity mismatch")
+        descriptor, private = owner.current_user_security_descriptor()
+        kernel.LocalFree.argtypes = [ctypes.c_void_p]
+        try:
+            owner.verify_handle_dacl(parent, private)
+            if not _verified_current_windows_owner(parent):
+                raise OSError("release fixture parent owner unavailable")
+        finally:
+            kernel.LocalFree(descriptor)
+        # Same no-recall attribute-only native observation as the existing
+        # metadata holder, in a slot already owned through final validation.
+        witness = owner.open_relative(
+            parent, leaf, directory=False, create=False, missing_is_absent=True,
+            _metadata_only=True, _metadata_slot=witness_slot,
+        )
+        if witness != witness_slot.value:
+            raise OSError("release fixture metadata slot mismatch")
+        initial = _release_fixture_snapshot(
+            _windows_file_information(witness), expected_generation, expected_size,
+        )
+        # Metadata denies delete sharing. Exclusive read-only data can only
+        # open the same selected generation, never an alternate object.
+        native = owner.open_relative(
+            parent, leaf, directory=False, create=False, read_only=True,
+            read_control=True, _fixture_read_slot=leaf_slot,
+        )
+        if native != leaf_slot.value or _release_fixture_snapshot(
+            _windows_file_information(native), expected_generation, expected_size,
+        ) != initial:
+            raise OSError("release fixture selected leaf changed")
+        # No native-handle/CRT/stream ownership handoff; this reader borrows the
+        # slot-owned handle and never acquires a new close responsibility.
+        stream = _ReleaseFixtureBorrowedReader(leaf_slot, expected_size, chunk_bytes)
+
+        def validate_live():
+            if time.monotonic() >= deadline:
+                raise OSError("release fixture deadline")
+            if (_CaptureNamespaceBinding._windows_identity(parent) != parent_identity
+                    or _release_fixture_snapshot(_windows_file_information(witness),
+                                                 expected_generation, expected_size) != initial
+                    or _release_fixture_snapshot(_windows_file_information(native),
+                                                 expected_generation, expected_size) != initial):
+                raise OSError("release fixture held identity changed")
+            owner.verify_handle_dacl(parent, private)
+            owner.verify_handle_dacl(native, private)
+            if not (_verified_current_windows_owner(parent) and _verified_current_windows_owner(native)):
+                raise OSError("release fixture held owner unavailable")
+            stream.verify_disk()
+
+        try:
+            validate_live()
+            observed = _release_fixture_read_exact(stream, expected_size, chunk_bytes, deadline)
+            if observed != expected_sha256:
+                raise OSError("release fixture producer digest mismatch")
+            validate_live()
+            # Only a live borrowed reader and its independently observed
+            # digest cross this private context. Do not retain container bytes.
+            yield stream, observed
+            # Re-read only the same held default stream for currentness, not
+            # a second classification or a path-based substituted object.
+            validate_live()
+            stream.seek(0)
+            final_digest = _release_fixture_read_exact(stream, expected_size, chunk_bytes, deadline)
+            if final_digest != expected_sha256:
+                raise OSError("release fixture held content changed")
+            validate_live()
+        finally:
+            stream.invalidate()
 
 
 def _receipt_windows_disposition(handle, pending):

@@ -25,6 +25,110 @@ authenticate a device or authorize publication.
 
 The entry constructs one argument vector, registers the existing command-scoped native Git pre-push callback, qualifies it locally, and executes that same vector with `shell=False`. Git remains the owner of the actual transfer and callback input. The callback still requires fresh Version 3 range and Version 4 native-object scans, current target identity and fail-closed findings. A callback failure produces a nonzero command exit. No force push or verification bypass is added.
 
+## Internal ZIP member inspection (not admission)
+
+A bounded source-only inspection stage can observe small immutable ordinary
+ZIP archives. It records the exact container digest and size, the observed
+member count, and typed direct member observations bound to their ordinal,
+name digest and payload digest. The representation label UTF-8 text describes
+only inspected bytes, not semantic type, origin, or binary completeness. It
+uses the existing lexical classifiers without Git source or history review
+allowances. The supported central-directory records are structurally counted
+against the exact extent and member bound before the archive library may
+materialize its roster. The stock ZIP reader sees only the verified ordinary
+end, locator and central metadata regions. Immutable bytes and the held local
+fixture use the same bounded read-at inspector; every underlying read is
+chunked and short reads are incomplete. The parse read budget is the local
+extent plus twice the central extent and the exact supported end/locator
+overhead. A missing optional archive backend leaves inspection incomplete
+without changing the existing Git and path scanner entry points.
+The bounded verified member bytes feed the canonical incremental strict
+UTF-8 logical-record framer and detector. Chunk boundaries never define match
+subjects; record and completion bounds derive from the exact member byte
+count. An incomplete byte stream, invalid final decode or incomplete record
+framing leaves the member unresolved, without promoting partial body
+findings. Deflated member input is decoded from bounded encoded chunks and
+must prove exact expanded size, CRC and stream completion. Decoded member
+bytes and the stock central roster remain bounded by the existing small ZIP
+profile; this is not a large-archive or binary qualification.
+It never extracts member paths, executes content, recurses into nested
+archives, obtains credentials, contacts any receiver or emits a publication
+receipt. Unsupported representations, ambiguous or incomplete membership,
+integrity failure, findings and exhausted bounds cannot establish safety.
+The member finding list is a bounded sample, not an occurrence inventory.
+
+Even `completed-no-findings` is only an inspection observation: every
+result has publication state `hold`. This stage has no command-line entry,
+Release admission, upload, private asset retrieval or package-manager
+integration. It has not qualified any actual asset or binary review.
+A future authorized Release transfer needs an independently accepted
+exact asset admission and a receiving contract; Git branch and tag receipts
+cannot substitute for them.
+
+### Internal Windows fixture intake
+
+A separate internal diagnostic can inspect a preselected ordinary leaf in a
+dedicated, existing private local fixture workspace. The actual fixture
+producer must first settle its writer and independently pin native file
+generation (volume, file identity and creation time), exact byte size and
+SHA-256 digest. The existing private namespace owner holds and revalidates
+the directory chain; the no-recall metadata witness and exclusive read-only
+data handle bind the same immediate entry. Other object types, reparse or
+recall entries, unknown identity, mismatching owner or pins, and unavailable
+sharing are refused rather than redirected.
+
+The fixture parent, metadata and data output slots own cleanup before their
+native opens. The reader borrows the data handle directly, without transferring
+ownership to a CRT descriptor or Python stream. The first bounded digest and
+end-of-file pass verifies the producer's pins without retaining a container
+copy. The live borrowed reader and observed digest go to the common internal
+ZIP inspector while the native holds remain live. A second bounded same-stream
+digest and end-of-file pass verifies currentness after inspection; held
+identity, type, size, write time, ownership and private access control are
+revalidated. Both digest passes have their own exact byte bounds and share
+the same deadline as inspection. The borrowed view is invalidated before
+slot closure and the observation returns only after successful settlement.
+Failure or interruption cannot promote a partial or earlier observation.
+
+This qualification is Windows-only and for a benign private fixture. It
+adds no public path entry, permission, credential handling, actual Release
+subject, publication or package-manager receiving authority. The ordinary
+small profile is unchanged. Every observation still has publication state
+`hold`.
+
+### Fixed internal scale-calibration diagnostic (not qualified)
+
+A separate fixed experiment can use the same held fixture owner and
+canonical inspector with an internal envelope: 44,055 ordinary members,
+256 MiB raw and expanded each, 8 MiB central metadata, 8 KiB per member,
+80-byte encoded names, 256-byte logical record bodies, 40 records per
+member and 1,500,000 total records. The remaining aggregate allowance
+bounds the same framer before any record can be emitted. Actual complete
+records are charged before detector selection. An excess aggregate
+record leaves the archive incomplete without processing later members;
+zero-record members are still possible at an exact aggregate count.
+The reported count is diagnostic and partial on incomplete observations. The central byte and actual roster
+bounds precede stock metadata allocation; compressed reads and the two
+held digest passes retain the exact same extent and EOF requirements.
+One shared 1,200-second cooperative deadline covers native intake,
+inspection and final currentness. The ordinary small entry keeps its
+4 MiB/2,048-member/1 MiB member/30-second profile and size-derived text
+framing. Neither a caller-selected arbitrary profile nor a CLI, config,
+environment, permission or publishing route is introduced.
+
+The experiment is source-only until a one-time separately contained benign
+regular-text fixture proves its actual full roster, raw and decoded bytes,
+records, exact ordered member observations, resource budget, owner
+currentness and settlement. The proposed test uses a separate supervised
+child with an enforced whole-Job committed-memory and wall deadline,
+measured final user-plus-kernel CPU and peak working-set qualification
+ceilings, and a storage reserve; there is no extraction or hard CPU-time
+claim. No
+partial observation, smaller fixture, metadata-only measurement or numeric
+extrapolation qualifies scale; a resource or containment failure leaves it
+unqualified. No opaque binary, nested archive, real asset, or package
+receiver is qualified by this experiment.
+
 ## Requirements and installation
 
 Use Python 3.13 or newer and Git supporting command-scoped hooks and `git hook list -z --show-scope pre-push`. The local Linux integration was verified with Python 3.15.2 and Git 2.56.0; Git 2.52.0 did not support that query and was not qualified. This is observed compatibility, not an inferred minimum Git release. The command must fail rather than downgrade its checks on unsupported Git. If the hook inventory query cannot be verified, the refusal names the exact read-only query using the selected Git. This identifies the failed step without treating every query failure as an unsupported Git version or exposing Git diagnostics.

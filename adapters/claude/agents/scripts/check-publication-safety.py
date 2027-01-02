@@ -29,10 +29,14 @@ import subprocess
 import sys
 import threading
 import time
+import struct
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import AsyncIterator, BinaryIO, Callable, Iterable, Iterator
+from typing import TYPE_CHECKING, AsyncIterator, BinaryIO, Callable, Iterable, Iterator
 from urllib.parse import quote
+
+if TYPE_CHECKING:
+    import zipfile
 
 _GIT_EXECUTABLE = globals().get("__injected_git_executable__", "git")
 
@@ -1803,18 +1807,33 @@ def _selected_text_lines(text: str, path: str, subject_kind: str) -> Iterator[tu
 _TEXT_LINE_ENDINGS = "\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
-def _staged_text_records(chunks, errors):
+class _BoundedTextRefusal(ValueError):
+    """A bounded text consumer did not complete its original-record framing."""
+
+
+def _staged_text_records(chunks, errors, *, max_record_bytes=None, max_records=None,
+                         validate_decoded=None):
     """Yield one complete original logical line at a time, never detector slices.
 
     Character offsets follow Python's decoded text. Byte offsets exist only
     after a strict UTF-8 decode; replacement text cannot witness raw authority.
+    Optional bounds refuse a whole record, rather than matching a partial line.
+    Existing history consumers retain their ordinary unbounded framing defaults.
     """
+    if max_record_bytes is not None and errors != "strict":
+        raise _BoundedTextRefusal("strict-record-bytes-required")
     decoder = codecs.getincrementaldecoder("utf-8")(errors)
 
     def decoded():
         for chunk in chunks:
-            yield decoder.decode(chunk)
-        yield decoder.decode(b"", final=True)
+            text = decoder.decode(chunk)
+            if validate_decoded is not None:
+                validate_decoded(text)
+            yield text
+        text = decoder.decode(b"", final=True)
+        if validate_decoded is not None:
+            validate_decoded(text)
+        yield text
 
     number, start_char = 1, 0
     start_byte = 0 if errors == "strict" else None
@@ -1834,11 +1853,15 @@ def _staged_text_records(chunks, errors):
             width = 2 if frame.endswith("\r\n") else int(frame[-1] in _TEXT_LINE_ENDINGS)
             body = frame[:-width] if width else frame
             if body:
-                parts.append(body)
-                line_chars += len(body)
                 if start_byte is not None:
                     line_bytes += len(body.encode("utf-8"))
+                    if max_record_bytes is not None and line_bytes > max_record_bytes:
+                        raise _BoundedTextRefusal("record-byte-limit")
+                parts.append(body)
+                line_chars += len(body)
             if width:
+                if max_records is not None and number > max_records:
+                    raise _BoundedTextRefusal("record-count-limit")
                 yield number, start_char, start_byte, "".join(parts)
                 number += 1
                 start_char += line_chars + width
@@ -1847,6 +1870,8 @@ def _staged_text_records(chunks, errors):
                 line_chars = line_bytes = 0
                 parts.clear()
     if parts:
+        if max_records is not None and number > max_records:
+            raise _BoundedTextRefusal("record-count-limit")
         yield number, start_char, start_byte, "".join(parts)
 
 
@@ -8195,6 +8220,709 @@ def _staged_display_locator(path: str, find_machine_paths) -> str:
         return _encode_receipt_token(normalized)
     except (UnicodeError, ValueError):
         return "redacted"
+
+
+# Small, internal inspection-only ZIP subset. These bounds do not define an
+# asset release, general archive parser, or a policy for admitting larger files.
+_RELEASE_ZIP_MAX_CONTAINER_BYTES = 4 * 1_048_576
+_RELEASE_ZIP_MAX_MEMBER_BYTES = 1_048_576
+_RELEASE_ZIP_MAX_EXPANDED_BYTES = 4 * 1_048_576
+_RELEASE_ZIP_MAX_MEMBERS = 2048
+_RELEASE_ZIP_SECONDS = 30.0
+_RELEASE_ZIP_END = struct.Struct("<4s4H2LH")
+_RELEASE_ZIP_LOCAL = struct.Struct("<4s5H3L2H")
+# Only the fixed marker and variable-region lengths are needed for the
+# bounded structural count. Leave actual member decoding to the library.
+_RELEASE_ZIP_CENTRAL = struct.Struct("<4s24x3H12x")
+_RELEASE_ZIP64_LOCATOR_SIZE = 20
+
+
+@dataclass(frozen=True)
+class _ReleaseZipProfile:
+    container_bytes: int
+    expanded_bytes: int
+    members: int
+    central_bytes: int
+    member_bytes: int
+    name_bytes: int
+    seconds: float
+    record_bytes: int | None = None
+    member_records: int | None = None
+    total_records: int | None = None
+
+
+def _release_zip_default_profile() -> _ReleaseZipProfile:
+    # The original small diagnostic remains the only ordinary profile.
+    return _ReleaseZipProfile(
+        container_bytes=_RELEASE_ZIP_MAX_CONTAINER_BYTES,
+        expanded_bytes=_RELEASE_ZIP_MAX_EXPANDED_BYTES,
+        members=_RELEASE_ZIP_MAX_MEMBERS,
+        central_bytes=_RELEASE_ZIP_MAX_CONTAINER_BYTES,
+        member_bytes=_RELEASE_ZIP_MAX_MEMBER_BYTES,
+        name_bytes=_MAX_PATH_BYTES,
+        seconds=_RELEASE_ZIP_SECONDS,
+    )
+
+
+# A fixed internal experiment, not an operator-selectable limit or a Release
+# admission profile. A separately supervised benign fixture must qualify the
+# full roster, bytes, records, work and resource envelope before any scale
+# claim. No result from this profile authorizes transfer.
+_RELEASE_ZIP_CALIBRATION_B = _ReleaseZipProfile(
+    container_bytes=256 * 1_048_576,
+    expanded_bytes=256 * 1_048_576,
+    members=44_055,
+    central_bytes=8 * 1_048_576,
+    member_bytes=8 * 1_024,
+    name_bytes=80,
+    seconds=1200.0,
+    record_bytes=256,
+    member_records=40,
+    total_records=1_500_000,
+)
+
+
+class _ReleaseZipRecordBudget:
+    """Charge actual complete framed records before any detector selection."""
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self.count = 0
+
+    @property
+    def remaining(self) -> int:
+        return self.limit - self.count
+
+    def records(self, rows, *, aggregate_limited: bool):
+        try:
+            for row in rows:
+                # The canonical framer already has the remaining aggregate
+                # bound. Retain this accounting consistency check as well.
+                if self.remaining <= 0:
+                    raise _BoundedTextRefusal("archive-record-count-limit")
+                self.count += 1
+                yield row
+        except _BoundedTextRefusal as exc:
+            if aggregate_limited and exc.args == ("record-count-limit",):
+                raise _BoundedTextRefusal("archive-record-count-limit") from exc
+            raise
+
+
+@dataclass(frozen=True)
+class _ReleaseZipMemberInspection:
+    ordinal: int
+    name_sha256: str
+    kind: str
+    size_bytes: int
+    sha256: str | None
+    status: str
+    findings: tuple[Finding, ...] = ()
+    finding_sample_limit_reached: bool = False
+    incomplete_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class _ReleaseZipInspection:
+    status: str
+    size_bytes: int | None
+    sha256: str | None
+    member_count: int | None
+    members: tuple[_ReleaseZipMemberInspection, ...] = ()
+    incomplete_reason: str | None = None
+    logical_record_count: int | None = None
+    publication_state: str = field(default="hold", init=False)
+
+
+class _ReleaseZipReadRefusal(RuntimeError):
+    """An incomplete bounded read, never a publication or source grant."""
+
+
+class _ReleaseZipSource:
+    """One bounded, non-owning cursor over an already admitted read source."""
+
+    def __init__(self, stream, size: int, deadline: float):
+        self._stream = stream
+        self._size = size
+        self._deadline = deadline
+        self._position = 0
+        self._charged = 0
+        self._limit = _RELEASE_ZIP_END.size
+        self._metadata: tuple[tuple[int, int], ...] = ()
+
+    def bind_metadata(self, offset: int, size: int) -> None:
+        end = self._size - _RELEASE_ZIP_END.size
+        if (self._metadata or self._charged != _RELEASE_ZIP_END.size
+                or offset < 0 or size < 0 or offset + size != end):
+            raise _ReleaseZipReadRefusal("source-read-bound")
+        locator = end - _RELEASE_ZIP64_LOCATOR_SIZE
+        regions = [(offset, end), (end, self._size)]
+        if locator >= 0:
+            regions.append((locator, end))
+        self._metadata = tuple(regions)
+        # The actual central prewalk and stock roster reader consume at most
+        # two central extents. Verified contiguous local headers, names and
+        # payloads consume at most one local extent. The only other reads are
+        # our ordinary end record/locator marker and the stock end/locator.
+        self._limit = (2 * size + offset + 2 * _RELEASE_ZIP_END.size
+                       + (4 + _RELEASE_ZIP64_LOCATOR_SIZE if locator >= 0 else 0))
+
+    def _check_deadline(self):
+        if time.monotonic() >= self._deadline:
+            raise _ReleaseZipReadRefusal("deadline")
+
+    def chunks_at(self, offset: int, size: int):
+        self._check_deadline()
+        if (type(offset) is not int or type(size) is not int or offset < 0 or size < 0
+                or offset + size > self._size or self._charged + size > self._limit):
+            raise _ReleaseZipReadRefusal("source-read-bound")
+        self._charged += size
+        if not size:
+            return
+        try:
+            position = self._stream.seek(offset)
+        except (OSError, ValueError) as exc:
+            raise _ReleaseZipReadRefusal("source-read") from exc
+        if type(position) is not int or position != offset:
+            raise _ReleaseZipReadRefusal("source-read")
+        remaining = size
+        while remaining:
+            self._check_deadline()
+            requested = min(remaining, _READ_CHUNK_BYTES)
+            try:
+                chunk = self._stream.read(requested)
+            except (OSError, ValueError) as exc:
+                raise _ReleaseZipReadRefusal("source-read") from exc
+            if type(chunk) is not bytes or len(chunk) != requested:
+                raise _ReleaseZipReadRefusal("source-read")
+            remaining -= requested
+            self._check_deadline()
+            yield chunk
+
+    def read_at(self, offset: int, size: int) -> bytes:
+        return b"".join(self.chunks_at(offset, size))
+
+    # The maintained stock ZIP reader sees only its prevalidated ordinary
+    # metadata ranges, never a generic path, unbounded suffix or member body.
+    def tell(self) -> int:
+        return self._position
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        if type(offset) is not int or type(whence) is not int or whence not in {0, 1, 2}:
+            raise OSError("release metadata seek")
+        position = offset + (0 if whence == 0 else self._position if whence == 1 else self._size)
+        if not 0 <= position <= self._size:
+            raise OSError("release metadata seek")
+        self._position = position
+        return position
+
+    def read(self, size: int = -1) -> bytes:
+        # Older ordinary ZipFile readers may request the precisely known
+        # fixed EOCD tail with read() instead of read(22). No other unbounded
+        # request is supported, including a comment/alternative tail scan.
+        if size == -1 and self._position == self._size - _RELEASE_ZIP_END.size:
+            size = _RELEASE_ZIP_END.size
+        if (type(size) is not int or size < 0
+                or not any(start <= self._position <= self._position + size <= end
+                           for start, end in self._metadata)):
+            raise _ReleaseZipReadRefusal("metadata-read-scope")
+        data = self.read_at(self._position, size)
+        self._position += size
+        return data
+
+
+def _release_zip_roster_refusal(source: _ReleaseZipSource, offset: int, size: int, count: int,
+                                 deadline: float, profile: _ReleaseZipProfile) -> str | None:
+    """Bound the actual ordinary central records before library allocation."""
+    cursor = offset
+    end = offset + size
+    observed = 0
+    while cursor < end:
+        if time.monotonic() >= deadline:
+            return "deadline"
+        if observed >= profile.members:
+            return "member-limit"
+        if observed >= count:
+            return "roster"
+        if cursor + _RELEASE_ZIP_CENTRAL.size > end:
+            return "member-framing"
+        marker, name_size, extra_size, comment_size = _RELEASE_ZIP_CENTRAL.unpack(
+            source.read_at(cursor, _RELEASE_ZIP_CENTRAL.size),
+        )
+        if (
+            marker != b"PK" + bytes((1, 2))
+            or not 0 < name_size <= profile.name_bytes
+            or extra_size or comment_size
+        ):
+            return "member-framing"
+        cursor += _RELEASE_ZIP_CENTRAL.size + name_size
+        if cursor > end:
+            return "member-framing"
+        observed += 1
+    if observed != count:
+        return "roster"
+    return "deadline" if time.monotonic() >= deadline else None
+
+
+def _release_zip_member_name(info: zipfile.ZipInfo, normalize, max_name_bytes: int) -> tuple[str, bytes]:
+    name = info.orig_filename
+    directory = info.is_dir()
+    part_name = name[:-1] if directory else name
+    parts = part_name.split("/")
+    if (
+        name != info.filename
+        or normalize("NFC", name) != name
+        or any(
+            not part or part in {".", ".."} or part.rstrip(" .") != part
+            for part in parts
+        )
+        or ":" in name or chr(92) in name
+        or any(not char.isprintable() for char in name)
+    ):
+        raise ValueError("member-name")
+    encoded = name.encode("utf-8" if info.flag_bits & 0x800 else "cp437")
+    if len(encoded) > max_name_bytes:
+        raise ValueError("member-name-limit")
+    return normalize("NFC", part_name.casefold()), encoded
+
+
+def _release_zip_extent(source: _ReleaseZipSource, info: zipfile.ZipInfo, name: bytes,
+                        central_offset: int, zip_module) -> tuple[int, int, int]:
+    # Use the library's central roster, but require a single unambiguous
+    # ordinary local extent for each record in this small supported subset.
+    if (
+        info.header_offset < 0
+        or info.header_offset + _RELEASE_ZIP_LOCAL.size > central_offset
+        or info.extra or info.comment or info.volume != 0 or info.reserved != 0
+        or info.extract_version not in {10, 20}
+        or info.flag_bits & ~0x806
+        or info.compress_type not in {zip_module.ZIP_STORED, zip_module.ZIP_DEFLATED}
+        or (info.compress_type == zip_module.ZIP_STORED
+            and (info.flag_bits & 0x6 or info.compress_size != info.file_size))
+        or (info.compress_type == zip_module.ZIP_DEFLATED and info.extract_version != 20)
+        or info.file_size < 0 or info.compress_size < 0
+    ):
+        raise ValueError("member-framing")
+    (marker, version, flags, method, _time, _date, crc, compressed,
+     expanded, name_size, extra_size) = _RELEASE_ZIP_LOCAL.unpack(
+        source.read_at(info.header_offset, _RELEASE_ZIP_LOCAL.size),
+    )
+    name_start = info.header_offset + _RELEASE_ZIP_LOCAL.size
+    start = name_start + name_size
+    end = start + compressed
+    if (
+        marker != b"PK" + bytes((3, 4)) or version != info.extract_version
+        or flags != info.flag_bits or method != info.compress_type
+        or crc != info.CRC or compressed != info.compress_size or expanded != info.file_size
+        or extra_size != 0 or name_size != len(name) or end > central_offset
+        or source.read_at(name_start, name_size) != name
+    ):
+        raise ValueError("member-framing")
+    return info.header_offset, start, end
+
+
+def _release_zip_member_kind(info: zipfile.ZipInfo) -> str | None:
+    directory = info.is_dir()
+    if bool(info.external_attr & 0x10) != directory or info.external_attr & 0xffff & ~0x37:
+        return None
+    if info.create_system == 3:
+        expected = stat.S_IFDIR if directory else stat.S_IFREG
+        if stat.S_IFMT(info.external_attr >> 16) != expected:
+            return None
+    elif info.create_system == 0:
+        if info.external_attr & ~0x37:
+            return None
+    else:
+        return None
+    if directory and info.file_size != 0:
+        return None
+    return "directory" if directory else "regular"
+
+
+def _release_zip_payload(source: _ReleaseZipSource, info: zipfile.ZipInfo, start: int, end: int,
+                         zip_module, compression) -> bytes:
+    # Declared expansion was bounded before reading any payloads. Stored
+    # extent length already matches; deflate consumes bounded encoded chunks,
+    # retaining no complete compressed extent or unproved expanded payload.
+    if info.compress_type == zip_module.ZIP_STORED:
+        payload = source.read_at(start, end - start)
+    else:
+        decoder = compression.decompressobj(-compression.MAX_WBITS)
+        expanded = bytearray()
+        for chunk in source.chunks_at(start, end - start):
+            if decoder.eof:
+                raise ValueError("member-stream")
+            expanded.extend(decoder.decompress(chunk, info.file_size - len(expanded) + 1))
+            if len(expanded) > info.file_size or decoder.unused_data or decoder.unconsumed_tail:
+                raise ValueError("member-stream")
+        if not decoder.eof:
+            raise ValueError("member-stream")
+        payload = bytes(expanded)
+    if len(payload) != info.file_size or compression.crc32(payload) != info.CRC:
+        raise ValueError("member-content")
+    return payload
+
+
+def _release_zip_text_limits(size: int) -> tuple[int, int]:
+    # One complete logical record cannot exceed the verified member size,
+    # and every nonempty or delimiter-only record consumes at least one byte.
+    # No shorter production profile is added to the admitted member bound.
+    if not 0 <= size <= _RELEASE_ZIP_MAX_MEMBER_BYTES:
+        raise _BoundedTextRefusal("member-byte-count")
+    return size, size
+
+
+def _release_zip_member_chunks(payload: bytes):
+    for offset in range(0, len(payload), _READ_CHUNK_BYTES):
+        yield payload[offset:offset + _READ_CHUNK_BYTES]
+
+
+def _release_zip_text_findings(payload: bytes, path: str, find_machine_paths,
+                               max_findings: int, deadline: float,
+                               *, profile: _ReleaseZipProfile,
+                               record_budget: _ReleaseZipRecordBudget | None) -> list[Finding]:
+    aggregate_limited = False
+    if record_budget is None:
+        max_record_bytes, max_records = _release_zip_text_limits(len(payload))
+    else:
+        # The fixed calibration profile has intentionally narrow record
+        # dimensions. The ordinary size-derived framing remains unchanged.
+        if profile.record_bytes is None or profile.member_records is None:
+            raise _BoundedTextRefusal("member-byte-count")
+        max_record_bytes = min(len(payload), profile.record_bytes)
+        max_records = min(len(payload), profile.member_records)
+        # The same canonical framer must refuse before emitting a record
+        # beyond the aggregate bound, including a zero remaining allowance.
+        aggregate_limited = record_budget.remaining <= max_records
+        max_records = min(max_records, record_budget.remaining)
+    if not (0 <= max_record_bytes <= len(payload) and 0 <= max_records <= len(payload)):
+        raise _BoundedTextRefusal("member-byte-count")
+    view = memoryview(payload)
+    acquired = 0
+    source_complete = records_complete = False
+    subject = "release-asset-member"
+
+    def check_deadline():
+        if time.monotonic() >= deadline:
+            raise _BoundedTextRefusal("deadline")
+
+    def chunks():
+        nonlocal acquired, source_complete
+        for chunk in _release_zip_member_chunks(payload):
+            check_deadline()
+            if type(chunk) is not bytes or not 0 < len(chunk) <= _READ_CHUNK_BYTES:
+                raise _BoundedTextRefusal("member-byte-count")
+            end = acquired + len(chunk)
+            if end > len(payload) or view[acquired:end] != chunk:
+                raise _BoundedTextRefusal("member-byte-count")
+            acquired = end
+            yield chunk
+        if acquired != len(payload):
+            raise _BoundedTextRefusal("member-byte-count")
+        check_deadline()
+        source_complete = True
+
+    def validate_text(text):
+        # Check representation before the shared line framer discards any
+        # separator; do not silently accept another text representation.
+        if any(not char.isprintable() and char not in "\t\n\r" for char in text):
+            raise _BoundedTextRefusal("unsupported-text")
+
+    def rows():
+        nonlocal records_complete
+        records = _staged_text_records(
+            chunks(), "strict", max_record_bytes=max_record_bytes,
+            max_records=max_records, validate_decoded=validate_text,
+        )
+        if record_budget is not None:
+            records = record_budget.records(records, aggregate_limited=aggregate_limited)
+        for number, offset, _byte, line in _select_text_rows(records, path, subject):
+            check_deadline()
+            yield number, offset, line, None
+        records_complete = True
+
+    with closing(rows()) as framed:
+        findings = _text_findings(framed, path, find_machine_paths, subject, max_findings)
+    if not source_complete or not records_complete:
+        raise _BoundedTextRefusal("record-incomplete")
+    check_deadline()
+    return findings
+
+
+def _release_zip_member_findings(info: zipfile.ZipInfo, text_payload: bytes | None,
+                                 ordinal: int, find_machine_paths,
+                                 deadline: float, *, profile: _ReleaseZipProfile,
+                                 record_budget: _ReleaseZipRecordBudget | None) -> tuple[tuple[Finding, ...], str | None]:
+    # Archive names and bytes are not Git source subjects. Keep this closed
+    # scope out of source-specific annotations and historical dispositions.
+    findings = _filename_findings(info.filename, "release-asset-member-name")
+    findings.extend(_content_hits(
+        info.filename, info.filename, find_machine_paths,
+        subject_kind="release-asset-member-name",
+        max_findings=max(0, _MAX_FINDINGS - len(findings)),
+    ))
+    reason = None
+    if text_payload is not None:
+        try:
+            # Retain body findings only after complete byte and logical-record
+            # framing, including the strict decoder's final EOF check.
+            findings.extend(_release_zip_text_findings(
+                text_payload, info.filename, find_machine_paths,
+                max(0, _MAX_FINDINGS - len(findings)), deadline,
+                profile=profile, record_budget=record_budget,
+            ))
+        except UnicodeError:
+            reason = "invalid-utf8"
+        except _BoundedTextRefusal as exc:
+            reason = exc.args[0] if exc.args in {
+                ("record-byte-limit",), ("record-count-limit",), ("member-byte-count",),
+                ("record-incomplete",), ("unsupported-text",), ("deadline",),
+                ("archive-record-count-limit",),
+            } else "record-incomplete"
+    # Do not expose a raw member name or matched content. The ordinal and
+    # digest in the surrounding observation identify the exact private subject.
+    return tuple(replace(finding, locator=f"member-{ordinal}", display_locator=None)
+                 for finding in findings), reason
+
+
+def _inspect_release_zip(raw: bytes, find_machine_paths) -> _ReleaseZipInspection:
+    """Inspect a bounded immutable ordinary ZIP without authorizing publication.
+
+    Direct UTF-8 text and empty typed directories are the supported member
+    byte representations only, not semantic type, origin or binary assurance.
+    Other representations remain unresolved; no extraction,
+    nested decoding, receipt, policy evaluation, transport or public output.
+    """
+    if type(raw) is not bytes or len(raw) > _RELEASE_ZIP_MAX_CONTAINER_BYTES:
+        return _ReleaseZipInspection("incomplete", None, None, None,
+                                     incomplete_reason="container-limit-or-type")
+
+    digest = hashlib.sha256(raw).hexdigest()
+    deadline = time.monotonic() + _RELEASE_ZIP_SECONDS
+    return _inspect_release_zip_source(BytesIO(raw), len(raw), digest, find_machine_paths, deadline)
+
+
+def _inspect_release_zip_source(stream, size: int, digest: str, find_machine_paths,
+                                deadline: float, *, _profile=None) -> _ReleaseZipInspection:
+    """One internal parser for immutable bytes or the actual held fixture view."""
+    if _profile is not None and _profile is not _RELEASE_ZIP_CALIBRATION_B:
+        return _ReleaseZipInspection("incomplete", None, None, None,
+                                     incomplete_reason="inspection-profile")
+    profile = _release_zip_default_profile() if _profile is None else _profile
+    if (type(size) is not int or not 0 <= size <= profile.container_bytes
+            or type(digest) is not str or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or type(_READ_CHUNK_BYTES) is not int or _READ_CHUNK_BYTES <= 0):
+        return _ReleaseZipInspection("incomplete", None, None, None,
+                                     incomplete_reason="container-limit-or-type")
+    source = _ReleaseZipSource(stream, size, deadline)
+    members: list[_ReleaseZipMemberInspection] = []
+    member_count = None
+    record_budget = (
+        None if profile.total_records is None else _ReleaseZipRecordBudget(profile.total_records)
+    )
+
+    def result(status: str, reason: str | None = None) -> _ReleaseZipInspection:
+        return _ReleaseZipInspection(
+            status, size, digest, member_count, tuple(members), reason,
+            logical_record_count=None if record_budget is None else record_budget.count,
+        )
+
+    # These optional backends are not dependencies of the existing Git/path
+    # scanner entry points (including the bundled minimal Python runtime).
+    try:
+        import unicodedata
+        import zipfile
+        import zlib
+    except ImportError:
+        return result("incomplete", "archive-backend-unavailable")
+    except Exception:
+        return result("incomplete", "inspection-error")
+
+    try:
+        if size < _RELEASE_ZIP_END.size:
+            return result("incomplete", "framing")
+        end_offset = size - _RELEASE_ZIP_END.size
+        (marker, disk, central_disk, disk_count, count, central_size,
+         central_offset, comment_size) = _RELEASE_ZIP_END.unpack(
+            source.read_at(end_offset, _RELEASE_ZIP_END.size),
+        )
+        if (
+            marker != b"PK" + bytes((5, 6)) or disk or central_disk or disk_count != count
+            or comment_size or central_offset + central_size != end_offset
+        ):
+            return result("incomplete", "framing")
+        if count > profile.members:
+            return result("incomplete", "member-limit")
+        if central_size > profile.central_bytes:
+            return result("incomplete", "central-limit")
+        source.bind_metadata(central_offset, central_size)
+        # No alternative end-directory metadata may replace the validated
+        # ordinary directory coordinates used by the library.
+        locator_offset = end_offset - _RELEASE_ZIP64_LOCATOR_SIZE
+        if locator_offset >= 0 and source.read_at(locator_offset, 4) == b"PK" + bytes((6, 7)):
+            return result("incomplete", "unsupported-framing")
+        refusal = _release_zip_roster_refusal(
+            source, central_offset, central_size, count, deadline, profile,
+        )
+        if refusal is not None:
+            return result("incomplete", refusal)
+
+        with zipfile.ZipFile(source) as container:
+            infos = container.infolist()
+            if len(infos) != count or container.comment or container.start_dir != central_offset:
+                return result("incomplete", "roster")
+            member_count = len(infos)
+            extents: list[tuple[int, int, int]] = []
+            names: dict[str, bool] = {}
+            central_observed = 0
+            total_expanded = 0
+            for info in infos:
+                if time.monotonic() >= deadline:
+                    return result("incomplete", "deadline")
+                key, encoded_name = _release_zip_member_name(
+                    info, unicodedata.normalize, profile.name_bytes,
+                )
+                if key in names:
+                    return result("incomplete", "member-alias")
+                names[key] = info.is_dir()
+                central_observed += _RELEASE_ZIP_CENTRAL.size + len(encoded_name)
+                extents.append(_release_zip_extent(source, info, encoded_name, central_offset, zipfile))
+                total_expanded += info.file_size
+                if (info.file_size > profile.member_bytes
+                        or total_expanded > profile.expanded_bytes):
+                    return result("incomplete", "expanded-limit")
+            for key in names:
+                if time.monotonic() >= deadline:
+                    return result("incomplete", "deadline")
+                parts = key.split("/")
+                if any(names.get("/".join(parts[:n])) is False for n in range(1, len(parts))):
+                    return result("incomplete", "member-alias")
+            cursor = 0
+            for offset, _start, end in sorted(extents):
+                if offset != cursor:
+                    return result("incomplete", "member-framing")
+                cursor = end
+            if cursor != central_offset or central_observed != central_size:
+                return result("incomplete", "framing")
+
+            for ordinal, (info, (_offset, start, end)) in enumerate(zip(infos, extents), 1):
+                if time.monotonic() >= deadline:
+                    return result("incomplete", "deadline")
+                member_digest = None
+                kind = _release_zip_member_kind(info)
+                text_payload = None
+                incomplete_reason = "unsupported-member-type" if kind is None else None
+                if kind is not None:
+                    payload = _release_zip_payload(source, info, start, end, zipfile, zlib)
+                    member_digest = hashlib.sha256(payload).hexdigest()
+                    if kind == "regular":
+                        if zipfile.is_zipfile(BytesIO(payload)):
+                            kind, incomplete_reason = None, "nested-archive"
+                        else:
+                            text_payload = payload
+                findings, text_reason = _release_zip_member_findings(
+                    info, text_payload, ordinal, find_machine_paths, deadline,
+                    profile=profile, record_budget=record_budget,
+                )
+                if text_payload is not None:
+                    if text_reason is None:
+                        kind = "utf8-text"
+                    else:
+                        kind, incomplete_reason = None, text_reason
+                members.append(_ReleaseZipMemberInspection(
+                    ordinal, hashlib.sha256(info.orig_filename.encode("utf-8")).hexdigest(),
+                    kind or "unsupported", info.file_size, member_digest,
+                    "incomplete" if kind is None else "findings" if findings else "completed-no-findings",
+                    findings, len(findings) >= _MAX_FINDINGS, incomplete_reason,
+                ))
+                if text_reason == "archive-record-count-limit":
+                    # The archive budget is exhausted by an actual excess
+                    # record. Do not read or frame subsequent members.
+                    return result("incomplete", text_reason)
+                # This is a cooperative time bound across owned work units,
+                # not a hard interruption or an alternate publication deadline.
+                if time.monotonic() >= deadline:
+                    return result("incomplete", "deadline")
+    except KeyboardInterrupt:
+        return result("incomplete", "cancelled")
+    except _ReleaseZipReadRefusal as exc:
+        return result("incomplete", exc.args[0] if exc.args in {
+            ("deadline",), ("source-read",), ("source-read-bound",), ("metadata-read-scope",),
+        } else "source-read")
+    except (ValueError, RuntimeError, OSError, EOFError, zipfile.BadZipFile, struct.error, zlib.error):
+        return result("incomplete", "invalid-or-unsupported")
+    except Exception:
+        return result("incomplete", "inspection-error")
+
+    if time.monotonic() >= deadline:
+        return result("incomplete", "deadline")
+    if len(members) != member_count or any(member.status == "incomplete" for member in members):
+        return result("incomplete", "member-unclassified")
+    return result("findings" if any(member.findings for member in members)
+                  else "completed-no-findings")
+
+
+def _inspect_release_zip_fixture(*, workspace, checkout, leaf, expected_generation,
+                                 expected_size, expected_sha256, find_machine_paths):
+    """Scoped fixture-only local acquisition under the unchanged small profile."""
+    return _inspect_release_zip_owned_fixture(
+        workspace, checkout, leaf, expected_generation, expected_size, expected_sha256,
+        find_machine_paths, _profile=None,
+    )
+
+
+def _inspect_release_zip_calibration_fixture(*, workspace, checkout, leaf, expected_generation,
+                                             expected_size, expected_sha256, find_machine_paths):
+    """Fixed test-only held fixture diagnostic; not a scale or admission grant."""
+    return _inspect_release_zip_owned_fixture(
+        workspace, checkout, leaf, expected_generation, expected_size, expected_sha256,
+        find_machine_paths, _profile=_RELEASE_ZIP_CALIBRATION_B,
+    )
+
+
+def _inspect_release_zip_owned_fixture(workspace, checkout, leaf, expected_generation,
+                                       expected_size, expected_sha256, find_machine_paths,
+                                       *, _profile):
+    """Both diagnostics borrow the same genuine native owner and one inspector."""
+    def incomplete(reason):
+        return _ReleaseZipInspection("incomplete", None, None, None,
+                                     incomplete_reason=reason)
+
+    if _profile is not None and _profile is not _RELEASE_ZIP_CALIBRATION_B:
+        return incomplete("inspection-profile")
+    profile = _release_zip_default_profile() if _profile is None else _profile
+    if (os.name != "nt" or not Path(__file__).is_absolute()
+            or str(__file__).startswith(("<closure>/", "<closure>" + chr(92)))
+            or any(name.startswith("__injected_") for name in globals())):
+        return incomplete("local-fixture-owner-unavailable")
+    try:
+        owner = _standalone_private_owner_module().get("_release_fixture_intake")
+        if not callable(owner):
+            return incomplete("local-fixture-owner-unavailable")
+        deadline = time.monotonic() + profile.seconds
+        with owner(
+            workspace, checkout, leaf, expected_generation, expected_size, expected_sha256,
+            max_bytes=profile.container_bytes, chunk_bytes=_READ_CHUNK_BYTES,
+            deadline=deadline,
+        ) as (stream, observed_digest):
+            if _profile is None:
+                result = _inspect_release_zip_source(
+                    stream, expected_size, observed_digest, find_machine_paths, deadline,
+                )
+            else:
+                result = _inspect_release_zip_source(
+                    stream, expected_size, observed_digest, find_machine_paths, deadline,
+                    _profile=_profile,
+                )
+            if (not isinstance(result, _ReleaseZipInspection) or result.publication_state != "hold"
+                    or result.size_bytes != expected_size or result.sha256 != expected_sha256):
+                return incomplete("local-fixture-inspection")
+        # No observation escapes before the native owner has settled its
+        # revalidation and closes on the same held fixture.
+        return result
+    except KeyboardInterrupt:
+        return incomplete("cancelled")
+    except Exception:
+        return incomplete("local-fixture-intake")
 
 
 def _scan_content_blobs(

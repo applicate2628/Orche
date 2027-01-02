@@ -112,6 +112,32 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   role admission, independent verification, and launch/publication permissions
   remain unchanged.
 
+- The publication scanner has a bounded internal inspection stage for small
+  immutable ordinary ZIP fixtures. Direct typed member observations bind the
+  exact container and payload bytes and identify findings or incomplete
+  coverage without exposing raw names or match values. Verified member bytes
+  reuse complete original logical-record framing and exact byte completion;
+  no partial or split record can be treated as a completed inspection.
+  The common inspector bounds stock metadata reads and streamed compressed
+  member input within the same small profile, with no new archive type.
+  Every result remains on hold: Git publication checks, Release admission,
+  private asset retrieval and receiver authorization are unchanged.
+- A Windows-only internal fixture intake uses the existing private owner to
+  hold an ordinary selected local file through the ZIP diagnostic, verifying
+  producer identity, bounded exact bytes, digest and currentness before
+  returning an observation. Native output slots cover interrupted acquisition;
+  the common inspector borrows the held reader without retaining a container
+  copy or transferring handle ownership. Digest and EOF are rechecked on the
+  same stream before the view is invalidated and the slots settle.
+  It does not authorize a real asset or create a path, transport or receiver
+  entry point.
+- An internal fixed scale-calibration profile reuses the same held Windows
+  fixture and canonical ZIP inspector with explicit metadata, member,
+  logical-record and shared deadline bounds. Ordinary small diagnostics and
+  publication checks remain unchanged; the larger experiment is source-only
+  pending supervised full benign-fixture qualification. It is not an
+  admission, binary-review or receiving route.
+
 ## 2027-01-01
 
 - Optional Windows process diagnostics no longer turn an observer timeout or

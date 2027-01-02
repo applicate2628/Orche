@@ -1018,12 +1018,17 @@ asyncio.run(probe())
         self.assertEqual(result.returncode, 0, result.stderr)
         values = json.loads(result.stdout)
         self.assertEqual(values["closures"], [True, True])
+        self.assertEqual([row["kind"] for row in values["results"]], ["lines", "oids"])
+        expected_reasons = {
+            ("PS-MSG-READ-TIMEOUT", "reader"):
+                "selection-output-child-settled-input-settled",
+            ("PS-MSG-REAP", "cleanup"):
+                "selection-output-child-unconfirmed-input-settled-after-ps-msg-read-timeout",
+        }
         for row in values["results"]:
-            self.assertIn(row["id"], {"PS-MSG-READ-TIMEOUT", "PS-MSG-REAP"})
-            if row["id"] == "PS-MSG-READ-TIMEOUT":
-                self.assertEqual(row["reason"], "deadline")
-            else:
-                self.assertEqual(row["reason"], "selection-child-after-ps-msg-read-timeout")
+            diagnostic = (row["id"], row["phase"])
+            self.assertIn(diagnostic, expected_reasons)
+            self.assertEqual(row["reason"], expected_reasons[diagnostic])
         self.assertTrue(closures and all(row.complete for row in closures))
 
 
