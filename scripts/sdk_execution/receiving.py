@@ -455,8 +455,12 @@ def receive_terminal(
         "externalDispatchId", "externalEvidenceRunId", "effortMappingLoss",
         "actualExecutionPath", "sdkExecution",
     )}
-    if launch.get("scope") != list(request.scope) or any(launch.get(key) != value for key, value in expected.items()):
+    expected["scope"] = list(request.scope)
+    if any(launch.get(key) != value for key, value in expected.items()):
         raise ValueError("SDK result does not match admitted launch")
+    revision = hashlib.sha256(expected_artifact).hexdigest()
+    size = len(expected_artifact)
+    expected.update(artifact=artifact, artifactRevision=revision, artifactSizeBytes=size)
     resources = ([] if budget is None else ["--ledger-max-events", str(budget.max_events),
         "--ledger-max-bytes", str(budget.max_ledger_bytes)])
     args = [
@@ -466,8 +470,8 @@ def receive_terminal(
         "--run-id", request.external_evidence_run_id,
         "--status", str(payload["status"]), "--gate", str(payload["gate"]),
         "--artifact", artifact,
-        "--artifact-revision", hashlib.sha256(expected_artifact).hexdigest(),
-        "--artifact-size-bytes", str(len(expected_artifact)),
+        "--artifact-revision", revision,
+        "--artifact-size-bytes", str(size),
         "--started-at", started_at, "--updated-at", updated_at,
          "--evidence", ("command:SDK worker pre-effect refusal and creator-owned process settlement"
             if result is None else "command:SDK coordination inference and creator-owned process settlement"
@@ -483,7 +487,8 @@ def receive_terminal(
     terminal = owner.read_back_external_terminal(control, request.provider, request.external_dispatch_id)
     if not artifact_matches():
         raise ValueError("SDK review artifact locator/content changed during receiving")
-    if terminal is None or any(terminal.get(key) != value for key, value in expected.items()):
+    if (terminal is None or type(terminal.get("artifactSizeBytes")) is not int
+            or any(terminal.get(key) != value for key, value in expected.items())):
         raise ValueError("SDK terminal persisted readback mismatch")
     if (terminal.get("runId"), terminal.get("status"), terminal.get("gate")) != (
         request.external_evidence_run_id, payload["status"], payload["gate"],

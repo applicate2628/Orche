@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- SDK receipt verification now rejects a persisted result for a different
+  artifact path, revision, byte count or scope, including during replay.
+  A rejected readback does not authorize a new dispatch.
+
 - The late Codex rollback test now confirms the injected failure was reached
   and verifies the two persistent receipt locks against the same exact
   inventory as fresh global rollback. Unexpected files still fail the check.

@@ -108,6 +108,23 @@ def test_exact_review_result_settles_real_ledger_and_replays(monkeypatch, tmp_pa
     assert terminal["actualExecutionPath"] == "direct-external-sdk"
     before = (item / "agent-runs.jsonl").read_bytes()
     assert receive_terminal(item, request, observation, **options) == terminal
+    # A successful settlement can be replayed, but the independent readback
+    # must still describe precisely the artifact and scope we just received.
+    import provider_prompt as owner
+    readback = owner.read_back_external_terminal
+    size = artifact.stat().st_size
+
+    def changed(*args, **kwargs):
+        return {**readback(*args, **kwargs), **drift}
+
+    monkeypatch.setattr(owner, "read_back_external_terminal", changed)
+    for drift in (
+        {"artifact": "reviews/other.md"}, {"artifactRevision": "0" * 64},
+        {"artifactSizeBytes": size + 1}, {"artifactSizeBytes": float(size)},
+        {"scope": ["other"]},
+    ):
+        with pytest.raises(ValueError, match="SDK terminal persisted readback mismatch"):
+            receive_terminal(item, request, observation, **options)
     assert (item / "agent-runs.jsonl").read_bytes() == before
 
 
