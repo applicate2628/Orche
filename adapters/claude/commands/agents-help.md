@@ -55,6 +55,8 @@ Show the compact selection order from `.claude/CLAUDE.md`, applying shared admis
 
 Show the installed team-template JSON inventory with each template's description, `when`, `requiresLead`, chain, and required roles.
 
+For a user-specified task, present the relevant existing template descriptions and `when` criteria first, using the supplied intended output, scope and independent review objective. If material facts are unclear, state what is missing instead of selecting a template or role. For each relevant template, show the applicable or potentially relevant `roles` entries by `agentType` and `stage`: a row with `required: true` is required for that stage; a row with a nonempty `whenNeeded` and no `required: true` is conditional, with its stated trigger. Report conflicting or incomplete row-level metadata as unknown rather than guessing. Keep `requiredRoles` as an aggregate list; never use it to mark every occurrence of a profession required. Preserve distinct stage/purpose entries for the same profession without counting it twice in the roster. This informational view does not establish availability, select or authorize a route, dispatch work, or replace the existing role and review contracts.
+
 ### Roles by team
 
 Read the installed `AGENTS.md` role index and list its roles grouped by the teams defined there. Derive the count from the distinct role identities in that index; do not count common skills or repeated mentions as additional roles.

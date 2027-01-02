@@ -1,4 +1,4 @@
 interface:
   display_name: "Computational Scientist"
-  short_description: "Math, physics, and numerics R&D"
-  default_prompt: "Use $computational-scientist to formalize the scientific model, numerical method, solver strategy, and validation criteria before implementation."
+  short_description: "Model numerics or review scientific conformance"
+  default_prompt: "Use $computational-scientist to formulate the assigned scientific model, numerical method and validation criteria, returning a model package, or, when explicitly assigned an independent scientific-conformance-review, check the existing implementation against the accepted model and evidence, returning a conformance report."

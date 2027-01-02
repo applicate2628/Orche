@@ -96,6 +96,22 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   registered owner grants no managed credit. Ordinary historical closure
   and mixed-root eligibility remain unchanged.
 
+- Computational-scientist discovery now presents both model formulation and
+  explicitly assigned scientific-conformance review. The existing model claims
+  carry representation-to-computation mappings, independent observation and
+  uncertainty, and comparable numerical cost without adding another review
+  stage. Explicit model-evaluation investigations preserve approved corpus
+  provenance, independent criteria, matched controls, and complete outcomes
+  in the read-only Analyst memo. Product research distinguishes participant
+  observations from simulated or expert walkthroughs, and records scheduled
+  follow-up ownership only when already planned. Changed custom interactive Qt
+  controls verify applicable native accessibility semantics. Claude help
+  explains relevant template stages and conditional roles for a stated task
+  without routing or dispatching it. Knowledge Archivist discovery now makes
+  scoped technical documentation from accepted source facts explicit. Existing
+  role admission, independent verification, and launch/publication permissions
+  remain unchanged.
+
 ## 2027-01-01
 
 - Optional Windows process diagnostics no longer turn an observer timeout or
