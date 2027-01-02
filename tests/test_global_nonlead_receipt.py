@@ -282,6 +282,84 @@ def test_nonlead_invalid_map_refuses(tmp_path: Path, invalid: bytes) -> None:
         installer._preflight_canonical_skills(source, skills, root=ROOT, global_install=True)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows native receipt metadata")
+@pytest.mark.parametrize("lead", [True, False])
+@pytest.mark.parametrize("attributes, tag", [(0x80420, 0x9000601A), (0x1020, 0), (0x400020, 0)])
+def test_disguised_cloud_receipt_refused_before_data_open(tmp_path, monkeypatch, lead, attributes, tag):
+    installer = _installer()
+    receipt = tmp_path / (installer._LEAD_RECEIPT_NAME if lead else RECEIPT)
+    receipt.write_bytes(installer._lead_receipt_bytes("1" * 64) if lead
+                        else installer._nonlead_receipt_bytes({}))
+    assert not installer._is_reparse_metadata(receipt.lstat())
+    original_open = Path.open
+    bound = installer._WindowsBoundNode
+    enter = bound.__enter__
+
+    def guarded_open(path, *args, **kwargs):
+        assert path != receipt, "receipt reopened by name"
+        return original_open(path, *args, **kwargs)
+
+    def guarded_enter(node):
+        if node.path == receipt:
+            assert node.purpose == "readonly-metadata", "data opened before cloud refusal"
+        return enter(node)
+
+    # The regular fixture looks ordinary to lstat. Only the native query sees the tag or recall flags.
+    monkeypatch.setattr(bound, "attribute_tag_from_handle", staticmethod(lambda _: (attributes, tag)))
+    monkeypatch.setattr(bound, "__enter__", guarded_enter)
+    monkeypatch.setattr(Path, "open", guarded_open)
+    reader = installer._read_lead_receipt if lead else installer._read_nonlead_receipt
+    code = "E_CANONICAL_LEAD_RECEIPT_INVALID" if lead else "E_CANONICAL_SKILLS_RECEIPT_INVALID"
+    with pytest.raises(ValueError, match=code):
+        reader(receipt)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing")
+def test_nonlead_receipt_held_through_content_verification(tmp_path, monkeypatch):
+    installer = _installer()
+    receipt = tmp_path / RECEIPT
+    replacement = tmp_path / "replacement"
+    payload = installer._nonlead_receipt_bytes({})
+    receipt.write_bytes(payload)
+    replacement.write_bytes(payload)
+    transaction = installer._InstallTransaction
+    original = transaction._point_matches
+    attempts = []
+
+    def verify(path, expected, **kwargs):
+        if path == receipt and kwargs.get("check_file_content"):
+            with pytest.raises(PermissionError):
+                replacement.replace(path)
+            attempts.append(path)
+        return original(path, expected, **kwargs)
+
+    monkeypatch.setattr(transaction, "_point_matches", staticmethod(verify))
+    assert installer._read_nonlead_receipt(receipt) is not None
+    assert attempts == [receipt]
+    replacement.replace(receipt)
+
+
+def test_lead_receipt_lost_after_observation_is_invalid(tmp_path, monkeypatch):
+    installer = _installer()
+    receipt = tmp_path / installer._LEAD_RECEIPT_NAME
+    assert installer._read_lead_receipt(receipt) is None
+    receipt.write_bytes(installer._lead_receipt_bytes("1" * 64))
+    original = Path.lstat
+    seen = False
+
+    def disappear(path):
+        nonlocal seen
+        if path == receipt:
+            if seen:
+                raise FileNotFoundError
+            seen = True
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", disappear)
+    with pytest.raises(ValueError, match="E_CANONICAL_LEAD_RECEIPT_INVALID"):
+        installer._read_lead_receipt(receipt)
+
+
 @pytest.mark.parametrize("grew_after_stat", [False, True])
 def test_nonlead_receipt_bounds_read_before_decoding(tmp_path, monkeypatch, grew_after_stat):
     installer = _installer()
@@ -303,6 +381,14 @@ def test_nonlead_receipt_bounds_read_before_decoding(tmp_path, monkeypatch, grew
         return original_open(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", guarded_open)
+    if os.name == "nt":
+        if not grew_after_stat:
+            def reject_open(node):
+                pytest.fail("oversized receipt reached native open")
+
+            monkeypatch.setattr(installer._WindowsBoundNode, "__enter__", reject_open)
+        # The Windows reader uses the already verified descriptor.
+        monkeypatch.setattr(os, "fdopen", lambda *a, **kw: guarded_open(receipt))
     with pytest.raises(ValueError, match="E_CANONICAL_SKILLS_RECEIPT_INVALID"):
         installer._read_nonlead_receipt(receipt)
     assert reads == ([limit + 1] if grew_after_stat else [])

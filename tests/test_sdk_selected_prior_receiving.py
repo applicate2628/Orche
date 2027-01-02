@@ -15,9 +15,11 @@ class SelectedPriorReceivingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tree = ast.parse(SOURCE.read_bytes())
         install = next(n for n in cls.tree.body if isinstance(n, ast.FunctionDef) and n.name == "install")
-        cls.guard = next(n for n in ast.walk(install) if isinstance(n, ast.If)
-            and any(isinstance(c, ast.Assign) and any(isinstance(t, ast.Name)
-                and t.id == "previous_record" for t in c.targets) for c in n.body))
+        # Ownership is decoded before preparation. Exercise the actual enclosing guard.
+        cls.guard, = [n for n in ast.walk(install) if isinstance(n, ast.If)
+                      and ast.unparse(n.test) == "ownership_before is not None"
+                      and any(isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                              and c.func.id == "_selected_lead_prior_files" for c in ast.walk(n))]
         payload_path = next(
             n for n in cls.tree.body
             if isinstance(n, ast.FunctionDef) and n.name == "_provider_payload_path"
@@ -38,7 +40,7 @@ class SelectedPriorReceivingTests(unittest.TestCase):
             transaction=NS(_expected={anchor: current}, enabled=True), mutable_anchor=anchor,
             canonical_plan=NS(lead_receipt=None), canonical_skills_target=anchor / "skills",
             payload_owners=(),  # All observed paths use the ordinary fixture anchor.
-            _provider_ownership_module=lambda root: NS(decode_record=lambda *a: record),
+            previous_record=record, ordinary_documents={},
             _provider_configuration_module=lambda root: NS(block_digest=lambda *a: "modified"),
             _selected_lead_prior_files=Mock(return_value={}),
             selected_updates=(NS(outcomes=tuple(NS(path=p) for p in selected),
@@ -105,7 +107,8 @@ class SelectedPriorReceivingTests(unittest.TestCase):
 
     def test_lead_receipt_identity_drift_refuses_selection(self):
         key = "skills/lead-receipt.json"
-        scope = self.scope(files={key: "old"}, observed={key: "modified"})
+        # Only the identity differs. A digest mismatch would mask a missing identity check.
+        scope = self.scope(files={key: "old"}, observed={key: hashlib.sha256(b"current").hexdigest()})
         scope["canonical_plan"].lead_receipt = NS(selection=("receipt", "tree", "stage"))
         scope["_assert_lead_receipt_current"] = Mock(return_value=(b"current", (3, 4)))
         with self.assertRaisesRegex(ValueError, "E_PROVIDER_PAYLOAD_MODIFIED"):

@@ -1056,6 +1056,55 @@ def test_interrupted_receipt_write_never_appends_a_second_result(
     assert not owner.parse_provider_result(attempts[0].decode())["authorizing"]
 
 
+def test_torn_terminal_after_hard_exit_is_not_reused(tmp_path):
+    """Stop the writer process before readback reaches its caller. No exception cleanup."""
+    path = (tmp_path / "torn.receipt").resolve()
+    line = owner.build_provider_result_line(
+        "claude", "sonnet", "high", "GATE: PASS\n", _outcome(), cancelled=False, timed_out=False
+    ).encode()
+    child = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import provider_prompt as owner
+
+class PartialWrite(owner.TerminalReceiptV1):
+    def stop(self, line):
+        assert self.commit_started and not self.committed
+        write = super()._commit_windows if self.windows else super()._commit_posix
+        write(line[:len(line)//2])
+        os._exit(87)
+
+    _commit_windows = _commit_posix = stop
+
+with PartialWrite.reserve(Path(sys.argv[2])) as receipt:
+    run = owner.ReservedExternalRunV1(receipt)
+    run.cleanup_once()
+    owner.commit_reserved_terminal(run, sys.stdin.buffer.read(), sys.stdout.buffer.write)
+"""
+    result = subprocess.run(
+        [FIXTURE_PYTHON_EXECUTABLE, "-I", "-B", "-c", child, str(MODULE.parent), str(path)],
+        input=line, capture_output=True, timeout=30,
+    )
+    assert result.returncode == 87 and not result.stdout, result.stderr
+    fragment = path.read_bytes()
+    assert fragment == line[:len(line)//2]
+    with pytest.raises(ValueError):
+        owner.parse_provider_result(fragment.decode())
+    with pytest.raises(ValueError, match="E_EXTERNAL_TERMINAL_RECEIPT_EXISTS"):
+        owner.TerminalReceiptV1.reserve(path)
+
+    fresh = path.with_name("fresh.receipt")
+    with owner.TerminalReceiptV1.reserve(fresh) as receipt:
+        run = owner.ReservedExternalRunV1(receipt)
+        run.cleanup_once()
+        delivered = []
+        assert owner.commit_reserved_terminal(run, line, delivered.append)
+    assert delivered == [line] and fresh.read_bytes() == line
+    assert not owner.parse_provider_result(line.decode())["authorizing"]
+    assert path.read_bytes() == fragment
+
+
 def test_terminal_receipt_reservation_is_exclusive_and_commits_exact_line(
     tmp_path: Path,
 ) -> None:

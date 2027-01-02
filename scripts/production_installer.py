@@ -10947,15 +10947,49 @@ def _lead_receipt_bytes(digest: str, *, schema: str = _LEAD_RECEIPT_SCHEMA) -> b
                        separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def _read_bounded_receipt(path: Path, metadata: os.stat_result, limit: int) -> bytes:
+# FileAttributeTagInfo: OFFLINE and RECALL_ON_DATA_ACCESS. 0x40000 is
+# ambiguous EA in this info class, not an enumeration RECALL_ON_OPEN.
+_RECALL_REQUIRED_ATTRIBUTES = 0x1000 | 0x400000
+
+
+@contextmanager
+def _held_receipt(path: Path, metadata: os.stat_result, limit: int):
+    """Keep the no-recall Windows binding through final identity and content checks."""
     if (not stat.S_ISREG(metadata.st_mode) or _is_reparse_metadata(metadata)
             or metadata.st_size > limit):
         raise ValueError("invalid receipt metadata")
-    with path.open("rb") as stream:
-        payload = stream.read(limit + 1)
-    if len(payload) > limit:
-        raise ValueError("oversized receipt")
-    return payload
+
+    def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate receipt key")
+        return result
+
+    with ExitStack() as resources:
+        opened = None
+        if os.name == "nt":
+            # Default lstat can disguise a placeholder. Inspect before data access.
+            resources.enter_context(_exposed_hook_snapshot_placeholders())
+            held = resources.enter_context(_WindowsBoundNode(path, purpose="readonly-metadata"))
+            attributes, tag = held.attribute_tag()
+            if tag or attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY
+                                    | _RECALL_REQUIRED_ATTRIBUTES):
+                raise ValueError("invalid receipt metadata")
+            opened = resources.enter_context(_WindowsBoundNode(path, purpose="readonly"))
+            if opened.proof != held.proof or opened.attribute_tag() != (attributes, tag):
+                raise ValueError("receipt identity")
+            observed = opened.python_metadata()
+            if not os.path.samestat(metadata, observed) or observed.st_size != metadata.st_size:
+                raise ValueError("receipt identity")
+            stream = os.fdopen(opened.descriptor, "rb", closefd=False)
+        else:
+            stream = path.open("rb")
+        with stream:
+            payload = stream.read(limit + 1)
+        if len(payload) > limit:
+            raise ValueError("oversized receipt")
+        record = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_pairs)
+        yield payload, record, opened
 
 
 def _read_lead_receipt(path: Path) -> tuple[bytes, tuple[int, int, int, int], str, str] | None:
@@ -10964,29 +10998,23 @@ def _read_lead_receipt(path: Path) -> tuple[bytes, tuple[int, int, int, int], st
     except FileNotFoundError:
         return None
     try:
-        payload = _read_bounded_receipt(path, metadata, 256)
-        def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-            result = dict(pairs)
-            if len(result) != len(pairs):
-                raise ValueError("duplicate receipt key")
-            return result
-        record = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_pairs)
-        if (not isinstance(record, dict)
-            or set(record) != {"schema", "treeSha256"}
-            or record["schema"] not in {_LEAD_LEGACY_RECEIPT_SCHEMA, _LEAD_RECEIPT_SCHEMA}
-            or not isinstance(record["treeSha256"], str)
-            or re.fullmatch(r"[0-9a-f]{64}", record["treeSha256"]) is None
-            or payload != (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8")):
-            raise ValueError("receipt shape")
-    except (UnicodeError, ValueError) as exc:
+        with _held_receipt(path, metadata, 256) as (payload, record, _):
+            if (not isinstance(record, dict)
+                or set(record) != {"schema", "treeSha256"}
+                or record["schema"] not in {_LEAD_LEGACY_RECEIPT_SCHEMA, _LEAD_RECEIPT_SCHEMA}
+                or not isinstance(record["treeSha256"], str)
+                or re.fullmatch(r"[0-9a-f]{64}", record["treeSha256"]) is None
+                or payload != (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8")):
+                raise ValueError("receipt shape")
+            identity = (metadata.st_dev, metadata.st_ino, metadata.st_mode,
+                        getattr(metadata, "st_file_attributes", 0))
+            current = path.lstat()
+            if ((current.st_dev, current.st_ino, current.st_mode,
+                 getattr(current, "st_file_attributes", 0)) != identity
+                    or current.st_size != metadata.st_size or current.st_mtime_ns != metadata.st_mtime_ns):
+                raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID")
+    except (OSError, UnicodeError, ValueError) as exc:
         raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID") from exc
-    identity = (metadata.st_dev, metadata.st_ino, metadata.st_mode,
-                getattr(metadata, "st_file_attributes", 0))
-    current = path.lstat()
-    if ((current.st_dev, current.st_ino, current.st_mode,
-         getattr(current, "st_file_attributes", 0)) != identity
-            or current.st_size != metadata.st_size or current.st_mtime_ns != metadata.st_mtime_ns):
-        raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID")
     return payload, identity, record["treeSha256"], record["schema"]
 
 
@@ -11048,44 +11076,42 @@ def _read_nonlead_receipt(path: Path) -> _NonLeadReceiptObservation | None:
     except FileNotFoundError:
         return None
     try:
-        payload = _read_bounded_receipt(path, metadata, _NONLEAD_RECEIPT_MAX_BYTES)
-        def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-            result = dict(pairs)
-            if len(result) != len(pairs):
-                raise ValueError("duplicate receipt key")
-            return result
-        record = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_pairs)
-        if (not isinstance(record, dict) or set(record) != {"schema", "skills"}
-            or not isinstance(record["schema"], str)
-            or record["schema"] not in {_NONLEAD_RECEIPT_SCHEMA, _NONLEAD_MEMBER_RECEIPT_SCHEMA}
-            or not isinstance(record["skills"], dict)
-            or any(not _safe_nonlead_name(name) for name in record["skills"])):
-            raise ValueError("receipt shape")
-        if (record["schema"] == _NONLEAD_MEMBER_RECEIPT_SCHEMA
-            and len({name.casefold() for name in record["skills"]}) != len(record["skills"])):
-            raise ValueError("receipt skill alias")
-        entries = []
-        for name, value in record["skills"].items():
-            if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None:
-                entries.append((name, value))
-            elif (record["schema"] == _NONLEAD_MEMBER_RECEIPT_SCHEMA
-                  and isinstance(value, dict) and set(value) == {"members"}):
-                entries.append((name, _validate_nonlead_members(value["members"])))
-            else:
-                raise ValueError("receipt entry")
-        if payload != _nonlead_receipt_bytes(record["skills"], schema=record["schema"]):
-            raise ValueError("receipt encoding")
-        current = path.lstat()
-        if (current.st_dev, current.st_ino, current.st_mode, current.st_size, current.st_mtime_ns) != (
-            metadata.st_dev, metadata.st_ino, metadata.st_mode, metadata.st_size, metadata.st_mtime_ns
-        ):
-            raise ValueError("receipt identity")
-        native_node = _InstallTransaction._capture_node(path)
-        if (native_node.data != hashlib.sha256(payload).hexdigest()
-            or native_node.python_identity != (metadata.st_dev, metadata.st_ino, metadata.st_mode,
-                                               getattr(metadata, "st_file_attributes", 0))
-            or not _InstallTransaction._point_matches(path, native_node, check_file_content=True)):
-            raise ValueError("receipt native identity")
+        with _held_receipt(path, metadata, _NONLEAD_RECEIPT_MAX_BYTES) as (payload, record, bound):
+            if (not isinstance(record, dict) or set(record) != {"schema", "skills"}
+                or not isinstance(record["schema"], str)
+                or record["schema"] not in {_NONLEAD_RECEIPT_SCHEMA, _NONLEAD_MEMBER_RECEIPT_SCHEMA}
+                or not isinstance(record["skills"], dict)
+                or any(not _safe_nonlead_name(name) for name in record["skills"])):
+                raise ValueError("receipt shape")
+            if (record["schema"] == _NONLEAD_MEMBER_RECEIPT_SCHEMA
+                and len({name.casefold() for name in record["skills"]}) != len(record["skills"])):
+                raise ValueError("receipt skill alias")
+            entries = []
+            for name, value in record["skills"].items():
+                if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None:
+                    entries.append((name, value))
+                elif (record["schema"] == _NONLEAD_MEMBER_RECEIPT_SCHEMA
+                      and isinstance(value, dict) and set(value) == {"members"}):
+                    entries.append((name, _validate_nonlead_members(value["members"])))
+                else:
+                    raise ValueError("receipt entry")
+            if payload != _nonlead_receipt_bytes(record["skills"], schema=record["schema"]):
+                raise ValueError("receipt encoding")
+            current = path.lstat()
+            if (current.st_dev, current.st_ino, current.st_mode, current.st_size, current.st_mtime_ns) != (
+                metadata.st_dev, metadata.st_ino, metadata.st_mode, metadata.st_size, metadata.st_mtime_ns
+            ):
+                raise ValueError("receipt identity")
+            if bound is not None:
+                os.lseek(bound.descriptor, 0, os.SEEK_SET)
+            native_node = _InstallTransaction._capture_node(path, bound_node=bound)
+            opening = (bound.descriptor, native_node) if bound is not None else None
+            if (native_node.data != hashlib.sha256(payload).hexdigest()
+                or native_node.python_identity != (metadata.st_dev, metadata.st_ino, metadata.st_mode,
+                                                   getattr(metadata, "st_file_attributes", 0))
+                or not _InstallTransaction._point_matches(
+                    path, native_node, check_file_content=True, borrowed_opening=opening)):
+                raise ValueError("receipt native identity")
     except (OSError, UnicodeError, ValueError) as exc:
         raise ValueError("E_CANONICAL_SKILLS_RECEIPT_INVALID") from exc
     identity = (metadata.st_dev, metadata.st_ino, metadata.st_mode,
@@ -14409,9 +14435,7 @@ def _held_reviewed_cloud_input_exposed(path: Path, expected_sha256: str):
                 raise ValueError("E_HOOK_SNAPSHOT_INVALID: unsupported readonly reparse tag")
         elif tag:
             raise ValueError("E_HOOK_SNAPSHOT_INVALID: inconsistent readonly tag")
-        # FileAttributeTagInfo: OFFLINE and RECALL_ON_DATA_ACCESS. 0x40000 is
-        # ambiguous EA in this info class, not an enumeration RECALL_ON_OPEN.
-        if attributes & (0x1000 | 0x400000):
+        if attributes & _RECALL_REQUIRED_ATTRIBUTES:
             raise ValueError("E_HOOK_SNAPSHOT_RECALL_REQUIRED: payload read not attempted")
         return tag, directory
 

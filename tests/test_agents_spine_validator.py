@@ -1052,6 +1052,15 @@ def test_managed_claude_operator_scope_is_exact_and_per_call(tmp_path, monkeypat
             assert code == 1 and receipt.read_bytes() == output.out
             result = owner.parse_provider_result(output.out.decode())
             assert result["status"] == "blocked" and not result["authorizing"]
+            reason = {
+                "other-image": "E_PSV1_EXECUTABLE_UNRESOLVED",
+                "other-profile": "E_EXTERNAL_LAUNCH_FLAGS_UNSAFE",
+                "unsealed": "E_PSV1_ARGV_ATTESTATION",
+                "late-change": "E_EXTERNAL_PROMPT_INVALID",
+                "ordinary": "E_PSV1_ARGV_CODEC_UNSUPPORTED",
+            }[label]
+            assert result["note"] == result["primaryOutcome"]["note"] == reason
+            assert result["token"] == "UNVERIFIED:" + reason
         return code
 
     def unreadable():
@@ -1060,6 +1069,8 @@ def test_managed_claude_operator_scope_is_exact_and_per_call(tmp_path, monkeypat
     assert invoke("unreadable", replace(scope, recheck_settings=unreadable)) == 1
     assert invoke("other-image", replace(scope, executable=replace(image, sha256="0" * 64))) == 1
     assert invoke("other-profile", replace(scope, arguments=tuple(flags))) == 1
+    unsealed = replace(parser, _seal=object())
+    assert invoke("unsealed", replace(scope, parser=unsealed)) == 1
 
     def changed_settings():
         if checks:

@@ -7,6 +7,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- On Windows, skill updates now check native receipt attributes before
+  reading data. They refuse hidden placeholders and files that require
+  recall, even without a tag. The installer holds the file through the
+  final identity and content checks. A Lead receipt lost after initial
+  observation reports the same stable error as other invalid receipts.
+- Managed launch checks now distinguish five Windows Claude refusal
+  reasons and verify that a hard stop leaves an incomplete receipt
+  unusable. A fresh attempt must use a separate receipt.
+- Restored SDK ownership tests after the installer moved record decoding
+  ahead of selection. The Lead replacement case now keeps bytes identical
+  to isolate a change of file identity.
+
 - Windows rollback coverage now checks the exact two persistent writer
   markers for a fresh Claude profile and verifies that a failed copy
   restores the other profile files and receipts.

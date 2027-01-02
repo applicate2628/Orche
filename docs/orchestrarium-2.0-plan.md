@@ -438,8 +438,9 @@ second record to be appended. A Windows test interrupted the writer
 after readback and reproduced the duplicate attempt. After the fix
 both probes returned 130 with one nonauthorizing line and no stdout.
 Once a write starts, the launcher cannot retry it. A partial or
-unconfirmed write never counts as verified delivery. Recovery after
-a hard stop still requires independent confirmation.
+unconfirmed write never counts as verified delivery. See the
+[Windows recovery evidence](#windows-recovery-evidence) for the isolated
+Claude case. Other clients and ordinary user profiles remain open.
 
 **Other receiving checks.** Rust rejected a required catalog lookup
 reported absent even when a caller omitted the independent selector.
@@ -1299,9 +1300,32 @@ budgets and refused all 20 one-byte deficits without output. Source
 budget probes do not raise real client limits. This checks transport only. It does
 not establish model compliance or installed automatic delivery.
 
-**Remaining acceptance.** Qualify the entire managed wrapper path
-without a recorder, including interruption during a live request and
-a hard stop during receipt commit. Verify trusted hook registration, missing handlers,
+##### Windows recovery evidence
+
+On 2 January 2027, at [80f4976c](https://github.com/applicate2628/Orche/commit/80f4976c29b8567105f3f1c7a91a43d73cbfcd60),
+the isolated Claude Code 2.1.358 operator path completed two review requests
+against local Qwen4 IQ4_XS. Each request contained the entry, three required
+procedures and the synthetic task exactly once. Removing the entry blocked
+delivery. Restoring it reproduced all 22,028 procedure bytes.
+
+The test stopped its own writer process after a native write of 538 of
+1,077 bytes, before commit returned. Exit 87 produced no standard output.
+Parsing and reuse of the partial file both failed. A fresh run with its
+own receipt returned REVISE. Independent readback confirmed the exact
+prefix, the unchanged earlier receipt and a nonauthorizing result.
+This covers an injected partial write and a new request. It does not
+establish power-loss recovery or permission to repeat an external effect.
+The synthetic task requested that verdict explicitly.
+
+The [managed launcher](../native/operations/README.md#instruction-projections)
+still requires separate Windows parser qualification for ordinary Claude
+use. A successful model reply cannot establish how the child decoded its
+arguments. Both isolated Codex 0.180.0 hook scopes passed required trust
+and firing checks again with all eight monitored inputs unchanged.
+
+**Remaining acceptance.** Qualify ordinary review and resume, including
+interrupted requests, commit interruption on Codex and the user-profile
+recovery path. Verify trusted hook registration, missing handlers,
 stale sessions, assistant clients, repeat installation and rollback.
 For oversized actions, qualify staged retrieval with evidence for every
 required procedure before enabling the effect. Keep the current limits
