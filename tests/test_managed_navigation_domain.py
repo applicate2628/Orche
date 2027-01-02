@@ -878,3 +878,90 @@ def test_managed_supersession_contributes_actual_current_source_changes(tmp_path
             assert b"external-bug-registry#bug:accepted-successor" in consumer.read_bytes()
             assert archive.read_bytes() == archive_before and receipt.read_bytes() == receipt_before
         assert successor.read_bytes() == successor_bytes
+
+
+@pytest.mark.parametrize("mode", ["fixed-v1", "rebind-v2", "replaced", "manifest-changed", "rollback", "unowned"])
+def test_managed_close_terminalizes_actual_enrolled_current_bug(tmp_path, mode):
+    import hashlib
+    from unittest.mock import patch
+    from test_mutate_work_item import write_bug_dispositions
+
+    module = load_module()
+    root = tmp_path / "managed"
+    (root / "work-items").mkdir(parents=True)
+    bug_id = "selected-finding"
+    context = "adjacent-finding" if mode == "rebind-v2" else "closing"
+    href = "../active/closing/status.md?q=1#proof"
+    before = (f"# Bug: selected finding\n\n- id: {bug_id}\n- context: {context}\n"
+              f"- status: open\n[Proof]({href})\n").encode()
+    with module._managed_navigation_domain(root, "closing", INSTANT):
+        domain = module._CURRENT_MANAGED_NAVIGATION.get()
+        owner = _seed_managed_ordinary_pair(module, root)
+        module.update_status(root, "payload-owner", _staged("payload-owner")
+                             + b"\n[Proof](../closing/status.md?q=1#anchor)\n")
+        source = root / "work-items/bugs" / f"{bug_id}.md"
+        if mode == "unowned":
+            source.parent.mkdir()
+            source.write_bytes(before)
+        else:
+            created = module.create_current_bug_record(root, bug_id, before)
+            assert created["completeContextInventory"] is False
+        row = {"id": bug_id, "action": "terminalize",
+               "inputSha256": hashlib.sha256(before).hexdigest(), "status": "fixed",
+               "resolution": "Synthetic accepted fix.", "evidence": "Selected fixture QA result."}
+        manifest = write_bug_dispositions(root, "closing", INSTANT, [row])
+        if mode == "rebind-v2":
+            payload = json.loads(manifest.read_bytes())
+            payload["schemaVersion"] = 2
+            payload["bugs"][0].update(contextBefore=context, contextAfter="closing")
+            manifest.write_text(json.dumps(payload), encoding="utf-8")
+        active = root / "work-items/active/closing"
+        archived_bug = root / "work-items/bugs/archive/2026-10" / source.name
+        board = root / "work-items/README.md"
+        board_before = board.read_bytes()
+        active_before = tree_file_bytes(active)
+        status = owner / "status.md"
+        status_before = status.read_bytes()
+        selected_plan = module._plan_parent_archive_links
+
+        def drift_after_plan(*args, **kwargs):
+            result = selected_plan(*args, **kwargs)
+            if mode == "replaced":
+                replacement = source.with_suffix(".replacement")
+                replacement.write_bytes(before)
+                os.replace(replacement, source)
+            else:
+                changed = json.loads(manifest.read_bytes())
+                changed["bugs"][0]["resolution"] = "Different unselected resolution."
+                manifest.write_text(json.dumps(changed), encoding="utf-8")
+            return result
+
+        if mode in {"replaced", "manifest-changed", "rollback", "unowned"}:
+            with patch.object(module, "_plan_parent_archive_links",
+                              drift_after_plan if mode in {"replaced", "manifest-changed"} else selected_plan):
+                with pytest.raises(module.LifecycleError) as refused:
+                    module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT,
+                                      inject_bug_failure_after=1 if mode == "rollback" else None)
+            assert refused.value.failure_id == (
+                "WI-BUG-DISPOSITIONS-DRIFT" if mode == "rollback" else module._MANAGED_NAVIGATION_FAILURE)
+            assert active.is_dir() and not archived_bug.exists()
+            assert not (root / "work-items/archive/2026-10/closing").exists()
+            assert source.read_bytes() == before and status.read_bytes() == status_before
+            assert board.read_bytes() == board_before
+            if mode == "manifest-changed":
+                assert json.loads(manifest.read_bytes())["bugs"][0]["resolution"] == "Different unselected resolution."
+                active_before[manifest.name] = manifest.read_bytes()
+            assert tree_file_bytes(active) == active_before
+            return
+        closed = module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+        assert closed == root / "work-items/archive/2026-10/closing" and not source.exists()
+        final = archived_bug.read_bytes()
+        fields = module._parse_fields(final.decode("utf-8"))
+        assert fields["status"] == "fixed" and fields["context"] == "closing"
+        assert b"../../../archive/2026-10/closing/status.md?q=1#proof" in final
+        assert b"../../archive/2026-10/closing/status.md?q=1#anchor" in status.read_bytes()
+        receipt = json.loads((closed / module.BUG_DISPOSITIONS_RECEIPT).read_bytes())
+        assert receipt["bugs"][0]["afterSha256"] == hashlib.sha256(final).hexdigest()
+        assert any(r["authority"] == "selected-terminalize" for r in receipt["linkMaintenance"]["consumers"])
+        assert source not in domain.files and domain.files[archived_bug][0] == final
+        domain.verify()

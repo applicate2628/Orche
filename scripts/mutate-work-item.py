@@ -6036,21 +6036,12 @@ class _ManagedNavigationDomain:
         self._advance(writes, removals, added)
 
     def prepare_bug_supersession(self, source, links):
-        self.verify()
         transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
         request = transaction._selected_ledger_request if transaction is not None else None
         if (transaction is None or transaction.repository_root != self.root
                 or request is None or request[0] is not supersede_current_bug.__wrapped__):
             self._fail("managed bug supersession has no selected physical writer")
-        snapshots = (source, *(row["capture"] for row in links))
-        for snapshot in snapshots:
-            revision = _managed_navigation_revision(snapshot.path)
-            if (self.files.get(snapshot.path) != (snapshot.data, revision)
-                    or snapshot.identity != revision[0].identity
-                    or tuple((path.as_posix(), identity) for path, identity in snapshot.parent_chain.participants)
-                        != revision[0].parents):
-                self._fail("managed bug supersession preimage is not an enrolled current source")
-        transaction.observe_retained_inputs(snapshots)
+        self._retain_enrolled_sources(transaction, (source, *(row["capture"] for row in links)))
 
     def record_bug_supersession(self, source, archive, receipt, source_after, links, receipt_after, settled, expected):
         if settled != expected:
@@ -6117,9 +6108,56 @@ class _ManagedNavigationDomain:
                 self._fail("managed navigation representation or relationship could not be qualified")
         return tuple(candidates)
 
-    def before_move(self, links):
-        self._advance({row["path"]: row["after"] for row in links},
-            added_dirs=(self.archive.parent.parent, self.archive.parent))
+    def _retain_enrolled_sources(self, transaction, snapshots):
+        self.verify()
+        if (transaction is None or transaction is not _CURRENT_LIFECYCLE_TRANSACTION.get()
+                or transaction.repository_root != self.root):
+            self._fail("managed current source has no selected physical owner")
+        for snapshot in snapshots:
+            revision = _managed_navigation_revision(snapshot.path)
+            if (self.files.get(snapshot.path) != (snapshot.data, revision)
+                    or snapshot.identity != revision[0].identity
+                    or tuple((path.as_posix(), identity) for path, identity in snapshot.parent_chain.participants)
+                        != revision[0].parents):
+                self._fail("managed transition preimage is not an enrolled current source")
+        transaction.observe_retained_inputs(snapshots)
+
+    def prepare_terminalized_bugs(self, manifest, manifest_data, preview, plans, consumer_captures):
+        terminalized = tuple(plan for plan in plans if plan.action == "terminalize")
+        if not terminalized:
+            return
+        if (manifest != self.selected / BUG_DISPOSITIONS_MANIFEST
+                or manifest_data != preview):
+            self._fail("managed selected bug disposition manifest differs")
+        manifest_capture = _capture_file_snapshot(manifest, failure_id=_MANAGED_NAVIGATION_FAILURE,
+            maximum_bytes=len(manifest_data), require_single_link=True)
+        if manifest_capture.data != manifest_data:
+            self._fail("managed selected bug disposition manifest changed")
+        captures = {}
+        bug_root = self.work_items / CATEGORIES["bug"].current_root
+        for plan in terminalized:
+            if (plan.source != bug_root / f"{plan.bug_id}.md"
+                    or plan.target != bug_root / "archive" / archive_month(self.instant) / plan.source.name):
+                self._fail("managed selected bug disposition has another physical owner")
+            snapshot = consumer_captures.get(plan.source)
+            if snapshot is None:
+                snapshot = _capture_file_snapshot(plan.source, failure_id=_MANAGED_NAVIGATION_FAILURE,
+                    maximum_bytes=len(plan.before), require_single_link=True)
+            if snapshot.data != plan.before:
+                self._fail("managed selected bug disposition preimage changed")
+            captures[plan.source] = replace(snapshot, require_single_link=True)
+        self._retain_enrolled_sources(self.close_transaction, tuple(captures.values()))
+        self.close_transaction.observe_retained_inputs((manifest_capture,))
+        consumer_captures.update(captures)
+
+    def before_move(self, links, bug_plans):
+        terminalized = {plan.source: plan for plan in bug_plans if plan.action == "terminalize"}
+        writes = {row["path"]: row["after"] for row in links if row["path"] not in terminalized}
+        added = {self.archive.parent.parent, self.archive.parent}
+        for plan in terminalized.values():
+            writes[plan.target] = plan.after
+            added.update((plan.target.parent.parent, plan.target.parent))
+        self._advance(writes, removals=tuple(terminalized), added_dirs=tuple(added))
 
     def after_move(self):
         self._advance({}, added_dirs=(self.archive,), removed_dirs=(self.selected,), moved=True)
@@ -16080,8 +16118,6 @@ def _close_item_directory(
     )
     contexts, = context_snapshots
     retired_contexts = frozenset(plan.bug_id for plan in bug_plans if plan.action == "terminalize")
-    if managed is not None and retired_contexts:
-        managed._fail("this managed producer session cannot yet project terminalized bug moves")
     _preflight_readme(root, ledger_resource_budget=ledger_resource_budget)
     closure_path = active / "closure.md"
     held = _CURRENT_LIFECYCLE_TRANSACTION.get()
@@ -16195,6 +16231,7 @@ def _close_item_directory(
     contexts.verify()
     if managed is not None:
         managed.verify()
+        managed.prepare_terminalized_bugs(_manifest, manifest_data, _manifest_preview, bug_plans, consumer_captures)
     # Every selected bug and link belongs to this close, including its inverses.
     held.bind_operation(link_plan)
     try:
@@ -16252,7 +16289,7 @@ def _close_item_directory(
         LifecycleWriteTarget.make_directories(target.parent, _CURRENT_LIFECYCLE_TRANSACTION.get(), created=created_dirs)
         contexts.verify(retired_contexts)
         if managed is not None:
-            managed.before_move(links)
+            managed.before_move(links, bug_plans)
         _replace_lifecycle_directory(active, target)
         item_moved = True
         if managed is not None:

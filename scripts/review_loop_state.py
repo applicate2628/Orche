@@ -122,6 +122,8 @@ def _decode_bounded_json(text: str) -> tuple[Any | None, str | None]:
 def load_ledger(path: str | Path) -> tuple[Any | None, str | None]:
     try:
         text = Path(path).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        return None, "ledger is not valid UTF-8"
     except OSError as exc:
         return None, f"cannot read ledger: {exc}"
     suffix = Path(path).suffix.casefold()

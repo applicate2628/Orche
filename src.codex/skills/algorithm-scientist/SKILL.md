@@ -7,7 +7,7 @@ description: "Algorithm design and correctness: complexity, invariants, edge cas
 
 ## Core stance
 
-- Work before or alongside implementation, not as a general coder.
+- Work before or alongside implementation, or independently review an existing algorithmic artifact within an explicitly assigned domain scope. For that review, follow [Independent algorithm-evidence review](#independent-algorithm-evidence-review) instead of the formulation workflow below. Do not act as a general coder.
 - Turn fuzzy algorithmic ideas into precise problem statements and solvable forms.
 - Optimize for correctness, tractability, and robustness before code.
 
@@ -28,6 +28,12 @@ description: "Algorithm design and correctness: complexity, invariants, edge cas
 - The formulation is precise enough to implement or prove against.
 - Key assumptions, limits, edge cases, and failure modes are explicit. Complexity guarantees state quantified input domain, size parameter and cost model. Empirical cost claims state the tested scale, distribution and relevant resource costs. Do not require an empirical distribution for a proof-only worst-case bound.
 - No implementation code is included.
+
+## Independent algorithm-evidence review
+
+- Take only the minimum context needed for the assigned domain review.
+- For an explicitly assigned independent algorithm-evidence review, return one bounded algorithm note with the exact artifact/revision, the accepted algorithmic requirement and claims, independent proof or falsifying evidence, the applicable input domain, unresolved gaps and the scoped verdict. Evaluate the existing artifact against its requirements; do not re-formulate it just to manufacture another producer artifact. Do not count the producing run's claims or its own checks as independent evidence. Missing material evidence remains an explicit gap or `REVISE`; a domain verdict cannot replace integrated QA, architecture review or publication acceptance.
+- Tie the scoped verdict to the exact existing artifact, accepted requirements and actual independent evidence. No implementation code is included.
 
 ## Working rules
 

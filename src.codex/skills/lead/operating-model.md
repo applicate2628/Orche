@@ -175,7 +175,7 @@ Resolve the template and evidence triggers first. Every substantive result recei
 - UX-sensitive user-facing work with meaningful interaction design:
   `lead -> product-analyst -> analyst -> architect -> ux-designer -> planner -> frontend-engineer (web/React) / qt-ui-engineer (Qt desktop) -> qa-engineer -> ux-reviewer -> lead`
 - Algorithmically sensitive work:
-  `lead -> analyst -> architect -> algorithm-scientist -> planner -> implementation -> qa-engineer -> lead`
+  `lead -> analyst -> architect -> algorithm-scientist (formulation) -> planner -> implementation -> algorithm-scientist (independent algorithm-evidence review, when declared) -> qa-engineer -> lead`
 - Scientific-modeling or numerical-method work:
   `lead -> analyst -> architect -> computational-scientist (model) -> planner -> scientific-software-engineer -> computational-scientist (scientific-conformance-review; independent run) -> qa-engineer -> lead`
 - Repository hygiene, documentation, or archival-consistency work with no semantic control-plane change:
@@ -206,9 +206,9 @@ Resolve the template and evidence triggers first. Every substantive result recei
 - Bounded bundle of independent external helper lanes:
   `lead -> external-brigade -> lead`
 - Scientific or data-visualization work:
-  `lead -> analyst -> architect -> computational-scientist -> planner -> visualization-engineer -> qa-engineer -> lead`
+  `lead -> analyst -> architect -> computational-scientist -> planner -> visualization-engineer -> computational-scientist (scientific-conformance-review, when declared) -> qa-engineer -> lead`
 - Geometry or spatial-computation work:
-  `lead -> analyst -> architect -> computational-scientist -> planner -> geometry-engineer -> qa-engineer -> architecture-reviewer -> lead`
+  `lead -> analyst -> architect -> computational-scientist -> planner -> geometry-engineer -> applicable independent domain review (when declared) -> qa-engineer -> architecture-reviewer -> lead`
 - Qt desktop UI work:
   `lead -> analyst -> architect -> planner -> qt-ui-engineer -> ui-test-engineer -> lead`
 - Qt model-view-heavy work:
@@ -222,7 +222,7 @@ Resolve the template and evidence triggers first. Every substantive result recei
 - Accessibility-sensitive user-facing work:
   `lead -> analyst -> architect -> planner -> qt-ui-engineer (Qt desktop) -> qa-engineer -> ui-test-engineer -> accessibility-reviewer -> lead`
 - Combined critical work:
-  `lead -> product-analyst -> analyst -> architect -> algorithm-scientist -> security-engineer -> performance-engineer -> reliability-engineer -> planner -> implementation -> qa-engineer -> architecture-reviewer -> performance-reviewer -> security-reviewer -> lead`
+  `lead -> product-analyst -> analyst -> architect -> algorithm-scientist / computational-scientist (as applicable) -> security-engineer -> performance-engineer -> reliability-engineer -> planner -> implementation -> applicable independent domain review (when declared) -> qa-engineer -> architecture-reviewer -> performance-reviewer -> security-reviewer -> lead`
 
 ## Stage gates
 
@@ -232,8 +232,9 @@ Resolve the template and evidence triggers first. Every substantive result recei
 - After `analyst`: relevant system areas, contracts, constraints, and unknowns are explicit.
 - After `architect`: chosen design, rejected alternatives, boundaries, approved extension seams, dependency direction, stable contracts, expected blast radius, failure modes, and test strategy are explicit.
 - After `ux-designer`: scoped user flows, interaction states, content hierarchy, usability constraints, and UX acceptance guidance are explicit.
-- After `algorithm-scientist`: correctness, complexity, invariants, and algorithmic failure modes are explicit.
-- After `computational-scientist`: the scientific model, assumptions, units, discretization or solver strategy, validation criteria, and numerical failure modes are explicit.
+- After `algorithm-scientist` (formulation): correctness, complexity, invariants, and algorithmic failure modes are explicit.
+- After `computational-scientist` (model): the scientific model, assumptions, units, discretization or solver strategy, validation criteria, and numerical failure modes are explicit.
+- After explicitly assigned independent algorithm-evidence or scientific-conformance review: apply its role-specific gate and the shared **Declared domain-review carry-forward**. The exact accepted claim/evidence and scoped independent verdict must settle; QA and architecture gates remain distinct.
 - After `security-engineer`: threat model, trust boundaries, required controls, and must-fix constraints are explicit.
 - After `performance-engineer`: budgets, methodology, bottlenecks, and blocking performance risks are explicit.
 - After `reliability-engineer`: SLOs, failure modes, degradation behavior, observability expectations, and recovery requirements are explicit.
@@ -513,9 +514,9 @@ Choose the strategy fitting the admitted risk. Add a complementary independent a
 
 - `product-manager` owns roadmap priority, sequencing, and admission decisions.
 - `product-analyst` and `analyst` gather facts.
-- `architect`, `algorithm-scientist`, `computational-scientist`, `security-engineer`, `performance-engineer`, and `reliability-engineer` define constraints and recommendations.
+- `architect`, `algorithm-scientist`, `computational-scientist`, `security-engineer`, `performance-engineer`, and `reliability-engineer` define constraints and recommendations. For **Declared domain-review carry-forward**, explicitly assign the relevant existing profession in ordinary native `review`: `algorithm-scientist` for independent algorithm-evidence review or `computational-scientist` for `scientific-conformance-review`. Keep producing runs and independent QA/architecture assignments distinct; a generic critical checkpoint cannot replace the domain verdict. The native selector checks current admitted role/profile membership only; Lead establishes the declared need, artifact scope and independent assignment. An unavailable admitted route holds only its dependent obligation.
 - `ux-designer` defines scoped user-facing interaction design before planning and implementation when UX ownership is needed.
-- `knowledge-archivist`, `backend-engineer`, `frontend-engineer`, `graphics-engineer`, `visualization-engineer`, `geometry-engineer`, `qt-ui-engineer`, `model-view-engineer`, `data-engineer`, `toolchain-engineer`, and `platform-engineer` implement approved phases.
+- `knowledge-archivist`, `backend-engineer`, `frontend-engineer`, `graphics-engineer`, `visualization-engineer`, `geometry-engineer`, `qt-ui-engineer`, `model-view-engineer`, `data-engineer`, `scientific-software-engineer`, `toolchain-engineer`, and `platform-engineer` implement approved phases.
 - `qa-engineer` and `ui-test-engineer` verify correctness and regressions in their scope.
 - `architecture-reviewer`, `performance-reviewer`, `security-reviewer`, `ux-reviewer`, and `accessibility-reviewer` act as independent blockers when their risk domain matters.
 - `external-worker` executes approved worker-side work through an external provider when the routing decision selects the external adapter for an eligible non-owner, non-review role.
@@ -708,7 +709,7 @@ Before launching work in parallel:
 - `backend-dev` means `$backend-engineer`
 - `frontend-dev` means `$frontend-engineer`
 - `qa` means `$qa-engineer`
-- `mathematical-algorithm-scientist` means `$algorithm-scientist`
+- `algorithmist` or `mathematical-algorithm-scientist` means `$algorithm-scientist`
 - `computational scientist` or `numerical-methods-scientist` means `$computational-scientist`
 - `archivist`, `knowledge archivist`, or `repo curator` means `$knowledge-archivist`
 - `graphics engineer` or `rendering engineer` means `$graphics-engineer`

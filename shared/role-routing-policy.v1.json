@@ -439,10 +439,12 @@
       "allowedProfiles": ["frontier-xhigh", "apex-max", "astra-high", "astra-xhigh", "astra-max"]
     },
     "algorithm-scientist": {
+      "nativeReviewEligible": true,
       "defaultProfile": "astra-high",
       "allowedProfiles": ["frontier-xhigh", "apex-max", "astra-high", "astra-xhigh", "astra-max"]
     },
     "computational-scientist": {
+      "nativeReviewEligible": true,
       "defaultProfile": "astra-high",
       "allowedProfiles": ["frontier-xhigh", "apex-max", "astra-high", "astra-xhigh", "astra-max"]
     },

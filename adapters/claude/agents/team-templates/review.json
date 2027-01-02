@@ -7,6 +7,8 @@
   "roles": [
     { "agentType": "analyst", "stage": "research", "whenNeeded": "unresolved factual baseline or explicitly requested factual investigation outcome" },
     { "agentType": "qa-engineer", "stage": "QA", "whenNeeded": "missing accepted verification evidence or explicitly requested Quality Assurance outcome" },
+    { "agentType": "algorithm-scientist", "stage": "review", "whenNeeded": "explicitly declared independent algorithm-evidence review objective" },
+    { "agentType": "computational-scientist", "stage": "review", "whenNeeded": "explicitly declared independent scientific-conformance-review objective" },
     { "agentType": "architecture-reviewer", "stage": "review", "whenNeeded": "architecture or code-quality objective" },
     { "agentType": "security-reviewer", "stage": "review", "whenNeeded": "authentication, authorization, trust-boundary, credential, or vulnerability trigger" },
     { "agentType": "performance-reviewer", "stage": "review", "whenNeeded": "hard latency, throughput, service-level agreement (SLA), or performance-budget trigger" },

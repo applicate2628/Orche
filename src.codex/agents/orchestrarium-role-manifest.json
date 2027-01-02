@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "packRevision": "1.x-native-role-policy-v1",
-  "policySha256": "0a14e86476d56de058a29b5a23b7b5576211b05e4deb5ccd83ccae61ce3b1efb",
+  "policySha256": "26b99a9709f00020ab3174b49ccf00be75798bcfa7a0f0f13300aef29c483380",
   "roles": {
     "algorithm-scientist": {
       "relativePath": "algorithm-scientist.toml",

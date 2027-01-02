@@ -79,7 +79,7 @@ For work that changes or accepts a guarantee, every role applies the shared Gene
 5. **Verify subagent results before trusting them.** A subagent `PASS`, report, or claimed test result is a claim, not proof; the orchestrating owner or next gate checks the artifact, diff, logs, command output, or other repo-standard evidence before accepting or forwarding it.
 6. **Do not allow silent scope growth.** A subagent does not change architecture, plan, or requirements on its own.
 7. **Separate delivery from risk ownership.** A good patch is still incomplete if a triggered critical risk has not been checked.
-8. **QA verifies the integrated result, including basic performance acceptance when relevant, but does not replace algorithm, performance, security, or reliability specialists.**
+8. **QA verifies the integrated result, including basic performance acceptance when relevant, but does not replace algorithm, performance, security, or reliability specialists.** Carry any already required independent algorithm or scientific domain review through the existing workflow under **Declared domain-review carry-forward** below.
 9. **Accepted decisions should live near the code as one source of truth.**
 10. **Prefer facts over opinions.** Use factual roles to reduce uncertainty before asking interpretive roles to make tradeoffs or decisions.
 11. **Use re-intake when the admitted item changes.** If scope, priority, or milestone intent drifts enough to redefine the item, send it back to `product-manager` instead of renegotiating it inside delivery.
@@ -144,6 +144,7 @@ For broad or consequential changes, evaluate independent review before selecting
 - `architecture-reviewer`
 - `ux-reviewer`
 - `accessibility-reviewer`
+- `algorithm-scientist` and `computational-scientist` in their existing independent review modes only for the applicable declared domain evidence (see **Declared domain-review carry-forward**).
 
 ### 3.4 Builder and blocker roles should stay separate
 
@@ -170,6 +171,7 @@ product-manager
   -> reliability-engineer           (if operability risk exists)
   -> planner
   -> implementation specialist
+  -> algorithm-scientist / computational-scientist (independent domain review, if required)
   -> qa-engineer / ui-test-engineer
   -> architecture-reviewer          (if extensibility or maintainability is critical)
   -> performance-reviewer           (if performance is a blocking business risk)
@@ -313,6 +315,10 @@ Field meanings:
 
 **Domain evidence for an existing assignment.** Choose only methods relevant to the accepted slice and available on the actual route; provide bounded source evidence as an approved input when the recipient cannot retrieve it. A catalog entry is not proof of activation, and an unmet optional method does not create a new prerequisite. For material claims, distinguish command replies from durable effects, simulated measurements from native observations, and numeric verification from independent physical validation. In an exploratory handoff, report observed facts with exact source anchors and the limits of the search; hand requested mutations back to the appropriate owner rather than treating an evidence-only lane as an implementation grant. Existing exact mechanical contracts and independent review requirements are unchanged.
 
+**Declared domain-review carry-forward.** This applies when an accepted material algorithmic guarantee requires independent subject-matter evidence, or the selected scientific/numerical workflow or declared requirement calls for independent scientific conformance. Lead keeps each such required criterion or numbered claim, owner, reviewer mode and remaining gate in the existing brief/plan; pass the accepted domain artifact and exact revision, original scope, and implementation/evidence revisions through `Approved inputs`. In `Scope`, name the covered input domain and separate producer from nonauthoring reviewer; in `Acceptance criteria` and `Gate to next stage`, preserve the required claim identity, evidence class/oracle and acceptance result. Planner carries those obligations into the affected phase without redefining the model or oracle; implementation maps its observations to the unchanged accepted claims.
+
+For an explicitly assigned algorithm-evidence review, use the existing `algorithm-scientist` review mode and its bounded algorithm note; for explicitly assigned scientific conformance, use `computational-scientist` in `scientific-conformance-review` mode and its conformance report. Neither reviews its own substantive result. Reuse already accepted independent evidence only for the same artifact, claim, input domain and applicable evidence class; perform a separate bounded check only for a remaining obligation. Integrated QA and any applicable architecture or other risk gates retain their distinct acceptance scope. A green regression, producer self-check, generic reviewer or completion label cannot settle a missing mandatory domain verdict. Record an unmet claim, unavailable role, changed artifact or wrong evidence class as an unresolved required obligation with its actual owner and next action; return to the owning role for a material deviation, hold only the dependent progression and continue independent ready work. The final report preserves the exact scoped verdict and remaining required criteria. This carries existing obligations, not a new task field, mandatory universal review, automatic role selection, role parser, permission, or model launch.
+
 **Upstream claim ownership.** When an accepted Architect or domain artifact carries numbered `{ guarantee, single-owner, enforcement-probe }` claims, pass that artifact/revision unchanged to implementation and review. The implementer does not author, reorder, replace, or become owner of those claims; it maps each claim number to implementation surface and observed evidence/result. Review compares the upstream claims and implementation evidence side by side, receives the accepted constraints and claim identity needed for independent challenge without requiring the entire unused design prose, and preserves claim owner and order. No upstream claims means no synthetic set.
 
 **Independent substantive-result verification (binding).** The author of a substantive result is not its sole checker. Assign a separate nonauthoring run to verify accepted requirements and the actual artifact, including ordinary code, plans, scientific conclusions and substantive documentation, not only critical results. Existing QA or an appropriate reviewer may satisfy this check; do not add a duplicate review stage when it already does. Keep the check proportional: a bounded exact delta needs a focused check, not a standing full review loop. Routine factual lookup, formatting and other non-substantive mechanics need no manufactured second artifact. A different role label or model name alone proves no independence; retain actual producing/checking identity and evidence in existing fields. This adds no model-launch permission, universal strongest-model requirement or new blocking subsystem; mandatory domain, safety and publication gates remain.
@@ -373,8 +379,9 @@ Decision-making roles should clearly separate confirmed facts, assumptions, and 
 | `graphics-engineer` | Graphics engineer | Rendering paths, shaders, materials, frame lifecycle | Graphics implementation package | Rendering behavior remains aligned |
 | `visualization-engineer` | Visualization engineer | Scientific and data visualization | Visualization implementation package | Visual encodings and interactions stay valid |
 | `geometry-engineer` | Geometry engineer | Transforms, predicates, meshing, spatial algorithms | Geometry implementation package | Geometric behavior remains robust |
-| `algorithm-scientist` | Algorithm and applied-math specialist | Correctness, invariants, asymptotics | Algorithm note | The algorithm is justified |
-| `computational-scientist` | Scientific and numerical-method specialist | Model validity, units, discretization, solvers | Computational model package | The scientific model is defensible |
+| `scientific-software-engineer` | Scientific software engineer | Approved numerical implementation of an accepted model | Scientific-software implementation package | Accepted model and independent numerical oracle preserved |
+| `algorithm-scientist` | Algorithm and applied-math specialist | Correctness, invariants, asymptotics; explicit independent algorithm evidence review | Algorithm note | Formulation justified or required scoped domain evidence verified |
+| `computational-scientist` | Scientific and numerical-method specialist | Model validity, units, discretization, solvers; explicit scientific conformance review | Computational model package or scientific conformance report | Model defensible or required scoped conformance verified |
 | `performance-engineer` | Performance engineer | Budgets, methodology, bottlenecks | Performance package | There is a clear success metric and budget |
 | `performance-reviewer` | Independent performance reviewer | Blocking performance acceptance | Performance review report | No blocking regressions remain |
 | `security-engineer` | Security engineer | Threat model and required controls | Security design package | Required controls are explicit |
@@ -511,9 +518,9 @@ If the work item includes an admitted bug or prerequisite issue, the fix is alwa
 
 `ux-designer`: define scoped user flows, interaction states, content hierarchy, usability constraints, and accessibility expectations for approved user-facing work before planning and implementation.
 
-`algorithm-scientist`: formalize the algorithm before implementation; make the problem statement, invariants, assumptions, complexity, and edge cases explicit.
+`algorithm-scientist`: formalize the algorithm before implementation; make the problem statement, invariants, assumptions, complexity, and edge cases explicit. In explicitly assigned independent algorithm evidence review, assess the incumbent artifact under the role-specific review contract.
 
-`computational-scientist`: formalize the scientific model before implementation; make equations, units, discretization, solver strategy, and validation explicit.
+`computational-scientist`: formalize the scientific model before implementation; make equations, units, discretization, solver strategy, and validation explicit. In explicitly assigned `scientific-conformance-review`, assess the accepted model and implementation under that role-specific contract.
 
 `performance-engineer`: define budgets, measurement strategy, benchmark or load methodology, expected bottlenecks, and residual performance risks.
 
@@ -601,6 +608,7 @@ It should now be confirmed:
 It should now be confirmed:
 
 - there are no blocking architecture, performance, security, UX, or accessibility findings for the task in scope
+- any required independent algorithm or scientific conformance verdict has been accepted for the exact declared claim and evidence under **Declared domain-review carry-forward**
 - residual risks are documented explicitly
 
 ### Gate 8 — external human or CI gate
@@ -643,7 +651,7 @@ product-manager -> lead -> analyst -> architect -> planner -> backend-engineer /
 ### Task with complex logic, search, routing, scoring, or optimization
 
 ```text
-product-manager -> lead -> analyst -> architect -> algorithm-scientist -> planner -> implementation specialist -> qa-engineer -> lead
+product-manager -> lead -> analyst -> architect -> algorithm-scientist (formulation) -> planner -> implementation specialist -> algorithm-scientist (independent algorithm-evidence review, when declared) -> qa-engineer -> lead
 ```
 
 ### Scientific, physical, or numerical-method task

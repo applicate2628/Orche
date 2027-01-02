@@ -47,6 +47,8 @@ def test_packet_role_narrows_dispatch_and_uses_canonical_sections(role):
     assert "Return BLOCKED if the mode or required inputs are missing" in prompt
     assert "Do not fetch evidence, run commands, edit files, or delegate" in prompt
     assert "planned checks are not observed results" in prompt
+    if role == "algorithm-scientist":
+        assert "scoped verdict" not in prompt, "the design packet must not instruct the agent to issue a review verdict"
     for heading in SECTIONS:
         block = canonical.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0].strip()
         assert f"## {heading}\n\n{block}" in prompt

@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- A declared algorithm-correctness review can now explicitly select the existing
+  algorithm scientist through ordinary read-only native role routing, while
+  keeping the producer, independent QA and architecture review distinct.
+  The common external eligibility map, model profiles and launch permissions
+  are unchanged; the role selector does not infer domain-review requirements.
+
 - The optional resident-host foreground source variant can observe one
   Windows device verification after the fixed button notification in its own
   active local window. It displays only the actual observation, never a
@@ -26,6 +32,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   holds and verifies the same recorded directory rather than adopting an
   equal foreign copy. This remains data-only and does not authenticate a
   deployment owner or relax the exclusive assembly and storage contract.
+
+- Review-ledger readers now report invalid UTF-8 as a normal diagnostic rather
+  than an unhandled decode error. Both read-only validation entry points still
+  refuse malformed bytes, preserve the ledger and accept existing UTF-8 and
+  UTF-8 with a byte-order mark; review decisions and acceptance checks are unchanged.
 
 - The data-only Windows x64 candidate receiver can retain one independently
   selected development resident-host build without starting it. The exact
@@ -51,6 +62,32 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   archive retain incoming-link discovery and eligible link upkeep. Ordinary
   Windows-equivalent archive spelling requires the same proven physical
   directory, with the retained native witness checked through owner settlement.
+
+- Controlled selected close can now terminalize an enrolled current bug with
+  the existing approved disposition manifest, holding the actual manifest
+  and source preimages through the physical owner and recording the stock
+  archived postimages, including link upkeep. Unknown or replaced sources
+  and a changed manifest cannot qualify; ordinary close, historical
+  mixed-root eligibility and QA approval requirements remain unchanged.
+
+- Added an offline QA regression for the owned ACP byte channel using a
+  fixed local child peer. It checks real stdin/stdout, typed initialization,
+  bounded no-response and physical EOF/child cleanup without qualifying
+  provider launch, Windows Job containment or account/session authority.
+
+- Declared scientific conformance review can now explicitly select the existing
+  computational scientist through ordinary read-only native role routing. Lead
+  handoffs and conditional stage templates retain declared independent algorithm
+  and scientific evidence review through planning, implementation, QA and
+  delivery. Antigravity algorithm-design packets carry design-only duties,
+  while native role metadata presents both intended algorithmist modes. The
+  external-dispatch documentation references the canonical profession taxonomy
+  rather than a stale fixed count.
+  Technical publication readiness uses an independent, appropriately qualified
+  existing read-only review route; archivist engineering stewardship is not
+  itself independent review. Domain, QA and architecture verdicts remain
+  distinct. No universal reviewer, external-role or launch authority is added;
+  the publication and human-review gates remain unchanged.
 
 ## 2027-01-01
 

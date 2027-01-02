@@ -76,6 +76,8 @@ Receiving-side echo: the returned artifact MUST (a) report the Named regression 
 
 Implementation and Quality Assurance (QA) receive the same accepted `Acceptance criteria` and `Named regression guard`; each returned artifact echoes both and records the guard's expected and observed result. Implementation and Quality Assurance receive route-appropriate accepted artifacts; a Plan is required only when the selected route admits a Plan stage. Reuse these existing fields; do not add a Primary Acceptance Oracle identifier, status field, ledger field, or file. Both consume the same accepted admission-versus-assignment distinction; parent checks outside the slice retain their owner/action rather than becoming optional checks or mandatory work for this leaf.
 
+Apply the shared **Declared domain-review carry-forward** for an already required independent algorithm or scientific conformance verdict. The existing `Approved inputs`, `Scope`, `Acceptance criteria` and `Gate to next stage` retain the accepted claim and revision, exact evidence/domain, distinct producer and reviewer mode, and scoped verdict; the brief/plan and receiving report retain unresolved required claims with owner/next action. Neither generic QA nor architecture stands in for that verdict. Use the role-specific handoffs below; no new field or gate is created.
+
 **Class-completeness trigger (mandatory):** when evidence identifies one instance of a plausible defect class, including a user report or an inline finding, use the existing defect-class inventory and named regression guard. Confirm the cause, contract, and owning boundary; group only participants with the same cause and contract. Cover the full admitted class with the smallest correction at that owner; reuse its existing mechanism, preserve independent owners and necessary boundaries, and do not add per-symptom exceptions or speculative layers. Classify admitted siblings, exercise a supported neighboring case and a required rejection when applicable, and settle superseded logic and tests without expanding scope. A recipient without write authority investigates and returns evidence to the appropriate owner, not a change. Report out-of-scope or unresolved defects truthfully; dependent work cannot claim PASS when an unresolved defect violates its required contract. Do not require new artifacts or a broad sweep when the evidence shows a genuinely local cause.
 
 **Object-axis trigger (mandatory for C1-based clean verdicts, PRE-verdict).** The class-completeness
@@ -346,26 +348,26 @@ Acceptance criteria:
 
 ## Algorithm Scientist
 
-Use when the problem needs formal mathematical or algorithmic framing before implementation.
+Use when the problem needs formal mathematical or algorithmic framing before implementation, or for an explicitly assigned independent algorithm-evidence review of an incumbent artifact. Apply [the existing algorithm-scientist role contract](../algorithm-scientist/SKILL.md) for the selected mode.
 
 Return exactly:
 - one algorithm note
 
 Acceptance criteria:
-- the problem statement, invariants, objectives, and assumptions are precise
-- complexity, stability, or probabilistic tradeoffs are explicit
+- for formulation, the problem statement, invariants, objectives, and assumptions are precise; complexity, stability, or probabilistic tradeoffs are explicit
+- for independent evidence review, use the mode-specific exact artifact, accepted claims, independent evidence/domain, unresolved gaps and scoped verdict instead of generating a new formulation
 - no implementation code is included
 
 ## Computational Scientist
 
-Use when the problem needs scientific modeling, simulation, or numerical-method framing before implementation.
+Use when the problem needs scientific modeling, simulation, or numerical-method framing before implementation, or for an explicitly assigned independent `scientific-conformance-review`. Apply [the existing computational-scientist role contract](../computational-scientist/SKILL.md) for the selected mode.
 
 Return exactly:
-- one computational model package
+- one computational model package in model mode, or one scientific conformance report in the explicitly selected review mode
 
 Acceptance criteria:
-- the model, assumptions, units, and state definitions are precise
-- discretization, solver strategy, validation criteria, and numerical risks are explicit
+- in model mode, the model, assumptions, units, and state definitions are precise; discretization, solver strategy, validation criteria, and numerical risks are explicit
+- in conformance review, use the accepted model and implementation artifact revisions, independent reviewer identity, ordered claim verdicts and required evidence class/domain under the existing role-specific gate; no self-review or replacement model
 - no implementation code is included
 
 ## Security Engineer
