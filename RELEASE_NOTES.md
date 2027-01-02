@@ -7,6 +7,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- Provider receipt readers reject duplicate fields, nonfinite numbers and
+  contradictory verdicts. A late failure
+  may still block the final result and retain the initial observation.
+
+- A trusted Windows operator can now use the checked Claude review and
+  resume path with a declaration for one executable and final argument
+  list. The ordinary CLI still refuses an undeclared parser. No new
+  provider permission is granted.
+- Skill updates reject oversized ownership receipts before opening them
+  and bound the read if the file grows. Lead and other skills retain
+  their separate size limits and ownership checks.
+
 - Claude installation once again validates the prompt wrapper, staged
   hook checks and SDK receipt handlers against the same source revision.
   Stale or modified transport files still block installation.

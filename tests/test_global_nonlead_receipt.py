@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -77,6 +78,14 @@ def _apply(installer, source: Path, home: Path, skills: Path) -> None:
         installer._discard_canonical_skills_plan(plan)
 
 
+def _assert_member_receipt(installer, skills: Path, receipt: Path) -> None:
+    assert json.loads(receipt.read_bytes()) == {
+        "schema": installer._NONLEAD_MEMBER_RECEIPT_SCHEMA,
+        "skills": {name: {"members": dict(installer._stage_tree_manifest(
+            skills / name, ignore_runtime_cache=True))} for name in NAMES},
+    }
+
+
 def test_nonlead_receipt_two_named_skills_upgrade_a_b_c(tmp_path: Path) -> None:
     """A version change for either name must update one shared receipt map."""
     installer, source, home, skills, receipt = _fixture(tmp_path)
@@ -91,18 +100,15 @@ def test_nonlead_receipt_two_named_skills_upgrade_a_b_c(tmp_path: Path) -> None:
             name: installer._tree_sha256(skills / name, ignore_runtime_cache=True)
             for name in NAMES
         }
-        assert json.loads(receipt.read_bytes()) == {
-            "schema": installer._NONLEAD_MEMBER_RECEIPT_SCHEMA,
-            "skills": {name: {"members": dict(installer._stage_tree_manifest(
-                skills / name, ignore_runtime_cache=True))} for name in NAMES},
-        }
+        _assert_member_receipt(installer, skills, receipt)
         versions.append(observed)
     assert all(versions[0][name] != versions[1][name] != versions[2][name]
                for name in NAMES)
 
 
+@pytest.mark.parametrize("adopt_tree", [False, True])
 def test_nonlead_tree_commit_accepts_directory_metadata_binding_drift(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adopt_tree: bool
 ) -> None:
     if os.name != "nt":
         pytest.skip("Windows directory attribute binding")
@@ -112,36 +118,41 @@ def test_nonlead_tree_commit_accepts_directory_metadata_binding_drift(
     sibling = skills / "operator-data.bin"
     sibling.write_bytes(b"protected sibling")
     lead_before = _inventory(skills / "lead")
-    receipt_before = receipt.read_bytes()
-    (source / "analyst" / "SKILL.md").write_bytes(b"next source\n")
-    plan = installer._preflight_canonical_skills(source, skills, root=ROOT, global_install=True)
     analyst = skills / "analyst"
+    grants = ()
+    method = "migrate_exact_file"
+    target = analyst / "SKILL.md"
+    if adopt_tree:
+        # Only explicit adoption still replaces the entire unreceipted tree.
+        receipt.unlink()
+        digest = installer._tree_sha256(analyst, ignore_runtime_cache=True)
+        grants = (f"analyst=tree-v2:{digest}",)
+        method = "replace_exact_tree"
+        target = analyst
+    receipt_before = None if adopt_tree else receipt.read_bytes()
+    (source / "analyst" / "SKILL.md").write_bytes(b"next source\n")
+    plan = installer._preflight_canonical_skills(
+        source, skills, root=ROOT, global_install=True, replace_unreceipted_skill_sha256=grants,
+    )
     changed = []
-    original_replace = installer._CreateOnlyMutablePath.replace_exact_tree
+    original_replace = getattr(installer._CreateOnlyMutablePath, method)
 
     def publish_then_drift(owner, relative, *args, **kwargs):
         result = original_replace(owner, relative, *args, **kwargs)
-        if owner.anchor / relative == analyst:
+        if owner.anchor / relative == target:
             changed.append(_flip_directory_binding_attributes(installer, analyst))
         return result
 
-    monkeypatch.setattr(installer._CreateOnlyMutablePath, "replace_exact_tree", publish_then_drift)
+    monkeypatch.setattr(installer._CreateOnlyMutablePath, method, publish_then_drift)
     try:
         with installer._InstallTransaction([skills], enabled=True) as transaction:
             owner = installer._CreateOnlyMutablePath(home, transaction, dry_run=False)
             installer._apply_canonical_skills_plan(plan, skills, owner, root=ROOT)
             transaction.commit()
-        assert changed
+        assert len(changed) == 1
         assert (analyst / "SKILL.md").read_bytes() == b"next source\n"
         assert receipt.read_bytes() != receipt_before
-        receipt_data = json.loads(receipt.read_bytes())
-        assert receipt_data == {
-            "schema": SCHEMA,
-            "skills": {
-                name: installer._tree_sha256(skills / name, ignore_runtime_cache=True)
-                for name in NAMES
-            },
-        }
+        _assert_member_receipt(installer, skills, receipt)
         assert _inventory(skills / "lead") == lead_before
         assert sibling.read_bytes() == b"protected sibling"
         assert transaction._temporary is None
@@ -269,6 +280,32 @@ def test_nonlead_invalid_map_refuses(tmp_path: Path, invalid: bytes) -> None:
     receipt.write_bytes(invalid)
     with pytest.raises(ValueError, match="E_CANONICAL_SKILLS_RECEIPT_INVALID"):
         installer._preflight_canonical_skills(source, skills, root=ROOT, global_install=True)
+
+
+@pytest.mark.parametrize("grew_after_stat", [False, True])
+def test_nonlead_receipt_bounds_read_before_decoding(tmp_path, monkeypatch, grew_after_stat):
+    installer = _installer()
+    receipt = tmp_path / RECEIPT
+    limit = installer._NONLEAD_RECEIPT_MAX_BYTES
+    receipt.write_bytes(b"x" * (limit if grew_after_stat else limit + 1))
+    original_open = Path.open
+    reads = []
+
+    class GrowingReceipt(io.BytesIO):
+        def read(self, size=-1):
+            reads.append(size)
+            return super().read(size)
+
+    def guarded_open(path, *args, **kwargs):
+        if path == receipt:
+            assert grew_after_stat, "oversized receipt must be rejected before opening"
+            return GrowingReceipt(b"x" * (limit + 2))
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guarded_open)
+    with pytest.raises(ValueError, match="E_CANONICAL_SKILLS_RECEIPT_INVALID"):
+        installer._read_nonlead_receipt(receipt)
+    assert reads == ([limit + 1] if grew_after_stat else [])
 
 
 @pytest.mark.parametrize("failpoint", ["tree", "map"])

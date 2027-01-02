@@ -7122,6 +7122,26 @@ def _provider_result_scan_projection(payload: dict[str, object]) -> dict[str, ob
     return projection
 
 
+def _validate_provider_verdict(payload: dict[str, object]) -> None:
+    """A late refusal can suppress an earlier verdict, never substitute one."""
+    primary = payload.get("primaryOutcome")
+    if not isinstance(primary, dict):
+        raise ValueError("provider result primary verdict unavailable")
+    for record in (payload, primary):
+        if (record.get("status"), record.get("gate")) not in (
+            ("completed", "PASS"), ("revise", "REVISE"), ("blocked", "BLOCKED"),
+            ("blocked", "none"), ("completed", "none"),
+        ):
+            raise ValueError("provider result verdict mismatch")
+        token = record.get("token")
+        if token in ("COMPLETE:PASS", "COMPLETE:REVISE", "COMPLETE:BLOCKED") and token != "COMPLETE:" + record["gate"]:
+            raise ValueError("provider result token verdict mismatch")
+    if (payload["gate"] != "none" or payload["status"] != "blocked") and (
+        payload["gate"] != primary["gate"] or payload["status"] != primary["status"]
+    ):
+        raise ValueError("provider result primary verdict mismatch")
+
+
 def _validate_provider_result_controls(payload: dict[str, object]) -> None:
     """Bind contextual treatment to the existing producer's closed protocol."""
     fixed = {
@@ -7137,6 +7157,7 @@ def _validate_provider_result_controls(payload: dict[str, object]) -> None:
     if any(type(payload.get(key)) is not type(value) or payload.get(key) != value
            for key, value in fixed.items()):
         raise ValueError("provider result fixed control source mismatch")
+    _validate_provider_verdict(payload)
     for controls in (payload, payload.get("primaryOutcome")):
         if not isinstance(controls, dict):
             raise ValueError("provider result primary field provenance unavailable")
@@ -7153,8 +7174,6 @@ def _validate_provider_result_controls(payload: dict[str, object]) -> None:
                 }
                 or re.fullmatch(r"UNVERIFIED:E_[A-Z0-9_]{1,127}", token, re.ASCII)
             )
-            or controls.get("status") not in {"completed", "revise", "blocked"}
-            or controls.get("gate") not in {"PASS", "REVISE", "BLOCKED", "none"}
             or type(controls.get("exitCode")) is not int
         ):
             raise ValueError("provider result control source mismatch")
@@ -7456,25 +7475,23 @@ def parse_provider_result(output: str) -> dict[str, object]:
     if prefix is None:
         raise ValueError("provider result prefix mismatch")
     encoded = line[len(prefix) :]
-    if prefix == SDK_RESULT_PREFIX:
-        def strict_pairs(pairs):
-            result = {}
-            for key, value in pairs:
-                if key in result:
-                    raise ValueError("provider result duplicate field")
-                result[key] = value
-            return result
-        def reject_constant(value):
+
+    def strict_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("provider result duplicate field")
+            result[key] = value
+        return result
+    def reject_constant(value):
+        raise ValueError("provider result nonfinite number")
+    def finite_float(value):
+        parsed = float(value)
+        if not math.isfinite(parsed):
             raise ValueError("provider result nonfinite number")
-        def finite_float(value):
-            parsed = float(value)
-            if not math.isfinite(parsed):
-                raise ValueError("provider result nonfinite number")
-            return parsed
-        decoder = json.JSONDecoder(object_pairs_hook=strict_pairs,
-                                   parse_constant=reject_constant, parse_float=finite_float)
-    else:
-        decoder = json.JSONDecoder()
+        return parsed
+    decoder = json.JSONDecoder(object_pairs_hook=strict_pairs,
+                               parse_constant=reject_constant, parse_float=finite_float)
     try:
         payload, end = decoder.raw_decode(encoded)
     except RecursionError as exc:
@@ -7489,6 +7506,8 @@ def parse_provider_result(output: str) -> dict[str, object]:
         _provider_result_scan_projection(payload)
     elif payload.get("schema") != "orchestrarium.provider-result.v2" or "sdkExecution" in payload:
         raise ValueError("provider result schema mismatch")
+    else:
+        _validate_provider_verdict(payload)
     if not isinstance(payload.get("resultText"), str):
         raise ValueError("provider result resultText must be a string")
     if (
@@ -8328,11 +8347,22 @@ def _copilot_sdk_setup_before_reserve(
     return requirement
 
 
+@dataclass(frozen=True)
+class ClaudeWindowsLaunch:
+    """Trusted, per-call operator input. Never deserialize this from a request."""
+
+    parser: WindowsParserContractV1
+    executable: ExecutableBindingV1
+    arguments: tuple[str, ...]
+    recheck_settings: Callable[[], None]
+
+
 def launch(
     provider: str,
     argv: list[str],
     *,
     native_parser_contract: WindowsParserContractV1 | None = None,
+    claude_windows: ClaudeWindowsLaunch | None = None,
     operation: KimiOperationBindingV1 | None = None,
     stdin_snapshot: bytes | None = None,
     codex_stages: CodexStages | None = None,
@@ -8342,6 +8372,7 @@ def launch(
     """Project the owned launch result onto the existing public process contract."""
     outcome = _launch_with_setup_outcome(
         provider, argv, native_parser_contract=native_parser_contract, operation=operation,
+        claude_windows=claude_windows,
         runtime_namespace=runtime_namespace, stdin_snapshot=stdin_snapshot,
         codex_stages=codex_stages,
         recheck_snapshot=recheck_snapshot,
@@ -8354,6 +8385,7 @@ def _launch_with_setup_outcome(
     argv: list[str],
     *,
     native_parser_contract: WindowsParserContractV1 | None = None,
+    claude_windows: ClaudeWindowsLaunch | None = None,
     operation: KimiOperationBindingV1 | None = None,
     stdin_snapshot: bytes | None = None,
     codex_stages: CodexStages | None = None,
@@ -8368,6 +8400,24 @@ def _launch_with_setup_outcome(
     """
 
     try:
+        if claude_windows is not None:
+            if (os.name != "nt" or provider != "claude" or type(claude_windows) is not ClaudeWindowsLaunch
+                    or native_parser_contract is not None or codex_stages is not None
+                    or not stdin_snapshot or not callable(recheck_snapshot)
+                    or type(claude_windows.parser) is not WindowsParserContractV1
+                    or claude_windows.parser.origin != "accepted-operator"
+                    or type(claude_windows.executable) is not ExecutableBindingV1
+                    or type(claude_windows.arguments) is not tuple or not claude_windows.arguments
+                    or any(type(arg) is not str for arg in claude_windows.arguments)
+                    or not callable(claude_windows.recheck_settings)):
+                raise ValueError("E_EXTERNAL_PROMPT_INVALID")
+            check_projection = recheck_snapshot
+
+            def recheck_bound_input() -> None:
+                check_projection()
+                claude_windows.recheck_settings()
+
+            recheck_snapshot = recheck_bound_input
         if codex_stages is not None:
             from process_supervision.codex_stages import CodexStages
             if (os.name != "nt" or provider != "codex" or type(codex_stages) is not CodexStages
@@ -8421,7 +8471,7 @@ def _launch_with_setup_outcome(
                 if not stdin_snapshot.strip():
                     raise ValueError("E_EXTERNAL_PROMPT_INVALID")
                 control.stdin_snapshot = _bounded_strict_utf8_snapshot(stdin_snapshot, "stdin")
-                if codex_stages is not None and not (control.topic and control.terminal_receipt):
+                if (codex_stages is not None or claude_windows is not None) and not (control.topic and control.terminal_receipt):
                     raise ValueError("E_EXTERNAL_PROMPT_INVALID")
                 control.codex_stages = codex_stages
             topic = validate_topic(control.topic)
@@ -8491,6 +8541,7 @@ def _launch_with_setup_outcome(
                     reserved_run=reserved_run,
                     kimi_observed_budget=kimi_observed_budget,
                     native_parser_contract=native_parser_contract,
+                    claude_windows=claude_windows,
                     recheck_snapshot=recheck_snapshot,
                 )
         except KeyboardInterrupt:
@@ -8626,6 +8677,7 @@ def _launch_with_runner(
     reserved_run: ReservedExternalRunV1,
     kimi_observed_budget: int | None = None,
     native_parser_contract: WindowsParserContractV1 | None = None,
+    claude_windows: ClaudeWindowsLaunch | None = None,
     recheck_snapshot: Callable[[], None] | None = None,
 ) -> int:
     control = prevalidated.control
@@ -8729,6 +8781,12 @@ def _launch_with_runner(
         except OSError:
             return reserved_failure("E_EXTERNAL_PROVIDER_EXECUTABLE_INVALID")
         provider_args = list(CodexStageProfileV1.args)
+    if claude_windows is not None:
+        # Compare after the wrapper has supplied its own settings arguments.
+        if len(command) != 1 or tuple(provider_args) != claude_windows.arguments:
+            return reserved_failure("E_EXTERNAL_LAUNCH_FLAGS_UNSAFE")
+        expected_executable_binding = claude_windows.executable
+        native_parser_contract = claude_windows.parser
     if os.name == "nt" and provider in {"codex", "claude"} and len(command) == 1:
         if native_parser_contract is None and provider == "codex":
             native_parser_contract = accept_windows_parser_contract(

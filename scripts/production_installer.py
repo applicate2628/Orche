@@ -10947,20 +10947,24 @@ def _lead_receipt_bytes(digest: str, *, schema: str = _LEAD_RECEIPT_SCHEMA) -> b
                        separators=(",", ":")) + "\n").encode("utf-8")
 
 
+def _read_bounded_receipt(path: Path, metadata: os.stat_result, limit: int) -> bytes:
+    if (not stat.S_ISREG(metadata.st_mode) or _is_reparse_metadata(metadata)
+            or metadata.st_size > limit):
+        raise ValueError("invalid receipt metadata")
+    with path.open("rb") as stream:
+        payload = stream.read(limit + 1)
+    if len(payload) > limit:
+        raise ValueError("oversized receipt")
+    return payload
+
+
 def _read_lead_receipt(path: Path) -> tuple[bytes, tuple[int, int, int, int], str, str] | None:
     try:
         metadata = path.lstat()
     except FileNotFoundError:
         return None
-    limit = 256
-    if (not stat.S_ISREG(metadata.st_mode) or _is_reparse_metadata(metadata)
-            or metadata.st_size > limit):
-        raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID")
     try:
-        with path.open("rb") as stream:
-            payload = stream.read(limit + 1)
-        if len(payload) > limit:
-            raise ValueError("oversized receipt")
+        payload = _read_bounded_receipt(path, metadata, 256)
         def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
             result = dict(pairs)
             if len(result) != len(pairs):
@@ -11043,12 +11047,8 @@ def _read_nonlead_receipt(path: Path) -> _NonLeadReceiptObservation | None:
         metadata = path.lstat()
     except FileNotFoundError:
         return None
-    if not stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode) or _is_reparse_metadata(metadata):
-        raise ValueError("E_CANONICAL_SKILLS_RECEIPT_INVALID")
     try:
-        payload = path.read_bytes()
-        if len(payload) > _NONLEAD_RECEIPT_MAX_BYTES:
-            raise ValueError("oversized receipt")
+        payload = _read_bounded_receipt(path, metadata, _NONLEAD_RECEIPT_MAX_BYTES)
         def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
             result = dict(pairs)
             if len(result) != len(pairs):

@@ -39,6 +39,7 @@ Exit 0 = PASS, 1 = FAIL. A blocked client hook returns 2. An admitted
 from __future__ import annotations
 
 import argparse
+from typing import TYPE_CHECKING
 import hashlib
 import json
 import os
@@ -960,20 +961,32 @@ def _read_action_snapshot(selected: bytes, recheck: Callable[[], None]) -> bytes
     return prefix + task
 
 
-def _launch_action(client: str, options: list[str], selected: bytes, recheck: Callable[[], None]) -> int:
+if TYPE_CHECKING:
+    from provider_prompt import ClaudeWindowsLaunch
+
+
+def _launch_action(client: str, options: list[str], selected: bytes, recheck: Callable[[], None],
+                   *, claude_windows: ClaudeWindowsLaunch | None = None) -> int:
     """Hand off only to the existing source wrapper, with no alternate prompt source."""
-    from provider_prompt import launch, parse_control, validate_snapshot_control
+    from provider_prompt import ClaudeWindowsLaunch, launch, parse_control, validate_snapshot_control
 
     control = parse_control(options, provider=client)
     validate_snapshot_control(client, control)
     if not control.topic or not control.terminal_receipt:
         raise ValueError("expected managed CLI options and a task on stdin")
     snapshot = _read_action_snapshot(selected, recheck)
+    if claude_windows is not None:
+        if type(claude_windows) is not ClaudeWindowsLaunch:
+            raise ValueError("invalid Claude operator binding")
+        try:
+            claude_windows.recheck_settings()
+        except Exception:
+            raise ValueError("Claude settings unavailable") from None
     # Enter the same launch owner as invoke-{client}-prompt.py. A second
     # Python process could be killed by its parent on Ctrl+C before the
     # reserved terminal receipt is committed.
     return launch(client, options, runtime_namespace=Path(__file__).resolve().parent,
-                  stdin_snapshot=snapshot, recheck_snapshot=recheck)
+                  stdin_snapshot=snapshot, recheck_snapshot=recheck, claude_windows=claude_windows)
 
 
 def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None], *, task_follows=False) -> None:
@@ -1220,7 +1233,8 @@ def _launch_staged(args, frames, recheck, staged_bytes, hook_events):
                   codex_stages=stages)
 
 
-def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None = None) -> int:
+def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None = None,
+                         claude_windows: ClaudeWindowsLaunch | None = None) -> int:
     nonces = defaultdict(lambda: secrets.token_hex(16))
     checked = _checked_projection(args, root, report=True, nonces=nonces)
     encoded, delivery, selected, _, staged_bytes, hook_events = checked
@@ -1254,7 +1268,8 @@ def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None
             return 1
         print(f"Matched {len(body)} managed input bytes (offline comparison only)", file=sys.stderr)
     elif args.launch_action is not None:
-        return _launch_action(args.for_action[0], args.launch_action, selected, recheck)
+        return _launch_action(args.for_action[0], args.launch_action, selected, recheck,
+                              claude_windows=claude_windows)
     elif args.deliver_action or args.procedure is not None:
         sys.stdout.buffer.write(selected)
     elif delivery is not None:
@@ -1264,7 +1279,7 @@ def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, claude_windows: ClaudeWindowsLaunch | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     repo_root = Path(__file__).resolve().parent.parent
     parser.add_argument(
@@ -1331,6 +1346,11 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     separator = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_args(argv[:separator])
+    if claude_windows is not None and (
+        not args.native_projection or not args.check_projection or not args.project
+        or args.launch_action is None or args.for_action not in (["claude", "review"], ["claude", "resume"])
+    ):
+        parser.error("operator binding requires a managed Claude action")
     if separator < len(argv):
         if args.launch_action is None:
             parser.error("-- requires --launch-action")
@@ -1400,7 +1420,7 @@ def main(argv: list[str] | None = None) -> int:
             print("FAIL: managed launch requires --project to verify the client entry", file=sys.stderr)
             return 1
         try:
-            return _validate_projection(args, repo_root)
+            return _validate_projection(args, repo_root, claude_windows=claude_windows)
         except _InstallFailure as error:
             print(f"FAIL: {error.stable_id}", file=sys.stderr)
             return 1

@@ -4053,6 +4053,30 @@ def test_result_text_is_untrusted_json_data_and_parser_is_exact_prefix_single_ob
             owner.parse_provider_result(malformed)
 
 
+def test_receipt_cannot_publish_a_different_verdict_than_the_primary_outcome():
+    line = owner.build_provider_result_line(
+        "claude", "sonnet", "high", "GATE: PASS\n", _outcome(), cancelled=False, timed_out=False
+    )
+    payload = owner.parse_provider_result(line)
+
+    def receive(**updates):
+        return owner.parse_provider_result(owner.RESULT_PREFIX + json.dumps({**payload, **updates}) + "\n")
+
+    for changes in ({"gate": "APPROVE"}, {"gate": "REVISE"}, {"status": "revise"},
+                    {"token": "COMPLETE:BLOCKED"},
+                    {"primaryOutcome": {**payload["primaryOutcome"], "token": "COMPLETE:REVISE"}},
+                    {"primaryOutcome": {**payload["primaryOutcome"], "status": "revise", "gate": "REVISE"}}):
+        with pytest.raises(ValueError, match="verdict"):
+            receive(**changes)
+    ambiguous = owner.RESULT_PREFIX + '{"gate":"REVISE",' + json.dumps(payload)[1:] + "\n"
+    with pytest.raises(ValueError, match="duplicate"):
+        owner.parse_provider_result(ambiguous)
+    # A later cleanup failure suppresses the verdict without rewriting the original observation.
+    suppressed = receive(status="blocked", gate="none", exitCode=1, cleanupStatus="incomplete",
+                         token="UNVERIFIED:E_EXTERNAL_CAPTURE_CLEANUP")
+    assert suppressed["primaryOutcome"]["gate"] == "PASS"
+
+
 def test_v2_result_parser_accepts_legacy_absence_and_rejects_unsafe_launch_flags(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

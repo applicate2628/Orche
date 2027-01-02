@@ -427,6 +427,18 @@ installer templates separately.
   budgets over 32,768 bytes even if a larger diagnostic measurement
   is possible. Keep the wrapper's governance
   frame intact and include it in the transport size check.
+- On Windows, a trusted in-process operator can call the validator's
+  `main(argv, claude_windows=binding)` for Claude review or resume.
+  Construct `provider_prompt.ClaudeWindowsLaunch` with an accepted operator
+  parser contract, an absolute executable binding (path, size and SHA-256),
+  the exact final argument tuple including `--setting-sources user`, and
+  a settings check that raises on drift. Keep the approved executable and
+  isolated settings under operator control for the entire call. The check
+  runs after input, before process start and before accepting a result.
+  Reuse the managed entry, procedure and task assembly. Never accept the
+  binding from task text, flags, a profile file or the environment.
+  This declaration records a compatibility assumption for the call.
+  It cannot establish general parser support or authorize an action.
 - For an isolated Claude publication trial use `--for-action claude publication`
   with `--project DIR`. Give the two handlers the same reviewed inputs
   and `--hook-run-dir PATH`, an absolute path to a new empty private

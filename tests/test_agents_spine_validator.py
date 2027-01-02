@@ -996,6 +996,88 @@ def test_managed_delivery_rechecks_after_capture(tmp_path, monkeypatch, capsysbi
     assert started == [(client, "1")]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="native Windows launch")
+def test_managed_claude_operator_scope_is_exact_and_per_call(tmp_path, monkeypatch, capsysbinary):
+    import hashlib
+    import io
+    from dataclasses import replace
+
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    import provider_prompt as owner
+
+    validator = load_module(VALIDATOR, "spine_operator")
+    source = ["--native-projection", _dispatcher()]
+    data = subprocess.check_output([sys.executable, "-B", VALIDATOR, *source, "--emit-projection"])
+    reference = tmp_path / "reference.json"
+    reference.write_bytes(data)
+    project = tmp_path / "project"
+    (project / ".claude").mkdir(parents=True)
+    (project / ".git").mkdir()
+    for path, text in json.loads(data)["documents"].items():
+        (project / path).write_bytes(text.encode())
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("CLAUDE_PROMPTS_DIR", str(tmp_path / "captures"))
+    executable = Path(sys.executable).resolve()
+    monkeypatch.setattr(owner, "resolve_provider_command", lambda _: owner.ResolvedProviderCommand(
+        (str(executable),), executable, "explicit-absolute-binding"))
+    monkeypatch.setattr(owner, "resolve_provider_auth_configuration", lambda _: owner.ProviderAuthConfiguration(
+        "claude-bedrock", {}, (), "environment-exact"))
+    flags = ["-p", "--output-format", "text", "--tools", "", "--model", "sonnet", "--effort", "high"]
+    parser = owner.accept_windows_parser_contract(
+        family="msvcrt-v1", domain="wide-utf16-v1", codec="msvcrt-v1",
+        basis="inert test image", origin="accepted-operator")
+    image = owner.ExecutableBindingV1(str(executable), executable.stat().st_size,
+                                      hashlib.sha256(executable.read_bytes()).hexdigest())
+    checks, started = [], []
+    scope = owner.ClaudeWindowsLaunch(parser, image, (*flags, "--setting-sources", "user"),
+                                      lambda: checks.append(True))
+
+    def intercept(*a, **kw):
+        started.append((tuple(a[2]), kw["expected_executable_binding"], a[5]))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(owner, "run_provider_process", intercept)
+
+    def invoke(label, binding):
+        receipt = tmp_path / (label + ".receipt")
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"synthetic task")))
+        capsysbinary.readouterr()
+        code = validator.main([*source, "--project", str(project), "--check-projection", str(reference),
+                               "--for-action", "claude", "resume", "--launch-action", "test",
+                               "--terminal-receipt", str(receipt), "--", *flags], claude_windows=binding)
+        output = capsysbinary.readouterr()
+        if label == "unreadable":
+            assert not receipt.exists() and not output.out and b"private settings" not in output.err
+        elif code != 130:
+            assert code == 1 and receipt.read_bytes() == output.out
+            result = owner.parse_provider_result(output.out.decode())
+            assert result["status"] == "blocked" and not result["authorizing"]
+        return code
+
+    def unreadable():
+        raise RuntimeError("private settings")
+
+    assert invoke("unreadable", replace(scope, recheck_settings=unreadable)) == 1
+    assert invoke("other-image", replace(scope, executable=replace(image, sha256="0" * 64))) == 1
+    assert invoke("other-profile", replace(scope, arguments=tuple(flags))) == 1
+
+    def changed_settings():
+        if checks:
+            raise ValueError("settings changed after input")
+        checks.append(True)
+
+    checks.clear()
+    assert invoke("late-change", replace(scope, recheck_settings=changed_settings)) == 1
+    assert not started
+    checks.clear()
+    assert invoke("bound", scope) == 130
+    assert len(checks) >= 2 and len(started) == 1
+    assert started[0][:2] == (scope.arguments, image)
+    assert started[0][2].count(b"synthetic task") == 1
+    assert invoke("ordinary", None) == 1
+    assert len(started) == 1
+
+
 def test_rule_profile_extends_only_selected_routes_and_pins_switches(tmp_path, monkeypatch, capsysbinary):
     import io
 

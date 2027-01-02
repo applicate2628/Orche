@@ -9,7 +9,7 @@
     },
     "provider_prompt.py": {
       "source": "scripts/provider_prompt.py",
-      "sha256": "da35949f6601dfae04f9f831b98bf5c84949693932cd4bf9d36c9b476b69ba43",
+      "sha256": "b3088eace247ebdaec13dd58d15885465bbe1d21e45a565875e6ce5c4034d267",
       "destination": "scripts/provider_prompt.py"
     },
     "process_supervision/process_runner.py": {
