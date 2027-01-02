@@ -5359,7 +5359,12 @@ def test_committed_projection_disposal_failure_preserves_current_and_recovery(
             if body_failure:
                 raise RuntimeError("primary after commit")
     assert injected
-    assert target.is_symlink() and (target / "body").read_bytes() == b"current\n"
+    if os.name == "nt" and installer._windows_projection_uses_junction(str(source.resolve())):
+        assert installer._is_directory_junction(target)
+    else:
+        assert target.is_symlink()
+    assert installer._projection_resolves_to(target, source)
+    assert (target / "body").read_bytes() == b"current\n"
     assert str(caught.value.cause) == ("primary after commit" if body_failure else "forced committed disposal failure")
     assert any(member.cause == "forced committed disposal failure" for member in caught.value.members)
     assert retained.is_dir() and (retained / "body").read_bytes() == b"old\n"
@@ -6036,6 +6041,7 @@ def test_live_codex_docs_use_shared_agents_global_root() -> None:
         ROOT / "src.codex" / "skills" / "design-panel" / "SKILL.md",
         ROOT / "src.codex" / "skills" / "lead" / "SKILL.md",
         ROOT / "src.codex" / "skills" / "lead" / "external-dispatch.md",
+        ROOT / "src.codex" / "skills" / "lead" / "operating-model.md",
         ROOT / "src.codex" / "skills" / "lead" / "subagent-contracts.md",
         ROOT / "src.codex" / "skills" / "review-loop" / "SKILL.md",
     )
@@ -6047,10 +6053,14 @@ def test_live_codex_docs_use_shared_agents_global_root() -> None:
         "$HOME/.codex/contracts",
     )
 
+    # Each delegation and its owner are checked once in live_codex_docs.
+    # The shared contracts bind paths through the active host addendum.
     delegated_roots = {
-        "src.codex/skills/design-panel/SKILL.md": ("lead/external-dispatch.md", "external-dispatch.md"),
-        "src.codex/skills/lead/SKILL.md": ("operating-model.md", "operating-model.md"),
-        "src.codex/skills/review-loop/SKILL.md": ("external-dispatch.md", "external-dispatch.md"),
+        "src.codex/skills/design-panel/SKILL.md": "lead/external-dispatch.md",
+        "src.codex/skills/lead/SKILL.md": "operating-model.md",
+        "src.codex/skills/lead/external-dispatch.md": "active host addendum binds the local paths",
+        "src.codex/skills/lead/subagent-contracts.md": "active host addendum for configuration paths",
+        "src.codex/skills/review-loop/SKILL.md": "external-dispatch.md",
     }
     for path in live_codex_docs:
         text = path.read_text(encoding="utf-8")
@@ -6060,12 +6070,7 @@ def test_live_codex_docs_use_shared_agents_global_root() -> None:
         elif delegation is None:
             assert "$HOME/.agents/" in text, path.relative_to(ROOT)
         else:
-            # Thin skills name their current runtime owner instead of copying
-            # its installation path. Verify both sides of that delegation.
-            reference, owner_name = delegation
-            assert reference in text, path.relative_to(ROOT)
-            owner_text = (ROOT / "src.codex/skills/lead" / owner_name).read_text(encoding="utf-8")
-            assert "$HOME/.agents/" in owner_text, owner_name
+            assert delegation in text, path.relative_to(ROOT)
         compatibility_markers = {
             ("INSTALL.md", "~/.codex/skills"): (
                 "$HOME/.agents/skills/",

@@ -7,6 +7,9 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- Codex hook checks now reject a stale native trust response when the
+  selected registration or its inventory is replaced or changes during
+  the query. Existing trust records and installer permissions are unchanged.
 - The Windows receiver tests now pass a zero directory file index through
   the real validator at both the release root and the pending copy. Both
   cases must stop before publication.

@@ -1094,11 +1094,12 @@ def _load_codex_inventory(
     host_os: str,
     authority: _InventoryAuthority | None = None,
     native_invocation=None,
+    trust_inputs=None,
 ) -> tuple[set[str], set[str]]:
     try:
         if authority is None:
             authority = _inventory_authority(target, inventory_path, for_write=False)
-        data = _load(authority.inventory)
+        data = _load(authority.inventory, trust_inputs=trust_inputs)
         version = data.get("schemaVersion")
         if type(version) is not int or version not in (1, 2):
             raise ValueError("Codex hook inventory schema is unsupported")
@@ -1246,10 +1247,14 @@ def _recheck_selected_hook_targets(witnesses, stem=None):
             raise ValueError("selected managed hook target changed")
 
 
-def _load(path: Path) -> dict[str, Any]:
+def _load(path: Path, *, trust_inputs=None) -> dict[str, Any]:
     if not path.is_file():
         raise ValueError(f"registration file does not exist: {path}")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    identity = _path_identity(path) if trust_inputs is not None else None
+    raw = path.read_bytes()
+    if trust_inputs is not None:
+        trust_inputs[path] = (identity, raw)
+    data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"registration root is not an object: {path}")
     return data
@@ -1615,18 +1620,19 @@ def verify_config(
                                or verify_fires):
         raise ValueError("retained invocation requires Windows Codex inventory without dispatch")
     inventory_identities: set[str] | None = None
+    trust_inputs = {} if codex_trust_mode is not None else None
     authority: _InventoryAuthority | None = None
     if inventory_path is not None:
         if platform != "codex":
             raise ValueError("generated hook inventory is Codex-only")
         authority = _inventory_authority(target, inventory_path, for_write=False)
-        data = _load(authority.resolved_target)
+        data = _load(authority.resolved_target, trust_inputs=trust_inputs)
         expected, inventory_identities = _load_codex_inventory(
             inventory_path, target=target, host_os=host_os, authority=authority,
-            native_invocation=native,
+            native_invocation=native, trust_inputs=trust_inputs,
         )
     else:
-        data = _load(target)
+        data = _load(target, trust_inputs=trust_inputs)
         expected = _manifest_stems(repo_root, platform)
     linked_package_fallback = False
     if installed_root is None:
@@ -1765,9 +1771,13 @@ def verify_config(
         raise ValueError("missing registered hooks: " + ", ".join(missing))
     if duplicates:
         raise ValueError("duplicate registered hooks: " + ", ".join(duplicates))
-    _recheck_selected_hook_targets(selected_witnesses)
-    if authority is not None:
-        _recheck_inventory_authority(authority, for_write=False)
+
+    def recheck_registration() -> None:
+        _recheck_selected_hook_targets(selected_witnesses)
+        if authority is not None:
+            _recheck_inventory_authority(authority, for_write=False)
+
+    recheck_registration()
     if codex_trust_mode is not None:
         if platform != "codex":
             raise ValueError("Codex trust reconciliation is only valid for platform=codex")
@@ -1785,6 +1795,18 @@ def verify_config(
                 **({"native_invocation": native} if native is not None else {}),
             )
         )
+        # A native reply is only valid for the files actually parsed above.
+        assert trust_inputs is not None
+        recheck_registration()
+        try:
+            for path, (identity, raw) in trust_inputs.items():
+                if _path_identity(path) != identity or path.read_bytes() != raw:
+                    raise ValueError("hook registration changed during native trust query")
+        except (OSError, ValueError) as exc:
+            raise _HookHealthFailure(
+                "E_HOOK_INVENTORY_TARGET_INVALID", "inventory", str(exc)
+            ) from exc
+        recheck_registration()
     if native is not None:
         native.recheck()
     return messages
