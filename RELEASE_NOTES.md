@@ -10,6 +10,11 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 - Fresh managed Windows Codex review and resume sessions can install the
   projected core once and a short project binding. The launcher checks
   both documents and the actual chain budget. Existing profiles stay intact.
+- Managed Codex pairs now require both scoped installation receipts. A
+  missing claim or a receipt swapped between handoffs stops the launch.
+- After a task result is recorded, losing a reply or failing to release the
+  ledger lock can no longer make the same SDK host accept a different
+  terminal record on retry. This also covers a refusal before worker start.
 - Ordinary project installs relying on a global policy now recheck the
   selected file before committing. A changed or hidden source stops setup.
 - Desktop recovery tests cover a late timeout after leaving and revisiting

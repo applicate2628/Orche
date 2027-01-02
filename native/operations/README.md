@@ -317,6 +317,10 @@ the global entry carries the complete projected core. The project notice
 binds its digest. Require both exact files, the reviewed version 4 reference
 and the independently checked global pin. A new pin cannot legitimize an
 edited core. Both layers count, in order, at every handoff.
+For this pair the global and project `.codex/.orche-install.v1.json`
+must claim their respective Codex blocks. The launcher rechecks both
+receipts across blocking reads. An absent, mismatched or replaced receipt
+requires investigation. Never recreate one from the current text.
 
 The default staged source list is the project entry alone. When a separate
 global entry is required, pass `--codex-global-sha256 HEX` before

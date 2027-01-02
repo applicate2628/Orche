@@ -900,6 +900,13 @@ direct sessions to stop. Ordinary installs and existing profiles keep the
 full policy. Keep the original scopes and claims until migration and
 direct-client coverage are qualified.
 
+Paired launch now verifies each installation receipt against its own scope
+and Codex block. The launcher repeats those checks at each handoff, including
+receipt identity and content. Version 1 records establish the claimed block
+and scope. They cannot distinguish an identical copy already in place before
+the initial observation. Keep native trust and independent result receiving
+as separate acceptance conditions.
+
 **Table B.6. Managed Windows source rehearsal, UTF-8 bytes.** These are
 retrieval limits, distinct from the final model request and token count.
 

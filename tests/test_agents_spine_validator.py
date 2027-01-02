@@ -1288,6 +1288,41 @@ def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatc
     local.write_bytes(base.encode())
     original.write_bytes(notice.encode())
     pin = hashlib.sha256(local.read_bytes()).hexdigest()
+    from installation import ownership, configuration
+    from production_installer import _claude_document_context
+
+    def record(scope, key, text):
+        digest = configuration.block_digest(text, "codex", _claude_document_context)
+        claim = dict(kind="block", blockKind="codex", sha256=digest)
+        return ownership.encode_record({}, "codex", scope, configs={key: claim})
+
+    global_receipt = home / ownership.RECEIPT_NAME
+    project_receipt = project / ".codex" / ownership.RECEIPT_NAME
+    project_receipt.parent.mkdir()
+    project_receipt.write_bytes(record("project", "AGENTS.md", notice))
+    assert exchange("review", task, "--codex-global-sha256", pin) == 1
+    assert not frames and not calls
+    global_receipt.write_bytes(record("global", ".codex/AGENTS.md", base))
+    for invalid in (global_receipt.read_bytes(), record("project", "AGENTS.md", base)):
+        project_receipt.write_bytes(invalid)
+        assert exchange("resume", task, "--codex-global-sha256", pin) == 1
+        assert not frames and not calls
+    project_receipt.write_bytes(record("project", "AGENTS.md", notice))
+
+    original_read = Peer.readline
+
+    def swap_receipt(self, size):
+        echo = original_read(self, size)
+        replacement = tmp_path / "replacement"
+        replacement.write_bytes(project_receipt.read_bytes())
+        replacement.replace(project_receipt)
+        return echo
+
+    with monkeypatch.context() as peer:
+        peer.setattr(Peer, "readline", swap_receipt)
+        assert exchange("review", task, "--codex-global-sha256", pin) == 1
+        assert len(frames) == 1 and not calls
+
     for action in ("review", "resume"):
         assert exchange(action, task, "--codex-global-sha256", pin) == 130
         assert calls.pop() == tuple(f["codex_text"] for f in frames)

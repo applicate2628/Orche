@@ -1095,7 +1095,8 @@ def prepare_continuation_request(request, selection, previous_run, previous_term
     return bound
 
 
-def _settle_before_worker_failure(request: ExecutionRequest, selection: Any, *, started_at: str) -> dict[str, object]:
+def _settle_before_worker_failure(request: ExecutionRequest, selection: Any, *, started_at: str,
+                                  on_terminal_candidate=None) -> dict[str, object]:
     """Record known no-worker failure, without inventing observed SDK metadata."""
     writer, _validator, _budget = _ledger(selection)
     from datetime import datetime, timezone
@@ -1106,7 +1107,8 @@ def _settle_before_worker_failure(request: ExecutionRequest, selection: Any, *, 
         "--expected-launch-sha256", selection.expected_launch_sha256, "--run-id", request.external_evidence_run_id,
         "--status", "blocked", "--gate", "none", "--started-at", started_at, "--updated-at", updated_at,
         "--evidence", "command:SDK worker was not invoked; launch preparation failed"]
-    if writer.main(args, settlement_output=sys.stderr) != 0:
+    options = {"on_terminal_candidate": on_terminal_candidate} if on_terminal_candidate is not None else {}
+    if writer.main(args, settlement_output=sys.stderr, **options) != 0:
         raise RuntimeBindingError("preworker_failure_settlement_unavailable")
     owner = _owner()
     terminal = owner.read_back_external_terminal(
@@ -1194,6 +1196,7 @@ def run_admitted_review(
     verify_account: Callable[[ExecutionRequest, dict[str, Any]], str] | None = None,
     previous_run=None, previous_terminal=None,
     _on_launch: Callable[[str], None] | None = None,
+    _on_terminal_candidate: Callable[[dict[str, object]], None] | None = None,
 ) -> RuntimeRun:
     """Complete explicit parent launch through the fixed worker, without activation.
 
@@ -1274,7 +1277,8 @@ def run_admitted_review(
         _require_authority(authority, effective, "sdk_worker_start")
         require_live_request()
     except Exception as error:
-        terminal = _settle_before_worker_failure(effective, admitted, started_at=started_at)
+        terminal = _settle_before_worker_failure(effective, admitted, started_at=started_at,
+                                                 on_terminal_candidate=_on_terminal_candidate)
         code = str(error) if isinstance(error, RuntimeBindingError) else "preworker_preparation_failed"
         return RuntimeRun(effective, admitted, output_context, None, terminal, code)
     # Once invoked, any exception has an uncertain process/effect outcome. Never
@@ -1509,8 +1513,17 @@ class SdkReviewExecutor:
             self._copilot_profile._source_environment_for(request, self._selection)
         )
 
+        is_task = type(request) is ExecutionRequest and request.result_kind == "task"
+
+        def bind_terminal(terminal):
+            if self._bound_launch_sha256 is None:
+                raise RuntimeBindingError("admitted_task_receipt_binding_changed")
+            self._bind_attempt(self._bound_launch_sha256, _task_terminal_sha256(terminal))
+
+        settlement = {"_on_terminal_candidate": bind_terminal} if is_task else {}
         run = run_admitted_review(
             request, self._selection, owner=self._process_owner,
+            **settlement,
             _on_launch=lambda digest: self._bind_attempt(digest, claimed=True),
             source_environment=environment, authority=self._current,
             deadline_monotonic=self._deadline, cancellation_probe=self._cancelled,
@@ -1523,14 +1536,16 @@ class SdkReviewExecutor:
             if run.terminal is None or run.terminal.get("status") != "blocked":
                 raise RuntimeBindingError("runtime_result_unavailable")
             terminal = run.terminal
+            if is_task:
+                bind_terminal(terminal)
         else:
             from datetime import datetime, timezone
             from .receiving import receive_runtime_run
             updated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            terminal = receive_runtime_run(run, artifact=self._artifact, started_at=self._started_at, updated_at=updated_at)
-        if type(request) is ExecutionRequest and request.result_kind == "task":
-            # Keep the original receipt even for blocked attempts and status-only callers.
-            self._bind_attempt(run.selection.expected_launch_sha256, _task_terminal_sha256(terminal))
+            terminal = receive_runtime_run(
+                run, artifact=self._artifact, started_at=self._started_at, updated_at=updated_at,
+                **settlement,
+            )
         self.terminal = terminal
         result_type = CoordinationInferenceResult if type(request) is CoordinationInferenceRequest else ExecutionResult
         if run.observation is None:

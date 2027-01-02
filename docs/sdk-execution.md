@@ -1389,6 +1389,14 @@ a model. A cached Windows Job owner that cannot promise a quiet launch reports
 The worker verifies again before use. Reading an existing task receipt does not
 run the probe.
 
+Before releasing the lock, the ledger writer binds the original task Host
+to the exact terminal event on confirmed placement or verified replay.
+If placement is uncertain, the host retains the expected fingerprint and
+the error still propagates. Only an independent read of the matching event
+can recover status. A missing or different event requires reconciliation.
+This includes a blocked task whose worker never started. A fingerprint
+cannot recover a missing result or authorize another execution.
+
 After a prompt-only task completes, the same live Host can call
 `await executor.read_admitted_task_result(request_id)` with the exact opaque ID
 it used for `dispatch_admitted_task`. This returns the already scanned

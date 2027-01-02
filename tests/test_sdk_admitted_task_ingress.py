@@ -755,15 +755,81 @@ def test_replacement_refuses_missing_or_malformed_task_status(tmp_path, monkeypa
     assert len(calls) == sdk.calls.count("send") == 1
 
 
-@pytest.mark.parametrize("change", ["launch", "terminal", "missing-terminal"])
-def test_live_status_replay_requires_original_attempt(tmp_path, monkeypatch, change):
+@pytest.mark.parametrize("change, receiving_loss", [
+    ("launch", None), ("terminal", None), ("missing-terminal", None),
+    ("terminal", "reply"), ("terminal", "readback"), ("terminal", "cleanup"),
+    ("terminal", "preworker"), ("terminal", "unknown"),
+])
+def test_live_status_replay_requires_original_attempt(tmp_path, monkeypatch, change, receiving_loss):
     build, calls, sdk, item, _ = _case(tmp_path, monkeypatch)
     if change == "missing-terminal":
         sdk.failure = "send"
     with ProcessRunnerV1() as process:
         executor = build(process)
-        first = asyncio.run(executor.dispatch_admitted_task("approved-task"))
-        assert first.status == ("blocked" if sdk.failure else "completed")
+        dispatch = partial(executor.dispatch_admitted_task, "approved-task")
+        if receiving_loss is None:
+            first = asyncio.run(dispatch())
+            assert first.status == ("blocked" if sdk.failure else "completed")
+        else:
+            def lose_readback(*args, **kwargs):
+                raise RuntimeError("fixture receiving reply lost")
+
+            receive = receiving.receive_runtime_run
+
+            def lose_reply(*args, **kwargs):
+                receive(*args, **kwargs)
+                lose_readback()
+
+            with monkeypatch.context() as patch:
+                if receiving_loss == "preworker":
+                    original_check = runtime.assert_current_launch
+
+                    def deny_worker(request, selection, effect, *args, **kwargs):
+                        if effect == "parent_worker_start":
+                            raise runtime.RuntimeBindingError("fixture_preworker_denial")
+                        return original_check(request, selection, effect, *args, **kwargs)
+
+                    patch.setattr(runtime, "assert_current_launch", deny_worker)
+                    patch.setattr(runtime._owner(), "read_back_external_terminal", lose_readback)
+                elif receiving_loss == "unknown":
+                    read_launch = receiving._read_receiving_launch
+
+                    def lose_placement_check(*args, **options):
+                        result = read_launch(*args, **options)
+                        writer, validator = result[:2]
+                        target = validator.load_lifecycle_owner().LifecycleWriteTarget
+                        observe = target._observe_qualified_placement
+
+                        def unavailable(self, record, original):
+                            if self.path == item / "agent-runs.jsonl":
+                                lose_readback()
+                            return observe(self, record, original)
+
+                        patch.setattr(target, "_observe_qualified_placement", unavailable)
+                        patch.setattr(writer, "load_validator", lambda: validator)
+                        return result
+
+                    patch.setattr(receiving, "_read_receiving_launch", lose_placement_check)
+                elif receiving_loss == "cleanup":
+                    unlink = Path.unlink
+
+                    def fail_after_unlock(path, *args, **kwargs):
+                        unlink(path, *args, **kwargs)
+                        if path == item / "agent-runs.jsonl.lock":
+                            rows = (item / "agent-runs.jsonl").read_bytes().splitlines()
+                            if rows and json.loads(rows[-1])["eventKind"] == "terminal":
+                                lose_readback()
+
+                    patch.setattr(Path, "unlink", fail_after_unlock)
+                elif receiving_loss == "readback":
+                    patch.setattr(receiving._provider_owner(), "read_back_external_terminal", lose_readback)
+                else:
+                    patch.setattr(receiving, "receive_runtime_run", lose_reply)
+                with pytest.raises(RuntimeError, match="fixture receiving reply lost"):
+                    asyncio.run(dispatch())
+            assert executor.execution_result is None
+            status = "blocked" if receiving_loss == "preworker" else "completed"
+            first = runtime.AdmittedTaskStatus(status, "admitted-dispatch", "admitted-evidence")
         ledger = item / "agent-runs.jsonl"
         original = ledger.read_bytes()
         launch, terminal = (json.loads(line) for line in original.splitlines())
@@ -782,7 +848,7 @@ def test_live_status_replay_requires_original_attempt(tmp_path, monkeypatch, cha
         assert ledger.read_bytes() == changed
         ledger.write_bytes(original)
         assert asyncio.run(executor.dispatch_admitted_task("approved-task")) == first
-    assert len(calls) == sdk.calls.count("send") == 1
+    assert len(calls) == sdk.calls.count("send") == (0 if receiving_loss == "preworker" else 1)
 
 
 def test_live_prompt_only_result_requires_current_owner_and_unchanged_receipt(tmp_path, monkeypatch):

@@ -586,6 +586,41 @@ def staged_install_documents(root: Path, dispatcher: Path, reference: Path) -> t
 _CODEX_INSTRUCTION_LIMIT = 32 * 1024
 
 
+def _staged_receipts(home: Path, project: Path, base: str, notice: str) -> dict[Path, tuple]:
+    """Observe both installed claims. A launch pin alone only identifies text."""
+    from installation import configuration, ownership
+    from production_installer import _InstallTransaction, _claude_document_context
+
+    reader = _InstallTransaction([], enabled=False)
+    observed = {}
+    for scope, folder, key, document in (
+        ("global", home, ".codex/AGENTS.md", base),
+        ("project", project / ".codex", "AGENTS.md", notice),
+    ):
+        path = folder / ownership.RECEIPT_NAME
+        parents = reader._capture_readonly_parents(path, (), ordinary_only=True)
+        node = reader._capture_node(path, metadata_only=True)
+        if node.kind != "file":
+            raise ValueError("expected ordinary staged Codex receipt")
+        with reader._copy_reference(path, node) as (fd, _):
+            info = os.fstat(fd)
+            if info.st_nlink != 1 or info.st_size > ownership.MAX_BYTES:
+                raise ValueError("invalid staged Codex receipt storage")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                raw = stream.read(ownership.MAX_BYTES + 1)
+            if (len(raw) != info.st_size or os.fstat(fd).st_nlink != 1
+                    or reader._capture_node(path, metadata_only=True) != node):
+                raise ValueError("staged Codex receipt changed during read")
+        reader._assert_readonly_parents(parents)
+        record = ownership.decode_record(raw, "codex", scope)
+        digest = configuration.block_digest(document, "codex", _claude_document_context)
+        if digest is None or record.get("configs", {}).get(key) != dict(
+                kind="block", blockKind="codex", sha256=digest):
+            raise ValueError(f"missing or changed {scope} Codex block claim")
+        observed[path] = (parents, node, hashlib.sha256(raw).digest())
+    return observed
+
+
 def _codex_budget(args) -> int:
     return _CODEX_INSTRUCTION_LIMIT if args.codex_budget is None else args.codex_budget
 
@@ -951,7 +986,7 @@ def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None], *, tas
 
 
 def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str], guard=None) -> tuple[
-    bytes, list[str] | None, bytes | tuple[bytes, ...], dict[Path, str | None], int
+    bytes, list[str] | None, bytes | tuple[bytes, ...], dict[Path, object], int
 ]:
     from production_installer import CODEX_BEGIN, CODEX_END, _render_codex_document
 
@@ -1114,6 +1149,8 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
                     raise ValueError("missing or changed reviewed global Codex instructions")
             elif _codex_nonblank(base):
                 raise ValueError("unreviewed global Codex instructions")
+            if staged_global is not None:
+                existing.update(_staged_receipts(home, args.project.absolute(), staged_global, project_pack))
             # Rust already counted the largest wire frame with all selected
             # instruction layers. Count those layers once across the exchange.
             lengths = [len(frame) for frame in selected]

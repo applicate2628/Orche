@@ -1715,6 +1715,7 @@ def _append_event_transaction(
     *, candidate_custody_blobs: dict[str, bytes] | None = None, before_replace: Any = None, ledger_resource_budget=None,
     transition_resource_budget=None, _replay_run_id: str | None = None,
     _factory_uses_parsed_events: bool = False, _source_observation_run_id: str | None = None,
+    _on_terminal_candidate: Callable[[dict[str, Any]], None] | None = None,
     _managed_group=None, _managed_ordinary=None,
 ) -> bool:
     """Append one validator-approved event, or report an idempotent no-op.
@@ -1819,6 +1820,8 @@ def _append_event_transaction(
                 lifecycle._verify_captured_file(original, "WI-LEDGER-RESOURCE-DRIFT")
             if any(not predicate.qualify() for predicate in resource_inputs):
                 raise ValueError("WI-LEDGER-RESOURCE-DRIFT: selected participant changed before replay receiving")
+            if _on_terminal_candidate is not None:
+                _on_terminal_candidate(requested[0])
             return False
         if duplicate_observation_hint and _is_source_observation(event, item):
             # A raw identity hit is only a hint: history can be projected. Let the
@@ -1852,7 +1855,14 @@ def _append_event_transaction(
                 before_replace()
             if any(not predicate.qualify() for predicate in resource_inputs):
                 raise ValueError("WI-LEDGER-RESOURCE-DRIFT: selected participant changed before placement")
-            publication.place_qualified_candidate(record, original)
+            try:
+                publication.place_qualified_candidate(record, original)
+            finally:
+                # A failed placement observation may leave the new ledger on
+                # disk. Pin the only acceptable event even then. This records
+                # no success, suppresses no error and never authorizes a retry.
+                if _on_terminal_candidate is not None and publication.qualified_outcome in ("published", "unknown"):
+                    _on_terminal_candidate(event)
         # Only an existing managed producer observes the settled postimage
         # here: the qualified publication has closed, the ledger lock is held.
         if _managed_group is not None:
@@ -2450,7 +2460,8 @@ def _settle_launch_from_events(
     return event
 
 
-def command_settle_launch(args: argparse.Namespace, *, ledger_resource_budget=None, transition_resource_budget=None, output_stream=None) -> int:
+def command_settle_launch(args: argparse.Namespace, *, ledger_resource_budget=None,
+                          transition_resource_budget=None, output_stream=None, on_terminal_candidate=None) -> int:
     item = active_work_item(args, "settle-launch")
     if item is None or not item.exists():
         print(f"FAIL: missing work item: {item}", file=sys.stderr)
@@ -2462,7 +2473,7 @@ def command_settle_launch(args: argparse.Namespace, *, ledger_resource_budget=No
             validator,
             lambda events: _settle_launch_from_events(events, args, validator), ledger_resource_budget=ledger_resource_budget,
             transition_resource_budget=transition_resource_budget, _replay_run_id=args.run_id,
-            _factory_uses_parsed_events=True,
+            _factory_uses_parsed_events=True, _on_terminal_candidate=on_terminal_candidate,
         )
     except (ValueError, LedgerWriteLockError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
@@ -3257,7 +3268,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str], *, settlement_output=None) -> int:
+def main(argv: list[str], *, settlement_output=None, on_terminal_candidate=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     validator = load_validator()
@@ -3283,7 +3294,7 @@ def main(argv: list[str], *, settlement_output=None) -> int:
                 read_admission=args.transition_read_admission, acquisition_ceiling=transition_resource_budget,
                 output_ceiling=transition_output_ceiling)
             transition_resource_budget = transition_inputs.acquisition
-        output_options = ({"output_stream": settlement_output}
+        output_options = ({"output_stream": settlement_output, "on_terminal_candidate": on_terminal_candidate}
                           if args.command == "settle-launch" else {})
         if args.command in ("rollup", "overview"):
             output_options["validator"] = validator

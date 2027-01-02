@@ -10,7 +10,7 @@ import os
 import sys
 import re
 from pathlib import Path, PureWindowsPath
-from typing import Any
+from typing import Any, Callable
 
 from .contracts import ExecutionRequest, ExecutionResult, json_text, strict_json
 from .coordination import CoordinationInferenceRequest
@@ -414,6 +414,7 @@ def receive_terminal(
     work_item: Path, request: ExecutionRequest, observation: Any,
     *, artifact: str, started_at: str, updated_at: str,
     ledger_max_events: int | None, ledger_max_bytes: int | None, output_context: Any,
+    _on_terminal_candidate: Callable[[dict[str, object]], None] | None = None,
 ) -> dict[str, object]:
     """Settle an already admitted launch using the existing atomic ledger writer.
 
@@ -480,15 +481,26 @@ def receive_terminal(
             if request.result_kind == "task"
             else "command:SDK structured review and creator-owned process settlement"),
     ]
-    if writer.main(args, settlement_output=sys.stderr) != 0:
+    expected_terminal = None
+
+    def remember(terminal):
+        nonlocal expected_terminal
+        expected_terminal = terminal
+        _on_terminal_candidate(terminal)
+
+    options = {"on_terminal_candidate": remember} if _on_terminal_candidate is not None else {}
+    if writer.main(args, settlement_output=sys.stderr, **options) != 0:
         raise ValueError("SDK ledger receiving failed; retain captured result")
+    if _on_terminal_candidate is not None and expected_terminal is None:
+        raise ValueError("SDK terminal settlement unavailable")
     control = owner.Control(ledger=str(work_item), ledger_max_events=ledger_max_events,
                             ledger_max_bytes=ledger_max_bytes)
     terminal = owner.read_back_external_terminal(control, request.provider, request.external_dispatch_id)
     if not artifact_matches():
         raise ValueError("SDK review artifact locator/content changed during receiving")
     if (terminal is None or type(terminal.get("artifactSizeBytes")) is not int
-            or any(terminal.get(key) != value for key, value in expected.items())):
+            or any(terminal.get(key) != value for key, value in expected.items())
+            or (expected_terminal is not None and terminal != expected_terminal)):
         raise ValueError("SDK terminal persisted readback mismatch")
     if (terminal.get("runId"), terminal.get("status"), terminal.get("gate")) != (
         request.external_evidence_run_id, payload["status"], payload["gate"],
@@ -522,6 +534,7 @@ def review_artifact_target(work_item: str | Path, artifact: str, *, must_be_new:
 
 def receive_runtime_run(
     run: Any, *, artifact: str, started_at: str, updated_at: str,
+    _on_terminal_candidate: Callable[[dict[str, object]], None] | None = None,
 ) -> dict[str, object]:
     """Materialize scanned evidence with the existing receipt owner, then receive.
 
@@ -559,4 +572,5 @@ def receive_runtime_run(
         ledger_max_events=run.selection.ledger_max_events,
         ledger_max_bytes=run.selection.ledger_max_bytes,
         output_context=run.output_context,
+        **({"_on_terminal_candidate": _on_terminal_candidate} if _on_terminal_candidate is not None else {}),
     )
