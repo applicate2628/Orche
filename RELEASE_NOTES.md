@@ -7,6 +7,26 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- The optional resident-host foreground source variant can observe one
+  Windows device verification after the fixed button notification in its own
+  active local window. It displays only the actual observation, never a
+  launch grant. The feature is disabled by default; the noninteractive
+  lifetime and schema-11 data-only delivery are unchanged. This source variant
+  requires separate native qualification and has no installation or protected
+  execution route.
+- The foreground observation contract now distinguishes a matched button
+  notification from independently authenticated input origin, and point-in-time
+  checks from continuous context proof. Observed context loss or unavailability
+  prevents a positive result; the result establishes no operator or deployment
+  authority. The normal accessible UI path has no additional input restriction.
+
+- The ordinary Windows data receiver now holds the selected release and
+  promotion-record parent identities, the exact pending directory and its
+  record through native no-replace promotion and complete readback. Recovery
+  holds and verifies the same recorded directory rather than adopting an
+  equal foreign copy. This remains data-only and does not authenticate a
+  deployment owner or relax the exclusive assembly and storage contract.
+
 - The data-only Windows x64 candidate receiver can retain one independently
   selected development resident-host build without starting it. The exact
   build record, fixed executable and notices must agree with the separately

@@ -169,3 +169,39 @@ fn absent_pipe_is_not_ordinary_shutdown() {
         CHANNEL
     );
 }
+
+#[test]
+fn interactive_entry_never_accepts_arguments_or_an_absent_pipe() {
+    // Neither call can display a window: the extra argument or absent pipe
+    // refuses before entering the foreground component.
+    let extra = command()
+        .args(["run-interactive", "extra"])
+        .output()
+        .expect("fixed invocation refusal");
+    assert_eq!(extra.status.code(), Some(2));
+    let missing = command()
+        .arg("run-interactive")
+        .stdin(Stdio::null())
+        .output()
+        .expect("fixed channel refusal");
+    #[cfg(feature = "operator-observation")]
+    {
+        assert_eq!(missing.status.code(), Some(3));
+        assert_eq!(
+            String::from_utf8(missing.stdout)
+                .expect("fixed diagnostic")
+                .trim(),
+            CHANNEL
+        );
+    }
+    #[cfg(not(feature = "operator-observation"))]
+    {
+        assert_eq!(missing.status.code(), Some(2));
+        assert_eq!(
+            String::from_utf8(missing.stdout)
+                .expect("fixed diagnostic")
+                .trim(),
+            INVALID
+        );
+    }
+}

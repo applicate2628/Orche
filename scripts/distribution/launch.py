@@ -726,7 +726,7 @@ def _held_retained_parent(namespace, kernel, stack, volume, coordinates, *, owne
     return current, chain
 
 
-def _open_retained_seal(namespace, kernel, stack, parent, name):
+def _open_retained_seal(namespace, kernel, stack, parent, name, *, label='Detached seal'):
     import msvcrt
     handle = namespace.WindowsPrivateObjectOwnerV1.open_relative(
         parent, name, directory=False, create=False, read_only=True)
@@ -734,7 +734,7 @@ def _open_retained_seal(namespace, kernel, stack, parent, name):
         observed = namespace._windows_file_information(handle)
         if (observed.dwFileAttributes & (stat.FILE_ATTRIBUTE_DIRECTORY | stat.FILE_ATTRIBUTE_REPARSE_POINT)
                 or observed.nNumberOfLinks != 1):
-            raise ValueError('Detached seal must be an ordinary single-link file')
+            raise ValueError(f'{label} must be an ordinary single-link file')
         fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
     except BaseException:
         kernel.CloseHandle(handle)

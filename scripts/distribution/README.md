@@ -220,15 +220,22 @@ have selected and qualified its existing ordinary `Orche/releases` root
 outside the candidate store. The candidate ID names the fixed release leaf,
 as for ordinary automatic candidate placement. The trusted receiver uses its
 own stock assembler, not the transferred builder, on the staged application
-and runtime data. It verifies the original complete payload seal before a
-same-parent, no-replace directory move and again at the resulting release.
-An incompatible builder or changed payload is not retained under that seal.
-The preparation record binds the exact independently verified directory
-generation to that attempt before the move, using the existing native Windows
-volume serial, file index and creation-time witness. Read-only recovery checks
-that same available generation and complete seal, not merely an occupied
-directory that has equal bytes. Preserve an incomplete attempt rather than
-overwriting another release.
+and runtime data. The trusted receiver holds the ordinary release-parent and
+attempt-record parent chains through retention. After assembly it acquires
+the fixed pending directory relative to the held parent, verifies the
+original complete payload seal and publishes that live native directory
+object using a same-parent, no-replace move. The exact promotion record is
+also held as one direct ordinary file, and both remain held through final
+seal and generation readback. An incompatible builder or changed
+payload is not retained under that seal. The preparation record binds the
+exact independently verified directory generation to that attempt before the
+move, using the existing native Windows volume serial, file index and
+creation-time witness. Read-only recovery holds the actual retained directory
+and checks that same available generation and complete seal, not merely an
+occupied directory that has equal bytes. Preserve an incomplete attempt rather
+than overwriting another release. This physical promotion binding does not
+authenticate the caller or replace its exclusive control of the selected
+source, assembly, storage hierarchy and relevant writers.
 
 The trusted receiving owner can compose these operations using the internal
 `receive_candidate_data` entry. Its typed handoff has only the candidate ID,

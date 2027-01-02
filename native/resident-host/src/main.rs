@@ -3,9 +3,12 @@
 //! The existing parent owns the actual process and its lifetime pipe. An open
 //! pipe, a diagnostic, or this executable's exit cannot establish any protected
 //! admission. The parent observes process settlement through its own handle.
-//! There is no request protocol or dispatch path: only EOF is normal shutdown.
+//! There is no request protocol or dispatch path. In the default run mode only EOF is normal shutdown.
 
 #![deny(unsafe_op_in_unsafe_fn)]
+
+#[cfg(all(windows, feature = "operator-observation"))]
+mod operator_observation;
 
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -30,36 +33,58 @@ fn refusal(code: u8, cause: &str) -> ExitCode {
 }
 
 #[cfg(windows)]
-fn run() -> ExitCode {
-    use std::io::{ErrorKind, Read};
+enum LifetimeEnd {
+    Closed,
+    Payload,
+    ReadFailed,
+}
+
+#[cfg(windows)]
+fn lifetime_pipe() -> bool {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_PIPE, GetFileType};
 
-    let input = io::stdin();
-    // The borrowed standard-input handle stays live throughout the read.
-    // GetFileType observes its kind only; it does not change or close it.
-    let is_pipe = unsafe { GetFileType(input.as_raw_handle()) == FILE_TYPE_PIPE };
-    if !is_pipe {
-        return refusal(UNSUPPORTED_STATE, "unsupported-lifetime-channel");
-    }
+    // The borrowed standard-input handle stays live; GetFileType observes its
+    // kind only and does not change or close it.
+    unsafe { GetFileType(io::stdin().as_raw_handle()) == FILE_TYPE_PIPE }
+}
 
+#[cfg(windows)]
+fn read_lifetime() -> LifetimeEnd {
+    use std::io::{ErrorKind, Read};
+    let input = io::stdin();
     let mut lifetime = input.lock();
-    diagnostic("waiting-for-owner-close protected-unavailable");
     let mut unsupported = [0_u8; 1];
     loop {
         match lifetime.read(&mut unsupported) {
-            Ok(0) => {
-                diagnostic("stopped");
-                return ExitCode::SUCCESS;
-            }
-            Ok(_) => {
-                // No byte is accepted as a command or included in diagnostics.
-                return refusal(LIFETIME_FAILURE, "unexpected-lifetime-payload");
-            }
+            Ok(0) => return LifetimeEnd::Closed,
+            Ok(_) => return LifetimeEnd::Payload,
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => return refusal(LIFETIME_FAILURE, "lifetime-read-failed"),
+            Err(_) => return LifetimeEnd::ReadFailed,
         }
     }
+}
+
+#[cfg(windows)]
+fn settle_lifetime(end: LifetimeEnd) -> ExitCode {
+    match end {
+        LifetimeEnd::Closed => {
+            diagnostic("stopped");
+            ExitCode::SUCCESS
+        }
+        // No byte is accepted as a command or included in diagnostics.
+        LifetimeEnd::Payload => refusal(LIFETIME_FAILURE, "unexpected-lifetime-payload"),
+        LifetimeEnd::ReadFailed => refusal(LIFETIME_FAILURE, "lifetime-read-failed"),
+    }
+}
+
+#[cfg(windows)]
+fn run() -> ExitCode {
+    if !lifetime_pipe() {
+        return refusal(UNSUPPORTED_STATE, "unsupported-lifetime-channel");
+    }
+    diagnostic("waiting-for-owner-close protected-unavailable");
+    settle_lifetime(read_lifetime())
 }
 
 #[cfg(not(windows))]
@@ -71,6 +96,8 @@ fn main() -> ExitCode {
     let mut arguments = std::env::args_os().skip(1);
     match (arguments.next(), arguments.next()) {
         (Some(first), None) if first == "run" => run(),
+        #[cfg(all(windows, feature = "operator-observation"))]
+        (Some(first), None) if first == "run-interactive" => operator_observation::run(),
         _ => refusal(INVALID_INVOCATION, "invalid-invocation"),
     }
 }
