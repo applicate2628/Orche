@@ -709,9 +709,10 @@ The owner session also retains the exact process, thread object, and physical
 repository/work-items parent chain. A copied or inherited context and a
 replacement repository around the same work-items subtree refuse before
 entering or reusing a lifecycle transaction.
-The controlled session can also receive one actual independent group
-assessment from a foreign active staged-start owner through the existing
-in-process retained-assessment writer. Its same lifecycle owner acquires
+The controlled session can also receive actual independent group assessments
+from distinct foreign active staged-start owners through the existing
+in-process retained-assessment writer, one qualified group or single
+attachment per freshly staged owner. Its same lifecycle owner acquires
 the root transaction before the stock ledger writer; only the actual
 version-2 complete group with every member independently reviewed as
 non-applicable with complete reading for the selected move (or whole body)
@@ -720,9 +721,14 @@ verifies the exact group bodies and formats at intake. Final held member
 identity and native revision observations, complete recursive directory
 membership, and the actual report, ledger, custody copy and association
 postimages settle under that writer; the latter remain ordinary text
-navigation candidates. The selected close requalifies the exact complete
-managed membership and native revisions without rereading the unrelated
-reviewed bodies. A later changed member, source, receipt or unknown effect
+navigation candidates. Each subsequent distinct owner contributes only its
+new disjoint physical set. The actual stock owner callbacks and final
+settlement recheck the previous opaque member revisions and the combined
+namespace; prior report and custody postimages remain ordinary navigation.
+A second assessment in a previously registered owner's ledger is not a
+fresh staged-start contribution. The selected close requalifies the exact
+complete managed membership and native revisions without rereading the
+unrelated reviewed bodies. A later changed member, source, receipt or unknown effect
 invalidates that session and leaves ordinary rollback and strict historical
 group behavior intact. This first private mode uses the stock derived default
 resource admission; explicit ledger caps, transition acquisition/output caps,

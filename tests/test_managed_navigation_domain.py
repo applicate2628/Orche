@@ -10,7 +10,7 @@ import pytest
 from test_incoming_reference_consumers import package
 from test_mutate_work_item import closure, load_module, staged_status, tree_file_bytes, write_empty_bug_dispositions
 
-def _ordinary_close_io_probe(root, module, close):
+def _ordinary_close_io_probe(root, module, close, *, owner_names=("payload-owner",)):
     """Child-only physical observation; none of these wrappers supply owner data."""
     import builtins
     import io
@@ -22,12 +22,17 @@ def _ordinary_close_io_probe(root, module, close):
     from test_mutate_work_item import closure
 
     work = root / "work-items"
-    foreign = work / "active" / "payload-owner"
-    fixtures = foreign / "inputs" / "fixtures"
-    watched = {p: "zip" for p in fixtures.iterdir()} if fixtures.is_dir() else {}
-    watched[foreign / "agent-runs.jsonl"] = "unrelated-ledger"
+    watched = {}
+    fixture_dirs = []
+    for owner in owner_names:
+        foreign = work / "active" / owner
+        fixtures = foreign / "inputs" / "fixtures"
+        fixture_dirs.append(fixtures)
+        if fixtures.is_dir():
+            watched.update((p, "zip") for p in fixtures.iterdir())
+        watched[foreign / "agent-runs.jsonl"] = "unrelated-ledger"
     names = {os.path.normcase(str(p)): kind for p, kind in watched.items()}
-    names[os.path.normcase(str(fixtures))] = "fixture-directory"
+    names.update((os.path.normcase(str(p)), "fixture-directory") for p in fixture_dirs)
     ids = {(s.st_dev, s.st_ino): kind for p, kind in watched.items() if (s := p.stat()).st_ino}
     first_ledger_stack = {}
     phase = ["entry"]
@@ -965,3 +970,232 @@ def test_managed_close_terminalizes_actual_enrolled_current_bug(tmp_path, mode):
         assert any(r["authority"] == "selected-terminalize" for r in receipt["linkMaintenance"]["consumers"])
         assert source not in domain.files and domain.files[archived_bug][0] == final
         domain.verify()
+
+
+@pytest.mark.parametrize("mode", [
+    "close", "unknown-second", "same-owner-repeat", "prior-before-placement",
+    "prior-after-placement", "unknown-placement", "late-close",
+])
+def test_managed_disjoint_group_intakes_retain_prior_owner(tmp_path, mode):
+    # The body meter installs a child-only audit hook, as for one group.
+    result = subprocess.run([sys.executable, "-B", "-c",
+        "import sys; from pathlib import Path; from test_managed_navigation_domain import _run_disjoint_group_intakes; "
+        "_run_disjoint_group_intakes(Path(sys.argv[1]), sys.argv[2])",
+        str(tmp_path), mode], cwd=Path(__file__).parent,
+        capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0, result.stdout + result.stderr
+    print(result.stdout)
+
+
+def _run_disjoint_group_intakes(tmp_path, mode):
+    """Two genuine staged owner/ledger writers, not a declaration of old membership."""
+    import copy
+    import hashlib
+    from unittest.mock import patch
+    from zipfile import ZipFile
+    from test_retained_group_assessment import group_case
+
+    source = tmp_path / "synthetic-template"
+    source.mkdir()
+    _, _, template_item, group_template, _ = group_case(
+        source, names=("one", "two"), reviewed=("one", "two"))
+    root = tmp_path / "managed"
+    (root / "work-items").mkdir(parents=True)
+    module = load_module()
+    with module._managed_navigation_domain(root, "closing", INSTANT):
+        status = _seed_managed(module, root)
+        second_owner = "payload-owner-two"
+        module.create_candidate(root, second_owner,
+            f"Task: {second_owner}\nNext action: Start.\nupdated: 2026-07-31T00:00:00Z\n".encode())
+        module.start_item(root, second_owner, _staged(second_owner))
+        domain = module._CURRENT_MANAGED_NAVIGATION.get()
+        active = domain.selected
+
+        def prepare(name, member, suffix=""):
+            item = root / "work-items/active" / name
+            directory = "inputs/fixtures" + suffix
+            leaf = item / directory / (member + ".zip")
+            leaf.parent.mkdir(parents=True)
+            body = (template_item / "fixtures" / leaf.name).read_bytes()
+            leaf.write_bytes(body)
+            with ZipFile(leaf) as archive:
+                assert archive.namelist() == ["test-results.txt"]
+                assert archive.read("test-results.txt") == member.encode()
+            group = copy.deepcopy(group_template)
+            group.update(workItem=name, runId="independent-group-" + member,
+                inventory=module.retained_attachment_inventory(item, directory),
+                reviewedMembers=[{"ref": leaf.relative_to(item).as_posix(), "representation": "zip"}],
+                memberDependency="exact-set", relationshipTarget={
+                    "source": "active/closing", "destination": "archive/2026-10/closing"},
+                roleEvidence="Actual synthetic owner retained the generated test export.",
+                readingEvidence="Every benign member was inspected in full.",
+                relationshipEvidence="Only the observed synthetic measurement occurs in this group.")
+            report = item / ("assessment" + suffix + ".json")
+            report.write_text(json.dumps(group), encoding="utf-8")
+            digest = hashlib.sha256(report.read_bytes()).hexdigest()
+            ledger_path = item / "agent-runs.jsonl"
+            ledger_before = ledger_path.read_bytes()
+            args = module._agent_run_ledger_module().build_parser().parse_args([
+                "--work-item", str(item), "append", "--role", "knowledge-archivist",
+                "--execution-role", "internal", "--status", "completed", "--gate", "PASS",
+                "--event-kind", "standalone", "--run-id", group["runId"], "--scope", directory,
+                "--artifact", report.name, "--artifact-revision", digest,
+                "--started-at", "2026-10-04T00:00:00Z", "--updated-at", "2026-10-04T00:00:05Z",
+                "--retained-work-attachment-assessment"])
+            return item, leaf, body, report, digest, ledger_path, ledger_before, args
+
+        def check_real_event(prepared):
+            item, leaf, body, report, digest, ledger_path, ledger_before, args = prepared
+            after = ledger_path.read_bytes()
+            assert after.startswith(ledger_before) and len(after.splitlines()) == len(ledger_before.splitlines()) + 1
+            row = after.splitlines()[-1]
+            event = json.loads(row)
+            assert event["runId"] == args.run_id and event["artifactRevision"] == digest
+            copy_path = item / "review-artifact-custody" / digest
+            association = copy_path.parent / "historical-pass" / (hashlib.sha256(row).hexdigest() + ".json")
+            assert copy_path.read_bytes() == report.read_bytes() and association.is_file()
+            assert leaf.read_bytes() == body
+            return {report, copy_path, association, ledger_path}
+
+        first = prepare("payload-owner", "one")
+        assert module._managed_retained_group_append(root, first[-1])
+        first_refs = check_real_event(first)
+        domain.verify()
+        prior = dict(domain.material)
+        assert prior.keys() == {first[1]}
+        first_tree = tree_file_bytes(first[0])
+        if mode == "mixed-close":
+            # Exercise the actual single-member capture/registration path with
+            # a different staged owner after the genuine first group intake.
+            from test_managed_single_attachment_intake import _single_fixture, REF
+            item = root / "work-items/active" / second_owner
+            leaf = item / REF
+            leaf.parent.mkdir(parents=True)
+            body, report_bytes = _single_fixture()
+            leaf.write_bytes(body)
+            assessment = json.loads(report_bytes)
+            assessment.update(workItem=second_owner, ref=REF)
+            report = item / "single-assessment.json"
+            report.write_text(json.dumps(assessment), encoding="utf-8")
+            digest = hashlib.sha256(report.read_bytes()).hexdigest()
+            ledger_path = item / "agent-runs.jsonl"
+            ledger_before = ledger_path.read_bytes()
+            args = module._agent_run_ledger_module().build_parser().parse_args([
+                "--work-item", str(item), "append", "--role", "knowledge-archivist",
+                "--execution-role", "internal", "--status", "completed", "--gate", "PASS",
+                "--event-kind", "standalone", "--run-id", "independent-single-two",
+                "--scope", REF, "--artifact", report.name, "--artifact-revision", digest,
+                "--started-at", "2026-10-04T00:00:00Z", "--updated-at", "2026-10-04T00:00:05Z",
+                "--retained-work-attachment-assessment"])
+            second = item, leaf, body, report, digest, ledger_path, ledger_before, args
+        else:
+            second = prepare("payload-owner" if mode == "same-owner-repeat" else second_owner,
+                             "two", "-repeat" if mode == "same-owner-repeat" else "")
+        if mode == "unknown-second":
+            (second[0] / "unowned.txt").write_bytes(b"unknown ordinary source")
+        second_tree = tree_file_bytes(second[0])
+        replacement = tmp_path / "same-byte-replacement"
+        replacement.write_bytes(first[2])
+        prior_identity = module._managed_navigation_revision(first[1])
+
+        if mode in {"unknown-second", "same-owner-repeat", "prior-before-placement"}:
+            original = module._ManagedRetainedGroupIntake.observe_registration
+            def replace_prior(intake, *args, **kwargs):
+                original(intake, *args, **kwargs)
+                os.replace(replacement, first[1])
+            from contextlib import nullcontext
+            with (patch.object(module._ManagedRetainedGroupIntake, "observe_registration", replace_prior)
+                    if mode == "prior-before-placement" else nullcontext()):
+                with pytest.raises((module.LifecycleError, ValueError), match="managed"):
+                    module._managed_retained_group_append(root, second[-1])
+            assert domain.invalid and domain.material == prior
+            assert tree_file_bytes(second[0]) == second_tree
+            if mode != "same-owner-repeat":
+                assert tree_file_bytes(first[0]) == first_tree
+                assert not (second[0] / "review-artifact-custody").exists()
+            if mode == "prior-before-placement":
+                assert module._managed_navigation_revision(first[1]) != prior_identity
+            assert active.is_dir() and not domain.archive.exists()
+            return
+
+        if mode in {"prior-after-placement", "unknown-placement"}:
+            original_settlement = module._ManagedRetainedGroupIntake.observe_settlement
+            original_placement = module.LifecycleWriteTarget._observe_qualified_placement
+            def replace_after_placement(intake, *args, **kwargs):
+                os.replace(replacement, first[1])
+                return original_settlement(intake, *args, **kwargs)
+            def unavailable_second_placement(target, record, original):
+                if target.path == second[5]:
+                    raise OSError("synthetic second placement observation unavailable")
+                return original_placement(target, record, original)
+            with (patch.object(module._ManagedRetainedGroupIntake, "observe_settlement", replace_after_placement)
+                    if mode == "prior-after-placement" else
+                    patch.object(module.LifecycleWriteTarget, "_observe_qualified_placement", unavailable_second_placement)):
+                with pytest.raises(module.LifecycleError, match="ledger placement") as refused:
+                    module._managed_retained_group_append(root, second[-1])
+            assert refused.value.ledger_outcome == ("published" if mode == "prior-after-placement" else "unknown")
+            assert domain.invalid and domain.material == prior
+            assert tree_file_bytes(first[0]) == first_tree
+            check_real_event(second)
+            actual_second = tree_file_bytes(second[0])
+            with pytest.raises(module.LifecycleError):
+                module._managed_retained_group_append(root, second[-1])
+            assert tree_file_bytes(second[0]) == actual_second
+            assert active.is_dir() and not domain.archive.exists()
+            return
+
+        # The first material remains opaque during the second genuine intake.
+        def append_second():
+            assert module._managed_retained_group_append(root, second[-1])
+        intake_io = _ordinary_close_io_probe(root, module, append_second)
+        assert not [row for row in intake_io["io"] if row[2] == "zip" and
+            row[3] in {"open", "streams", "bytes-read", "shutil.copyfile"}], intake_io
+        second_refs = check_real_event(second)
+        domain.verify()
+        assert domain.material.keys() == {first[1], second[1]}
+        assert domain.material[first[1]] == prior[first[1]]
+        assert first_refs | second_refs <= domain.files.keys()
+        assert tree_file_bytes(first[0]) == first_tree
+        second_after = tree_file_bytes(second[0])
+        selected_before = tree_file_bytes(active)
+        board = root / "work-items/README.md"
+        board_before, status_before = board.read_bytes(), status.read_bytes()
+        original_move = module._replace_lifecycle_directory
+        def replace_after_move(src, dest, *args, **kwargs):
+            result = original_move(src, dest, *args, **kwargs)
+            if src == active:
+                os.replace(replacement, first[1])
+            return result
+        def close():
+            if mode == "late-close":
+                with pytest.raises(module.LifecycleError) as refused:
+                    module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+                assert refused.value.failure_id == module._MANAGED_NAVIGATION_FAILURE
+            else:
+                assert module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT) == domain.archive
+        from contextlib import nullcontext
+        with (patch.object(module, "_replace_lifecycle_directory", replace_after_move)
+                if mode == "late-close" else nullcontext()):
+            readings = _ordinary_close_io_probe(root, module, close,
+                owner_names=("payload-owner", second_owner))
+        _meter_assert_no_foreign_body(readings)
+        assert tree_file_bytes(first[0]) == first_tree and tree_file_bytes(second[0]) == second_after
+        if mode == "late-close":
+            assert domain.invalid and tree_file_bytes(active) == selected_before
+            assert not domain.archive.exists() and board.read_bytes() == board_before and status.read_bytes() == status_before
+            assert module._managed_navigation_revision(first[1]) != prior_identity
+        else:
+            assert domain.archive.is_dir() and not active.exists()
+            assert b"../../archive/2026-10/closing/status.md?q=1#anchor" in _outputs(module, root, status)[-1]
+        print(json.dumps({"mode": mode, "bothGroupOwnersAccepted": True,
+                          "priorBodyReadsDuringSecond": 0, "selectedCloseIo": readings}))
+
+
+def test_managed_disjoint_group_and_single_intakes_retain_prior_owner(tmp_path):
+    result = subprocess.run([sys.executable, "-B", "-c",
+        "import sys; from pathlib import Path; from test_managed_navigation_domain import _run_disjoint_group_intakes; "
+        "_run_disjoint_group_intakes(Path(sys.argv[1]), 'mixed-close')",
+        str(tmp_path)], cwd=Path(__file__).parent,
+        capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0, result.stdout + result.stderr
+    print(result.stdout)
