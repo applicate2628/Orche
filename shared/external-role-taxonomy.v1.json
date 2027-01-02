@@ -35,6 +35,10 @@
     "accessibility-reviewer": "external-reviewer",
     "ux-reviewer": "external-reviewer",
     "ui-test-engineer": "external-reviewer",
-    "external-reviewer": "none"
+    "external-reviewer": "none",
+    "model-evaluation-specialist": "none",
+    "interoperability-engineer": "none",
+    "experimental-metrologist": "none",
+    "technical-writer": "none"
   }
 }

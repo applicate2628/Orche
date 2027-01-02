@@ -1,6 +1,6 @@
 ---
 name: review-changes
-description: "Review a diff, PR, or commit range: trace unchanged callers, input and output contracts, and regression tests."
+description: "Review a diff/PR/commit range: trace unchanged callers, input and output contracts, regression tests."
 ---
 
 # Review Changes

@@ -1,6 +1,6 @@
 ---
 name: backend-engineer
-description: "Backend APIs, HTTP/RPC, databases, queues, caches, handlers."
+description: "Backend APIs/HTTP/RPC/databases/queues/caches/handlers."
 ---
 
 # Backend Engineer

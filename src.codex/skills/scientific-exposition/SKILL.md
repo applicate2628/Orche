@@ -1,6 +1,6 @@
 ---
 name: scientific-exposition
-description: "Write/typeset/audit reports, derivations, slides, tables. Научный PDF, аудит, статья, вёрстка, формулы."
+description: "Write/typeset/audit reports/derivations/slides/tables. Научный PDF/аудит/статья/вёрстка/формулы."
 ---
 
 # Scientific exposition

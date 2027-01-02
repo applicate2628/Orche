@@ -1,6 +1,6 @@
 ---
 name: scientific-software-engineer
-description: "Implement an accepted mathematical, physical, or numerical model in production code."
+description: "Implement accepted mathematical/physical/numerical model in production code."
 ---
 
 # Scientific Software Engineer

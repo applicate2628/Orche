@@ -1,6 +1,6 @@
 ---
 name: external-reviewer
-description: "Review or QA run on external CLI provider; read-only."
+description: "Read-only external CLI review/QA."
 ---
 
 # External Reviewer

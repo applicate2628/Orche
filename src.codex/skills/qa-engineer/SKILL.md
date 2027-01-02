@@ -1,6 +1,6 @@
 ---
 name: qa-engineer
-description: "Tests, coverage, regressions, bugs, phase verdicts."
+description: "Tests/coverage/regressions/bugs/phase verdicts."
 ---
 
 # QA Engineer

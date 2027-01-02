@@ -1924,6 +1924,7 @@ def test_luna_policy_profiles_tasks_and_exclusive_corridors(tmp_path: Path) -> N
         "platform-engineer", "scientific-software-engineer", "knowledge-archivist",
         "frontend-engineer", "qt-ui-engineer", "model-view-engineer", "data-engineer",
         "toolchain-engineer", "geometry-engineer", "graphics-engineer", "visualization-engineer",
+        "technical-writer",
     }
     luna_consumers = {
         role_name

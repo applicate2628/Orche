@@ -1,6 +1,6 @@
 ---
 name: repo-cleanup
-description: "Read-only repository cleanup and transfer: classify stale files, artifacts, and worktrees; route authorized cleanup."
+description: "Read-only repo cleanup/transfer: classify stale files/artifacts/worktrees; route authorized cleanup."
 ---
 
 # Repository Cleanup

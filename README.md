@@ -6,6 +6,8 @@
 
 Orche helps you assign independent tasks to different agents and have a second agent review the change. Keep the plan and the results with the task so you can pick up where you left off.
 
+The [role map](shared/references/subagent-operating-model.md#6-role-map) distinguishes model evaluation, interoperability, experimental metrology and technical writing from their decision owners and independent reviewers.
+
 [Preview the install](INSTALL.md#quick-install)
 
 The Windows prepared bundle selects a permanent [runtime placement](scripts/distribution/README.md), separate from the provider profile.

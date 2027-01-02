@@ -1,6 +1,6 @@
 ---
 name: lead
-description: "Lead: coordinate approved delivery, artifacts, and gates."
+description: "Coordinate approved delivery/artifacts/gates."
 ---
 
 Apply the shared **Assistance and owner-equivalent execution (binding)** contract. Working helpers remain preferred; a defective helper permits declared owner-equivalent execution with the same actual data, ownership, serialization, preimages, rollback, truthful provenance, independent readback and resource guarantees. No fabricated helper receipts or host-denial bypass.
@@ -184,22 +184,23 @@ For a complex cross-cutting diagnosis, a new scientific formulation, a critical 
    - Roles: `$product-manager`, `$product-analyst` as needed
    - Output: one roadmap decision package and, when needed, one factual product brief.
 1. `Research`
-   - Roles: `$analyst`, `$product-analyst` as needed
+   - Roles: `$analyst`, `$product-analyst`, `$model-evaluation-specialist`, `$interoperability-engineer` as needed
    - Operating-model alias: `researcher`
    - Output: one factual research artifact per role.
 2. `Design`
-   - Roles: `$architect`, `$ux-designer`, `$algorithm-scientist`, `$computational-scientist`, `$security-engineer`, `$performance-engineer`, `$reliability-engineer` as needed
+   - Roles: `$architect`, `$ux-designer`, `$algorithm-scientist`, `$computational-scientist`, `$experimental-metrologist`, `$security-engineer`, `$performance-engineer`, `$reliability-engineer` as needed
    - Output: one design or specialist-constraint package per role.
    - Panel-eligible design (high-surface sweep / open architecture choice) does not itself dispatch a panel. Use the normal single-architect route unless the user expressly requests a panel or Root separately admits that bounded method for a concrete generation need/benefit. An admitted panel follows `skills/design-panel/` (`$design-panel`): N>=2 independently-framed lanes, one mandatory synthesis and INPUT_ONLY candidates.
 3. `Plan`
-   - Role: `$planner`
+   - Role: `$planner`; `$model-evaluation-specialist` or `$interoperability-engineer` only for an admitted, read-only planning evidence assignment.
    - Output: one gated phase plan.
 4. `Implement`
-   - Roles: `$backend-engineer`, `$frontend-engineer` for web/React UI, `$graphics-engineer`, `$visualization-engineer`, `$geometry-engineer`, `$qt-ui-engineer` for Qt desktop UI, `$model-view-engineer`, `$data-engineer`, `$scientific-software-engineer`, `$toolchain-engineer`, `$platform-engineer`, `$external-worker`, or another explicitly approved implementation specialist
+   - Roles: `$backend-engineer`, `$frontend-engineer` for web/React UI, `$graphics-engineer`, `$visualization-engineer`, `$geometry-engineer`, `$qt-ui-engineer` for Qt desktop UI, `$model-view-engineer`, `$data-engineer`, `$scientific-software-engineer`, `$toolchain-engineer`, `$platform-engineer`, `$technical-writer`, `$external-worker`, or another explicitly approved implementation specialist
    - Output: one implementation package for one approved phase.
    - Cross-cutting hygiene (invoke explicitly, outside the feature phase): `$knowledge-archivist`
    - If an archivist patch changes repository-wide control-plane semantics, route it through `$architecture-reviewer` before lead acceptance.
    - If the approved work spans multiple implementation phases or specialists, assign one explicit integration owner before QA. That owner assembles one coherent integrated artifact and checks cross-phase compatibility before verification begins.
+   - Specialist evaluation, interoperability and metrology evidence is input to the actual decision owners; it does not take over integration assembly or independent QA. Technical writing stays within the admitted documentation scope; existing semantic owners and independent review remain separate.
 Every substantive result receives a separate nonauthoring check under the shared independence owner. Existing QA or a fitting reviewer may fulfill it; the numbered stages below do not require duplicate checks or a full loop for a bounded change.
 
 5. `QA`

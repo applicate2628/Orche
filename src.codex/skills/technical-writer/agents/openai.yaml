@@ -1,0 +1,4 @@
+interface:
+  display_name: "Technical Writer"
+  short_description: "Write versioned operator and API documentation"
+  default_prompt: "Use $technical-writer to produce the commissioned reader-facing documentation package grounded in the accepted version and evidence. Distinguish verified and unverified behavior; keep unsupported recovery explicit."

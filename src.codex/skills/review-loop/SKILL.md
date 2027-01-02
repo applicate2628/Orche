@@ -1,6 +1,6 @@
 ---
 name: review-loop
-description: "Review loop: run parallel reviews on a fix design."
+description: "Parallel reviews of a fix design."
 ---
 
 # Review Loop

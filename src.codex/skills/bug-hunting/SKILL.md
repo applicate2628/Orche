@@ -1,6 +1,6 @@
 ---
 name: bug-hunting
-description: "Diagnose bugs with hypothesis-appropriate evidence, then verify the scoped fix."
+description: "Diagnose bugs with hypothesis-appropriate evidence; verify scoped fix."
 ---
 
 # Bug Hunting

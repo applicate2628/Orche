@@ -365,10 +365,13 @@ Decision-making roles should clearly separate confirmed facts, assumptions, and 
 | `lead` | Delivery lead / orchestrator | Task routing, context control, sequencing, gate decisions | Canonical brief and route | There is an accepted path forward |
 | `analyst` | Codebase analyst | Facts about the current system | Research memo | Enough evidence exists for design |
 | `product-analyst` | Product analyst | Product scope, user context, constraints | Product brief | The problem is clear enough for design |
+| `model-evaluation-specialist` | Model evaluation specialist | Matched, frozen model evaluation for the routing-policy owner | Benchmark evidence packet | Results and limitations are reproducible; no routing, provider, quota or QA decision |
+| `interoperability-engineer` | Interoperability engineer | Compatibility evidence for producer and consumer owners | Versioned compatibility matrix | The exact handoff and negative cases are established or marked unverified; no integration assembly or signoff |
 | `architect` | Solution architect | Architecture and change boundaries | Design package or ADR | The design is explicit and testable |
 | `ux-designer` | UX designer | User-facing flows, states, hierarchy, and usability guidance before implementation | UX design package | The interaction design is explicit and implementable |
 | `planner` | Delivery planner | Small independent phases and acceptance criteria | Phase plan | Each phase is implementable on its own |
 | `knowledge-archivist` | Repository steward | Docs, reports, references, archive consistency | Repository stewardship package | Canonical docs stay coherent |
+| `technical-writer` | Technical writer | Scoped operational, API and recovery documentation from owner-verified facts | Versioned technical documentation package | Instructions reflect the supported behavior; independent review remains separate |
 | `backend-engineer` | Backend engineer | Approved backend phase | Patch and tests | Change matches plan and contracts |
 | `frontend-engineer` | Frontend engineer | Approved web/React UI phase | Patch and tests | UI contracts and states stay valid |
 | `data-engineer` | Data engineer | Approved data phase | Patch and tests | Data flow and migrations stay valid |
@@ -382,6 +385,7 @@ Decision-making roles should clearly separate confirmed facts, assumptions, and 
 | `scientific-software-engineer` | Scientific software engineer | Approved numerical implementation of an accepted model | Scientific-software implementation package | Accepted model and independent numerical oracle preserved |
 | `algorithm-scientist` | Algorithm and applied-math specialist | Correctness, invariants, asymptotics; explicit independent algorithm evidence review | Algorithm note | Formulation justified or required scoped domain evidence verified |
 | `computational-scientist` | Scientific and numerical-method specialist | Model validity, units, discretization, solvers; explicit scientific conformance review | Computational model package or scientific conformance report | Model defensible or required scoped conformance verified |
+| `experimental-metrologist` | Experimental metrologist | Measurement-chain and uncertainty constraints | Measurement-chain and uncertainty evidence packet | Traceability and uncertainty are defensible or explicitly incomplete; no instrument or independent conformance authority |
 | `performance-engineer` | Performance engineer | Budgets, methodology, bottlenecks | Performance package | There is a clear success metric and budget |
 | `performance-reviewer` | Independent performance reviewer | Blocking performance acceptance | Performance review report | No blocking regressions remain |
 | `security-engineer` | Security engineer | Threat model and required controls | Security design package | Required controls are explicit |

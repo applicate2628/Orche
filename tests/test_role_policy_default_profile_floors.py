@@ -15,10 +15,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 RESOLVER_PATH = ROOT / "scripts" / "resolve-agents-mode.py"
 SKILL_ONLY_BY_TASK = {
-    "exploration": {"product-analyst"},
-    "planning": {"ux-designer", "consultant", "product-manager"},
-    "critical-design": {"performance-engineer", "reliability-engineer", "consultant"},
+    "exploration": {"product-analyst", "model-evaluation-specialist", "interoperability-engineer"},
+    "planning": {"ux-designer", "consultant", "product-manager", "model-evaluation-specialist", "interoperability-engineer"},
+    "critical-design": {"performance-engineer", "reliability-engineer", "consultant", "experimental-metrologist"},
     "engineering": {
+        "technical-writer",
         "frontend-engineer",
         "qt-ui-engineer",
         "model-view-engineer",
@@ -589,6 +590,68 @@ def test_every_skill_only_role_is_task_eligible_and_uses_current_skill_metadata(
             }
             assert role_name not in manifest["roles"]
             assert not (ROOT / "src.codex" / "agents" / f"{role_name}.toml").exists()
+
+
+@pytest.mark.parametrize("role_name,task_names,reference_role", (
+    ("model-evaluation-specialist", {"exploration", "planning"}, "planner"),
+    ("interoperability-engineer", {"exploration", "planning"}, "planner"),
+    ("experimental-metrologist", {"critical-design"}, "computational-scientist"),
+    ("technical-writer", {"engineering"}, "frontend-engineer"),
+))
+def test_new_specialist_scope_and_profile_intersection(role_name, task_names, reference_role) -> None:
+    policy, _ = RESOLVER.load_role_policy(ROOT)
+    reference = {**policy["roles"], **policy["skillOnlyRoles"]}[reference_role]
+    role = policy["skillOnlyRoles"][role_name]
+    assert role == {key: reference[key] for key in ("defaultProfile", "allowedProfiles")}
+    assert role_name not in policy["finalAuthorizingRoles"]
+    taxonomy = json.loads((ROOT / "shared/external-role-taxonomy.v1.json").read_bytes())
+    assert taxonomy["roles"][role_name] == "none"
+    assert {name for name, roles in policy["taskRoleEligibility"].items() if role_name in roles} == task_names
+    host = _unknown_astra_host()
+    for task in policy["taskClasses"]:
+        description = RESOLVER.describe_ordinary_native_role_options(
+            role_name, task, host, repo_root=ROOT,
+        )
+        if task not in task_names:
+            assert description["status"] == "denied"
+            assert description["fallback"] == "none"
+            continue
+        expected_profiles = set(role["allowedProfiles"]) & set(policy["taskClasses"][task]["admissibleProfiles"])
+        assert description["status"] == "available"
+        assert {option["profile"] for option in description["options"]} == expected_profiles
+        assert description["roleKind"] == "skill-only"
+        assert description["profession"]["skillSha256"] == hashlib.sha256(
+            (ROOT / "src.codex" / "skills" / role_name / "SKILL.md").read_bytes()
+        ).hexdigest()
+        for provider in ("kimi", "grok"):
+            denied = RESOLVER.resolve_external_dispatch(provider, task, role_name, repo_root=ROOT)
+            assert denied["status"] == "denied"
+            assert denied["executionAuthorized"] is False
+        assert ("astra-max" in expected_profiles) == (task != "exploration")
+        if task == "exploration":
+            max_denied = RESOLVER.resolve_ordinary_native_dispatch(
+                description, requested_model=policy["profiles"]["astra-max"]["codexModel"],
+                requested_effort="max", user_approved_launch=True,
+                caller_rationale="Synthetic negative check of the exploration profile boundary.",
+                approved_execution_scope={"authority": "parent-dispatcher-only", "allowedTools": [],
+                                          "changeSurface": ["one bounded read-only artifact"]},
+            )
+            assert max_denied["status"] == "denied"
+            assert max_denied["fallback"] == "none"
+        default_option = next(option for option in description["options"]
+                              if option["profile"] == role["defaultProfile"])
+        result = RESOLVER.resolve_ordinary_native_dispatch(
+            description,
+            requested_model=default_option["model"],
+            requested_effort=default_option["effort"],
+            caller_rationale="Verify the declared specialist's explicit default pair offline.",
+            approved_execution_scope={"authority": "parent-dispatcher-only", "allowedTools": [],
+                                      "changeSurface": ["one bounded specialist artifact"]},
+        )
+        assert result["status"] == "resolved"
+        assert result["invocation"]["professionSkill"] == "$" + role_name
+        assert result["invocation"]["omitAgentType"] is True
+        assert result["fallback"] == "none"
 
 
 def test_product_manager_planning_uses_only_the_existing_skill_only_route(
@@ -1235,28 +1298,79 @@ def test_supervised_luna_producers_use_ordinary_explicit_route_keep_defaults(
     policy, _ = RESOLVER.load_role_policy(ROOT)
     host = _supervised_luna_host()
     scope = {"authority": "parent-dispatcher-only", "purpose": "supervised producer pilot"}
-    for role in policy["taskRoleEligibility"][task]:
+    luna_profile = f"luna-{effort}"
+    task_profiles = policy["taskClasses"][task]["admissibleProfiles"]
+    eligible_roles = policy["taskRoleEligibility"][task]
+    assert luna_profile in task_profiles
+    excluded = (
+        {"model-evaluation-specialist", "interoperability-engineer"}
+        if task == "exploration" else set()
+    )
+    witnesses = (
+        {
+            "explorer": (True, "terra-6.1-high"),
+            "analyst": (True, "terra-6.1-high"),
+            "product-analyst": (True, "frontier-high"),
+            "model-evaluation-specialist": (False, "terra-6.1-high"),
+            "interoperability-engineer": (False, "terra-6.1-high"),
+        }
+        if task == "exploration" else {"technical-writer": (True, "frontier-high")}
+    )
+    assert set(witnesses) <= set(eligible_roles)
+    for role in eligible_roles:
+        expected_profile = policy["roles"].get(role, policy["skillOnlyRoles"].get(role))
+        luna_admitted = (
+            luna_profile in task_profiles and luna_profile in expected_profile["allowedProfiles"]
+        )
+        selected_profile = expected_profile.get("taskDefaultProfiles", {}).get(
+            task, expected_profile["defaultProfile"],
+        )
+        # Existing supervised producers remain positive witnesses; task eligibility
+        # alone is not permission to select a profile outside the role contract.
+        assert luna_admitted == (role not in excluded), role
+        if role in witnesses:
+            assert (luna_admitted, selected_profile) == witnesses[role], role
         description = RESOLVER.describe_ordinary_native_role_options(
             role, task, host, repo_root=ROOT,
         )
         assert description["status"] == "available", role
         assert description["hostObservation"] == host
-        assert any(option["profile"] == f"luna-{effort}" and option["useCriteria"]
-                   for option in description["options"]), role
+        options = [option for option in description["options"] if option["profile"] == luna_profile]
+        assert bool(options) == luna_admitted, role
         default = RESOLVER.resolve_ordinary_native_dispatch(
             description, caller_rationale="Preserve the existing omitted default.",
             approved_execution_scope=scope,
         )
-        explicit = RESOLVER.resolve_ordinary_native_dispatch(
-            description, requested_model="gpt-6-luna", requested_effort=effort,
-            caller_rationale="Accepted bounded contract; supervise time to verified result.", preference_deviation_reason="Use the bounded Luna pilot rather than the profession default; the test oracle is explicit.",
-            approved_execution_scope=scope,
-        )
-        assert default["status"] == explicit["status"] == "resolved", role
-        expected_profile = policy["roles"].get(role, policy["skillOnlyRoles"].get(role))
-        selected_profile = expected_profile.get("taskDefaultProfiles", {}).get(task, expected_profile["defaultProfile"])
+        selection = {
+            "requested_model": "gpt-6-luna",
+            "requested_effort": effort,
+            "caller_rationale": "Accepted bounded contract; supervise time to verified result.",
+            "preference_deviation_reason": "Use the bounded Luna pilot rather than the profession default; the test oracle is explicit.",
+            "approved_execution_scope": scope,
+        }
+        explicit = RESOLVER.resolve_ordinary_native_dispatch(description, **selection)
+        assert default["status"] == "resolved", role
+        assert default["resolvedProfile"] == selected_profile, role
         assert (default["resolvedModel"], default["resolvedEffort"]) == (policy["profiles"][selected_profile]["codexModel"], policy["profiles"][selected_profile]["effort"]), role
-        assert explicit["resolvedProfile"] == f"luna-{effort}"
+        assert default["profession"] == description["profession"]
+        assert default["approvedExecutionScope"] == scope
+        assert default["fallback"] == "none"
+        assert default["invocation"]["forkTurns"] == "none"
+        assert default["invocation"]["omitAgentType"] is True
+        assert "agentType" not in default["invocation"]
+        if not luna_admitted:
+            approved = RESOLVER.resolve_ordinary_native_dispatch(
+                description, **selection, user_approved_launch=True,
+            )
+            for denied in (explicit, approved):
+                assert denied["status"] == "denied", role
+                assert denied["stableId"] == "E_ORDINARY_NATIVE_SELECTION_INVALID"
+                assert denied["fallback"] == "none"
+                assert "invocation" not in denied
+            continue
+        assert any(option["useCriteria"] for option in options), role
+        assert explicit["status"] == "resolved", role
+        assert explicit["resolvedProfile"] == luna_profile
         assert explicit["invocation"]["mode"] == "generic-explicit-profile"
         assert explicit["invocation"]["model"] == "gpt-6-luna"
         assert explicit["invocation"]["reasoningEffort"] == effort
@@ -1266,9 +1380,6 @@ def test_supervised_luna_producers_use_ordinary_explicit_route_keep_defaults(
         assert explicit["approvedExecutionScope"] == scope
         assert explicit["failurePolicy"] == default["failurePolicy"]
         assert explicit["fallback"] == "none"
-        assert default["invocation"]["forkTurns"] == "none"
-        assert default["invocation"]["omitAgentType"] is True
-        assert "agentType" not in default["invocation"]
 
 
 @pytest.mark.parametrize("effort", ("high", "xhigh"))

@@ -974,6 +974,23 @@ its default ownership checks are unchanged. Do not edit receipts manually.
 
 ## Claude Code install details
 
+The four common skill-only specialists use the full Codex or Claude pack.
+Codex selects the canonical skill with the existing ordinary generic carrier;
+Claude delegates through the named Agent entrypoint and the installed common
+skill body. They add no native TOML role, inline Claude role, Antigravity
+plugin agent or external dispatch lane. Assignment and host permissions still
+follow the existing task-class/profile intersection and independent review.
+
+| Canonical skill / Claude delegate | Main artifact |
+| --- | --- |
+| `model-evaluation-specialist` | Frozen model benchmark evidence |
+| `interoperability-engineer` | Versioned producer-consumer compatibility matrix |
+| `experimental-metrologist` | Measurement-chain and uncertainty evidence |
+| `technical-writer` | Versioned technical documentation package |
+
+These are full-pack capabilities; a selected Lead-only update does not install
+new specialist skill bodies. See the [role map](shared/references/subagent-operating-model.md#6-role-map).
+
 Use `python scripts/install-claude.py` or its thin POSIX launcher `scripts/install-claude.sh` when you want the Claude Code pack directly.
 
 | Command | Result |

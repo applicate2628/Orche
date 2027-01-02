@@ -1,6 +1,6 @@
 ---
 name: data-engineer
-description: "Schema, migration, backfill, ETL/SQL pipelines, watermarks."
+description: "Schema/migration/backfill/ETL/SQL pipelines/watermarks."
 ---
 
 # Data Engineer

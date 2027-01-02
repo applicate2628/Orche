@@ -1,6 +1,6 @@
 ---
 name: accessibility-reviewer
-description: "Keyboard, focus, screen-reader, contrast, WCAG A/AA."
+description: "Keyboard/focus/screen-reader/contrast/WCAG A/AA."
 ---
 
 # Accessibility Reviewer

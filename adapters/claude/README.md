@@ -20,6 +20,7 @@ Source surface:
   The selected Claude installer writes ordinary copies to `.claude/skills/`,
   independently of Codex. This adapter's source `skills/` contains historical
   migration inputs, not a second live skill body.
+- The full-pack specialist delegates `model-evaluation-specialist`, `interoperability-engineer`, `experimental-metrologist` and `technical-writer` use the same canonical common skill bodies. They remain Agent-tool assignments, not new inline roles or external dispatch routes. See the [shared role map](../../shared/references/subagent-operating-model.md#6-role-map).
 - `commands/` carries Claude-side command helpers maintained in this branch, including the bounded parallel external-helper surface `/agents-external-brigade`
 - `agents/contracts/design-panel.md` + `commands/agents-design-panel.md` carry the design-panel technique — independent multi-lane design generation on one pinned problem, converged through one mandatory synthesis; the generation-side analog of `agents/contracts/review-loop.md` + `commands/agents-review-loop.md`
 

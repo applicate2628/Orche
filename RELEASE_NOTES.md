@@ -7,6 +7,17 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- The common role catalog adds four skill-only specialists: model evaluation,
+  interoperability, experimental metrology and technical writing. The first two
+  contribute read-only exploration or planning evidence; metrology contributes
+  read-only critical-design evidence; writing owns bounded engineering docs.
+  Each retains its separate artifact and independent check. Existing native
+  role payloads, external eligibility, launch permissions and selected Lead-only
+  supplier pairs are unchanged. Full-pack installation and native qualification
+  require their existing separate verification.
+  Compact discovery descriptions preserve the existing 4,000-character catalog
+  budget and the checked skill search cues.
+
 - A declared algorithm-correctness review can now explicitly select the existing
   algorithm scientist through ordinary read-only native role routing, while
   keeping the producer, independent QA and architecture review distinct.

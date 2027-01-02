@@ -1,6 +1,6 @@
 ---
 name: explain-simply
-description: "Explain simply: teach concepts in the user's language."
+description: "Teach concepts simply in user's language."
 ---
 
 # Explain Simply

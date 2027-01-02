@@ -1,6 +1,6 @@
 ---
 name: knowledge-archivist
-description: "Canonical docs, links, work-items registries, archive moves, semantic-currency reconciliation, and leak checks."
+description: "Canonical docs/links/work-items registries/archive moves/semantic-currency reconciliation/leak checks."
 ---
 
 # Knowledge Archivist

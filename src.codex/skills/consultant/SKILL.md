@@ -1,6 +1,6 @@
 ---
 name: consultant
-description: "Consultant: advise on tradeoffs without approving gates."
+description: "Advise on tradeoffs; never approve gates."
 ---
 
 # Consultant

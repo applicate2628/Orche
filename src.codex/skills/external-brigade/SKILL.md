@@ -1,6 +1,6 @@
 ---
 name: external-brigade
-description: "External helper fan-out: bounded parallel batch of runs."
+description: "Bounded parallel external helper fan-out."
 ---
 
 # External Brigade

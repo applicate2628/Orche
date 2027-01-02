@@ -1,6 +1,6 @@
 ---
 name: generalize-from-instance
-description: Generalize code/docs/tests/UI tied to a fixture, geometry, dataset or private case. Use for "make it general", "not for this geometry", "remove hardcoding", "general logic", "do not map to this case" or validation cases leaking into production.
+description: "Make it general: fixture/dataset/private-case code/docs/tests/UI; not for this geometry, do not map to this case, general logic; remove hardcoding, production validation-case leakage."
 ---
 
 # Generalize From Instance

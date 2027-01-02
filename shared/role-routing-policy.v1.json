@@ -554,6 +554,22 @@
     "ui-test-engineer": {
       "defaultProfile": "frontier-high",
       "allowedProfiles": ["terra-6.1-high", "terra-6.1-xhigh", "frontier-high", "frontier-xhigh", "apex-max", "astra-medium", "astra-high", "astra-xhigh", "astra-max", "terra-6.1-max"]
+    },
+    "model-evaluation-specialist": {
+      "defaultProfile": "terra-6.1-high",
+      "allowedProfiles": ["terra-6.1-high", "terra-6.1-xhigh", "frontier-medium", "frontier-high", "frontier-xhigh", "astra-medium", "astra-high", "astra-xhigh", "astra-max", "terra-6.1-max"]
+    },
+    "interoperability-engineer": {
+      "defaultProfile": "terra-6.1-high",
+      "allowedProfiles": ["terra-6.1-high", "terra-6.1-xhigh", "frontier-medium", "frontier-high", "frontier-xhigh", "astra-medium", "astra-high", "astra-xhigh", "astra-max", "terra-6.1-max"]
+    },
+    "experimental-metrologist": {
+      "defaultProfile": "astra-high",
+      "allowedProfiles": ["frontier-xhigh", "apex-max", "astra-high", "astra-xhigh", "astra-max"]
+    },
+    "technical-writer": {
+      "defaultProfile": "frontier-high",
+      "allowedProfiles": ["luna-high", "luna-xhigh", "terra-6.1-medium", "terra-6.1-high", "terra-6.1-xhigh", "frontier-medium", "frontier-high", "frontier-xhigh", "apex-max", "astra-medium", "astra-high", "astra-xhigh", "astra-max", "luna-max", "terra-6.1-max"]
     }
   },
   "mechanicalExecutionContract": {
@@ -601,11 +617,11 @@
     "micro": ["mechanical-scout"],
     "mechanical-read": ["mechanical-scout"],
     "mechanical": ["mechanical-worker"],
-    "exploration": ["explorer", "analyst", "product-analyst"],
-    "engineering": ["worker", "backend-engineer", "platform-engineer", "scientific-software-engineer", "knowledge-archivist", "frontend-engineer", "qt-ui-engineer", "model-view-engineer", "data-engineer", "toolchain-engineer", "geometry-engineer", "graphics-engineer", "visualization-engineer"],
-    "planning": ["analyst", "planner", "architect", "ux-designer", "consultant", "product-manager"],
+    "exploration": ["explorer", "analyst", "product-analyst", "model-evaluation-specialist", "interoperability-engineer"],
+    "engineering": ["worker", "backend-engineer", "platform-engineer", "scientific-software-engineer", "knowledge-archivist", "frontend-engineer", "qt-ui-engineer", "model-view-engineer", "data-engineer", "toolchain-engineer", "geometry-engineer", "graphics-engineer", "visualization-engineer", "technical-writer"],
+    "planning": ["analyst", "planner", "architect", "ux-designer", "consultant", "product-manager", "model-evaluation-specialist", "interoperability-engineer"],
     "review": ["qa-engineer", "architecture-reviewer", "security-reviewer", "performance-reviewer", "accessibility-reviewer", "ux-reviewer", "ui-test-engineer", "consultant"],
-    "critical-design": ["architect", "architecture-reviewer", "algorithm-scientist", "computational-scientist", "performance-engineer", "reliability-engineer", "consultant"],
+    "critical-design": ["architect", "architecture-reviewer", "algorithm-scientist", "computational-scientist", "performance-engineer", "reliability-engineer", "consultant", "experimental-metrologist"],
     "critical-security": ["security-engineer", "security-reviewer"],
     "recovery": ["default", "worker", "platform-engineer"]
   },

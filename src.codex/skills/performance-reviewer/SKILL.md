@@ -1,6 +1,6 @@
 ---
 name: performance-reviewer
-description: "Performance gate: latency, throughput, memory, CPU, benchmarks, budgets."
+description: "Performance gate: latency/throughput/memory/CPU/benchmarks/budgets."
 ---
 
 # Performance Reviewer

@@ -1,6 +1,6 @@
 ---
 name: second-opinion
-description: "Second opinion: request consultant advice or set its mode."
+description: "Request consultant advice/set its mode."
 ---
 
 # Second Opinion

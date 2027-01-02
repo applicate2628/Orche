@@ -1,0 +1,4 @@
+interface:
+  display_name: "Experimental Metrologist"
+  short_description: "Prepare measurement-chain and uncertainty evidence"
+  default_prompt: "Use $experimental-metrologist on the assigned measurement evidence question. Return one traceable uncertainty packet, distinguish planned from observed evidence, and preserve the independent validation and QA owners."

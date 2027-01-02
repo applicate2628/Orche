@@ -1,6 +1,6 @@
 ---
 name: computational-scientist
-description: "Physics, numerics, simulation: solver, discretization, stability, convergence, units."
+description: "Physics/numerics/simulation: solver/discretization/stability/convergence/units."
 ---
 
 # Computational Scientist

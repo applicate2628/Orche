@@ -1,6 +1,6 @@
 ---
 name: manual-repo-transfer
-description: Use when a Git repository moves machines without losing dirty work, ignored task memory, or local runtime evidence.
+description: "Move Git repository across machines: preserve dirty work/ignored task memory/local runtime evidence."
 ---
 
 # Manual Repository Transfer

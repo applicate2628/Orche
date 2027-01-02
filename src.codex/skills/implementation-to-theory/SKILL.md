@@ -1,6 +1,6 @@
 ---
 name: implementation-to-theory
-description: "Derive and explain scientific code's mathematics, physics, and algorithms from implementation."
+description: "Derive/explain scientific mathematics/physics/algorithms from code."
 ---
 
 # От реализации к теории

@@ -1,6 +1,6 @@
 ---
 name: windows-gui-manual-testing
-description: "Windows GUI testing: verify desktop UI with visual evidence."
+description: "Verify Windows desktop UI: visual evidence."
 ---
 
 # Windows GUI Manual Testing

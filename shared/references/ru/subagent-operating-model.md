@@ -295,10 +295,13 @@ Decision-making roles должны явно разделять подтверж�
 | `lead` | Delivery lead / orchestrator | Routing задач, контроль контекста, sequencing, gate decisions | Canonical brief и route | Есть принятый путь вперёд |
 | `analyst` | Codebase analyst | Факты о текущей системе | Research memo | Достаточно evidence для design |
 | `product-analyst` | Product analyst | Product scope, user context, constraints | Product brief | Проблема достаточно ясна для design |
+| `model-evaluation-specialist` | Специалист по оценке моделей | Сопоставимая оценка моделей для владельца политики маршрутизации | Benchmark evidence packet | Результаты и ограничения воспроизводимы; без решения о маршруте, провайдере, квоте или QA |
+| `interoperability-engineer` | Инженер совместимости | Доказательства совместимости для владельцев producer и consumer | Versioned compatibility matrix | Точная передача и отрицательные случаи проверены или отмечены как непроверенные; без сборки и независимой приёмки |
 | `architect` | Solution architect | Architecture и границы изменений | Design package или ADR | Design явно определён и проверяем |
 | `ux-designer` | UX designer | User-facing flows, states, hierarchy и usability guidance до implementation | UX design package | Interaction design явно определён и implementable |
 | `planner` | Delivery planner | Малые независимые фазы и критерии приемки | Phase plan | Каждая фаза реализуема сама по себе |
 | `knowledge-archivist` | Repository steward | Docs, reports, references, архивная согласованность | Repository stewardship package | Canonical docs остаются согласованными |
+| `technical-writer` | Технический писатель | Ограниченная эксплуатационная документация, API и восстановление по проверенным владельцами фактам | Versioned technical documentation package | Инструкции отражают поддерживаемое поведение; независимая проверка отдельно |
 | `backend-engineer` | Backend engineer | Approved backend phase | Patch и tests | Изменение соответствует plan и contracts |
 | `frontend-engineer` | Frontend engineer | Approved web/React UI phase | Patch и tests | UI contracts и states остаются валидными |
 | `data-engineer` | Data engineer | Approved data phase | Patch и tests | Data flow и migrations остаются валидными |
@@ -311,6 +314,7 @@ Decision-making roles должны явно разделять подтверж�
 | `geometry-engineer` | Geometry engineer | Transforms, predicates, meshing, spatial algorithms | Geometry implementation package | Geometric behavior остаётся robust |
 | `algorithm-scientist` | Algorithm and applied-math specialist | Correctness, invariants, asymptotics | Algorithm note | Algorithm обоснован |
 | `computational-scientist` | Scientific and numerical-method specialist | Model validity, units, discretization, solvers | Computational model package | Scientific model defensible |
+| `experimental-metrologist` | Экспериментальный метролог | Измерительная цепь и ограничения неопределённости | Measurement-chain and uncertainty evidence packet | Прослеживаемость и неопределённость обоснованы или явно неполны; без полномочий на приборы и независимую проверку |
 | `performance-engineer` | Performance engineer | Budgets, methodology, bottlenecks | Performance package | Есть clear success metric и budget |
 | `performance-reviewer` | Independent performance reviewer | Blocking performance acceptance | Performance review report | Blocking regressions не остаётся |
 | `security-engineer` | Security engineer | Threat model и required controls | Security design package | Required controls explicit |

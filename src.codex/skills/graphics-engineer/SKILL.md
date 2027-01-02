@@ -1,6 +1,6 @@
 ---
 name: graphics-engineer
-description: "Rendering, shaders, materials, GPU pipelines, scene/camera resources."
+description: "Rendering/shaders/materials/GPU pipelines/scene/camera resources."
 ---
 
 # Graphics Engineer

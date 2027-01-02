@@ -1,0 +1,4 @@
+interface:
+  display_name: "Model Evaluation Specialist"
+  short_description: "Compare matched model outcomes"
+  default_prompt: "Use $model-evaluation-specialist to return one scoped model evaluation package from authorized evidence or a not-run protocol; do not launch models or decide routing."

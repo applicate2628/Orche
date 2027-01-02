@@ -1,6 +1,6 @@
 ---
 name: vcpkg-builder
-description: "Run approved vcpkg automation. Port/triplet, aggregate lane, receiving-side runtime proof."
+description: "Approved vcpkg automation: port/triplet, aggregate lane, receiving-side runtime proof."
 ---
 
 # vcpkg Builder

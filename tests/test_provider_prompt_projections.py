@@ -1163,7 +1163,7 @@ def _write_fixture_taxonomy(source: Path, roles: dict[str, str]) -> None:
     )
 
 
-def test_external_role_taxonomy_accepts_current_34_indexed_and_35_mapped_roles(
+def test_external_role_taxonomy_accepts_current_indexed_and_mapped_roles(
     tmp_path: Path,
 ) -> None:
     validator = _load_validator()
@@ -1177,8 +1177,12 @@ def test_external_role_taxonomy_accepts_current_34_indexed_and_35_mapped_roles(
         encoding="utf-8"
     ).split("\n## Common skills", 1)[0]
 
-    assert len(set(re.findall(r"\$([a-z][a-z0-9-]+)", role_index))) == 34
-    assert len(taxonomy["roles"]) == 35
+    assert len(set(re.findall(r"\$([a-z][a-z0-9-]+)", role_index))) == 38
+    assert len(taxonomy["roles"]) == 39
+    assert all(taxonomy["roles"][role] == "none" for role in (
+        "model-evaluation-specialist", "interoperability-engineer",
+        "experimental-metrologist", "technical-writer",
+    ))
     validator._validate_external_role_taxonomy(source)
 
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Interoperability Engineer"
+  short_description: "Verify boundary compatibility"
+  default_prompt: "Use $interoperability-engineer to return one versioned producer-consumer evidence package under the existing boundary contract, separating proposed and observed handoffs."

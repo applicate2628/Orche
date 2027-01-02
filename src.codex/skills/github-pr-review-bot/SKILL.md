@@ -1,6 +1,6 @@
 ---
 name: github-pr-review-bot
-description: "Run and verify the Codex review bot loop on a GitHub pull request."
+description: "Run/verify Codex review bot loop on GitHub pull request."
 ---
 
 # GitHub PR Review Bot

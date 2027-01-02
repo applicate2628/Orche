@@ -444,6 +444,22 @@ _DECLARED_ACTIONS = (('direct', 'file', '@AGENTS'),
   'Codex addendum matches the current canonical normalized fingerprint'),
  ('direct', 'role_index_codex', 'role_index_codex'),
  ('check_openai_yaml_interface',
+   '@ROOT/src.codex/skills/model-evaluation-specialist/agents/openai.yaml',
+   '@ROOT/src.codex/skills/model-evaluation-specialist/agents/openai.yaml interface block parses with required '
+   'keys (display_name, short_description, default_prompt)'),
+ ('check_openai_yaml_interface',
+   '@ROOT/src.codex/skills/interoperability-engineer/agents/openai.yaml',
+   '@ROOT/src.codex/skills/interoperability-engineer/agents/openai.yaml interface block parses with required '
+   'keys (display_name, short_description, default_prompt)'),
+ ('check_openai_yaml_interface',
+   '@ROOT/src.codex/skills/experimental-metrologist/agents/openai.yaml',
+   '@ROOT/src.codex/skills/experimental-metrologist/agents/openai.yaml interface block parses with required '
+   'keys (display_name, short_description, default_prompt)'),
+ ('check_openai_yaml_interface',
+   '@ROOT/src.codex/skills/technical-writer/agents/openai.yaml',
+   '@ROOT/src.codex/skills/technical-writer/agents/openai.yaml interface block parses with required '
+   'keys (display_name, short_description, default_prompt)'),
+ ('check_openai_yaml_interface',
   '@ROOT/src.codex/skills/accessibility-reviewer/agents/openai.yaml',
   '@ROOT/src.codex/skills/accessibility-reviewer/agents/openai.yaml interface block parses with required '
   'keys (display_name, short_description, default_prompt)'),

@@ -1,6 +1,6 @@
 ---
 name: external-worker
-description: "External worker: run eligible worker roles externally."
+description: "Run eligible worker roles externally."
 ---
 
 # External Worker
