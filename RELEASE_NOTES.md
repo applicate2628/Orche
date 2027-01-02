@@ -75,11 +75,18 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   bounded no-response and physical EOF/child cleanup without qualifying
   provider launch, Windows Job containment or account/session authority.
 
-- Lead handoffs and conditional stage templates retain declared independent
-  algorithm and scientific evidence review through planning, implementation,
-  QA and delivery, without adding a universal reviewer or changing launch,
-  external-role, or publication authority. Existing domain, QA and
-  architecture verdicts keep their separate owners.
+- Declared scientific conformance review can now explicitly select the existing
+  computational scientist through ordinary read-only native role routing. Lead
+  handoffs and conditional stage templates retain declared independent algorithm
+  and scientific evidence review through planning, implementation, QA and
+  delivery. Antigravity algorithm-design packets carry design-only duties,
+  while native role metadata presents both intended algorithmist modes. The
+  external-dispatch documentation records the current canonical profession count.
+  Technical publication readiness uses an independent, appropriately qualified
+  existing read-only review route; archivist engineering stewardship is not
+  itself independent review. Domain, QA and architecture verdicts remain
+  distinct. No universal reviewer, external-role or launch authority is added;
+  the publication and human-review gates remain unchanged.
 
 ## 2027-01-01
 

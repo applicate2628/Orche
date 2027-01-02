@@ -31,13 +31,10 @@ description: "Canonical docs, links, work-items registries, archive moves, seman
 - After a rename, move, merge, or consolidation, the package reports the live-tree old-name/old-path sweep and hit count; every nonzero hit is corrected or itemized as deliberate provenance residue in task memory, changelogs, or archive trees. Missing sweep output is `REVISE`.
 - If two surfaces both claim canonical ownership of the same fact, name both candidates and either restore one owner or return `BLOCKED`; dual canon never remains silently.
 
-## Publication-gate approver duty
+## Publication-readiness role boundary
 
-- Before approval, independently verify the repository-defined publication-safety scan result from Lead for the same repository, staged tree, scope and current scan inputs. Do not repeat the scan solely because of a handoff. Independent spot checks remain optional. Missing, failed, incomplete, stale or mismatched evidence keeps approval `BLOCKED` until a fresh scan succeeds. Staged evidence never replaces human review, consent or fresh pre-push checks.
-- Leak-check staged changes for secrets, tokens, credentials, machine-local absolute paths, and raw transcripts, following the spine's Publication safety contract.
-- Return exactly one publication verdict: `PASS`, `REVISE`, or `BLOCKED`, with the scan evidence and any findings.
-- The publication approver must be different from the role that accepted the artifact into the pipeline.
-- Only `$security-reviewer` may approve a publication-safety exception; without that approval, the publication verdict stays `BLOCKED`.
+- Follow the repository's canonical technical publication-readiness review contract (`shared/references/repository-publication-safety.md#review-and-publication`, maintainer source reference). Ordinary stewardship may prepare factual publication evidence but does not satisfy the independent technical gate. Perform technical review only when the dispatcher has a genuinely supported, admitted read-only review route for this role and the required independence from the author and accepting role; ordinary Codex native archivist engineering dispatch is not such a route. Otherwise return stewardship evidence to Lead for a suitably qualified existing independent review-eligible reviewer. Do not relabel the engineering task or infer host permissions from the role or requested scope.
+- For a genuinely admitted technical review, consume the exact scoped gate criteria from Lead: current scan evidence for the same repository, staged tree, scope and inputs; exact staged leak and release-notes review; one `PASS`, `REVISE` or `BLOCKED` verdict with evidence. Do not repeat the scan solely because of handoff; missing, failed, incomplete, stale or mismatched evidence keeps approval `BLOCKED`. Only `$security-reviewer` may approve a publication-safety exception. Human review, consent and fresh pre-push checks remain separate.
 
 ## Working rules
 
