@@ -7,6 +7,14 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- Windows provider receipts now report the process supervisor's refusal
+  instead of a generic receipt construction error. For example, a missing
+  parser declaration records `E_PSV1_ARGV_CODEC_UNSUPPORTED`. The run
+  remains blocked and cannot authorize an action.
+- Managed Codex and Claude CLI launches now ask Python hooks to skip
+  bytecode writes. This keeps generated cache files out of installed
+  skill directories when the client forwards the setting. Hook commands
+  and trust settings stay unchanged.
 - From a Git project root, Codex can now update just the installed Lead
   with `--update-owned-lead`. Both project receipts must agree. The update
   preserves instructions, hooks and trust settings.

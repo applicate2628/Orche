@@ -974,7 +974,7 @@ def test_managed_delivery_rechecks_after_capture(tmp_path, monkeypatch, capsysbi
         reference.unlink()
 
     def intercept(*a, **kw):
-        started.append(client)
+        started.append((client, a[3].get("PYTHONDONTWRITEBYTECODE")))
         raise KeyboardInterrupt
 
     monkeypatch.setattr(owner, "run_provider_process", intercept)
@@ -993,7 +993,7 @@ def test_managed_delivery_rechecks_after_capture(tmp_path, monkeypatch, capsysbi
     monkeypatch.setattr(owner.RunCaptureLifecycle, "initialize", initialize)
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"private task")))
     assert validator.main([*args, str(tmp_path / "fresh.receipt")]) == 130
-    assert started == [client]
+    assert started == [(client, "1")]
 
 
 def test_rule_profile_extends_only_selected_routes_and_pins_switches(tmp_path, monkeypatch, capsysbinary):

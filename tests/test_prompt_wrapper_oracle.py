@@ -2720,7 +2720,13 @@ def test_windows_native_provider_refuses_before_prompt_capture_or_launch(
 
     assert code != 0
     failure = "PSV1-ARGV-ATTESTATION" if provider == "codex" else "PSV1-ARGV-CODEC-UNSUPPORTED"
-    assert failure in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert failure in captured.err
+    receipt = (tmp_path / f"native-{provider}.receipt").read_text(encoding="utf-8")
+    assert captured.out == receipt
+    result = owner.parse_provider_result(receipt)
+    assert result["token"] == "UNVERIFIED:E_" + failure.replace("-", "_")
+    assert result["status"] == "blocked" and result["gate"] == "none" and not result["authorizing"]
     assert calls == [f"resolve:{provider}", "auth"]
     assert not marker.exists()
 
@@ -2889,7 +2895,7 @@ def test_live_windows_native_provider_resolver_returns_typed_denial(
     capsys: pytest.CaptureFixture[str],
     provider: str,
 ) -> None:
-    """Without an accepted declaration, a live native executable stays zero-prompt."""
+    """Reject missing Claude and invalid explicit Codex declarations before reading a prompt."""
 
     resolution = owner.resolve_provider_command(provider)
     if (
@@ -2922,10 +2928,13 @@ def test_live_windows_native_provider_resolver_returns_typed_denial(
     code = owner.launch(
         provider,
         ["fixture", *_terminal_receipt_args(tmp_path, f"live-native-{provider}")],
+        # Omitting the Codex contract selects its accepted built-in declaration.
+        native_parser_contract=object() if provider == "codex" else None,
     )
 
     assert code != 0
-    assert "PSV1-ARGV-CODEC-UNSUPPORTED" in capsys.readouterr().err
+    failure = "PSV1-ARGV-ATTESTATION" if provider == "codex" else "PSV1-ARGV-CODEC-UNSUPPORTED"
+    assert failure in capsys.readouterr().err
 
 
 def test_path_discovered_provider_inside_physical_repository_is_rejected_before_sensitive_work(

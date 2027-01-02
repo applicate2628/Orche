@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 try:
     from process_supervision.process_runner import (
         CapturePolicyV1,
+        FAILURE_IDS as PROCESS_FAILURE_IDS,
         CodexStageProfileV1,
         EnvironmentRowV1,
         ExecutableBindingV1,
@@ -51,6 +52,7 @@ try:
 except ModuleNotFoundError:
     from scripts.process_supervision.process_runner import (
         CapturePolicyV1,
+        FAILURE_IDS as PROCESS_FAILURE_IDS,
         CodexStageProfileV1,
         EnvironmentRowV1,
         ExecutableBindingV1,
@@ -7310,6 +7312,9 @@ def build_minimal_provider_failure_line(
     safe_provider = provider if provider in EXTERNAL_PROVIDER_NAMES else "unknown"
     safe_model = model if isinstance(model, str) and _MODEL_TOKEN.fullmatch(model) else "unavailable"
     safe_effort = effort if effort in EFFORTS or effort == "unsupported" else "unspecified"
+    # Preserve only registered process failures in the V2 receipt grammar.
+    if isinstance(stable_id, str) and stable_id in PROCESS_FAILURE_IDS:
+        stable_id = "E_" + stable_id.replace("-", "_")
     safe_id = (
         stable_id
         if isinstance(stable_id, str)
@@ -8936,6 +8941,9 @@ def _launch_with_runner(
             )
 
     child_environment = dict(auth_configuration.child_environment)
+    if provider in {"codex", "claude"}:
+        # Keep Python hook imports read-only without changing trusted commands.
+        child_environment["PYTHONDONTWRITEBYTECODE"] = "1"
     if provider == "claude":
         child_environment["ORCHESTRARIUM_DISPATCHED_REVIEW"] = "1"
     elif provider == "codex":
