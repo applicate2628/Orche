@@ -2707,14 +2707,18 @@ def test_explicit_none_ledger_role_cannot_masquerade_as_roleless() -> None:
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows native parser preflight")
-@pytest.mark.parametrize("provider", ("claude", "codex"))
+@pytest.mark.parametrize("provider, origin", [
+    ("claude", None), ("codex", None),
+    ("claude", "accepted-operator"), ("claude", "installed-integration"),
+])
 def test_windows_native_provider_refuses_before_prompt_capture_or_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     provider: str,
+    origin: str | None,
 ) -> None:
-    """Missing Claude or explicit untrusted Codex declarations fail before prompt work."""
+    """Incomplete Claude bindings and untrusted Codex declarations fail before prompt work."""
 
     executable = tmp_path / f"{provider}.exe"
     executable.write_bytes(b"native-provider-fixture")
@@ -2761,14 +2765,20 @@ def test_windows_native_provider_refuses_before_prompt_capture_or_launch(
         lambda *_args, **_kwargs: calls.append("trust") or 0,
     )
 
+    inputs = {"native_parser_contract": object()} if provider == "codex" else {}
+    if origin:
+        inputs["native_parser_contract"] = owner.accept_windows_parser_contract(
+            family="msvcrt-v1", domain="wide-utf16-v1", codec="msvcrt-v1",
+            basis="inert fixture without a bound Claude image or settings", origin=origin,
+        )
     code = owner.launch(
         provider,
         ["fixture", *_terminal_receipt_args(tmp_path, f"native-{provider}")],
-        **({"native_parser_contract": object()} if provider == "codex" else {}),
+        **inputs,
     )
 
     assert code != 0
-    failure = "PSV1-ARGV-ATTESTATION" if provider == "codex" else "PSV1-ARGV-CODEC-UNSUPPORTED"
+    failure = "PSV1-ARGV-ATTESTATION" if provider == "codex" or origin else "PSV1-ARGV-CODEC-UNSUPPORTED"
     captured = capsys.readouterr()
     assert failure in captured.err
     receipt = (tmp_path / f"native-{provider}.receipt").read_text(encoding="utf-8")

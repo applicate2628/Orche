@@ -5,6 +5,16 @@ A dated entry is not a release tag, publication notice, or confirmation of a
 local installation. For the frozen pre-SDK baseline and later source changes, see
 [the version guide](docs/orchestrarium-2.0-plan.md#current-delivery-order-and-completed-work).
 
+## 2027-01-03
+
+- On Windows, staged rule delivery now checks file attributes before
+  opening a rule profile, instruction reference, projection, project
+  document, hook settings or Codex receipt for data. A placeholder or
+  a file that requires recall blocks the operation.
+- Managed Claude launches on Windows now reject a bare parser declaration
+  before starting the client. The explicit operator path still requires
+  the executable, final arguments and isolated settings to match.
+
 ## 2027-01-02
 
 - Managed Codex trust checks, ledger helpers and SDK workers on Windows

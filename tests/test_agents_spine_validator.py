@@ -1184,6 +1184,63 @@ def test_rule_profile_extends_only_selected_routes_and_pins_switches(tmp_path, m
     assert sys.stdin.buffer.tell() and not receipt.exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows native metadata")
+@pytest.mark.parametrize("case, attributes, tag", [
+    ("profile", 0x1020, 0), ("profile", 0x400020, 0), ("profile", 0x80420, 0x9000601A),
+    ("install", 0x1020, 0), ("launch", 0x400020, 0), ("settings", 0x80420, 0x9000601A),
+    ("document", 0x1020, 0), ("receipt", 0x400020, 0),
+])
+def test_remote_rule_inputs_refused_before_data_open(tmp_path, monkeypatch, case, attributes, tag):
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(VALIDATOR.parent))
+    import production_installer as installer
+
+    validator = load_module(VALIDATOR, "remote_rule_input")
+    from installation import ownership
+
+    path = tmp_path / (ownership.RECEIPT_NAME if case == "receipt" else "input.json")
+    path.write_bytes(b'{"version":1,"rules":[]}')
+    node = installer._WindowsBoundNode
+    enter, ordinary_open = node.__enter__, Path.open
+    inspected = []
+
+    def guarded_open(candidate, *args, **kwargs):
+        assert candidate != path, "opened unverified input by name"
+        return ordinary_open(candidate, *args, **kwargs)
+
+    def inspect(bound):
+        if bound.path == path:
+            assert bound.purpose == "readonly-metadata", "data handle opened before refusal"
+            inspected.append(bound.path)
+        return enter(bound)
+
+    monkeypatch.setattr(node, "__enter__", inspect)
+    monkeypatch.setattr(node, "attribute_tag_from_handle", staticmethod(lambda _: (attributes, tag)))
+    monkeypatch.setattr(Path, "open", guarded_open)
+    if case == "profile":
+        with pytest.raises(ValueError):
+            validator._rule_profile(path)
+    elif case == "document":
+        with pytest.raises(ValueError):
+            validator._project_preimages(tmp_path, {path.name: ""})
+    elif case == "receipt":
+        with pytest.raises(ValueError):
+            validator._staged_receipts(tmp_path, tmp_path, "", "")
+    elif case == "install":
+        with pytest.raises(ValueError):
+            validator.staged_install_documents(REPO_ROOT, Path(_dispatcher()), path)
+    elif case == "settings":
+        run = tmp_path / "run"
+        run.mkdir()
+        monkeypatch.setattr(validator, "_hook_directory", lambda _: (run, None))
+        with pytest.raises(ValueError):
+            validator._check_hook_settings(SimpleNamespace(check_hook_settings=path, project=run))
+    else:
+        assert validator.main(["--native-projection", _dispatcher(), "--check-projection", str(path)]) == 1
+    assert inspected == [path]
+
+
 def test_invalid_rule_profiles_never_release_text(tmp_path, monkeypatch, capsysbinary):
     monkeypatch.syspath_prepend(str(VALIDATOR.parent))
     validator = load_module(VALIDATOR, "invalid_profiles")

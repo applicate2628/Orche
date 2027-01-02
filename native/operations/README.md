@@ -429,6 +429,8 @@ installer templates separately.
   frame intact and include it in the transport size check.
 - On Windows, a trusted in-process operator can call the validator's
   `main(argv, claude_windows=binding)` for Claude review or resume.
+  Passing only `native_parser_contract` for Claude fails before launch
+  with `PSV1-ARGV-ATTESTATION`.
   Construct `provider_prompt.ClaudeWindowsLaunch` with an accepted operator
   parser contract, an absolute executable binding (path, size and SHA-256),
   the exact final argument tuple including `--setting-sources user`, and

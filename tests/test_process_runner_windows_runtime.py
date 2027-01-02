@@ -999,7 +999,9 @@ def test_post_eof_settlement_with_silent_owned_descendant(monkeypatch, mode) -> 
     delay = 0.5 if mode == "natural" else 30
     parent = (
         "import subprocess, sys;"
-        f"subprocess.Popen([sys.executable, '-c', 'import time; time.sleep({delay})'], "
+        # A Windows venv redirector would stay alive beside the sleeping child.
+        "child = getattr(sys, '_base_executable', None) or sys.executable;"
+        f"subprocess.Popen([child, '-c', 'import time; time.sleep({delay})'], "
         "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
     )
     events = []

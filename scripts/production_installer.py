@@ -10396,7 +10396,8 @@ def _preflight_native_regular_file(path: Path, relative: Path) -> bytes | None:
         or _is_reparse_metadata(metadata)
     ):
         raise ValueError(f"E_CREATE_ONLY_TYPE_COLLISION: {relative}")
-    return path.read_bytes()
+    with _held_local_input(path, metadata, metadata.st_size) as (payload, _):
+        return payload
 
 
 def _read_native_config_selection(config_path: Path, transaction: _InstallTransaction,
@@ -10953,41 +10954,57 @@ _RECALL_REQUIRED_ATTRIBUTES = 0x1000 | 0x400000
 
 
 @contextmanager
-def _held_receipt(path: Path, metadata: os.stat_result, limit: int):
+def _held_local_metadata(path: Path):
+    """Pin a Windows file and reject disguised placeholders before any data open."""
+    if os.name != "nt":
+        yield None
+        return
+    with _exposed_hook_snapshot_placeholders(), _WindowsBoundNode(path, purpose="readonly-metadata") as held:
+        attributes, tag = held.attribute_tag()
+        if tag or attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY
+                                | _RECALL_REQUIRED_ATTRIBUTES):
+            raise ValueError("invalid local input metadata")
+        yield held.proof, (attributes, tag)
+
+
+@contextmanager
+def _held_local_input(path: Path, metadata: os.stat_result, limit: int):
     """Keep the no-recall Windows binding through final identity and content checks."""
     if (not stat.S_ISREG(metadata.st_mode) or _is_reparse_metadata(metadata)
             or metadata.st_size > limit):
-        raise ValueError("invalid receipt metadata")
-
-    def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result = dict(pairs)
-        if len(result) != len(pairs):
-            raise ValueError("duplicate receipt key")
-        return result
+        raise ValueError("invalid local input metadata")
 
     with ExitStack() as resources:
         opened = None
         if os.name == "nt":
-            # Default lstat can disguise a placeholder. Inspect before data access.
-            resources.enter_context(_exposed_hook_snapshot_placeholders())
-            held = resources.enter_context(_WindowsBoundNode(path, purpose="readonly-metadata"))
-            attributes, tag = held.attribute_tag()
-            if tag or attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY
-                                    | _RECALL_REQUIRED_ATTRIBUTES):
-                raise ValueError("invalid receipt metadata")
+            expected = resources.enter_context(_held_local_metadata(path))
             opened = resources.enter_context(_WindowsBoundNode(path, purpose="readonly"))
-            if opened.proof != held.proof or opened.attribute_tag() != (attributes, tag):
-                raise ValueError("receipt identity")
+            if (opened.proof, opened.attribute_tag()) != expected:
+                raise ValueError("local input identity")
             observed = opened.python_metadata()
             if not os.path.samestat(metadata, observed) or observed.st_size != metadata.st_size:
-                raise ValueError("receipt identity")
+                raise ValueError("local input identity")
             stream = os.fdopen(opened.descriptor, "rb", closefd=False)
         else:
             stream = path.open("rb")
         with stream:
             payload = stream.read(limit + 1)
         if len(payload) > limit:
-            raise ValueError("oversized receipt")
+            raise ValueError("oversized local input")
+        if len(payload) != metadata.st_size:
+            raise ValueError("local input changed during read")
+        yield payload, opened
+
+
+@contextmanager
+def _held_receipt(path: Path, metadata: os.stat_result, limit: int):
+    def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate receipt key")
+        return result
+
+    with _held_local_input(path, metadata, limit) as (payload, opened):
         record = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_pairs)
         yield payload, record, opened
 

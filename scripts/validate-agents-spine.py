@@ -447,19 +447,24 @@ def _claude_candidate(inventory: dict, client: str | None = None, shared: str | 
     return "".join(lines)
 
 
+def _read_control_input(path: Path, limit: int) -> bytes:
+    """Only ordinary local inputs can steer instruction projection or delivery."""
+    from production_installer import _contains_reparse, _held_local_input
+
+    path = path.absolute()
+    if ".." in path.parts or _contains_reparse(path):
+        raise ValueError("expected an ordinary local control file")
+    with _held_local_input(path, path.lstat(), limit) as (raw, _):
+        return raw
+
+
 def _rule_profile(path: Path | None) -> dict:
     """Read an explicit operator input only. There is no project or home discovery."""
-    from production_installer import _contains_reparse
     from sdk_execution.contracts import strict_json
 
     if path is None:
         return {"version": 1, "rules": []}
-    if ".." in path.parts or _contains_reparse(path.absolute()) or not path.is_file():
-        raise ValueError("expected a regular rule profile")
-    with path.open("rb") as stream:
-        raw = stream.read(1_048_577)
-    if len(raw) > 1_048_576:
-        raise ValueError("rule profile exceeds request limit")
+    raw = _read_control_input(path, 1_048_576)
     profile = strict_json(raw.decode("utf-8"))
     if not isinstance(profile, dict):
         raise ValueError("expected a rule profile object")
@@ -577,9 +582,8 @@ def staged_install_documents(root: Path, dispatcher: Path, reference: Path) -> t
         raise ValueError("invalid governance spine")
     bundle, _, _ = _project_instructions(root, dispatcher)
     encoded = _projection_bytes(bundle)
-    with reference.open("rb") as stream:
-        if stream.read(len(encoded) + 1) != encoded:
-            raise ValueError("stale staged instruction reference")
+    if _read_control_input(reference, len(encoded) + 1) != encoded:
+        raise ValueError("stale staged instruction reference")
     return _staged_codex_pair(bundle)
 
 
@@ -590,7 +594,7 @@ _CODEX_INSTRUCTION_LIMIT = 32 * 1024
 def _staged_receipts(home: Path, project: Path, base: str, notice: str) -> tuple[dict[Path, tuple], dict[str, tuple[str, ...]]]:
     """Observe both installed claims. A launch pin alone only identifies text."""
     from installation import configuration, ownership
-    from production_installer import _InstallTransaction, _claude_document_context
+    from production_installer import _InstallTransaction, _claude_document_context, _held_local_metadata
 
     reader = _InstallTransaction([], enabled=False)
     observed = {}
@@ -601,18 +605,19 @@ def _staged_receipts(home: Path, project: Path, base: str, notice: str) -> tuple
     ):
         path = folder / ownership.RECEIPT_NAME
         parents = reader._capture_readonly_parents(path, (), ordinary_only=True)
-        node = reader._capture_node(path, metadata_only=True)
-        if node.kind != "file":
-            raise ValueError("expected ordinary staged Codex receipt")
-        with reader._copy_reference(path, node) as (fd, _):
-            info = os.fstat(fd)
-            if info.st_nlink != 1 or info.st_size > ownership.MAX_BYTES:
-                raise ValueError("invalid staged Codex receipt storage")
-            with os.fdopen(fd, "rb", closefd=False) as stream:
-                raw = stream.read(ownership.MAX_BYTES + 1)
-            if (len(raw) != info.st_size or os.fstat(fd).st_nlink != 1
-                    or reader._capture_node(path, metadata_only=True) != node):
-                raise ValueError("staged Codex receipt changed during read")
+        with _held_local_metadata(path) as local:
+            node = reader._capture_node(path, metadata_only=True)
+            if node.kind != "file" or (local is not None and local[0] != node.native_proof):
+                raise ValueError("expected ordinary staged Codex receipt")
+            with reader._copy_reference(path, node) as (fd, _):
+                info = os.fstat(fd)
+                if info.st_nlink != 1 or info.st_size > ownership.MAX_BYTES:
+                    raise ValueError("invalid staged Codex receipt storage")
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    raw = stream.read(ownership.MAX_BYTES + 1)
+                if (len(raw) != info.st_size or os.fstat(fd).st_nlink != 1
+                        or reader._capture_node(path, metadata_only=True) != node):
+                    raise ValueError("staged Codex receipt changed during read")
         reader._assert_readonly_parents(parents)
         record = ownership.decode_record(raw, "codex", scope)
         digest = configuration.block_digest(document, "codex", _claude_document_context)
@@ -876,16 +881,13 @@ def _hook_binding(args, event: dict, encoded: bytes) -> tuple[Path, str]:
 
 def _check_hook_settings(args) -> str:
     """Recognize the isolated probe's exact pair, without running either command."""
-    from production_installer import _contains_reparse
     from sdk_execution.contracts import json_text, strict_json
 
     run, _ = _hook_directory(args)
     path = args.check_hook_settings
-    if (not path.is_absolute() or ".." in path.parts or path.is_relative_to(args.project)
-            or _contains_reparse(path) or not path.is_file() or any(run.iterdir())):
+    if not path.is_absolute() or path.is_relative_to(args.project) or any(run.iterdir()):
         raise ValueError("expected private settings and a fresh hook directory")
-    with path.open("rb") as stream:
-        raw = stream.read(65537)
+    raw = _read_control_input(path, 65536)
     settings = strict_json(raw.decode("utf-8"), max_bytes=65536)
     # Match a single launcher spelling. Do not tokenize or evaluate shell input.
     paths = [Path(sys.executable), Path(__file__).resolve(), args.native_projection,
@@ -1182,9 +1184,8 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         bundle = {key: bundle[key] for key in ("rule_catalog", "routes", "retrieval_only")}
     encoded = _projection_bytes(bundle)
     if args.check_projection:
-        with args.check_projection.open("rb") as stream:
-            # Allow inspection of expanded edits up to twice the current bundle.
-            actual = stream.read(2 * len(encoded))
+        # Allow inspection of expanded edits up to twice the current bundle.
+        actual = _read_control_input(args.check_projection, 2 * len(encoded))
         if actual != encoded:
             try:
                 other = json.loads(actual)

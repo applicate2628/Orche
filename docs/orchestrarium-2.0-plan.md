@@ -1333,6 +1333,13 @@ A separate dry run failed with `PSV1-TREE-SETTLEMENT`. Keep it blocked
 and collect the first settlement cause locally on recurrence. A successful
 retry cannot explain the earlier failure.
 
+On 3 January, eight isolated Codex 0.180.0 resume attempts at
+`76bc15be` completed with an empty process tree and closed resources.
+The updated input checks also passed one review and one resume. Each
+request delivered all seven expected markers once. The loopback responder
+returned a synthetic, non-authorizing decision. These runs exercised
+the client without a model and did not reproduce the settlement failure.
+
 **Remaining acceptance.** Qualify ordinary review and resume, including
 interrupted requests and recovery in the actual user profile. Verify
 trusted hook registration, missing handlers,

@@ -8781,6 +8781,9 @@ def _launch_with_runner(
         except OSError:
             return reserved_failure("E_EXTERNAL_PROVIDER_EXECUTABLE_INVALID")
         provider_args = list(CodexStageProfileV1.args)
+    if provider == "claude" and native_parser_contract is not None:
+        # A bare declaration binds neither the image nor the settings and final flags.
+        return reserved_failure("PSV1-ARGV-ATTESTATION")
     if claude_windows is not None:
         # Compare after the wrapper has supplied its own settings arguments.
         if len(command) != 1 or tuple(provider_args) != claude_windows.arguments:
