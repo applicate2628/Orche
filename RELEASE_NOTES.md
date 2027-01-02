@@ -7,6 +7,15 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- Claude installation once again validates the prompt wrapper, staged
+  hook checks and SDK receipt handlers against the same source revision.
+  Stale or modified transport files still block installation.
+
+- Codex Lead updates now check the canonical receipt before reading the
+  installed Lead tree. Preview and apply reject oversized or reparse-point
+  receipts without opening their contents. Existing ownership checks still
+  apply to every update.
+
 - Windows provider receipts now report the process supervisor's refusal
   instead of a generic receipt construction error. For example, a missing
   parser declaration records `E_PSV1_ARGV_CODEC_UNSUPPORTED`. The run

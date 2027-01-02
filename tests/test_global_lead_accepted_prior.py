@@ -2167,8 +2167,9 @@ def test_lead_receipt_commit_accepts_published_directory_metadata_drift(
     assert all(not path.exists() for path in created_temporaries)
 
 
+@pytest.mark.parametrize("replace_directory", [True, False], ids=["published", "in-place"])
 def test_lead_receipt_rollback_restores_after_published_directory_metadata_drift(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, replace_directory
 ) -> None:
     if os.name != "nt":
         pytest.skip("Windows directory attribute binding")
@@ -2191,6 +2192,11 @@ def test_lead_receipt_rollback_restores_after_published_directory_metadata_drift
     old_metadata = (skills / "lead").stat()
     old_mode_and_attributes = old_metadata.st_mode, old_metadata.st_file_attributes
     (source / "lead" / "SKILL.md").write_bytes(b"new version")
+    if replace_directory:
+        # Content-only upgrades keep the installed directory and its access policy.
+        addition = source / "lead" / "new-parent"
+        addition.mkdir()
+        (addition / "member.txt").write_bytes(b"new member")
     plan = installer._preflight_canonical_skills(source, skills, root=ROOT, global_install=True)
     lead = skills / "lead"
     changed = []
@@ -2199,6 +2205,7 @@ def test_lead_receipt_rollback_restores_after_published_directory_metadata_drift
     def fail_after_publish_then_drift(owner, relative, *args, **kwargs):
         result = original_replace(owner, relative, *args, **kwargs)
         if owner.anchor / relative == lead:
+            assert os.path.samestat(old_metadata, lead.stat()) is not replace_directory
             changed.append((lead, _flip_directory_binding_attributes(installer, lead)))
             raise RuntimeError("injected after lead metadata drift")
         return result
@@ -2220,7 +2227,12 @@ def test_lead_receipt_rollback_restores_after_published_directory_metadata_drift
         assert _tree_bytes(skills) == before
         assert receipt.read_bytes() == receipt_before
         restored = installer._InstallTransaction([], enabled=False)._capture_node(lead)
-        assert (restored.python_identity[2], restored.python_identity[3]) == old_mode_and_attributes
+        if replace_directory:
+            assert (restored.python_identity[2], restored.python_identity[3]) == old_mode_and_attributes
+        else:
+            # Roll back the file write without undoing a third party's directory change.
+            assert restored.python_identity == changed[-1][1][1].python_identity
+            assert restored.native_proof == changed[-1][1][1].native_proof
         assert sibling.read_bytes() == b"protected sibling"
     finally:
         installer._discard_canonical_skills_plan(plan)

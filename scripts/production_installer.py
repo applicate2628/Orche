@@ -10952,11 +10952,14 @@ def _read_lead_receipt(path: Path) -> tuple[bytes, tuple[int, int, int, int], st
         metadata = path.lstat()
     except FileNotFoundError:
         return None
-    if not stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode) or _is_reparse_metadata(metadata):
+    limit = 256
+    if (not stat.S_ISREG(metadata.st_mode) or _is_reparse_metadata(metadata)
+            or metadata.st_size > limit):
         raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID")
     try:
-        payload = path.read_bytes()
-        if len(payload) > 256:
+        with path.open("rb") as stream:
+            payload = stream.read(limit + 1)
+        if len(payload) > limit:
             raise ValueError("oversized receipt")
         def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
             result = dict(pairs)
@@ -10976,9 +10979,9 @@ def _read_lead_receipt(path: Path) -> tuple[bytes, tuple[int, int, int, int], st
     identity = (metadata.st_dev, metadata.st_ino, metadata.st_mode,
                 getattr(metadata, "st_file_attributes", 0))
     current = path.lstat()
-    if (current.st_dev, current.st_ino, current.st_mode, current.st_size, current.st_mtime_ns) != (
-        metadata.st_dev, metadata.st_ino, metadata.st_mode, metadata.st_size, metadata.st_mtime_ns
-    ):
+    if ((current.st_dev, current.st_ino, current.st_mode,
+         getattr(current, "st_file_attributes", 0)) != identity
+            or current.st_size != metadata.st_size or current.st_mtime_ns != metadata.st_mtime_ns):
         raise ValueError("E_CANONICAL_LEAD_RECEIPT_INVALID")
     return payload, identity, record["treeSha256"], record["schema"]
 
@@ -17213,7 +17216,6 @@ def _update_owned_lead(root: Path, args: argparse.Namespace) -> int:
     try:
         projection = _selected_lead_projection(alias, lead)
         read_transaction = _InstallTransaction([], enabled=False)
-        supplier = _bind_selected_lead_role_supplier(root, read_transaction)
         reader = _CreateOnlyMutablePath(home, read_transaction, dry_run=True)
         skills_reader = _canonical_agents_writer(authority, reader)
         bindings = _provider_payload_bindings(root, "codex", mode, target, read_transaction, (skills_reader,))
@@ -17257,15 +17259,16 @@ def _update_owned_lead(root: Path, args: argparse.Namespace) -> int:
                 except (OSError, ValueError) as exc:
                     raise _InstallFailure("E_PROVIDER_RECEIPT_DRIFT", "verify", exc) from exc
 
-        observed = _admitted_tree_manifest(read_transaction, lead, ignore_runtime_cache=True)
         try:
             previous = _read_lead_receipt(skills / _LEAD_RECEIPT_NAME)
         except ValueError as exc:
             raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify", exc) from exc
         if previous is None or previous[3] != _LEAD_RECEIPT_SCHEMA:
             raise _InstallFailure("E_PROVIDER_RECEIPT_INVALID", "verify")
+        observed = _admitted_tree_manifest(read_transaction, lead, ignore_runtime_cache=True)
         if _tree_manifest_sha256(observed) != previous[2]:
             raise _InstallFailure("E_CANONICAL_SKILLS_RECEIPT_DRIFT", "verify")
+        supplier = _bind_selected_lead_role_supplier(root, read_transaction)
         selected_role_files = ()
         choice = {}
         if supplier is not None or old is None:

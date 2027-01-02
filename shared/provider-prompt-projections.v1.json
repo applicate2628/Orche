@@ -9,7 +9,7 @@
     },
     "provider_prompt.py": {
       "source": "scripts/provider_prompt.py",
-      "sha256": "0b9bf8bbd4c1a676c4422dfc49f1620e6cdb92283aaec312cc12103cba32e81e",
+      "sha256": "da35949f6601dfae04f9f831b98bf5c84949693932cd4bf9d36c9b476b69ba43",
       "destination": "scripts/provider_prompt.py"
     },
     "process_supervision/process_runner.py": {
@@ -149,13 +149,13 @@
     },
     "sdk_execution/receiving.py": {
       "source": "scripts/sdk_execution/receiving.py",
-      "sha256": "b7ccd2143126734f17a11926b312f86e623f50230fc6a5b53e4d09e78332cf1f",
+      "sha256": "656abfe625c58c4a489589cc462db66f6ee7fac1901ef82b43c7259408296984",
       "destination": "scripts/sdk_execution/receiving.py"
     },
     "sdk_execution/runtime.py": {
       "source": "scripts/sdk_execution/runtime.py",
       "destination": "scripts/sdk_execution/runtime.py",
-      "sha256": "75d934335130a4cd1970acfae114a00bde1bd413b6c77fb826678107fb5800fe"
+      "sha256": "e9c90ae9ef62d17bbf79a234b5602d6ddfeb26790cbf6cfa4a981ac8bb4ad3fb"
     },
     "sdk_execution/worker.py": {
       "source": "scripts/sdk_execution/worker.py",
@@ -169,7 +169,7 @@
     },
     "process_supervision/codex_stages.py": {
       "source": "scripts/process_supervision/codex_stages.py",
-      "sha256": "262293bc856d4a4a53d6cf70c41c4a049a6fce88dd2d33c1932421766f5de4b4",
+      "sha256": "bfc0622a53c5732fe761d939824937014153890334910d17e63115758c69e706",
       "destination": "scripts/process_supervision/codex_stages.py"
     }
   }
