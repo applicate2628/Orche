@@ -7,6 +7,12 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- Managed Codex trust checks, ledger helpers and SDK workers on Windows
+  now use the canonical path of the current Python interpreter when a
+  version manager redirects its parent directory. The process runner
+  rejects an interpreter that changes location or file identity after
+  binding. Argument verification and bytecode suppression remain enabled.
+
 - On Windows, skill updates now check native receipt attributes before
   reading data. They refuse hidden placeholders and files that require
   recall, even without a tag. The installer holds the file through the

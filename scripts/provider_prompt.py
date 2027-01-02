@@ -46,6 +46,7 @@ try:
         SettlePolicyV1,
         WindowsParserContractV1,
         accept_windows_parser_contract,
+        is_current_python_image,
         resolve_executable_identity,
         write_all_bytes,
     )
@@ -66,6 +67,7 @@ except ModuleNotFoundError:
         SettlePolicyV1,
         WindowsParserContractV1,
         accept_windows_parser_contract,
+        is_current_python_image,
         resolve_executable_identity,
         write_all_bytes,
     )
@@ -6240,9 +6242,7 @@ def provider_windows_argv_profile_id(
     """Select one sealed runner profile without constructing observed evidence."""
     if os.name != "nt":
         return None
-    if os.path.normcase(os.path.abspath(executable)) == os.path.normcase(
-        os.path.abspath(sys.executable)
-    ):
+    if is_current_python_image(executable):
         return "python-validator-json-echo-v1"
     if provider == "kimi":
         return KIMI_WINDOWS_PROFILE_V1.profile_id

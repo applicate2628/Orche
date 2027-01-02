@@ -1323,9 +1323,19 @@ use. A successful model reply cannot establish how the child decoded its
 arguments. Both isolated Codex 0.180.0 hook scopes passed required trust
 and firing checks again with all eight monitored inputs unchanged.
 
+On [c7953b88](https://github.com/applicate2628/Orche/commit/c7953b88e08221e02e785da9bd8956096be51eda),
+an isolated Codex 0.180.0 resume with local Qwen4 IQ4_XS also stopped
+during commit. Both requests delivered all eight parts once in order.
+The 723-byte prefix was unreadable as a result and could not be reused.
+The fresh 1,447-byte receipt matched stdout and returned REVISE without
+authority. All eight monitored inputs were restored on both attempts.
+A separate dry run failed with `PSV1-TREE-SETTLEMENT`. Keep it blocked
+and collect the first settlement cause locally on recurrence. A successful
+retry cannot explain the earlier failure.
+
 **Remaining acceptance.** Qualify ordinary review and resume, including
-interrupted requests, commit interruption on Codex and the user-profile
-recovery path. Verify trusted hook registration, missing handlers,
+interrupted requests and recovery in the actual user profile. Verify
+trusted hook registration, missing handlers,
 stale sessions, assistant clients, repeat installation and rollback.
 For oversized actions, qualify staged retrieval with evidence for every
 required procedure before enabling the effect. Keep the current limits

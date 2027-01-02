@@ -168,7 +168,10 @@ def _policy(runner, limit: int = 1024 * 1024):
 
 
 def _request(runner, argv: tuple[str, ...], *, limit: int = 1024 * 1024, diagnostic=None, deadline=8.0):
-    executable = Path(sys.executable).resolve()
+    executable = Path(sys.executable).resolve(strict=True)
+    if argv[0] == sys.executable:
+        # Bind the Python fixture to the same image in argv and resolved_executable.
+        argv = (str(executable), *argv[1:])
     rows = tuple(
         runner.EnvironmentRowV1(name, os.environ[name])
         for name in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if name in os.environ

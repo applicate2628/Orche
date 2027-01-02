@@ -513,6 +513,33 @@ def test_kimi_profile_rejects_argv_mutation_between_admit_and_consume(tmp_path: 
         _release(owner, lifecycle)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows worker image binding")
+def test_worker_rejects_replaced_interpreter_at_same_path(tmp_path, monkeypatch):
+    image = tmp_path.resolve() / "python.exe"
+    image.write_bytes(b"fixture only")
+    monkeypatch.setattr(sys, "executable", str(image))
+    module = _load_runner()
+    assert module.SdkWorkerWindowsProfileV1.build_argv()[0] == str(image)
+    # Reject a redirect on the executable even if it resolves to the pinned image.
+    link = image.with_name("alias.exe")
+    with monkeypatch.context() as patch:
+        from types import SimpleNamespace
+        leaf = SimpleNamespace(st_mode=image.stat().st_mode, st_file_attributes=0x400)
+        original, resolve = Path.lstat, Path.resolve
+        patch.setattr(Path, "lstat", lambda path: leaf if path == link else original(path))
+        patch.setattr(Path, "resolve", lambda path, **kw: image if path == link else resolve(path, **kw))
+        patch.setattr(sys, "executable", str(link))
+        assert not module.is_current_python_image(image)
+    replacement = image.with_name("another.exe")
+    replacement.write_bytes(image.read_bytes())
+    replacement.replace(image)
+    for build in (module.SdkWorkerWindowsProfileV1.build_argv,
+                  module.SdkWorkerWindowsProfileV1.build_metadata_probe_argv):
+        with pytest.raises(module.ProcessSupervisionError) as error:
+            build()
+        assert error.value.failure_id == "PSV1-EXECUTABLE-UNRESOLVED"
+
+
 @pytest.mark.skipif(os.name != "nt", reason="real Windows argv probe contract")
 def test_python_profile_uses_real_child_json_argv_echo() -> None:
     """A real child, not the request builder, must establish Python argv equality."""
