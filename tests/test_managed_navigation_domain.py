@@ -774,3 +774,107 @@ def test_managed_ordinary_later_append_refuses_before_writer(tmp_path, mode):
         assert path.read_bytes() == observed
         assert not (item / "agent-runs.jsonl.lock").exists()
         assert not domain.archive.exists()
+
+
+@pytest.mark.parametrize("mode", ["success", "unknown-after", "archive-replaced", "link-replaced-before"])
+def test_managed_supersession_contributes_actual_current_source_changes(tmp_path, mode):
+    import base64
+    import hashlib
+    from test_mutate_work_item import successor_binding_bytes, successor_link_inventory_bytes
+
+    module = load_module()
+    root = tmp_path / "managed"
+    (root / "work-items").mkdir(parents=True)
+    slug = "independent-bug"
+    instant = "2026-09-10T08:02:00Z"
+    operation = "managed-supersession"
+    digest = lambda data: hashlib.sha256(data).hexdigest()
+    with module._managed_navigation_domain(root, "closing", INSTANT):
+        domain = module._CURRENT_MANAGED_NAVIGATION.get()
+        consumer = _seed_managed(module, root)
+        module.update_status(root, "navigation-owner",
+            consumer.read_bytes() + b"\nRelated: bug:independent-bug\n")
+        source = root / "work-items/bugs" / f"{slug}.md"
+        source_before = source.read_bytes()
+        consumer_before = consumer.read_bytes()
+        consumer_after = consumer_before.replace(
+            b"bug:independent-bug", b"external-bug-registry#bug:accepted-successor")
+        successor = root / "receiving-registry/accepted-successor.md"
+        successor.parent.mkdir()
+        successor_bytes = b"id: accepted-successor\nstatus: accepted\n"
+        successor.write_bytes(successor_bytes)
+        binding = successor_binding_bytes(slug, successor_bytes, operation)
+        if mode == "success":
+            decision = json.loads(binding)
+            decision["acceptanceEvidence"] += " Historical decision mentions work-item:closing."
+            binding = json.dumps(decision).encode("utf-8")
+        inventory = successor_link_inventory_bytes(slug, source_before, binding, operation, [
+            {"path": consumer.relative_to(root).as_posix(),
+             "beforeSha256": digest(consumer_before), "afterSha256": digest(consumer_after),
+             "afterBytesBase64": base64.b64encode(consumer_after).decode("ascii")}])
+        readme = root / "work-items/README.md"
+        args = (root, slug, successor, binding, instant, inventory,
+                digest(source_before), digest(readme.read_bytes()), operation)
+        if mode == "link-replaced-before":
+            from unittest.mock import patch
+            prepare = module._prepare_bug_supersession_links
+
+            def replace_after_capture(*call_args, **call_kwargs):
+                plans = prepare(*call_args, **call_kwargs)
+                replacement = consumer.with_suffix(".replacement")
+                replacement.write_bytes(consumer_before)
+                os.replace(replacement, consumer)
+                return plans
+
+            with patch.object(module, "_prepare_bug_supersession_links", replace_after_capture):
+                settled = module.supersede_current_bug(*args)
+            assert domain.invalid
+            assert not source.exists() and consumer.read_bytes() == consumer_after
+            with pytest.raises(module.LifecycleError, match="managed"):
+                module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+            assert (root / "work-items/active/closing").is_dir()
+            assert successor.read_bytes() == successor_bytes
+            return
+        settled = module.supersede_current_bug(*args)
+        archive = root / settled["archivePath"]
+        receipt = archive.with_name(f"{slug}.supersession-receipt.json")
+        assert not source.exists() and consumer.read_bytes() == consumer_after
+        assert archive.is_file() and receipt.is_file()
+        assert module.supersede_current_bug(*args) == settled  # exact replay: no new contribution
+        domain.verify()
+        assert source not in domain.files
+        assert domain.files[consumer][0] == consumer_after
+        assert domain.files[archive][0] == archive.read_bytes()
+        assert domain.files[receipt][0] == receipt.read_bytes()
+        if mode == "unknown-after":
+            unknown = consumer.with_name("unowned.md")
+            unknown.write_bytes(b"Related: work-item:closing\n")
+        elif mode == "archive-replaced":
+            replacement = archive.with_suffix(".replacement")
+            replacement.write_bytes(archive.read_bytes())
+            os.replace(replacement, archive)
+        if mode != "success":
+            with pytest.raises(module.LifecycleError, match="managed"):
+                module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+            assert (root / "work-items/active/closing").is_dir()
+            assert not (root / "work-items/archive/2026-10/closing").exists()
+        else:
+            from unittest.mock import patch
+            archive_before, receipt_before = archive.read_bytes(), receipt.read_bytes()
+            assert b"work-item:closing" in archive_before and b"work-item:closing" in receipt_before
+            select = domain.candidates
+            observed = []
+
+            def observe_candidates(*call_args):
+                paths = select(*call_args)
+                observed.append(paths)
+                return paths
+
+            with patch.object(domain, "candidates", observe_candidates):
+                closed = module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+            assert len(observed) == 1 and archive not in observed[0] and receipt not in observed[0]
+            assert closed == root / "work-items/archive/2026-10/closing"
+            assert b"../../archive/2026-10/closing/status.md?q=1#anchor" in consumer.read_bytes()
+            assert b"external-bug-registry#bug:accepted-successor" in consumer.read_bytes()
+            assert archive.read_bytes() == archive_before and receipt.read_bytes() == receipt_before
+        assert successor.read_bytes() == successor_bytes

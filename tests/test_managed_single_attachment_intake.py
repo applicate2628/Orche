@@ -54,7 +54,7 @@ def _single_fixture(mode="selected"):
     return body, json.dumps(assessment).encode("utf-8")
 
 
-def _selected_writer(module, root, body, report_bytes, *, full=False):
+def _selected_writer(module, root, body, report_bytes, *, full=False, report_ref=REPORT):
     # Actual candidate/start/status/bug producer, actual one-member report.
     if full:
         _seed_managed(module, root)
@@ -64,7 +64,8 @@ def _selected_writer(module, root, body, report_bytes, *, full=False):
     payload = item / REF
     payload.parent.mkdir(parents=True)
     payload.write_bytes(body)
-    report = item / REPORT
+    report = item / report_ref
+    report.parent.mkdir(parents=True, exist_ok=True)
     report.write_bytes(report_bytes)
     digest = hashlib.sha256(report_bytes).hexdigest()
     ledger = module._agent_run_ledger_module()
@@ -72,7 +73,7 @@ def _selected_writer(module, root, body, report_bytes, *, full=False):
         "--work-item", str(item), "append",
         "--role", "knowledge-archivist", "--execution-role", "internal",
         "--status", "completed", "--gate", "PASS", "--event-kind", "standalone",
-        "--run-id", RUN, "--scope", REF, "--artifact", REPORT,
+        "--run-id", RUN, "--scope", REF, "--artifact", report_ref,
         "--artifact-revision", digest,
         "--started-at", "2026-10-04T00:00:00Z",
         "--updated-at", "2026-10-04T00:00:05Z",
@@ -270,3 +271,39 @@ def _run_single_revision_case(tmp_path):
         assert (item / "agent-runs.jsonl").read_bytes() == ledger_before
         assert payload.read_bytes() == replacement and report.read_bytes() == report_bytes
         print(json.dumps({"changedMemberRefused": True, "selectedBytesExact": True, **readings}))
+
+
+def test_managed_and_ordinary_keep_live_nested_archive_report(tmp_path):
+    body, original_report = _single_fixture()
+    review = json.loads(original_report)
+    review["relationshipEvidence"] += " The report itself discusses work-item:closing."
+    report_bytes = json.dumps(review).encode("utf-8")
+    root = tmp_path / "managed"
+    (root / "work-items").mkdir(parents=True)
+    module = load_module()
+    with module._managed_navigation_domain(root, "closing", INSTANT):
+        item, payload, report, ledger, args = _selected_writer(
+            module, root, body, report_bytes, full=True, report_ref="archive/single-assessment.json")
+        assert module._managed_retained_group_append(root, args)
+        domain = module._CURRENT_MANAGED_NAVIGATION.get()
+        assert domain.files[report][0] == report_bytes
+        relocation = ("active/closing", "archive/2026-10/closing")
+        active = root / "work-items/active/closing"
+        scan = module._incoming_link_result
+        ordinary = scan(root, {active}, "work-item:closing", mutable_consumers_only=True,
+                        strict_consumer_reads=True, retained_relocation=relocation)
+        nested = report.relative_to(root / "work-items").as_posix()
+        assert any(row["consumer"] == nested for row in ordinary["references"])
+        managed = []
+
+        def observe(*call_args, **call_kwargs):
+            result = scan(*call_args, **call_kwargs)
+            if call_kwargs.get("_managed_navigation") is domain:
+                managed.append(result["references"])
+            return result
+
+        with patch.object(module, "_incoming_link_result", observe):
+            closed = module.close_item(root, "closing", closure(INSTANT).encode(), INSTANT)
+        assert closed == root / "work-items/archive/2026-10/closing"
+        assert managed == [ordinary["references"]]
+        assert report.read_bytes() == report_bytes and payload.read_bytes() == body

@@ -1621,6 +1621,8 @@ class LifecycleTransaction:
                                 raise LifecycleError("WI-LIFECYCLE-EFFECT", "native move cannot redefine archive meaning")
             elif kind == "chain":
                 selected = any(intersects(p) for p, _identity in value.participants)
+            elif kind == "retained-address":
+                selected = intersects(Path(value.path))
             else:
                 p = value.path if kind == "file" else value[1].path if kind == "intent" else value[0] if kind in {"node", "membership"} else value
                 selected = intersects(p)
@@ -1845,6 +1847,11 @@ class LifecycleTransaction:
             return value
         def rows(kind, value):
             if kind in {"owned-effect", "integrity-failure"}:
+                return ((kind, value),)
+            if kind == "retained-address":
+                # A retained address qualifies the same physical object and
+                # spelling, never a newly relocated or replacement object.
+                _verify_project_binding_evidence(((kind, value),), "WI-LIFECYCLE-EFFECT")
                 return ((kind, value),)
             if kind == "file":
                 result = file(value)
@@ -5989,7 +5996,8 @@ class _ManagedNavigationDomain:
 
     def prepare_writer(self, function):
         name = function.__name__
-        if (name not in {"create_candidate", "start_item", "update_status", "create_current_bug_record"}
+        if (name not in {"create_candidate", "start_item", "update_status", "create_current_bug_record",
+                         "supersede_current_bug"}
                 or getattr(globals().get(name), "__wrapped__", None) is not function):
             return False
         self.verify()
@@ -6020,7 +6028,37 @@ class _ManagedNavigationDomain:
             bugs = self.work_items / "bugs"
             writes[bugs / f"{slug}.md"] = arguments.arguments["record_data"]
             added = (bugs,)
+        elif function.__name__ == "supersede_current_bug":
+            # The actual transition contributes inside its physical transaction.
+            # A stock exact replay must leave the already observed domain intact.
+            self.verify()
+            return
         self._advance(writes, removals, added)
+
+    def prepare_bug_supersession(self, source, links):
+        self.verify()
+        transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        request = transaction._selected_ledger_request if transaction is not None else None
+        if (transaction is None or transaction.repository_root != self.root
+                or request is None or request[0] is not supersede_current_bug.__wrapped__):
+            self._fail("managed bug supersession has no selected physical writer")
+        snapshots = (source, *(row["capture"] for row in links))
+        for snapshot in snapshots:
+            revision = _managed_navigation_revision(snapshot.path)
+            if (self.files.get(snapshot.path) != (snapshot.data, revision)
+                    or snapshot.identity != revision[0].identity
+                    or tuple((path.as_posix(), identity) for path, identity in snapshot.parent_chain.participants)
+                        != revision[0].parents):
+                self._fail("managed bug supersession preimage is not an enrolled current source")
+        transaction.observe_retained_inputs(snapshots)
+
+    def record_bug_supersession(self, source, archive, receipt, source_after, links, receipt_after, settled, expected):
+        if settled != expected:
+            self._fail("managed bug supersession lacks the exact stock settlement")
+        writes = {row["path"]: row["after"] for row in links}
+        writes.update({archive: source_after, receipt: receipt_after})
+        self._advance(writes, (source.path,), (archive.parent.parent, archive.parent))
+        _CURRENT_LIFECYCLE_TRANSACTION.get().verify()
 
     def begin_close(self, root, slug, instant, transaction):
         if root != self.root or slug != self.slug or instant != self.instant or self.close_transaction is not None:
@@ -6035,12 +6073,15 @@ class _ManagedNavigationDomain:
                                   self.archive.relative_to(work_items).as_posix())):
             self._fail("managed incoming projection escaped its selected owner")
         self.verify()
-        # Every text postimage, including actual group report, owner ledger
+        # Every current text postimage, including actual group report, owner ledger
         # and custody/association, remains an ordinary navigation candidate.
         # Exact individually or group-reviewed opaque members have revisions only,
         # never text bodies.
         candidates = []
         for path, (data, _revision) in self.files.items():
+            # The stock mutable incoming scan never edits archived consumers.
+            if _registered_archive_relative(path.relative_to(work_items).as_posix(), work_items=work_items):
+                continue
             try:
                 observed = _incoming_attachment_kind(data)
                 if observed.identity is not None or observed.cause is not None:
@@ -15258,8 +15299,9 @@ def _close_link_consumer_descriptor(relative: str) -> tuple[str, str, Category |
     """Describe a normalized current URI consumer without consulting live state."""
     if (not isinstance(relative, str) or not relative or "\\" in relative
         or PurePosixPath(relative).is_absolute()
-        or any(part in {"", ".", "..", "archive"} for part in relative.split("/"))
-        or re.match(r"^[A-Za-z]:", relative)):
+        or any(part in {"", ".", ".."} for part in relative.split("/"))
+        or re.match(r"^[A-Za-z]:", relative)
+        or _registered_archive_relative(relative)):
         return None
     parts = relative.split("/")
     if len(parts) == 2 and parts[1].endswith(".md") and is_valid_slug(parts[1][:-3]):
@@ -15411,7 +15453,7 @@ def _verify_close_link_maintenance(work_items: Path, slug: str, instant: str,
                 _legacy_relative("work-items/" + path)
             else:
                 _terminalization_bound_path(work_items, path, label="close link receipt")
-        if row["source"] in by_source or "archive" in PurePosixPath(row["source"]).parts:
+        if row["source"] in by_source or _registered_archive_relative(row["source"]):
             reject()
         authority = row["authority"]
         result = next((item for item in results.values() if item.get("source") == row["source"]), None)
@@ -18160,6 +18202,7 @@ def _prepare_bug_supersession_links(
                 "after": after,
                 "beforeSha256": row["beforeSha256"],
                 "afterSha256": row["afterSha256"],
+                "capture": snapshot,
             }
         )
     return plans
@@ -18480,10 +18523,25 @@ def supersede_current_bug(
         ],
     }
     _verify_captured_file(successor_snapshot, "WI-BUG-SUCCESSOR-BINDING")
-    return _apply_single_bug_transition(
+    managed = _CURRENT_MANAGED_NAVIGATION.get()
+    if managed is not None and managed.root == repository and not managed.invalid:
+        try:
+            managed.prepare_bug_supersession(source_snapshot, links)
+        except Exception:
+            managed.invalid = True
+    settled = _apply_single_bug_transition(
         root, source_snapshot, readme_snapshot, source, archive, source_after,
         links, intent_path, intent, inject_failure_at=inject_failure_at, ledger_resource_budget=ledger_resource_budget
     )
+    if managed is not None and managed.root == repository and not managed.invalid:
+        try:
+            managed.record_bug_supersession(source_snapshot, archive, receipt, source_after,
+                links, receipt_after, settled, receipt_payload)
+        except Exception:
+            # Stock settlement remains authoritative; incomplete optional owner
+            # observation never supplies managed close credit.
+            managed.invalid = True
+    return settled
 
 
 def _single_bug_failure_id(intent: dict, phase: str) -> str:
@@ -18604,12 +18662,13 @@ def _physical_archive_link_plans(
     include_descendants: bool = False,
     consumer_images: Mapping[Path, BugDispositionPlan] | None = None, ledger_resource_budget=None,
 ) -> list[dict]:
-    repository = _work_items_root(root, ledger_resource_budget=ledger_resource_budget).parent
+    work_items = _work_items_root(root, ledger_resource_budget=ledger_resource_budget)
+    repository = work_items.parent
     physical_paths: set[str] = set()
     for row in references:
         if row["kind"] != "physical":
             continue
-        if "archive" in PurePosixPath(row["consumer"]).parts:
+        if _registered_archive_relative(row["consumer"], work_items=work_items):
             raise LifecycleError(failure_id, "immutable archived consumer has a physical link")
         physical_paths.add(row["consumer"])
     referenced_paths = set(physical_paths)
@@ -23735,6 +23794,52 @@ def _incoming_consumer_failure_message(consumer_rel: str, phase: str) -> str:
 _INCOMING_OBSTACLE_REPORT_LIMIT = 512
 
 
+def _registered_archive_relative(relative: str, *, work_items: Path | None = None,
+                                 acquired_input=None) -> bool:
+    """Classify registered archive anchors, proving native differently-spelled exclusions."""
+    path = PurePosixPath(relative)
+    native_path = Path(relative)
+    for category in CATEGORIES.values():
+        anchor = PurePosixPath(category.current_root) / "archive"
+        if path.is_relative_to(anchor):
+            return True
+        if not native_path.is_relative_to(Path(anchor)):
+            continue
+        # A structural guard without physical input may conservatively refuse
+        # this native-equivalent spelling. A live scan must prove the same object
+        # before omitting a differently-spelled path (Windows can be case-sensitive).
+        if work_items is None:
+            return True
+        failure = "WI-CATEGORY-MIGRATION-INVENTORY"
+        if acquired_input is not None:
+            raise LifecycleError(failure, "registered archive spelling has no acquired native identity witness")
+        actual = work_items.joinpath(*path.parts[:len(anchor.parts)])
+        registered = work_items.joinpath(*anchor.parts)
+        evidence = []
+        actual_address = _capture_retained_address(actual, directory=True, failure_id=failure)
+        evidence.append(("retained-address", actual_address))
+        registered_info = _observe_project_path_at(registered, "directory", evidence, failure)
+        if registered_info is None:
+            _verify_project_binding_evidence(tuple(evidence), failure)
+            return False
+        registered_address = _capture_retained_address(registered, directory=True, failure_id=failure)
+        if registered_address.identity != _lifecycle_file_identity(registered_info):
+            raise LifecycleError(failure, "registered archive identity changed")
+        evidence.append(("retained-address", registered_address))
+        if (actual_address.identity != registered_address.identity
+                or tuple(identity for _name, identity in actual_address.parents)
+                    != tuple(identity for _name, identity in registered_address.parents)):
+            _verify_project_binding_evidence(tuple(evidence), failure)
+            return False
+        transaction = _CURRENT_LIFECYCLE_TRANSACTION.get()
+        if transaction is None:
+            _verify_project_binding_evidence(tuple(evidence), failure)
+        else:
+            transaction._retain_namespace(tuple(evidence))
+        return True
+    return False
+
+
 def _live_mutable_incoming_paths(work_items: Path) -> Iterable[Path]:
     """Prune registered immutable archives before walking the live navigation candidates."""
     archive_parents = {work_items / category.current_root for category in CATEGORIES.values()}
@@ -23744,9 +23849,9 @@ def _live_mutable_incoming_paths(work_items: Path) -> Iterable[Path]:
         try:
             with os.scandir(parent) as entries:
                 for entry in entries:
-                    if entry.name == "archive":
-                        continue
                     child = Path(entry.path)
+                    if _registered_archive_relative(child.relative_to(work_items).as_posix(), work_items=work_items):
+                        continue
                     yield child
                     # Match the ordinary recursive glob's no-symlink-descent policy.
                     if entry.is_dir(follow_symlinks=False):
@@ -23996,7 +24101,8 @@ def _incoming_link_result(
         if belongs_to_owned(consumer_resolved):
             continue
         consumer_rel = consumer.relative_to(work_items).as_posix()
-        if mutable_consumers_only and "archive" in Path(consumer_rel).parts:
+        if mutable_consumers_only and _registered_archive_relative(
+                consumer_rel, work_items=work_items, acquired_input=acquired_input):
             continue
         if len(obstacles) >= _INCOMING_OBSTACLE_REPORT_LIMIT:
             scan_complete = False

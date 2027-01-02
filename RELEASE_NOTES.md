@@ -14,6 +14,24 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   inputs cannot start a receiver attempt. Ordinary launch and installation do
   not accept this package, and older bundle formats retain their behavior.
 
+- Recorded the [historical attachment-group recovery contract](docs/work-item-execution-tracking.md#architecture-decision-recovering-current-attachment-groups-in-an-existing-root).
+  Recovery of an existing group requires its real owner, complete current
+  membership, independent relationship assessment and continuously retained
+  writer authority or qualified mutation evidence. Ordinary closure behavior,
+  existing historical groups and zero-read eligibility are unchanged.
+
+- The controlled managed navigation owner can now receive the stock
+  supersession of an enrolled current bug and its admitted current link
+  postimages. The same physical transaction retains exact preimages and
+  settles the archive, receipt and board. Mutable navigation no longer
+  includes the superseded source. Unknown or replaced sources invalidate
+  controlled credit; ordinary supersession and historical mixed-root
+  eligibility are unchanged. Ordinary and controlled navigation recognize
+  only registered immutable archive roots; live nested directories named
+  archive retain incoming-link discovery and eligible link upkeep. Ordinary
+  Windows-equivalent archive spelling requires the same proven physical
+  directory, with the retained native witness checked through owner settlement.
+
 ## 2027-01-01
 
 - Optional Windows process diagnostics no longer turn an observer timeout or
