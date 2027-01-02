@@ -131,6 +131,13 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
   distinct. No universal reviewer, external-role or launch authority is added;
   the publication and human-review gates remain unchanged.
 
+- The controlled retained-assessment writer can now receive disjoint
+  independently qualified groups from distinct freshly staged active owners.
+  It retains all earlier opaque-member revisions, exact navigation postimages
+  and stock settlement; a changed or unowned source or repeat of a previously
+  registered owner grants no managed credit. Ordinary historical closure
+  and mixed-root eligibility remain unchanged.
+
 ## 2027-01-01
 
 - Tracked command-line runs now refuse successful settlement when the
