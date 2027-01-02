@@ -82,11 +82,11 @@ def test_unknown_promotion_is_preserved_without_repeating_effect(tmp_path, monke
 
 def test_recover_lost_promotion_reply_is_read_only(tmp_path, monkeypatch):
     store, releases, identity, pin, seal, staged = fixture(tmp_path, stage=False)
-    original = build.os.rename
-    def lost_reply(source, target):
-        original(source, target)
+    original = build._ReceiverPendingBinding.promote
+    def lost_reply(pending):
+        original(pending)
         raise OSError("promotion response lost")
-    monkeypatch.setattr(build.os, "rename", lost_reply)
+    monkeypatch.setattr(build._ReceiverPendingBinding, "promote", lost_reply)
     with pytest.raises(OSError, match="promotion response lost"):
         build.receive_candidate_data(store, releases, handoff(identity, pin))
     assert build.payload_seal(releases / identity) == seal

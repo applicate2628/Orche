@@ -1,59 +1,18 @@
 """Trusted-owner data retention on synthetic Windows paths, no elevation."""
-import hashlib
 import os
-from pathlib import Path
 import shutil
 
 import pytest
 
 from scripts.distribution import build
-from synthetic_bundle_support import build_synthetic_bundle
-from test_bundled_launcher import synthetic_application
+from synthetic_bundle_support import receiver_fixture
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows no-replace directory rename")
 
 
 def fixture(tmp_path, *, malformed=False, stage=True):
-    store = tmp_path / "receiver-store"
-    release_root = tmp_path / "Orche/releases"
-    release_root.mkdir(parents=True)
-    older = release_root / "older-release"
-    older.mkdir()
-    (older / "keep").write_bytes(b"old release remains")
-    source = synthetic_application(build, tmp_path)
-    sentinel = b'raise RuntimeError("candidate code must not execute")\n'
-    for leaf in ("install.py", "scripts/distribution/build.py", "scripts/distribution/launch.py"):
-        (source / leaf).write_bytes(sentinel)
-    runtime = tmp_path / "runtime"
-    target = build._launcher_module().current_target()
-    exe = runtime / build.TARGETS[target]
-    exe.parent.mkdir(parents=True)
-    exe.write_bytes(b"synthetic interpreter never executed")
-    # Build the original package with the actual trusted stock builder.
-    original = build_synthetic_bundle(build, source, runtime, tmp_path / "original",
-                                      target=target, release="development")
-    manifest = __import__("json").loads((original / "bundle.json").read_bytes())
-    inputs = dict(schema="orche-candidate-inputs.v2", sourceCommit="1" * 40,
-                  builder=dict(filesSha256={"fixture": "2" * 64}, python="fixture", git="fixture"),
-                  target=target, release="development",
-                  runtimeEvidenceSha256=manifest["runtimeEvidenceSha256"], nativePins={})
-    if malformed:
-        inputs["target"] = "wrong-target"
-    raw = build._candidate_json(inputs)
-    identity = hashlib.sha256(raw).hexdigest()
-    (original / build.CANDIDATE_INPUTS).write_bytes(raw)
-    root = store / identity
-    prepared = root / "prepared"
-    prepared.mkdir(parents=True)
-    original.rename(prepared / "bundle")
-    seal = build.payload_seal(prepared / "bundle")
-    (prepared / "payload-seal.json").write_bytes(seal)
-    pin = hashlib.sha256(seal).hexdigest()
-    staged = root / "receive-attempt-test/bundle"
-    if stage:
-        assert build.stage_received_candidate_data(store, identity, pin, attempt_id="test") == staged
-    return store, release_root, identity, pin, seal, staged
+    return receiver_fixture(build, tmp_path, malformed=malformed, stage=stage)
 
 
 @pytest.mark.parametrize("descriptive_context", ["ordinary", "elevated"])
@@ -115,14 +74,13 @@ def test_changed_stock_assembly_is_not_promoted(tmp_path, monkeypatch):
 
 def test_same_parent_rename_collision_refuses_replacement(tmp_path, monkeypatch):
     store, releases, identity, pin, _, staged = fixture(tmp_path)
-    original = build.os.rename
-    def collision(source, destination):
-        target = Path(destination)
-        assert Path(source).parent == releases
+    original = build._ReceiverPendingBinding.promote
+    def collision(pending):
+        target = releases / identity
         target.mkdir()
         (target / "foreign").write_bytes(b"concurrent release")
-        return original(source, destination)
-    monkeypatch.setattr(build.os, "rename", collision)
+        return original(pending)
+    monkeypatch.setattr(build._ReceiverPendingBinding, "promote", collision)
     with pytest.raises(OSError):
         build.retain_staged_candidate_data(store, releases, identity, pin, attempt_id="test")
     assert (releases / identity / "foreign").read_bytes() == b"concurrent release"
@@ -133,11 +91,11 @@ def test_same_parent_rename_collision_refuses_replacement(tmp_path, monkeypatch)
 
 def test_lost_promotion_reply_recovers_only_its_exact_final_copy(tmp_path, monkeypatch):
     store, releases, identity, pin, seal, staged = fixture(tmp_path)
-    original = build.os.rename
-    def lost_reply(source, destination):
-        original(source, destination)
+    original = build._ReceiverPendingBinding.promote
+    def lost_reply(pending):
+        original(pending)
         raise OSError("synthetic lost promotion reply")
-    monkeypatch.setattr(build.os, "rename", lost_reply)
+    monkeypatch.setattr(build._ReceiverPendingBinding, "promote", lost_reply)
     with pytest.raises(OSError, match="synthetic lost promotion reply"):
         build.retain_staged_candidate_data(store, releases, identity, pin, attempt_id="test")
     dest = releases / identity
@@ -152,7 +110,7 @@ def test_lost_promotion_reply_recovers_only_its_exact_final_copy(tmp_path, monke
     assert (dest / "app/install.py").read_bytes() == b"changed after promotion"
     # Equal bytes in a different physical release cannot recover this attempt.
     (dest / "app/install.py").write_bytes((staged / "app/install.py").read_bytes())
-    original(dest, releases / "prior-physical-copy")
+    dest.rename(releases / "prior-physical-copy")
     shutil.copytree(staged, dest)
     assert build.payload_seal(dest) == seal
     with pytest.raises(ValueError, match="retained owner differs"):
@@ -163,18 +121,20 @@ def test_lost_promotion_reply_recovers_only_its_exact_final_copy(tmp_path, monke
 @pytest.mark.parametrize("unavailable_at", ["release-root", "prepared-generation"])
 def test_unavailable_native_generation_cannot_create_or_publish_release(tmp_path, monkeypatch, unavailable_at):
     store, releases, identity, pin, _, staged = fixture(tmp_path)
-    launcher = build._launcher_module()
-    original = launcher._retained_directory_generation
-    calls = 0
-    def unavailable(namespace, handle):
-        nonlocal calls
-        calls += 1
-        generation = original(namespace, handle)
-        selected = 1 if unavailable_at == "release-root" else 2
-        return (generation[0], 0, generation[2]) if calls == selected else generation
-    monkeypatch.setattr(build, "_launcher_module", lambda: launcher)
-    monkeypatch.setattr(launcher, "_retained_directory_generation", unavailable)
-    with pytest.raises(ValueError, match="generation"):
+    original = build._ReceiverParentBinding.generation
+    def unavailable(bound, handle):
+        selected = (handle == bound.parent if unavailable_at == "release-root"
+                    else handle not in (bound.parent, bound.root))
+        if selected:
+            # Simulate an unavailable file index at the native read boundary.
+            # The real receiver must reject the tuple before any promotion.
+            with monkeypatch.context() as fault:
+                fault.setattr(bound.launcher, "_retained_directory_generation",
+                              lambda namespace, handle: (1, 0, 1))
+                return original(bound, handle)
+        return original(bound, handle)
+    monkeypatch.setattr(build._ReceiverParentBinding, "generation", unavailable)
+    with pytest.raises(ValueError, match="^Receiver directory generation is unavailable$"):
         build.retain_staged_candidate_data(store, releases, identity, pin, attempt_id="test")
     assert not (releases / identity).exists()
     assert not list((store / identity).glob("*-promotion.json"))
@@ -185,16 +145,13 @@ def test_unavailable_native_generation_cannot_create_or_publish_release(tmp_path
 def test_equal_bytes_and_index_do_not_recover_changed_creation_generation(tmp_path, monkeypatch):
     store, releases, identity, pin, seal, staged = fixture(tmp_path)
     destination = build.retain_staged_candidate_data(store, releases, identity, pin, attempt_id="test")
-    launcher = build._launcher_module()
-    original = launcher._retained_directory_generation
-    calls = 0
-    def changed(namespace, handle):
-        nonlocal calls
-        calls += 1
-        generation = original(namespace, handle)
-        return (generation[0], generation[1], generation[2] + 1) if calls == 3 else generation
-    monkeypatch.setattr(build, "_launcher_module", lambda: launcher)
-    monkeypatch.setattr(launcher, "_retained_directory_generation", changed)
+    original = build._ReceiverParentBinding.generation
+    def changed(bound, handle):
+        generation = original(bound, handle)
+        if handle not in (bound.parent, bound.root):  # actual retained directory
+            return [generation[0], generation[1], generation[2] + 1]
+        return generation
+    monkeypatch.setattr(build._ReceiverParentBinding, "generation", changed)
     with pytest.raises(ValueError, match="retained owner differs"):
         build.retain_staged_candidate_data(store, releases, identity, pin, attempt_id="test", resume=True)
     assert build.payload_seal(destination) == seal

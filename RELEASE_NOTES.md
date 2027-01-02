@@ -7,6 +7,30 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- The Windows receiver tests now pass a zero directory file index through
+  the real validator at both the release root and the pending copy. Both
+  cases must stop before publication.
+
+- The optional resident-host foreground source variant can observe one
+  Windows device verification after the fixed button notification in its own
+  active local window. It displays only the actual observation, never a
+  launch grant. The feature is disabled by default; the noninteractive
+  lifetime and schema-11 data-only delivery are unchanged. This source variant
+  requires separate native qualification and has no installation or protected
+  execution route.
+- The foreground observation contract now distinguishes a matched button
+  notification from independently authenticated input origin, and point-in-time
+  checks from continuous context proof. Observed context loss or unavailability
+  prevents a positive result; the result establishes no operator or deployment
+  authority. The normal accessible UI path has no additional input restriction.
+
+- The ordinary Windows data receiver now holds the selected release and
+  promotion-record parent identities, the exact pending directory and its
+  record through native no-replace promotion and complete readback. Recovery
+  holds and verifies the same recorded directory rather than adopting an
+  equal foreign copy. This remains data-only and does not authenticate a
+  deployment owner or relax the exclusive assembly and storage contract.
+
 - SDK receipt verification now rejects a persisted result for a different
   artifact path, revision, byte count or scope, including during replay.
   A rejected readback does not authorize a new dispatch.

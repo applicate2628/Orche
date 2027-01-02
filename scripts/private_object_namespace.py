@@ -563,8 +563,15 @@ class WindowsPrivateObjectOwnerV1:
         _metadata_absolute: bool = False,
         _new_private_receipt: bool = False,
         _new_private_original_nonce: str | None = None,
+        _receiver_pending_directory: bool = False,
     ) -> int:
         """Root-relative native operation; read-only is for existing objects only."""
+        if _receiver_pending_directory:
+            import re
+            if (not directory or create or not read_only or _metadata_only or
+                    not isinstance(parent, int) or parent <= 0 or
+                    not re.fullmatch(r"\.orche-receive-[0-9a-f]{64}", name)):
+                raise ValueError("receiver promotion requires its fixed existing pending directory")
         if _new_private_receipt:
             import re
             if _new_private_original_nonce is None:
@@ -699,8 +706,9 @@ class WindowsPrivateObjectOwnerV1:
                 if directory
                 else GENERIC_READ | SYNCHRONIZE | (0 if read_only else GENERIC_WRITE)
             )
-            if _new_private_receipt:
-                desired |= 0x00010000  # DELETE for this fresh, protected file only.
+            if _new_private_receipt or _receiver_pending_directory:
+                # DELETE only for an explicitly selected receipt or fixed pending directory.
+                desired |= 0x00010000
             if read_control:
                 desired |= 0x00020000
             share = FILE_SHARE_READ | FILE_SHARE_WRITE if directory else 0
@@ -748,6 +756,48 @@ class WindowsPrivateObjectOwnerV1:
                 except BaseException as release:
                     if _record_metadata_cleanup(primary, release, "name-buffer"):
                         raise
+
+
+def _publish_received_directory(handle: int, parent: int, candidate_id: str) -> None:
+    """Move the held receiver-owned pending directory to its fixed CID leaf.
+
+    The distribution owner selects and holds both objects and authenticates its
+    operation independently. This is not a path-based rename or owner issuer.
+    """
+    import ctypes
+    from ctypes import wintypes
+    import re
+
+    if (not isinstance(handle, int) or handle <= 0 or
+            not isinstance(parent, int) or parent <= 0 or
+            not re.fullmatch(r"[0-9a-f]{64}", candidate_id)):
+        raise ValueError("receiver promotion requires its bound objects and candidate identity")
+
+    class RenameInfo(ctypes.Structure):
+        _fields_ = [("flags", wintypes.ULONG), ("root", wintypes.HANDLE),
+                    ("bytes", wintypes.ULONG), ("first", wintypes.WCHAR * 1)]
+
+    class IoStatus(ctypes.Structure):
+        _fields_ = [("status", ctypes.c_void_p), ("information", ctypes.c_size_t)]
+
+    name = candidate_id.encode("utf-16-le")
+    buffer = ctypes.create_string_buffer(max(ctypes.sizeof(RenameInfo), RenameInfo.first.offset + len(name) + 2))
+    request = RenameInfo.from_buffer(buffer)
+    request.flags = 0  # FileRenameInformation no replacement
+    request.root = parent
+    request.bytes = len(name)
+    ctypes.memmove(ctypes.addressof(buffer) + RenameInfo.first.offset, name, len(name))
+    nt = ctypes.WinDLL("ntdll")
+    rename = nt.NtSetInformationFile
+    rename.argtypes = [wintypes.HANDLE, ctypes.POINTER(IoStatus), ctypes.c_void_p,
+                       wintypes.ULONG, ctypes.c_int]
+    rename.restype = wintypes.LONG
+    status = IoStatus()
+    result = rename(handle, ctypes.byref(status), buffer, len(buffer), 10)
+    if result != 0:
+        convert = nt.RtlNtStatusToDosError
+        convert.argtypes, convert.restype = [wintypes.LONG], wintypes.ULONG
+        raise ctypes.WinError(convert(result))
 
 
 class _CaptureNamespaceBinding:
