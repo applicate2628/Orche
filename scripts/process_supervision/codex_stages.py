@@ -61,16 +61,90 @@ class AnswerDeltas:
         return True
 
 
+class _HookRuns:
+    """Correlate native notifications in one acknowledged, read-only turn."""
+
+    _phases = ("sessionStart", "userPromptSubmit", "stop")
+
+    def __init__(self, sources, events):
+        self.paths = {"project": sources[-1].parent / ".codex" / "hooks.json"}
+        if len(sources) == 2:
+            self.paths["user"] = sources[0].parent / "hooks.json"
+        self.required = {}
+        if events is not None:
+            _require(len(sources) == 2 and events.keys() == self.paths.keys())
+            for phase in self._phases:
+                key = phase[0].upper() + phase[1:]
+                counts = {source: names.count(key) for source, names in events.items()}
+                _require(all(counts.values()))
+                self.required[phase] = counts
+        self.pending = {}
+        self.seen = set()
+        self.slots = set()
+        self.phase = 0
+        self.completed = {}
+
+    def _require_complete(self):
+        _require(not self.pending and self.completed.keys() == self.paths.keys())
+        if self.required:
+            _require(self.completed == self.required[self._phases[self.phase]])
+
+    def _advance(self):
+        self._require_complete()
+        self.completed.clear()
+        self.phase += 1
+
+    def observe(self, name, run, *, answered):
+        _require(self.required and type(run) is dict)
+        identity = _identifier(run.get("id"))
+        event, source = run.get("eventName"), run.get("source")
+        _require((event == "stop") == answered)
+        order = run.get("displayOrder")
+        _require(event in self._phases and type(source) is str and source in self.paths
+                 and run.get("sourcePath") == str(self.paths[source])
+                 and run.get("handlerType") == "command" and run.get("executionMode") == "sync"
+                 and run.get("scope") == ("thread" if event == "sessionStart" else "turn")
+                 and type(order) is int and order >= 0)
+        slot = (source, order)
+        entries = run.get("entries")
+        if name == "hook/started":
+            if event != self._phases[self.phase]:
+                self._advance()
+            _require(self.phase < len(self._phases) and event == self._phases[self.phase]
+                     and identity not in self.seen and slot not in self.slots
+                     and run.get("status") == "running" and entries == [])
+            self.pending[identity] = slot
+            self.seen.add(identity)
+            self.slots.add(slot)
+        else:
+            _require(self.pending.pop(identity, None) == slot and event == self._phases[self.phase]
+                     and run.get("status") == "completed" and type(entries) is list
+                     and all(type(e) is dict and e.get("kind") == "context"
+                             and type(e.get("text")) is str for e in entries))
+            self.completed[source] = self.completed.get(source, 0) + 1
+
+    def require_prompt(self):
+        if self.required:
+            _require(self.phase == 1)
+            self._require_complete()
+
+    def finish(self):
+        if self.required:
+            _require(self.phase == len(self._phases) - 1)
+            self._advance()
+
+
 class CodexStages:
     """No turn before all source checks and ordered client acknowledgements."""
 
     def __init__(self, frames: tuple[str, ...], entry: Path, recheck: Callable[[Callable[[], None]], None],
-                 *, global_entry: Path | None = None):
+                 *, global_entry: Path | None = None, hook_events: dict[str, tuple[str, ...]] | None = None):
         _require(type(frames) is tuple and frames and callable(recheck))
         _require(all(type(s) is str and s.strip() for s in frames))
         self.frames = frames
         self.sources = (entry,) if global_entry is None else (global_entry, entry)
         self.recheck = recheck
+        self._hooks = _HookRuns(self.sources, hook_events)
         self._sent = 0
         self._thread = None
         self._settings = None
@@ -106,6 +180,7 @@ class CodexStages:
         terminal = expected_input is not None
         task_id = None
         task_completed = False
+        hooks = self._hooks
         while True:
             line = pipe.read_line()
             self._digest.update(line)
@@ -120,7 +195,17 @@ class CodexStages:
             _require(type(info) is dict)
             if "threadId" in info:
                 _require(self._thread is not None and info["threadId"] == self._thread)
+            if name in ("hook/started", "hook/completed"):
+                _require(terminal and info.get("threadId") == self._thread
+                         and info.get("turnId") == self._turn)
+                hooks.observe(name, info.get("run"), answered=self._completed_answer is not None)
+                continue
+            if name == "skills/changed":
+                _require(terminal and not info and hooks.pending)
+                self.recheck(pipe.check_active)
+                continue
             if name == "turn/completed":
+                hooks.finish()
                 _require(terminal and info.get("threadId") == self._thread)
                 # Codex can omit the user message from the turn summary.
                 # Require a completed echo and reconcile every summary copy.
@@ -130,6 +215,8 @@ class CodexStages:
                 if echoes:
                     _task_echo(echoes[0], expected_input, task_id)
                 return turn
+            if type(name) is str and name.startswith("item/"):
+                hooks.require_prompt()
             if name in ("item/started", "item/completed"):
                 _require(terminal and info.get("turnId") == self._turn
                          and info.get("threadId") == self._thread

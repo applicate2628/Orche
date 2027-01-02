@@ -7,6 +7,8 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- Managed Codex pairs now check native hook starts and completions for both
+  scopes. A failed, replayed or unfinished run cannot deliver a result.
 - Fresh managed Windows Codex review and resume sessions can install the
   projected core once and a short project binding. The launcher checks
   both documents and the actual chain budget. Existing profiles stay intact.

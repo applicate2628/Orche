@@ -586,13 +586,14 @@ def staged_install_documents(root: Path, dispatcher: Path, reference: Path) -> t
 _CODEX_INSTRUCTION_LIMIT = 32 * 1024
 
 
-def _staged_receipts(home: Path, project: Path, base: str, notice: str) -> dict[Path, tuple]:
+def _staged_receipts(home: Path, project: Path, base: str, notice: str) -> tuple[dict[Path, tuple], dict[str, tuple[str, ...]]]:
     """Observe both installed claims. A launch pin alone only identifies text."""
     from installation import configuration, ownership
     from production_installer import _InstallTransaction, _claude_document_context
 
     reader = _InstallTransaction([], enabled=False)
     observed = {}
+    events = {}
     for scope, folder, key, document in (
         ("global", home, ".codex/AGENTS.md", base),
         ("project", project / ".codex", "AGENTS.md", notice),
@@ -617,8 +618,12 @@ def _staged_receipts(home: Path, project: Path, base: str, notice: str) -> dict[
         if digest is None or record.get("configs", {}).get(key) != dict(
                 kind="block", blockKind="codex", sha256=digest):
             raise ValueError(f"missing or changed {scope} Codex block claim")
+        hooks = record["configs"].get(".codex/hooks.json", {})
+        if hooks.get("kind") != "hooks":
+            raise ValueError(f"missing {scope} Codex hook claims")
+        events["user" if scope == "global" else "project"] = tuple(h["event"] for h in hooks["handlers"])
         observed[path] = (parents, node, hashlib.sha256(raw).digest())
-    return observed
+    return observed, events
 
 
 def _codex_budget(args) -> int:
@@ -986,7 +991,7 @@ def _stage_action(frames: tuple[bytes, ...], recheck: Callable[[], None], *, tas
 
 
 def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str], guard=None) -> tuple[
-    bytes, list[str] | None, bytes | tuple[bytes, ...], dict[Path, object], int
+    bytes, list[str] | None, bytes | tuple[bytes, ...], dict[Path, object], int, dict[str, tuple[str, ...]] | None
 ]:
     from production_installer import CODEX_BEGIN, CODEX_END, _render_codex_document
 
@@ -1059,6 +1064,7 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
         raise ValueError("clean projection exceeds the 16 KiB design budget")
     existing = {}
     staged_global = None
+    hook_events = None  # A pinned personal document is not an installed pair.
     if args.project is not None:
         from production_installer import _contains_reparse
 
@@ -1150,7 +1156,8 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             elif _codex_nonblank(base):
                 raise ValueError("unreviewed global Codex instructions")
             if staged_global is not None:
-                existing.update(_staged_receipts(home, args.project.absolute(), staged_global, project_pack))
+                claims, hook_events = _staged_receipts(home, args.project.absolute(), staged_global, project_pack)
+                existing.update(claims)
             # Rust already counted the largest wire frame with all selected
             # instruction layers. Count those layers once across the exchange.
             lengths = [len(frame) for frame in selected]
@@ -1179,10 +1186,10 @@ def _checked_projection(args, root: Path, *, report: bool, nonces: dict[str, str
             raise ValueError("noncanonical projection or unknown inventory")
     # Include local inputs only in the in-memory comparison across the
     # blocking read. Equal budgets do not imply equal instructions.
-    return encoded, delivery, selected, existing, staged_bytes
+    return encoded, delivery, selected, existing, staged_bytes, hook_events
 
 
-def _launch_staged(args, frames, recheck, staged_bytes):
+def _launch_staged(args, frames, recheck, staged_bytes, hook_events):
     """Explicit opt-in. The readback peer supplies one framed task after the final echo."""
     from provider_prompt import PROMPT_SNAPSHOT_MAX_BYTES, launch, parse_control, validate_snapshot_control
     from process_supervision.codex_stages import CodexStages
@@ -1205,7 +1212,7 @@ def _launch_staged(args, frames, recheck, staged_bytes):
         raise ValueError("expected one staged task")
     recheck()
     stages = CodexStages(tuple(json.loads(frame)["codex_text"] for frame in frames),
-                         args.project.absolute() / "AGENTS.md", recheck,
+                         args.project.absolute() / "AGENTS.md", recheck, hook_events=hook_events,
                          global_entry=(args.codex_home.absolute() / "AGENTS.md"
                                        if args.codex_global_sha256 is not None else None))
     return launch("codex", args.launch_action, runtime_namespace=Path(__file__).resolve().parent,
@@ -1216,7 +1223,7 @@ def _launch_staged(args, frames, recheck, staged_bytes):
 def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None = None) -> int:
     nonces = defaultdict(lambda: secrets.token_hex(16))
     checked = _checked_projection(args, root, report=True, nonces=nonces)
-    encoded, delivery, selected, _, staged_bytes = checked
+    encoded, delivery, selected, _, staged_bytes, hook_events = checked
 
     def recheck(guard=None) -> None:
         if guard is not None:
@@ -1231,7 +1238,7 @@ def _validate_projection(args, root: Path, *, bind: Callable[[str], None] | None
     if isinstance(selected, tuple):
         try:
             if args.launch_action is not None:
-                return _launch_staged(args, selected, recheck, staged_bytes)
+                return _launch_staged(args, selected, recheck, staged_bytes, hook_events)
             _stage_action(selected, recheck)
         except KeyboardInterrupt:
             print("Interrupted: incomplete stage readback", file=sys.stderr)

@@ -1294,7 +1294,10 @@ def test_managed_stages_bind_the_task_to_the_reviewed_route(tmp_path, monkeypatc
     def record(scope, key, text):
         digest = configuration.block_digest(text, "codex", _claude_document_context)
         claim = dict(kind="block", blockKind="codex", sha256=digest)
-        return ownership.encode_record({}, "codex", scope, configs={key: claim})
+        handlers = [dict(event=event, marker="sample", context={}, handler=dict(type="command", command="sample"))
+                    for event in ("SessionStart", "UserPromptSubmit", "Stop")]
+        hooks = dict(kind="hooks", agentAdded=False, handlers=handlers)
+        return ownership.encode_record({}, "codex", scope, configs={key: claim, ".codex/hooks.json": hooks})
 
     global_receipt = home / ownership.RECEIPT_NAME
     project_receipt = project / ".codex" / ownership.RECEIPT_NAME

@@ -20,6 +20,10 @@ ANSWER_FAILURES = ("replaced-answer", "foreign-delta", "commentary-event",
 SUCCESSES = ("pair", "early", "summary-only", "both", "streamed", "answer-summary")
 
 
+HOOK_FAILURES = ("hook-open", "hook-error", "hook-foreign", "hook-rebound", "hook-replay", "hook-absent",
+                 "hook-early-stop", "hook-late-prompt", "hook-missing-member")
+
+
 class Pipe:
     def __init__(self, root, fault):
         self.root = root
@@ -27,6 +31,29 @@ class Pipe:
         self.input = []
         self.sent = []
         self.raw = b""
+
+    def hooks(self, event, order):
+        for source, folder in (("user", self.root / "home"), ("project", self.root / ".codex")):
+            if order == 3 and self.fault == "hook-missing-member" and source == "user":
+                continue
+            run = dict(id=source + event + str(order), eventName=event, handlerType="command", executionMode="sync",
+                       scope="thread" if event == "sessionStart" else "turn", source=source,
+                       sourcePath=str(folder / "hooks.json"), displayOrder=order, status="running", entries=[])
+            info = dict(threadId="t", turnId="one", run=run)
+            self.input.append(dict(method="hook/started", params=info))
+            finish = dict(info, run=dict(run, status="completed"))
+            if source == "project" and event == "stop":
+                if self.fault == "hook-open":
+                    return
+                if self.fault == "hook-error":
+                    finish["run"]["status"] = "failed"
+                if self.fault == "hook-foreign":
+                    finish["turnId"] = "other"
+                if self.fault == "hook-rebound":
+                    finish["run"]["displayOrder"] += 1
+                if self.fault == "hook-replay":
+                    self.input.append(dict(method="hook/completed", params=finish))
+            self.input.append(dict(method="hook/completed", params=finish))
 
     def check_active(self):
         if self.fault == "cancelled" and len(self.sent) == 4:
@@ -49,7 +76,7 @@ class Pipe:
             result = dict(thread={"id": "t"}, cwd=str(self.root), model="m", modelProvider="p",
                           approvalPolicy="untrusted", sandbox=dict(type="readOnly", networkAccess=False),
                           instructionSources=[str(self.root / "AGENTS.md")])
-            if self.fault in ("pair", "reversed", "duplicate"):
+            if self.fault in ("pair", "reversed", "duplicate", *HOOK_FAILURES):
                 result["instructionSources"].insert(0, str(self.root / "home" / "AGENTS.md"))
                 if self.fault == "reversed":
                     result["instructionSources"].reverse()
@@ -96,6 +123,13 @@ class Pipe:
                 self.input.append(event)
             if self.fault == "foreign-usage":
                 self.input.append(dict(method="thread/tokenUsage/updated", params=dict(threadId="t", turnId="other")))
+            if self.fault in ("pair", *HOOK_FAILURES) and self.fault != "hook-absent":
+                self.hooks("sessionStart", 0)
+                self.hooks("sessionStart", 3)
+                if self.fault != "hook-late-prompt":
+                    self.hooks("userPromptSubmit", 1)
+                if self.fault == "hook-early-stop":
+                    self.hooks("stop", 2)
             task = dict(type="userMessage", id="u", content=request["params"]["input"])
             if self.fault not in ("no-task", "summary-only"):
                 started = dict(method="item/started", params=dict(threadId="t", turnId="one", item=task))
@@ -141,6 +175,11 @@ class Pipe:
             if self.fault not in ("missing-answer-id", "answer-summary"):
                 self.input.append(dict(method="item/completed",
                                        params=dict(threadId="t", turnId="one", item=notification)))
+            if self.fault in ("pair", *HOOK_FAILURES) and self.fault != "hook-absent":
+                if self.fault == "hook-late-prompt":
+                    self.hooks("userPromptSubmit", 1)
+                if self.fault != "hook-early-stop":
+                    self.hooks("stop", 2)
             items = [answer]
             if self.fault in ("summary-only", "both", "duplicate-summary"):
                 items.insert(0, task)
@@ -165,7 +204,7 @@ class Pipe:
     "extra-source", "replay", "interrupted", "server-request", "settings", "drift",
     "reversed", "duplicate", "missing-global",
     "two", "tool", "foreign", "conflict", "wrong-id", "cancelled",
-    *START_FAILURES, *TASK_FAILURES, *ANSWER_FAILURES, *SUCCESSES, None,
+    *START_FAILURES, *TASK_FAILURES, *ANSWER_FAILURES, *HOOK_FAILURES, *SUCCESSES, None,
 ])
 def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
     pipe = Pipe(tmp_path, fault)
@@ -177,8 +216,10 @@ def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
         if fault == "drift" and len(checks) == 3:
             raise ValueError("changed")
 
-    home = tmp_path / "home" / "AGENTS.md" if fault in ("pair", "reversed", "duplicate", "missing-global") else None
-    stage = CodexStages(("a", "b"), tmp_path / "AGENTS.md", check, global_entry=home)
+    home = tmp_path / "home" / "AGENTS.md" if fault in ("pair", "reversed", "duplicate", "missing-global", *HOOK_FAILURES) else None
+    events = {s: ("SessionStart", "SessionStart", "UserPromptSubmit", "Stop") for s in ("user", "project")}
+    stage = CodexStages(("a", "b"), tmp_path / "AGENTS.md", check, global_entry=home,
+                        hook_events=events if home else None)
     args = dict(cwd=tmp_path, model="m", effort="high", body=b"task")
     if fault and fault not in SUCCESSES:
         with pytest.raises((ValueError, InterruptedError)):
@@ -186,7 +227,7 @@ def test_staged_turn_has_one_owner_and_one_exact_capture(tmp_path: Path, fault):
         if fault == "cancelled":
             assert len(pipe.sent) == 4
         if fault not in ("two", "tool", "foreign", "conflict", "wrong-id", *START_FAILURES,
-                         *TASK_FAILURES, *ANSWER_FAILURES):
+                         *TASK_FAILURES, *ANSWER_FAILURES, *HOOK_FAILURES):
             assert all(row["method"] != "turn/start" for row in pipe.sent)
         with pytest.raises(ValueError):
             stage.result(pipe.raw, 512)
