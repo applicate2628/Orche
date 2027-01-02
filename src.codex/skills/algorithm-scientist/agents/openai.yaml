@@ -1,4 +1,4 @@
 interface:
   display_name: "Algorithm Scientist"
-  short_description: "Formalize algorithms before code"
-  default_prompt: "Use $algorithm-scientist to formalize this algorithmic problem and return one scientific analysis package before implementation."
+  short_description: "Design algorithms or review algorithmic evidence"
+  default_prompt: "Use $algorithm-scientist to formulate the assigned algorithm or, when explicitly assigned an independent review, check the existing algorithmic artifact against its accepted requirements. Return one algorithm note for the assigned scope."
