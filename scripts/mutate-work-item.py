@@ -5944,6 +5944,11 @@ class _ManagedNavigationDomain:
                     self._fail("managed namespace contains an unadmitted member")
         return files, dirs
 
+    def _verify_material_revisions(self, members, reason):
+        for path, revision in members.items():
+            if _managed_navigation_revision(path) != revision:
+                self._fail(reason)
+
     def _known_layout(self):
         files, dirs = self._layout()
         if (not (self.files.keys() | self.material.keys()) <= files
@@ -5952,9 +5957,7 @@ class _ManagedNavigationDomain:
         for path, (_data, revision) in self.files.items():
             if _managed_navigation_revision(path) != revision:
                 self._fail("managed source revision changed")
-        for path, revision in self.material.items():
-            if _managed_navigation_revision(path) != revision:
-                self._fail("managed retained member revision changed")
+        self._verify_material_revisions(self.material, "managed retained member revision changed")
         return files, dirs
 
     def verify(self):
@@ -5988,9 +5991,7 @@ class _ManagedNavigationDomain:
         for path, (_data, revision) in retained.items():
             if _managed_navigation_revision(path) != revision:
                 self._fail("an independent managed source changed")
-        for path, revision in self.material.items():
-            if _managed_navigation_revision(path) != revision:
-                self._fail("an independent managed retained member changed")
+        self._verify_material_revisions(self.material, "an independent managed retained member changed")
         retained.update((path, self._postimage(path, data)) for path, data in writes.items())
         self.files, self.dirs = retained, dirs
 
@@ -6207,7 +6208,7 @@ class _ManagedRetainedGroupIntake:
         self._verify()
         domain = self.domain
         preimage = domain.files.get(self.ledger)
-        if (self.report is not None or domain.material or self.item == domain.selected
+        if (self.report is not None or self.item == domain.selected
                 or preimage is None or preimage[0] != previous):
             domain._fail("managed group lacks its actual staged-start owner preimage")
         lines = previous.splitlines()
@@ -6250,7 +6251,8 @@ class _ManagedRetainedGroupIntake:
         # the exact post-effect inventory below still have to qualify.
         files, dirs = domain._known_layout()
         expected = material | {report.path, self.ledger.with_suffix(".jsonl.lock")}
-        if files - domain.files.keys() != expected:
+        known = domain.files.keys() | domain.material.keys()
+        if expected & known or files - known != expected:
             domain._fail("managed group preparation contains an unrelated source")
         ancestors = self._ancestors(material | {report.path})
         if any(path not in ancestors and (group is None or not path.is_relative_to(group))
@@ -6300,9 +6302,13 @@ class _ManagedRetainedGroupIntake:
         material, group_dirs = self.observation
         writes = {self.report.path: self.report.data, self.ledger: candidate}
         writes.update((self.item / ref, data) for ref, data in blobs.items())
-        if (len(blobs) != 2 or set(writes) & material.keys()
+        if (len(blobs) != 2 or material.keys() & (domain.files.keys() | domain.material.keys())
+                or set(writes) & (material.keys() | domain.material.keys())
                 or any(path != self.ledger and path in domain.files for path in writes)):
             domain._fail("managed group settlement postimage roles differ")
+        # This actual writer contributes only its new owner-bound members.
+        # All previous opaque members remain exact native revision dependencies.
+        material = {**domain.material, **material}
         files, dirs = domain._layout()
         expected_dirs = domain.dirs.keys() | group_dirs.keys() | self._ancestors(writes.keys()) | self._ancestors(group_dirs.keys())
         if (files != domain.files.keys() | material.keys() | writes.keys() | {lock_path}
@@ -6314,9 +6320,7 @@ class _ManagedRetainedGroupIntake:
         for path, (_data, revision) in retained.items():
             if _managed_navigation_revision(path) != revision:
                 domain._fail("an independent managed text source changed during group intake")
-        for path, revision in material.items():
-            if _managed_navigation_revision(path) != revision:
-                domain._fail("managed group member changed after final registration")
+        domain._verify_material_revisions(material, "managed group member changed after final registration")
         retained.update((path, domain._postimage(path, data)) for path, data in writes.items())
         self.pending = retained, material, dirs
 
@@ -6331,9 +6335,7 @@ class _ManagedRetainedGroupIntake:
         for path, (_data, revision) in retained.items():
             if _managed_navigation_revision(path) != revision:
                 self.domain._fail("managed group final text revision changed")
-        for path, revision in material.items():
-            if _managed_navigation_revision(path) != revision:
-                self.domain._fail("managed group final material revision changed")
+        self.domain._verify_material_revisions(material, "managed group final material revision changed")
         return self.pending
 
 
@@ -6379,6 +6381,8 @@ def _managed_retained_group_append(root, args):
                     if ledger.active_work_item(args, "append") != item:
                         domain._fail("managed group selected owner changed")
                     _verify_captured_parent_chain(chain, _MANAGED_NAVIGATION_FAILURE)
+                    domain._verify_material_revisions(domain.material,
+                        "an independent managed retained member changed during group intake")
                 verify_owner()
                 event = ledger.build_event(args, validator)
                 ledger._receive_retained_attachment_assessment(item, validator, event, args)
