@@ -7,6 +7,10 @@ local installation. For the frozen pre-SDK baseline and later source changes, se
 
 ## 2027-01-02
 
+- Windows rollback coverage now checks the exact two persistent writer
+  markers for a fresh Claude profile and verifies that a failed copy
+  restores the other profile files and receipts.
+
 - Provider receipt readers reject duplicate fields, nonfinite numbers and
   contradictory verdicts. A late failure
   may still block the final result and retain the initial observation.

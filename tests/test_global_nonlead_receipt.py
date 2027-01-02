@@ -530,6 +530,20 @@ def test_nonlead_claude_copy_failure_rolls_back_receipts_and_trees(
     monkeypatch.setenv("HOME", str(home))
     assert installer.install("codex", ["--global", "--no-hypothesis-hook"]) == 0
     before = _inventory(home)
+    # Writer leases survive rollback. Bind only the two fresh Claude slots
+    # before installation, while the target does not yet exist.
+    leases = installer._load_module_from_path(
+        "orche_receipt_writer_lease", receiver / "scripts/installation/receipt_writer_lease.py"
+    )
+    target = home / ".claude"
+    domains = [leases.bind_receipt(path, fresh_allowed=True) for path in (
+        target / installer._PROVIDER_RECEIPT_NAME, target / "skills" / installer._NONLEAD_RECEIPT_NAME,
+    )]
+    assert len({domain.lock for domain in domains}) == 2
+    for domain in domains:
+        relative = domain.lock.relative_to(home).as_posix()
+        assert domain.bootstrap and relative not in before
+        before[relative] = ("file", domain.payload())
     with (receiver / "src.codex" / "skills" / "analyst" / "SKILL.md").open("ab") as stream:
         stream.write(b"\nchanged source\n")
     original = installer._apply_canonical_skills_plan
@@ -542,6 +556,10 @@ def test_nonlead_claude_copy_failure_rolls_back_receipts_and_trees(
     monkeypatch.setattr(installer, "_apply_canonical_skills_plan", fail_after_copy)
     assert installer.install("claude", ["--global", "--no-hypothesis-hook"]) == 1
     assert exercised == [True]
+    for domain in domains:
+        installer._CreateOnlyMutablePath._assert_regular(domain.lock)
+        assert domain.lock.stat().st_nlink == 1
+        domain.assert_parent()
     assert _inventory(home) == before
 
 
